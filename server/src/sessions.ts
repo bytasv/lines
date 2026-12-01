@@ -681,8 +681,12 @@ const MAX_PLAN_FILE_BYTES = 2 * 1024 * 1024;
 interface TurnScan {
   user: string;
   lastText: string;
-  /** ExitPlanMode's inline `plan` argument (older harness shape). */
+  /** ExitPlanMode's inline `plan` argument: a snapshot at call time. The plan file
+   *  wins when readable (side-chat or hand edits land there); this is the fallback. */
   planArg?: string;
+  /** ExitPlanMode's `planFilePath` argument — set even when this turn never wrote the
+   *  file (a subagent wrote it, or only the plan side chat edited it). */
+  exitPlanFilePath?: string;
   /** Content of a plan file written in this turn (current harness shape). */
   planFileText?: string;
   /** Path of that write, so a plan revised by `Edit` can be read from disk. */
@@ -714,9 +718,11 @@ function readPlanFile(filePath: string, roots: string[]): string | undefined {
  * the current harness passes no `plan` argument), and the turn's last *text* block is
  * then only trailing chatter. Otherwise the last text block, as before.
  *
- * The plan file's *current* text wins over the `Write` content captured in the
- * transcript, so a plan revised by `Edit` (which carries no full content) still
- * reaches the next step. `roots` gates that read via `isPlanPath`; with no roots
+ * The plan file's *current* text wins over both ExitPlanMode's inline `plan` (a
+ * snapshot at call time) and the `Write` content captured in the transcript, so a
+ * plan revised by `Edit`, by the plan side chat, or by hand still reaches the next
+ * step. The file comes from ExitPlanMode's `planFilePath`, else the turn's last
+ * plan write. `roots` gates that read via `isPlanPath`; with no roots
  * only `~/.claude/plans` is readable, and an unreadable file degrades to the
  * captured content — i.e. the previous transcript-local behaviour.
  */
@@ -748,10 +754,18 @@ export function collectTurns(
         continue;
       }
       if (block.type !== 'tool_use') continue;
-      const input = (block.input ?? {}) as { plan?: unknown; file_path?: unknown; content?: unknown };
+      const input = (block.input ?? {}) as {
+        plan?: unknown;
+        planFilePath?: unknown;
+        file_path?: unknown;
+        content?: unknown;
+      };
       if (block.name === 'ExitPlanMode') {
         turn.sawExitPlan = true;
         if (typeof input.plan === 'string' && input.plan.trim()) turn.planArg = input.plan;
+        if (typeof input.planFilePath === 'string' && isPlanFilePath(input.planFilePath)) {
+          turn.exitPlanFilePath = input.planFilePath;
+        }
         continue;
       }
       if (
@@ -772,11 +786,13 @@ export function collectTurns(
   // Later blocks overwrite earlier ones, so a revised plan resolves to the final one.
   // The plan file only counts when the turn actually exited plan mode — an ordinary
   // step that happens to write into the plans directory keeps its text output.
+  // The file on disk beats the inline `plan`, which stays the fallback for the legacy
+  // harness, codex (no file), and an unreadable or out-of-root file.
   return turns.map((t) => {
-    const planFile = t.sawExitPlan
-      ? (t.planFilePath ? readPlanFile(t.planFilePath, roots) : undefined) ?? t.planFileText
-      : undefined;
-    return { user: t.user, output: t.planArg ?? planFile ?? t.lastText };
+    const diskPath = t.exitPlanFilePath ?? t.planFilePath;
+    const onDisk = t.sawExitPlan && diskPath ? readPlanFile(diskPath, roots) : undefined;
+    const captured = t.sawExitPlan ? t.planFileText : undefined;
+    return { user: t.user, output: onDisk ?? t.planArg ?? captured ?? t.lastText };
   });
 }
 

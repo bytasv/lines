@@ -402,14 +402,18 @@ then slices the transcript from there and groups it into turns with `collectTurn
 one (the plan mode harness puts the plan in the `ExitPlanMode` tool input, or — in the current
 harness shape, which takes no `plan` argument — in the plan file the turn wrote under
 `~/.claude/plans/`), else its last assistant text block. `collectTurns` takes an optional
-`roots` list (default `[]`); when a plan-mode turn's write is an `Edit` (which carries no
-`content` argument, only the tracked `file_path`) or when the file was revised again after the
-last `Write`, it re-reads that file's current text from disk — gated by
-`isPlanPath(filePath, roots)` and a size cap — and prefers it over whatever `content` was
-captured in the transcript. `SessionManager` supplies `roots` from the session's own project
+`roots` list (default `[]`). When the turn exited plan mode, the plan file's current text on
+disk wins over everything captured in the transcript: the path comes from `ExitPlanMode`'s
+`planFilePath` argument when present, else from the turn's last plan write. This covers a plan
+revised by `Edit` (no `content` argument), a plan revised again after the last `Write`, a plan
+written by a subagent, and a plan edited only by the plan side chat or by hand. The read is gated
+by `isPlanPath(filePath, roots)` and a size cap. The inline `plan` argument of `ExitPlanMode` is a
+call-time snapshot and is only the fallback, used when the file is unreadable or outside every
+root, or for the legacy harness and codex, which have no file. Plan side-chat edits therefore
+reach the next step when the step is approved. `SessionManager` supplies `roots` from the session's own project
 roots (`rootsFor`) at both call sites; a read that fails for any reason (deleted file, outside
-every root) degrades to the captured `content`, matching the prior, purely transcript-local
-behavior.
+every root) degrades to the inline `plan` argument, then to the captured `content`, matching the
+prior, purely transcript-local behavior.
 
 A single-turn step returns that output directly — no query, no added latency. A multi-turn
 step (iterated via feedback retry or a follow-up) runs a one-shot Sonnet query
@@ -544,7 +548,9 @@ installed icon, no new package). No other new dependencies.
 - `server/src/sessions.turns.test.ts` — `collectTurns` (plan-mode capture, both harness
   shapes; plans-file write with no `ExitPlanMode`; revised plan; plain-text turn; a plan
   revised by `Edit` resolving from disk; an unreadable plan file degrading to the captured
-  `Write` content; a plan file outside every root not being read) and `findStepStart`
+  `Write` content; a plan file outside every root not being read; the on-disk file beating a
+  stale inline `plan` (side-chat edit); a subagent-written plan read via `planFilePath`; an
+  out-of-root or deleted `planFilePath` falling back to the inline `plan`) and `findStepStart`
   (per-step scoping, re-entry, fallback).
 - `server/src/workflows.substitution.test.ts` — `usesHandoffTokens` and `substituteTokens`
   (fill, missing/blank detection, no-token no-op, the regression that tokens occurring inside
@@ -656,10 +662,10 @@ installed icon, no new package). No other new dependencies.
 - A step's deliverable during plan mode is its `ExitPlanMode` plan (inline argument or written
   plan file), not the turn's trailing chat text — the prior behavior captured the latter and
   produced near-empty outputs.
-- A plan revised by `Edit` after the deliverable-producing `Write` still contributes its
-  current, on-disk text to the hand-off — not the last captured `Write` content or the turn's
-  trailing chat text — since `collectTurns` reads the plan file from disk (gated by
-  `isPlanPath`) whenever the turn saw `ExitPlanMode` and the write's path is known.
+- The plan file's current on-disk text is the step deliverable whenever the turn exited plan
+  mode and the file is readable, whoever edited it (the main agent, `Edit`, the plan side chat,
+  or the user). It beats the inline `ExitPlanMode` `plan` snapshot and the captured `Write`
+  content. The file is read at approval time, so edits made before approval reach the next step.
 - `outputs` remain strictly per-session (`WorkflowState.outputs`); there is no cross-session
   write path. Perceived "leaking between sessions" was actually every session's
   `outputs.plan` being captured as the same short trailing-chatter string, then an

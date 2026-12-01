@@ -894,6 +894,7 @@
         "prompt tokens are honoured only where the step author wrote them: a token occurring inside substituted content (a step output, the task text) stays literal instead of being re-expanded",
         "the fresh-start auto-prepend carries only the previous step's output; the shipped default workflow chains its steps through named outputs ({outputs.<name>}) instead of relying on the auto-prepend",
         "a plan revised by Edit after the deliverable-producing Write still contributes its current on-disk text to the hand-off, via collectTurns reading the plan file (gated by isPlanPath) instead of the last captured Write content",
+        "the plan file's text at approval time is the step deliverable; ExitPlanMode's inline plan argument is only a fallback (used when the file is unreadable, outside every root, or absent for legacy and codex turns), so plan side-chat and hand edits reach the next step",
         "icon precedence: session.completed -> outline check, status running -> Loader, status.actionable (needs permission/answer, interrupted, error) -> pulsing dot, isWorkflowFinished -> filled check, otherwise plain dot (a clean park lands here)",
         "actionable states always win over the finished checkmark so a session needing the user is never masked as done",
         "force-advance (mark last running step completed) also sets the last step done, so a force-finished workflow shows the filled check too",

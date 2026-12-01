@@ -204,6 +204,39 @@ test('a plan file outside every root is not read from disk', () => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+test('the plan file on disk beats a stale inline ExitPlanMode plan (side-chat edit)', () => {
+  const { root, file } = planRoot('# Plan\n\nnew');
+  const events = [
+    user('plan this'),
+    assistant(tool('ExitPlanMode', { plan: '# Plan\n\nold', planFilePath: file }), text('Done.')),
+  ];
+  assert.equal(collectTurns(events, 0, [root]).at(-1)?.output, '# Plan\n\nnew');
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('ExitPlanMode planFilePath is read even with no plan write in the turn', () => {
+  const { root, file } = planRoot('# Plan\n\nWritten by a subagent.');
+  const events = [
+    user('plan this'),
+    subAssistant('task-1', tool('Write', { file_path: file, content: '# ignored' })),
+    assistant(tool('ExitPlanMode', { planFilePath: file }), text('Done.')),
+  ];
+  assert.equal(collectTurns(events, 0, [root]).at(-1)?.output, '# Plan\n\nWritten by a subagent.');
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('an out-of-root or deleted planFilePath falls back to the inline plan', () => {
+  const { root, file } = planRoot('# Plan\n\nOn disk.');
+  const events = [
+    user('plan this'),
+    assistant(tool('ExitPlanMode', { plan: '# Plan\n\nInline.', planFilePath: file }), text('Done.')),
+  ];
+  assert.equal(collectTurns(events, 0, ['/Users/x/Projects/other']).at(-1)?.output, '# Plan\n\nInline.');
+  fs.rmSync(file);
+  assert.equal(collectTurns(events, 0, [root]).at(-1)?.output, '# Plan\n\nInline.');
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
 test('a subagent answering after the main agent does not become the turn output', () => {
   const events = [
     user('map the server'),

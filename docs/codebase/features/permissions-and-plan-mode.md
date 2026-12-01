@@ -827,7 +827,7 @@ changed, the answer is saved with `planEdited` and the plan file's path. The car
 live for every viewer, and the answer shows a "Plan updated" marker. Resolving the card with keep
 planning adds a note to the deny reason, and approving sends the same note into the turn. The note
 tells the live turn to re-read the plan file, because the turn may still hold the plan it proposed.
-A workflow plan step needs no note, since the next step reads the file itself.
+A workflow plan step needs no note, since the next step reads the file itself. Side-chat edits also reach a workflow hand-off: approving the step passes the plan file's current text on, not the text from the time the plan was proposed.
 
 Progress is streamed as `'plan-chat'` events with role `partial`: the whole text so far, plus the
 tool or thinking phase, at most every 100 ms. Partials are broadcast only and never written to the
