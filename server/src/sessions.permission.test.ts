@@ -19,6 +19,7 @@ import {
   declinePlanReason,
   KEEP_PLANNING_MESSAGE,
   PLAN_REPLY_MARKER,
+  PROPOSE_UI_TOOL,
   planModeRejectMessage,
   formatPlanComments,
   keepPlanningReason,
@@ -1406,4 +1407,44 @@ test('approving with no side-chat edit pushes nothing', async () => {
   await settle();
   assert.deepEqual(h.interjections(), []);
   assert.deepEqual(h.s1().queued ?? [], []);
+});
+
+// ---------------------------------------------------------------------------
+// propose_ui mock files are copied into the transcript before the card goes up
+// ---------------------------------------------------------------------------
+
+test('a propose_ui call with a mock file appends its snapshot before the card', async () => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lines-mocks-')));
+  const dir = path.join(home, '.claude', 'plans', 'mocks', 'sidebar');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'A.html');
+  fs.writeFileSync(file, '<p>snapshot me</p>');
+  const before = process.env.HOME;
+  process.env.HOME = home;
+  try {
+    const h = harness();
+    const input = { title: 'Sidebar', versions: [{ label: 'A', path: file }, { label: 'B', html: '<p>b</p>' }] };
+    await h.sessions.handleWorkerRpc({
+      id: 'h1',
+      sessionId: 's1',
+      kind: 'preToolUse',
+      resend: false,
+      payload: { tool_name: PROPOSE_UI_TOOL, tool_input: input, tool_use_id: 'toolu_1' },
+    });
+    void h.sessions.handleWorkerRpc(canUseToolWith('r1', PROPOSE_UI_TOOL, input));
+    await settle();
+    // Changed after the call: the card must keep what it was shown.
+    fs.writeFileSync(file, '<p>edited later</p>');
+
+    const events = (h.sessions as unknown as { store: { loadTranscript(id: string): TranscriptEvent[] } }).store
+      .loadTranscript('s1')
+      .filter((e) => e.kind === 'proposal-snapshot' || e.kind === 'permission');
+    assert.deepEqual(
+      events.map((e) => e.kind),
+      ['proposal-snapshot', 'permission'],
+    );
+    assert.deepEqual(events[0].data, { toolUseId: 'toolu_1', versions: [{ label: 'A', html: '<p>snapshot me</p>' }] });
+  } finally {
+    process.env.HOME = before;
+  }
 });

@@ -3,6 +3,7 @@ import type {
   Attachment,
   ContextCompactData,
   FileSnapshotData,
+  ProposalSnapshotData,
   GoalMarkerData,
   PermissionRequestData,
   PlanChatEventData,
@@ -66,6 +67,15 @@ export interface ProposalThread {
   history: Record<string, UiProposalVersion[]>;
   /** The later call that revised this one, once there is one. */
   supersededBy?: string;
+  /**
+   * Labels switched to the real view ("Match app style") anywhere in this title's
+   * chain. One-way: a label joins when a call sends that version with
+   * `fidelity: "real"` or when the previous card was answered with a real-view
+   * request for it, and never leaves — even if a later call forgets the flag.
+   */
+  realLabels: string[];
+  /** False while a version passed as a mock file still waits for its snapshot. */
+  ready: boolean;
 }
 
 export type AssistantBlock =
@@ -314,11 +324,23 @@ export function buildTranscript(
   const toolBlocks = new Map<string, ToolBlock>();
   // The newest proposal card per title (lower-cased), which a revision merges into.
   const proposalsByTitle = new Map<string, ToolBlock>();
+  // Mock files' HTML, copied by the bridge at call time, by tool_use id and then
+  // lower-cased label. Collected up front: the snapshot event lands after the
+  // assistant message whose tool_use it fills in.
+  const proposalMocks = new Map<string, Map<string, string>>();
+  for (const event of events) {
+    if (event.kind !== 'proposal-snapshot') continue;
+    const data = event.data as ProposalSnapshotData;
+    if (!data?.toolUseId || !Array.isArray(data.versions)) continue;
+    proposalMocks.set(data.toolUseId, new Map(data.versions.map((v) => [v.label.trim().toLowerCase(), v.html])));
+  }
   const threadProposal = (tool: ToolBlock) => {
-    const parsed = parseProposalInput(tool.input);
+    const parsed = parseProposalInput(tool.input, proposalMocks.get(tool.id));
     if (!parsed) return;
     const key = parsed.title.toLowerCase();
     const prev = parsed.revise ? proposalsByTitle.get(key) : undefined;
+    const realLabels = realLabelsOf(prev, parsed.versions);
+    const ready = parsed.versions.every((v) => v.html);
     if (prev?.proposal) {
       // Swapped in place by label; a new label joins the end.
       const versions = [...prev.proposal.versions];
@@ -344,6 +366,10 @@ export function buildTranscript(
         versions: merged,
         revised: parsed.versions.map((v) => merged.find((m) => m.label.toLowerCase() === v.label.toLowerCase())?.label ?? v.label),
         history,
+        realLabels: realLabels.map(
+          (l) => merged.find((m) => m.label.toLowerCase() === l.toLowerCase())?.label ?? l,
+        ),
+        ready,
       };
     } else {
       tool.proposal = {
@@ -351,6 +377,8 @@ export function buildTranscript(
         versions: parsed.versions,
         revised: [],
         history: Object.fromEntries(parsed.versions.map((v) => [v.label, [v]])),
+        realLabels,
+        ready,
       };
     }
     proposalsByTitle.set(key, tool);
@@ -1098,7 +1126,9 @@ function reuseTool(old: ToolBlock, next: ToolBlock): ToolBlock {
     old.background?.taskId !== next.background?.taskId ||
     // Rebuilt fresh each pass: what can move is a later revision arriving.
     old.proposal?.revision !== next.proposal?.revision ||
-    old.proposal?.supersededBy !== next.proposal?.supersededBy
+    old.proposal?.supersededBy !== next.proposal?.supersededBy ||
+    old.proposal?.ready !== next.proposal?.ready ||
+    old.proposal?.realLabels.join('\n') !== next.proposal?.realLabels.join('\n')
   ) {
     return next;
   }
@@ -1457,8 +1487,11 @@ export function isProposalTool(name: string): boolean {
 export type ProposalOutcome =
   /** The user chose a version, with the note they left on it. */
   | { kind: 'picked'; label: string; note?: string; revision?: number }
-  /** The user asked for changes instead of choosing — to `version`, when one was selected. */
-  | { kind: 'feedback'; text: string; version?: string; revision?: number }
+  /**
+   * The user asked for changes instead of choosing — to `version`, when one was
+   * selected. `fidelity`: the change was "Match app style" (the real view).
+   */
+  | { kind: 'feedback'; text: string; version?: string; revision?: number; fidelity?: true }
   /** Nothing waited for a pick (codex): the user answers with a prompt. */
   | { kind: 'shown' }
   /** The user dismissed the card. */
@@ -1493,9 +1526,11 @@ export function proposalOutcome(result: string | undefined, isError?: boolean): 
   );
   if (feedback) {
     const target = /^version "(.+?)"(?: \(revision (\d+)[^)]*\))? of /.exec(feedback[1]);
+    const real = feedback[2].startsWith(PROPOSAL_REAL_VIEW_MARKER);
     return {
       kind: 'feedback',
-      text: feedback[2].trim(),
+      text: real ? realViewText(feedback[2]) : feedback[2].trim(),
+      ...(real ? { fidelity: true as const } : {}),
       ...(target ? { version: target[1] } : {}),
       ...(target?.[2] ? { revision: Number(target[2]) } : {}),
     };
@@ -1507,10 +1542,43 @@ export function proposalOutcome(result: string | undefined, isError?: boolean): 
   return { kind: 'error', text: result };
 }
 
+/**
+ * The first line of a "Match app style" answer's body, as the server writes it
+ * (PROPOSAL_REAL_VIEW_MARKER in server/src/mcpWorkflowTools.ts).
+ */
+export const PROPOSAL_REAL_VIEW_MARKER = 'Switch these mocks to the real view';
+
+/** What the card shows for a real-view request: the note typed with it, or a stock line. */
+function realViewText(body: string): string {
+  const note = /\nTheir note: ([\s\S]*)$/.exec(body)?.[1]?.trim();
+  return note ? `Match app style — ${note}` : 'Match app style';
+}
+
+/**
+ * The real-view labels of a card: everything its predecessor in the chain had,
+ * the versions this call sends with `fidelity: "real"`, and the version the
+ * predecessor's answer switched to the real view.
+ */
+function realLabelsOf(prev: ToolBlock | undefined, versions: UiProposalVersion[]): string[] {
+  const out = [...(prev?.proposal?.realLabels ?? [])];
+  const add = (label: string | undefined) => {
+    if (label && !out.some((l) => l.toLowerCase() === label.toLowerCase())) out.push(label);
+  };
+  for (const v of versions) if (v.fidelity === 'real') add(v.label);
+  const outcome = prev ? proposalOutcome(prev.result, prev.isError) : null;
+  if (outcome?.kind === 'feedback' && outcome.fidelity) add(outcome.version);
+  return out;
+}
+
 export interface UiProposalVersion {
   label: string;
+  /** Empty while a version passed as a mock file waits for its snapshot. */
   html: string;
   notes?: string;
+  /** The mock file it was passed as, when it was. */
+  path?: string;
+  /** Sent as a close match to the real app ("Match app style"). */
+  fidelity?: 'real';
 }
 
 export interface UiProposalInput {
@@ -1528,7 +1596,11 @@ export interface UiProposalInput {
  * Partial (still streaming) input reads as null, so the card never renders a
  * half-written version.
  */
-export function parseProposalInput(input: unknown): UiProposalInput | null {
+export function parseProposalInput(
+  input: unknown,
+  /** Mock files' HTML by lower-cased label (a `proposal-snapshot` event), for versions passed as `path`. */
+  mocks?: Map<string, string>,
+): UiProposalInput | null {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
   let args = input as Record<string, unknown>;
   if ('arguments' in args && 'tool' in args) {
@@ -1552,11 +1624,21 @@ export function parseProposalInput(input: unknown): UiProposalInput | null {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
     const v = entry as Record<string, unknown>;
     const label = typeof v.label === 'string' ? v.label.trim() : '';
-    if (!label || typeof v.html !== 'string' || !v.html.trim()) return null;
+    if (!label) return null;
+    // A mock file: its HTML comes from the snapshot, and is empty until that lands.
+    const path = typeof v.path === 'string' && v.path.trim() ? v.path.trim() : undefined;
+    const html = path ? (mocks?.get(label.toLowerCase()) ?? '') : v.html;
+    if (typeof html !== 'string' || (!path && !html.trim())) return null;
     if (seen.has(label.toLowerCase())) return null;
     seen.add(label.toLowerCase());
     const notes = typeof v.notes === 'string' && v.notes.trim() ? v.notes.trim() : undefined;
-    versions.push({ label, html: v.html, ...(notes ? { notes } : {}) });
+    versions.push({
+      label,
+      html,
+      ...(notes ? { notes } : {}),
+      ...(path ? { path } : {}),
+      ...(v.fidelity === 'real' ? { fidelity: 'real' as const } : {}),
+    });
   }
   return { title, versions, ...(args.revise === true ? { revise: true } : {}) };
 }
@@ -1586,12 +1668,23 @@ export function pickedProposals(events: TranscriptEvent[] | undefined, until?: s
   if (!events) return [];
   const asked: { requestId: string; input: UiProposalInput }[] = [];
   const picks = new Map<string, PickedProposal>();
+  // A card's mock-file snapshot: written by the PreToolUse hook right before the
+  // card's request event, which carries no tool_use id to match it by.
+  let mocks: Map<string, string> | undefined;
   for (const event of events) {
+    if (event.kind === 'proposal-snapshot') {
+      const data = event.data as ProposalSnapshotData;
+      if (Array.isArray(data?.versions)) {
+        mocks = new Map(data.versions.map((v) => [v.label.trim().toLowerCase(), v.html]));
+      }
+      continue;
+    }
     if (event.kind !== 'permission') continue;
     const d = event.data as PermissionRequestData;
     if (until && d.requestId === until && d.toolName) break;
     if (d.toolName === PROPOSE_UI_TOOL && !d.resolution) {
-      const input = parseProposalInput(d.input);
+      const input = parseProposalInput(d.input, mocks);
+      mocks = undefined;
       if (input) asked.push({ requestId: d.requestId, input });
       continue;
     }

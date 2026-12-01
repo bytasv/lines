@@ -16,6 +16,7 @@ import type {
   ContextCompactData,
   ContextUsage,
   FileSnapshotData,
+  ProposalSnapshotData,
   InterjectData,
   McpElicitation,
   McpServerStatusInfo,
@@ -126,6 +127,7 @@ import {
   proposalAnswerText,
   proposalAnswers,
   proposalError,
+  proposalFileMocks,
 } from './mcpWorkflowTools.ts';
 import type { McpConnections } from './mcpConnections.ts';
 import { vetMcpUrl } from './mcpVetting.ts';
@@ -1093,7 +1095,7 @@ export function retryGestureText(toolName: string, d: PermissionRequestData): st
     return message ? `${RETRY_GESTURE_PREAMBLE}\n\n${message}` : null;
   }
   if (toolName === PROPOSE_UI_TOOL && d.answers && Object.keys(d.answers).length) {
-    return `${RETRY_GESTURE_PREAMBLE}\n\n${proposalAnswerText(proposalTitle(d.input), d.answers)}`;
+    return `${RETRY_GESTURE_PREAMBLE}\n\n${proposalAnswerText(proposalTitle(d.input), d.answers, d.input)}`;
   }
   if (toolName === 'AskUserQuestion' && d.answers && Object.keys(d.answers).length) {
     // Same rendering recoverOrphanedPermission uses for the same stored shape.
@@ -5181,7 +5183,7 @@ export class SessionManager {
     } else if (original.toolName === PROPOSE_UI_TOOL && allow && answers) {
       text =
         'You showed me UI mocks, but the session was interrupted before my answer reached you.\n' +
-        proposalAnswerText(proposalTitle(original.input), answers);
+        proposalAnswerText(proposalTitle(original.input), answers, original.input);
     } else if (original.toolName === 'AskUserQuestion' && allow && answers) {
       const lines = Object.entries(answers).map(([q, a]) => `- ${q}\n  Answer: ${a}`);
       text =
@@ -7590,7 +7592,10 @@ export class SessionManager {
    * place that sees every tool call.
    */
   private handlePreToolUse(sessionId: string, hookInput: Record<string, unknown>, resend: boolean): unknown {
-    if (!resend) this.captureFileSnapshot(sessionId, hookInput);
+    if (!resend) {
+      this.captureFileSnapshot(sessionId, hookInput);
+      this.captureProposalSnapshot(sessionId, hookInput);
+    }
 
     const meta = this.sessions.get(sessionId);
     const toolName = String(hookInput.tool_name ?? '');
@@ -7972,6 +7977,25 @@ export class SessionManager {
         resolve(answer);
       });
     });
+  }
+
+  /**
+   * A `propose_ui` call's mock files, copied into the transcript before its card
+   * goes up (PreToolUse runs before canUseTool). The card renders this copy, so
+   * a revision's later Edit to the same file never rewrites what an earlier card
+   * showed, and the HTML syncs like any other event.
+   */
+  private captureProposalSnapshot(sessionId: string, hookInput: Record<string, unknown>) {
+    try {
+      if (String(hookInput.tool_name ?? '') !== PROPOSE_UI_TOOL) return;
+      const toolUseId = String(hookInput.tool_use_id ?? '');
+      if (!toolUseId) return;
+      const versions = proposalFileMocks((hookInput.tool_input ?? {}) as Record<string, unknown>);
+      if (!versions.length) return;
+      this.emitEvent(sessionId, 'proposal-snapshot', { toolUseId, versions } satisfies ProposalSnapshotData);
+    } catch (err) {
+      console.warn('[proposal-snapshot]', err);
+    }
   }
 
   private captureFileSnapshot(sessionId: string, hookInput: Record<string, unknown>) {

@@ -32,6 +32,7 @@ import {
   IconLayoutDashboard,
   IconMessage,
   IconHistory,
+  IconWand,
 } from '@tabler/icons-react';
 import {
   isSessionInterruptible,
@@ -122,13 +123,14 @@ function scanOpenProposalRequest(events: TranscriptEvent[]): string | null {
  * A SegmentedControl entry for one version: ticked once it is the chosen one,
  * dotted when this revision just changed it.
  */
-function tabLabel(label: string, chosen: string | null, revised: boolean): ReactNode {
-  if (label !== chosen && !revised) return label;
+function tabLabel(label: string, chosen: string | null, revised: boolean, real = false): ReactNode {
+  if (label !== chosen && !revised && !real) return label;
   return (
     <Group gap={4} wrap="nowrap" justify="center">
+      {real && <AppStyleBadge />}
       {label === chosen ? (
         <IconCheck size={12} />
-      ) : (
+      ) : !revised ? null : (
         <Box
           title="Updated"
           style={{
@@ -144,6 +146,31 @@ function tabLabel(label: string, chosen: string | null, revised: boolean): React
     </Group>
   );
 }
+
+/** Marks a version switched to the real view ("Match app style") — for good, see ProposalThread. */
+function AppStyleBadge() {
+  return (
+    <Text
+      span
+      size="10px"
+      fw={600}
+      px={4}
+      style={{
+        borderRadius: 'var(--mantine-radius-sm)',
+        background: 'var(--mantine-color-default-hover)',
+        lineHeight: '14px',
+        whiteSpace: 'nowrap',
+      }}
+    >
+      App style
+    </Text>
+  );
+}
+
+/** Shown in a version's frame while its mock file's snapshot has not arrived yet. */
+const LOADING_MOCK =
+  '<div style="display:flex;align-items:center;justify-content:center;height:120px;' +
+  'color:var(--mantine-color-dimmed);font-size:var(--mantine-font-size-sm)">Loading mock…</div>';
 
 /**
  * A `propose_ui` call as the user sees it: the agent's mocks rendered with the
@@ -229,6 +256,8 @@ export function UiProposal({ tool, proposal }: { tool: ToolBlock; proposal: UiPr
   // Heights and frames are per revision: switching one swaps the page.
   const hk = (l: string) => `${l}#${revIndex(l)}`;
   const revisedLabels = thread?.revised ?? [];
+  const realLabels = thread?.realLabels ?? [];
+  const isReal = (l: string) => realLabels.some((r) => r.toLowerCase() === l.toLowerCase());
   const superseded = thread?.supersededBy !== undefined;
   const labels = versions.map((v) => v.label);
   const multi = versions.length > 1;
@@ -259,7 +288,7 @@ export function UiProposal({ tool, proposal }: { tool: ToolBlock; proposal: UiPr
   // Re-read on a scheme change: the computed token values are what differ.
   const tokens = useMemo(() => readAppTokens(), [scheme]);
   const pages = useMemo(
-    () => new Map(versions.map((v) => [v.label, withAppTokens(v.html, tokens)] as const)),
+    () => new Map(versions.map((v) => [v.label, withAppTokens(v.html || LOADING_MOCK, tokens)] as const)),
     [versions, tokens],
   );
 
@@ -304,7 +333,8 @@ export function UiProposal({ tool, proposal }: { tool: ToolBlock; proposal: UiPr
 
   const answer = (allow: boolean, answers?: Record<string, string>) => {
     if (!sessionId || !requestId || answered === requestId) return;
-    const kind: AnswerAction = !allow ? 'dismiss' : answers?.feedback ? 'feedback' : 'choice';
+    // "Match app style" is a change request too: the card shows it updating the same way.
+    const kind: AnswerAction = !allow ? 'dismiss' : answers?.feedback || answers?.fidelity ? 'feedback' : 'choice';
     answeredRequest.set(tool.id, requestId);
     answeredAction.set(tool.id, kind);
     setAnswered(requestId);
@@ -362,6 +392,11 @@ export function UiProposal({ tool, proposal }: { tool: ToolBlock; proposal: UiPr
     onChoose: (note) => answer(true, { choice: version.label, ...(note ? { note } : {}), ...revisionAnswer }),
     // Names the selected version, so the changes land on the one being looked at.
     onFeedback: (text) => answer(true, { feedback: text, version: version.label, ...revisionAnswer }),
+    // One-way: a version already in the real view no longer offers it.
+    onRealView: isReal(version.label)
+      ? undefined
+      : (note) =>
+          answer(true, { fidelity: 'real', ...(note ? { note } : {}), version: version.label, ...revisionAnswer }),
     onDismiss: () => answer(false),
     accept:
       outcome?.kind === 'shown' && canPrompt ? { accepted, onAccept: accept, disabled: !sessionId } : undefined,
@@ -384,7 +419,7 @@ export function UiProposal({ tool, proposal }: { tool: ToolBlock; proposal: UiPr
       fullWidth={fullWidth}
       value={version.label}
       onChange={select}
-      data={labels.map((l) => ({ value: l, label: tabLabel(l, chosen, revisedLabels.includes(l)) }))}
+      data={labels.map((l) => ({ value: l, label: tabLabel(l, chosen, revisedLabels.includes(l), isReal(l)) }))}
     />
   );
 
@@ -409,7 +444,11 @@ export function UiProposal({ tool, proposal }: { tool: ToolBlock; proposal: UiPr
             <IconLayoutDashboard size={14} style={{ flexShrink: 0, opacity: 0.6 }} />
             <Text size="xs" c="dimmed" lineClamp={1}>
               {proposal.title}
-              {outcome?.kind === 'feedback' && outcome.version ? ` — ${outcome.version} revised below` : ' — revised below'}
+              {outcome?.kind === 'feedback' && outcome.fidelity
+                ? ' — matching app style, revised below'
+                : outcome?.kind === 'feedback' && outcome.version
+                  ? ` — ${outcome.version} revised below`
+                  : ' — revised below'}
             </Text>
           </Group>
           <Button
@@ -724,6 +763,7 @@ function proposalFooter({
   dictation,
   onChoose,
   onFeedback,
+  onRealView,
   onDismiss,
   accept,
 }: {
@@ -742,6 +782,8 @@ function proposalFooter({
   dictation?: VoiceDictation;
   onChoose: (note: string) => void;
   onFeedback: (text: string) => void;
+  /** "Match app style" for the selected version; absent once it is in the real view. */
+  onRealView?: (note: string) => void;
   onDismiss: () => void;
   accept?: { accepted: string | null; onAccept: () => void; disabled: boolean };
 }): ReactNode {
@@ -805,6 +847,23 @@ function proposalFooter({
             Dismiss
           </Button>
           <Group gap="xs" wrap="wrap">
+            {onRealView && !(sending === 'feedback' || updatingNow) && (
+              <Tooltip
+                label="Rebuild this version with the app's real components and styling. Stays on for this version."
+                multiline
+                w={260}
+              >
+                <Button
+                  size="compact-sm"
+                  variant="default"
+                  leftSection={<IconWand size={14} />}
+                  disabled={locked}
+                  onClick={() => onRealView(text)}
+                >
+                  Match app style
+                </Button>
+              </Tooltip>
+            )}
             {sending === 'feedback' || updatingNow ? (
               updatingButton(updating ?? label)
             ) : (

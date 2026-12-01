@@ -275,6 +275,16 @@ version is kept for the revision switch. The card's answer state comes from the 
 (`proposalOutcome`), and while a change is being made the transcript hides the activity row, since
 the card's own button shows the progress.
 
+A version passed as a mock file (see [workflow-mcp-tools](workflow-mcp-tools.md)) takes its HTML from the
+`proposal-snapshot` event for its call, which `buildTranscript` and `pickedProposals` overlay by label. Until
+that event arrives the frame shows a loading line. The snapshot, not the file, is what the card renders, so
+later edits never change an earlier card.
+
+"Match app style" is on the card while it is pending, for a version that is not yet in the real view. It sends
+a `fidelity` answer for that version, and the card shows the same updating state as "Change". Its state is
+one-way per title thread (`ProposalThread.realLabels`), derived from the whole revision chain. A real version
+shows an "App style" badge on its tab, and the button is gone for that tab. A folded earlier card says so.
+
 ### Subagents
 
 Worker → bridge: every SDK message (including subagent ones) is forwarded, and — aside from stream

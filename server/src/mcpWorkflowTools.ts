@@ -21,6 +21,9 @@ import {
   validateWorkflow,
   type StepForValidation,
 } from '@lines/shared';
+import fs from 'node:fs';
+import path from 'node:path';
+import { isProposalMockPath, proposalMocksDir } from './autoGuard.ts';
 import type { JsonSchemaNode, McpToolManifest, McpToolResult, McpToolSpec } from './workerProtocol.ts';
 import type { UserContext } from './userContext.ts';
 import * as commands from './workflowCommands.ts';
@@ -151,16 +154,24 @@ export const PROPOSAL_MAX_TOTAL_BYTES = 600_000;
 function proposeUiDescription(flow: string): string {
   return (
     'Show the user one to four versions of a UI side by side in the chat, as rendered HTML, so they can compare them and pick one — without opening the app. ' +
-    "Each `html` is a fragment or a full document rendered in a sandboxed frame with the app's design tokens already injected: " +
+    "Each mock is an HTML fragment or a full document, rendered in a sandboxed frame with the app's design tokens already injected: " +
     '`var(--mantine-color-*)` (e.g. --mantine-color-body, --mantine-color-text, --mantine-color-dimmed, --mantine-color-default-border, --mantine-color-blue-6), ' +
     '`--mantine-spacing-*`, `--mantine-radius-*`, `--mantine-font-size-*` and `--mantine-font-family`; the body background, text colour and font are already set, ' +
     'and `data-mantine-color-scheme` is on `<html>`. ' +
     'Aim for a quick, approximate mock: use the tokens for colour, type, spacing and radius, and do not rebuild Mantine components faithfully or read component source just to match them. ' +
     'Inline everything — no network is needed and relative URLs do not resolve. ' +
+    'Mocks are sketches unless the user switches a version to the real view on the card; that version then carries `fidelity: "real"` on every later call with this title. ' +
     `Each version is capped at ${Math.round(PROPOSAL_MAX_VERSION_BYTES / 1000)} KB of HTML and the call at ${Math.round(PROPOSAL_MAX_TOTAL_BYTES / 1000)} KB. ` +
     flow
   );
 }
+
+const PROPOSAL_FIDELITY: JsonSchemaNode = {
+  type: 'string',
+  enum: ['sketch', 'real'],
+  description:
+    'Omit (a sketch) unless the user switched this version to the real view on the card; from then on pass "real" for it on every call with this title.',
+};
 
 const PROPOSAL_REVISE: JsonSchemaNode = {
   type: 'boolean',
@@ -182,6 +193,7 @@ const PROPOSAL_ANSWER: JsonSchemaNode = {
     choice: { type: 'string' },
     note: { type: 'string' },
     feedback: { type: 'string' },
+    fidelity: { type: 'string' },
     version: { type: 'string' },
     // Must be named here too, or the worker's Zod object strips it.
     revision: { type: 'string' },
@@ -249,8 +261,10 @@ const READ_TOOLS: McpToolSpec[] = [
     name: 'propose_ui',
     description: proposeUiDescription(
       'The call waits while the user compares them, then returns the version they picked (with an optional note) or the changes they asked for instead. ' +
-        'Use it whenever a visual choice is open — including in plan mode, to settle the design before writing the plan; write the chosen version into the plan rather than proposing it there. ' +
-        'To act on requested changes, call it again with the same `title` and `revise: true`, passing only the versions you changed: the card replaces them in place in the set the user is already comparing.',
+        'Use it whenever a visual choice is open, or after the user said yes to seeing a mock of a bigger visual change — including in plan mode, to settle the design before writing the plan; write the chosen version into the plan rather than proposing it there. ' +
+        'To act on requested changes, call it again with the same `title` and `revise: true`, passing only the versions you changed: the card replaces them in place in the set the user is already comparing. ' +
+        `Write each version to a file with Write, at \`${'~/.claude/plans/mocks/<title-slug>/<label>.html'}\`, and pass its absolute \`path\` instead of \`html\` (inline \`html\` is for tiny mocks): a revision is then a small Edit to that file and a call with the same path. ` +
+        'The card keeps a copy of each file as it was when you called.',
     ),
     readOnly: true,
     inputSchema: {
@@ -263,11 +277,17 @@ const READ_TOOLS: McpToolSpec[] = [
           description: `${PROPOSAL_MIN_VERSIONS}-${PROPOSAL_MAX_VERSIONS} versions, shown as tabs in this order.`,
           items: {
             type: 'object',
-            required: ['label', 'html'],
+            required: ['label'],
             properties: {
               label: { type: 'string', description: 'Short unique tab label, e.g. "A" or "Quiet chips".' },
-              html: { type: 'string', description: 'The mock: an HTML fragment or a full document.' },
+              path: {
+                type: 'string',
+                description:
+                  'Absolute path of the mock file, an .html file under ~/.claude/plans/mocks/. Pass this or `html`, not both.',
+              },
+              html: { type: 'string', description: 'The mock inline: an HTML fragment or a full document. Pass this or `path`, not both.' },
               notes: { type: 'string', description: 'Optional one or two lines on what this version changes.' },
+              fidelity: PROPOSAL_FIDELITY,
             },
           },
         },
@@ -380,10 +400,18 @@ const PROPOSE_UI_INSTRUCTION =
   'look of a component or screen), show the candidates as rendered mocks with mcp__lines__propose_ui instead of ' +
   'describing them in text or offering them through AskUserQuestion — the user picks from what they see. It waits ' +
   "for the user's pick and returns it, and it works in plan mode: call it while planning, then write the chosen " +
-  'version into the plan. Keep AskUserQuestion for choices that are not visual.';
+  'version into the plan. Before implementing a bigger visual change (new or changed layout, several elements ' +
+  'moved, added or removed, a new screen, panel or component), first ask once with AskUserQuestion: "Mock it first" ' +
+  'or "Skip, implement". On Mock, call propose_ui, revise on change requests, then build the picked version; on ' +
+  'Skip, implement directly. No gate for tweaks (colour, spacing, size, copy, a single property), when the user ' +
+  'already said to just do it, or already picked a mock; in plan mode, ask while planning. Otherwise keep ' +
+  'AskUserQuestion for choices that are not visual, never for the candidates themselves.';
 const PROPOSE_UI_INSTRUCTION_NO_WAIT =
   'When the user asks to see UI options or a design change before it is built, show them with propose_ui ' +
-  "(rendered HTML mocks in the app's palette), then end your turn and wait for them to accept one or reply before editing code.";
+  "(rendered HTML mocks in the app's palette), then end your turn and wait for them to accept one or reply before editing code. " +
+  'Before implementing a bigger visual change (new or changed layout, several elements moved, added or removed, ' +
+  'a new screen, panel or component), first ask in your reply whether they want mocks first, then end your turn. ' +
+  'Skip that question for tweaks (colour, spacing, size, copy, a single property) or when they already said to just do it.';
 
 export const LINES_TOOL_MANIFEST: McpToolManifest = {
   serverName: LINES_MCP_SERVER,
@@ -409,6 +437,19 @@ export const LINES_TOOL_MANIFEST: McpToolManifest = {
  * prompt-injected turn rewrite workflows (which later run as prompts) or add an
  * MCP server (which runs on every session) without anyone saying yes.
  */
+/**
+ * The `versions` schema without `path`: a mock file needs the bridge to copy it
+ * into the transcript before the card renders, and that copy is made in the
+ * Claude path's PreToolUse hook. A codex call has no such hook, so its mocks
+ * stay inline.
+ */
+function inlineOnlyVersions(node: JsonSchemaNode): JsonSchemaNode {
+  const items = node.items as JsonSchemaNode | undefined;
+  if (!items?.properties) return node;
+  const { path: _path, ...properties } = items.properties;
+  return { ...node, items: { ...items, required: ['label', 'html'], properties } };
+}
+
 export const LINES_READ_ONLY_MANIFEST: McpToolManifest = {
   serverName: LINES_MCP_SERVER,
   instructions:
@@ -427,7 +468,9 @@ export const LINES_READ_ONLY_MANIFEST: McpToolManifest = {
           inputSchema: {
             ...t.inputSchema,
             properties: Object.fromEntries(
-              Object.entries(t.inputSchema.properties ?? {}).filter(([key]) => key !== 'answer'),
+              Object.entries(t.inputSchema.properties ?? {})
+                .filter(([key]) => key !== 'answer')
+                .map(([key, node]) => [key, key === 'versions' ? inlineOnlyVersions(node) : node]),
             ),
           },
           description: proposeUiDescription(
@@ -644,8 +687,60 @@ export function proposalError(args: Record<string, unknown>): string | null {
   return 'error' in checked ? checked.error : null;
 }
 
-/** A `propose_ui` call's version labels, or the first reason it is refused. */
-function checkProposal(args: Record<string, unknown>): { labels: string[] } | { error: string } {
+/** One version of a checked `propose_ui` call, with its mock read in. */
+interface CheckedMock {
+  label: string;
+  html: string;
+  /** Set when the mock came from a file rather than inline. */
+  path?: string;
+}
+
+/**
+ * The mock file a version points at, read in, or why it is refused. It must be an
+ * absolute `.html` path inside the mocks directory both as written and once
+ * symlinks are followed (isProposalMockPath), so a planted link cannot show the
+ * user — and copy into the transcript — some other file.
+ */
+function readMockFile(label: string, raw: unknown): { html: string } | { error: string } {
+  const where = `Version "${label}"`;
+  if (typeof raw !== 'string' || !raw.trim()) return { error: `${where}: \`path\` must be a non-empty string.` };
+  const file = raw.trim();
+  const dir = proposalMocksDir();
+  if (!path.isAbsolute(file)) return { error: `${where}: \`path\` must be absolute (under ${dir}).` };
+  if (!/\.html$/i.test(file)) return { error: `${where}: the mock file must end in .html.` };
+  if (!fs.existsSync(file)) return { error: `${where}: no file at ${file}. Write it first.` };
+  if (!isProposalMockPath(file)) return { error: `${where}: mock files must live under ${dir}.` };
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(file);
+  } catch {
+    return { error: `${where}: cannot read ${file}.` };
+  }
+  if (!stat.isFile()) return { error: `${where}: ${file} is not a file.` };
+  if (stat.size > PROPOSAL_MAX_VERSION_BYTES) {
+    return {
+      error: `${where} is ${Math.ceil(stat.size / 1000)} KB of HTML; the limit is ${PROPOSAL_MAX_VERSION_BYTES / 1000} KB per version. Make the mock smaller.`,
+    };
+  }
+  const html = fs.readFileSync(file, 'utf8');
+  if (!html.trim()) return { error: `${where}: ${file} is empty.` };
+  return { html };
+}
+
+/**
+ * The mocks a `propose_ui` call passed as files, read in — what the bridge copies
+ * into the transcript before the card goes up, so the card shows each file as it
+ * was at call time even after later edits. Empty for an inline-only or malformed
+ * call.
+ */
+export function proposalFileMocks(args: Record<string, unknown>): { label: string; html: string }[] {
+  const checked = checkProposal(args);
+  if ('error' in checked) return [];
+  return checked.mocks.filter((m) => m.path !== undefined).map(({ label, html }) => ({ label, html }));
+}
+
+/** A `propose_ui` call's version labels and mocks, or the first reason it is refused. */
+function checkProposal(args: Record<string, unknown>): { labels: string[]; mocks: CheckedMock[] } | { error: string } {
   if (!str(args.title).trim()) return { error: '`title` is required: say what is being proposed.' };
   const versions = args.versions;
   if (!Array.isArray(versions)) return { error: '`versions` must be an array.' };
@@ -655,6 +750,7 @@ function checkProposal(args: Record<string, unknown>): { labels: string[] } | { 
     };
   }
   const labels: string[] = [];
+  const mocks: CheckedMock[] = [];
   let total = 0;
   for (const [i, entry] of versions.entries()) {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
@@ -666,13 +762,27 @@ function checkProposal(args: Record<string, unknown>): { labels: string[] } | { 
     if (labels.some((l) => l.toLowerCase() === label.toLowerCase())) {
       return { error: `Two versions are labelled "${label}" — labels must be unique.` };
     }
-    if (typeof v.html !== 'string' || !v.html.trim()) {
-      return { error: `Version "${label}" needs its \`html\`.` };
+    if (v.path !== undefined && v.html !== undefined) {
+      return { error: `Version "${label}": pass \`path\` or \`html\`, not both.` };
+    }
+    let html: string;
+    if (v.path !== undefined) {
+      const read = readMockFile(label, v.path);
+      if ('error' in read) return read;
+      html = read.html;
+    } else {
+      if (typeof v.html !== 'string' || !v.html.trim()) {
+        return { error: `Version "${label}" needs its \`html\` (or a \`path\` to its mock file).` };
+      }
+      html = v.html;
     }
     if (v.notes !== undefined && typeof v.notes !== 'string') {
       return { error: `Version "${label}": \`notes\` must be a string.` };
     }
-    const bytes = Buffer.byteLength(v.html, 'utf8');
+    if (v.fidelity !== undefined && v.fidelity !== 'sketch' && v.fidelity !== 'real') {
+      return { error: `Version "${label}": \`fidelity\` must be "sketch" or "real".` };
+    }
+    const bytes = Buffer.byteLength(html, 'utf8');
     if (bytes > PROPOSAL_MAX_VERSION_BYTES) {
       return {
         error: `Version "${label}" is ${Math.ceil(bytes / 1000)} KB of HTML; the limit is ${PROPOSAL_MAX_VERSION_BYTES / 1000} KB per version. Make the mock smaller — it only needs to be approximate.`,
@@ -680,13 +790,14 @@ function checkProposal(args: Record<string, unknown>): { labels: string[] } | { 
     }
     total += bytes;
     labels.push(label);
+    mocks.push({ label, html, ...(v.path !== undefined ? { path: String(v.path).trim() } : {}) });
   }
   if (total > PROPOSAL_MAX_TOTAL_BYTES) {
     return {
       error: `The versions add up to ${Math.ceil(total / 1000)} KB of HTML; the limit is ${PROPOSAL_MAX_TOTAL_BYTES / 1000} KB per call. Send fewer or smaller versions.`,
     };
   }
-  return { labels };
+  return { labels, mocks };
 }
 
 /** Characters kept of a free-text note or feedback on a proposal card. */
@@ -722,6 +833,14 @@ export function proposalAnswers(
     if (!label) return undefined;
     const note = clip(r.note);
     return { choice: label, ...(note ? { note } : {}), ...revisionOf(r.revision) };
+  }
+  // "Match app style": rebuild one version faithfully instead of picking.
+  const fidelity = clip(r.fidelity);
+  if (fidelity) {
+    if (fidelity !== 'real') return undefined;
+    const version = labelOf(clip(r.version));
+    const note = clip(r.note);
+    return { fidelity, ...(note ? { note } : {}), ...(version ? { version, ...revisionOf(r.revision) } : {}) };
   }
   const feedback = clip(r.feedback);
   if (!feedback) return undefined;
@@ -771,7 +890,26 @@ export function earlierProposalLabels(input: Record<string, unknown>, earlier: R
  * opening words are stable: the card reads the outcome back off them
  * (web/src/lib/transcript.ts, proposalOutcome).
  */
-export function proposalAnswerText(title: string, answers: Record<string, string>): string {
+/**
+ * The first line of a real-view answer's body: the card tells that kind of
+ * feedback apart by it (web/src/lib/transcript.ts, PROPOSAL_REAL_VIEW_MARKER).
+ */
+export const PROPOSAL_REAL_VIEW_MARKER = 'Switch these mocks to the real view';
+
+/** Labels of `input`'s versions sent with `fidelity: "real"`, lower-cased. */
+function realLabelsOf(input: Record<string, unknown> | undefined): string[] {
+  const versions = Array.isArray(input?.versions) ? (input.versions as unknown[]) : [];
+  return versions
+    .filter((v) => v && typeof v === 'object' && (v as Record<string, unknown>).fidelity === 'real')
+    .map((v) => str((v as Record<string, unknown>).label).trim().toLowerCase());
+}
+
+export function proposalAnswerText(
+  title: string,
+  answers: Record<string, string>,
+  /** The call's own input, when known: a version it sent as `fidelity: "real"` keeps that on revisions. */
+  input?: Record<string, unknown>,
+): string {
   const what = title ? `the UI proposal "${title}"` : 'the UI proposal';
   // Wording read back by the card (proposalOutcome), so keep the parenthesis shape.
   const earlier = answers.revision
@@ -787,6 +925,27 @@ export function proposalAnswerText(title: string, answers: Record<string, string
   // Said as an instruction to stay on this decision: read as plain feedback, the
   // agent took it as an answer and moved on to its next question.
   const target = answers.version ? `version "${answers.version}"${earlier} of ${what}` : what;
+  const stay =
+    'Stay on this design decision until the user picks a version: do not move on to other questions, the plan or code before then.';
+  if (answers.fidelity === 'real') {
+    // Feedback-shaped on purpose: the card's updating state and its threading
+    // read this exactly like a change request. The how-to rides here, not in the
+    // tool description, so it costs nothing until a user asks for it.
+    const only = answers.version ? `only version "${answers.version}"` : 'only the versions you rebuild';
+    return (
+      `The user asked for changes to ${target} instead of picking one:\n${PROPOSAL_REAL_VIEW_MARKER}.` +
+      (answers.note ? `\nTheir note: ${answers.note}` : '') +
+      `\n${answers.version ? `Apply these changes to version "${answers.version}"` : 'Revise the mocks'}: rebuild it as a close match to the real app. ` +
+      'Read the source of the components this change touches and mirror their real DOM structure, spacing, sizes, ' +
+      'icons (inline SVG of the same Tabler icon) and states; use real copy. Keep the version\'s design intent — only the fidelity changes. ' +
+      (answers.revision ? `Start from its revision ${answers.revision} rather than the latest. ` : '') +
+      'If it has a mock file, rewrite that file. ' +
+      `Then call propose_ui again with the same title, \`revise: true\` and ${only} with \`fidelity: "real"\`; leave the other versions out. ` +
+      'Keep `fidelity: "real"` on that version in every later call with this title. ' +
+      stay
+    );
+  }
+  const real = answers.version && realLabelsOf(input).includes(answers.version.toLowerCase());
   const apply = answers.version
     ? `Apply these changes to version "${answers.version}"` +
       (answers.revision ? `, starting from its revision ${answers.revision} rather than the latest,` : '') +
@@ -795,8 +954,9 @@ export function proposalAnswerText(title: string, answers: Record<string, string
     : 'Revise the mocks and call propose_ui again with the same title, `revise: true` and only the versions you changed.';
   return (
     `The user asked for changes to ${target} instead of picking one:\n${answers.feedback ?? ''}\n` +
-    `${apply} If the feedback was a question, answer it first. Stay on this design decision until the user ` +
-    'picks a version: do not move on to other questions, the plan or code before then.'
+    `${apply} If it has a mock file, edit that file rather than rewriting it. ` +
+    (real ? 'Keep matching the real UI (`fidelity: "real"`). ' : '') +
+    `If the feedback was a question, answer it first. ${stay}`
   );
 }
 
@@ -872,9 +1032,14 @@ export function createMcpDispatcher(
         // replaced there. Codex has no card, so it never reads one.
         const checked = checkProposal(args);
         if ('error' in checked) return fail(checked.error);
+        // Only the Claude path copies a mock file into the transcript (its
+        // PreToolUse hook), so elsewhere the card would have nothing to show.
+        if (!opts.allowWrites && checked.mocks.some((m) => m.path !== undefined)) {
+          return fail('Pass each version inline as `html` here: mock files (`path`) are not supported on this connection.');
+        }
         const answer = opts.allowWrites ? proposalAnswers(args, args.answer) : undefined;
         const text = answer
-          ? proposalAnswerText(str(args.title).trim(), answer)
+          ? proposalAnswerText(str(args.title).trim(), answer, args)
           : `Shown ${checked.labels.length} version${checked.labels.length === 1 ? '' : 's'} (${checked.labels.join(', ')}) to the user. ` +
             'Do not implement until they accept one or give feedback.';
         return { content: [{ type: 'text', text }] };

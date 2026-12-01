@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.52",
+      "date": "2026-12-01",
+      "items": [
+        {
+          "text": "Before a bigger UI change, the agent now asks whether to show mockups first, and Match app style turns a mockup into a close copy of the real app.",
+          "image": "web-0.1.52-mock-first.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.51",
       "date": "2026-11-30",
       "items": [

@@ -1550,6 +1550,8 @@ export interface TranscriptEvent {
    * - 'provider-switch': the conversation was dropped to move the session to the
    *                 other provider, and the new one seeded with a summary
    * - 'goal'      : session goal transition marker (see GoalMarkerData)
+   * - 'proposal-snapshot': the mock files of a `propose_ui` call, copied at call
+   *                 time (see ProposalSnapshotData)
    * - 'plan-chat' : a side question about a pending plan card, or its answer
    *                 (see PlanChatEventData). Its own kind and never 'user', for
    *                 the reason 'interject' is: a 'user' event opens a turn, and a
@@ -1566,7 +1568,8 @@ export interface TranscriptEvent {
     | 'context-compact'
     | 'provider-switch'
     | 'goal'
-    | 'plan-chat';
+    | 'plan-chat'
+    | 'proposal-snapshot';
   data: unknown;
 }
 
@@ -1661,6 +1664,16 @@ export interface TurnSummaryData {
   /** seq of the sdk 'result' event this summarizes. */
   resultSeq: number;
   summary: string;
+}
+
+/**
+ * The HTML of a `propose_ui` call's mock files, read once before its card goes up.
+ * The call's input carries only each version's `path`; the card renders these
+ * copies, overlaid by label onto the tool block with this `toolUseId`.
+ */
+export interface ProposalSnapshotData {
+  toolUseId: string;
+  versions: { label: string; html: string }[];
 }
 
 export interface FileSnapshotData {
@@ -4574,8 +4587,13 @@ export const PLAN_DIR_MARKER = '.claude/plans/';
 /** True when a tool's raw file path points inside a plan directory. Separator-insensitive
  *  so Windows backslash paths match too (`path` is not importable in the browser). */
 export function isPlanFilePath(filePath: string): boolean {
-  return filePath.replace(/\\/g, '/').includes(PLAN_DIR_MARKER);
+  const normalized = filePath.replace(/\\/g, '/');
+  // propose_ui mock files live below the plans directory but are not plans.
+  return normalized.includes(PLAN_DIR_MARKER) && !normalized.includes(`${PLAN_DIR_MARKER}${PROPOSAL_MOCKS_SUBDIR}/`);
 }
+
+/** The folder under the plans directory where `propose_ui` mock files are written. */
+export const PROPOSAL_MOCKS_SUBDIR = 'mocks';
 
 /**
  * The `parent_tool_use_id` of an SDK message, when it names one — i.e. the message

@@ -1582,7 +1582,8 @@
         "a checklist turn has no header line: its cost and duration sit on the last row, and the AI turn summary shows above the rows once the turn ends",
         "a task list is a presentation source only: no event is added, and old transcripts with task calls reflow on reload",
         "an MCP tool name is never shown raw: it reads as provider and tool (Linear · Create issue) with the provider's logo; the raw mcp__<server>__<tool> name is only the tooltip",
-        "a provider with no brand logo gets a neutral plug, and logos are bundled, never a network favicon fetch"
+        "a provider with no brand logo gets a neutral plug, and logos are bundled, never a network favicon fetch",
+        "a \"Match app style\" version stays in the real view for its title thread: the card derives this from the whole revision chain, and mock-file HTML comes only from the call's proposal-snapshot event"
       ],
       "architecturalRules": [
         "user and agent transcript text share one markdown renderer instead of separate text-rendering paths; ColorizedText.tsx deleted as dead code",
@@ -2237,7 +2238,8 @@
         "creation time only ever moves earlier, never later, everywhere it merges (earliest/LEAST) — idempotent and order-independent across peers, so a client or blob that omits createdAt can never erase a known one",
         "a write runs only where an approval card gated it: the codex door (POST /lines-mcp) has no card on its path, so it serves LINES_READ_ONLY_MANIFEST and dispatches with allowWrites: false, while the Claude door keeps every write behind its card (allowWrites: true)",
         "propose_ui is served on both doors and is read-only, but its answer exists only where a card gates it: the Claude door always raises that card, and the codex door's call returns at once with no answer",
-        "propose_ui's answer field is written only by the user's card; whatever the agent sends there is replaced, and a choice must name one of the call's labels (or one from an earlier revision with the same title)"
+        "propose_ui's answer field is written only by the user's card; whatever the agent sends there is replaced, and a choice must name one of the call's labels (or one from an earlier revision with the same title)",
+        "propose_ui is offered proactively: bigger visual changes get a one-question yes/no gate (AskUserQuestion on Claude, a question in the reply on codex), tweaks skip it; the real-view (\"Match app style\") answer is one-way per title thread and its rebuild instructions ride in the tool result, not the description"
       ],
       "architecturalRules": [
         "tool names/descriptions/schemas live entirely on the bridge (mcpWorkflowTools.ts) and are hot-reloadable; only the workflow-agnostic conversion (workerMcp.ts) and protocol shape (workerProtocol.ts) sit in the worker's minimal import graph",

@@ -244,6 +244,28 @@ schema-to-Zod conversion drops any key it does not name; whatever the agent puts
 the card's answer. `revise: true` merges a call into the earlier set with the same title, by label.
 On codex there is no card: the call returns at once, and the user answers with a prompt instead.
 
+**Proactive gate.** The Claude instructions ask the agent to offer mocks before a bigger visual change
+(new or changed layout, several elements moved, a new screen, panel or component). It asks once with
+AskUserQuestion, "Mock it first" or "Skip, implement". Tweaks (colour, spacing, size, copy, a single
+property) get no gate, and neither does a user who already said to just do it. Skip implements
+directly. On codex, which has no question card, the same rule becomes a question in the reply, and the
+turn ends. The wording rides in the manifest instructions, so it is hot-reloadable and costs tokens on
+every session.
+
+**Mock files.** A version may pass `path` (an `.html` file under `~/.claude/plans/mocks/`) instead of
+inline `html`, and the agent revises it with small edits. The check is the same containment as the plan
+directory, symlinks included. Before the card is raised, the bridge copies the files into a
+`proposal-snapshot` transcript event keyed by the tool call, so later edits never change an earlier card.
+Codex has no such copy step and takes inline `html` only. Mock files under the plans directory are not
+plan files (`isPlanFilePath`).
+
+**Match app style.** The card's answer can be `{ fidelity: 'real' }` for one version. The server turns
+that into feedback-shaped text, so the card's updating state and threading work unchanged. The
+instructions to rebuild the version from the real components (read their source, mirror structure, icons
+and copy) appear only in that tool result, not in the description. A version switched this way gets
+`fidelity: "real"` on every later call with the same title, and the card keeps it on even if the agent
+forgets (see [transcript-rendering](transcript-rendering.md)).
+
 ## Two front doors
 
 The Claude SDK lets a client host an MCP server **in process** (`createSdkMcpServer`),

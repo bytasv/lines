@@ -13,8 +13,14 @@ import {
   isReadOnlyLinesTool,
   LINES_READ_ONLY_MANIFEST,
   LINES_TOOL_MANIFEST,
+  PROPOSAL_REAL_VIEW_MARKER,
+  proposalAnswers,
+  proposalAnswerText,
+  proposalError,
+  proposalFileMocks,
   type McpAuthorizeOutcome,
 } from './mcpWorkflowTools.ts';
+import { isPlanFilePath } from '@lines/shared';
 import { SessionManager } from './sessions.ts';
 import { createStore } from './store.ts';
 import type { UserContext } from './userContext.ts';
@@ -609,6 +615,22 @@ test('the read-only manifest lists exactly the readOnly tools, and claims no app
   assert.doesNotMatch(LINES_READ_ONLY_MANIFEST.instructions ?? '', /asks the user for approval/);
 });
 
+test('the Claude manifest gates bigger visual changes behind a yes/no mock question, and exempts tweaks', () => {
+  const instructions = LINES_TOOL_MANIFEST.instructions ?? '';
+  assert.match(instructions, /AskUserQuestion/);
+  assert.match(instructions, /propose_ui/);
+  assert.match(instructions, /Mock it first/);
+  assert.match(instructions, /colou?r|spacing/);
+});
+
+test('the codex manifest asks about mocks in prose, with no AskUserQuestion card', () => {
+  const instructions = LINES_READ_ONLY_MANIFEST.instructions ?? '';
+  assert.doesNotMatch(instructions, /AskUserQuestion/);
+  assert.doesNotMatch(instructions, /asks the user for approval/);
+  assert.match(instructions, /mocks first/);
+  assert.match(instructions, /colou?r|spacing/);
+});
+
 test('a dispatcher without writes refuses every write and changes nothing', async () => {
   const h = harness();
   const before = h.workflows.list().length;
@@ -634,4 +656,152 @@ test('a dispatcher without writes still answers the reads', async () => {
   const rows = JSON.parse(text(await h.callReadOnly('list_workflows', {}))) as unknown[];
   assert.ok(rows.length >= 1);
   assert.equal((await h.callReadOnly('list_mcp_connections', {})).isError, undefined);
+});
+
+// ---------------------------------------------------------------------------
+// propose_ui: "Match app style" (the real view) and mock files
+// ---------------------------------------------------------------------------
+
+const PROPOSAL = { title: 'Sidebar', versions: [{ label: 'A', html: '<p>a</p>' }, { label: 'B', html: '<p>b</p>' }] };
+
+test('a real-view answer keeps a valid version and revision, and drops anything else', () => {
+  assert.deepEqual(proposalAnswers(PROPOSAL, { fidelity: 'real' }), { fidelity: 'real' });
+  assert.deepEqual(proposalAnswers(PROPOSAL, { fidelity: 'real', version: 'a', revision: '2', note: ' tighter ' }), {
+    fidelity: 'real',
+    note: 'tighter',
+    version: 'A',
+    revision: '2',
+  });
+  assert.deepEqual(proposalAnswers(PROPOSAL, { fidelity: 'real', version: 'Z', revision: '2' }), { fidelity: 'real' });
+  assert.equal(proposalAnswers(PROPOSAL, { fidelity: 'bogus' }), undefined);
+});
+
+test('the real-view text is feedback-shaped, carries the marker and asks for a real revise of one version', () => {
+  const text = proposalAnswerText('Sidebar', { fidelity: 'real', version: 'A' });
+  assert.ok(text.startsWith('The user asked for changes to version "A" of'), text);
+  assert.match(text, new RegExp(`\n${PROPOSAL_REAL_VIEW_MARKER}`));
+  assert.match(text, /fidelity: "real"/);
+  assert.match(text, /revise: true/);
+  assert.match(text, /only version "A"/);
+  // The card's feedback parse needs the body followed by this line.
+  assert.match(text, /\nApply these changes to version "A"/);
+});
+
+test('feedback on a real-view version reminds the agent to keep it real; a pick does not', () => {
+  const real = { title: 'Sidebar', versions: [{ label: 'A', html: '<p>a</p>', fidelity: 'real' }] };
+  assert.match(proposalAnswerText('Sidebar', { feedback: 'bigger', version: 'A' }, real), /Keep matching the real UI/);
+  assert.doesNotMatch(proposalAnswerText('Sidebar', { feedback: 'bigger', version: 'A' }, PROPOSAL), /Keep matching/);
+  assert.equal(
+    proposalAnswerText('Sidebar', { choice: 'A' }, real),
+    proposalAnswerText('Sidebar', { choice: 'A' }, PROPOSAL),
+  );
+});
+
+test('a version fidelity must be sketch or real', () => {
+  const withFidelity = (fidelity: unknown) => ({
+    title: 'Sidebar',
+    versions: [{ label: 'A', html: '<p>a</p>', ...(fidelity === undefined ? {} : { fidelity }) }],
+  });
+  assert.match(proposalError(withFidelity('x')) ?? '', /fidelity/);
+  for (const ok of ['real', 'sketch', undefined]) assert.equal(proposalError(withFidelity(ok)), null, String(ok));
+});
+
+test('the read-only propose_ui schema drops answer and path but keeps fidelity', () => {
+  const spec = LINES_READ_ONLY_MANIFEST.tools.find((t) => t.name === 'propose_ui')!;
+  const props = spec.inputSchema.properties ?? {};
+  assert.equal('answer' in props, false);
+  const items = (props.versions as { items: { properties: Record<string, unknown>; required: string[] } }).items;
+  assert.equal('path' in items.properties, false);
+  assert.equal('fidelity' in items.properties, true);
+  assert.deepEqual(items.required, ['label', 'html']);
+  const full = LINES_TOOL_MANIFEST.tools.find((t) => t.name === 'propose_ui')!;
+  const fullItems = (full.inputSchema.properties?.versions as { items: { properties: Record<string, unknown> } }).items;
+  assert.equal('path' in fullItems.properties, true);
+});
+
+test('the dispatcher answers a real-view card with the real-view text', async () => {
+  const h = harness();
+  const result = await h.call('propose_ui', { ...PROPOSAL, answer: { fidelity: 'real', version: 'B' } });
+  assert.equal(result.isError, undefined);
+  assert.match(text(result), new RegExp(PROPOSAL_REAL_VIEW_MARKER));
+  assert.match(text(result), /only version "B"/);
+});
+
+/** Runs `fn` with HOME (and so ~/.claude/plans/mocks) in a fresh temp directory. */
+function withHome(fn: (mocks: string, home: string) => void | Promise<void>) {
+  return async () => {
+    const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lines-mocks-')));
+    const mocks = path.join(home, '.claude', 'plans', 'mocks', 'sidebar');
+    fs.mkdirSync(mocks, { recursive: true });
+    const before = process.env.HOME;
+    process.env.HOME = home;
+    try {
+      await fn(mocks, home);
+    } finally {
+      process.env.HOME = before;
+    }
+  };
+}
+
+const pathProposal = (...versions: Record<string, unknown>[]) => ({ title: 'Sidebar', versions });
+
+test(
+  'a mock file inside the mocks directory is accepted and read in',
+  withHome((mocks) => {
+    const file = path.join(mocks, 'A.html');
+    fs.writeFileSync(file, '<p>from file</p>');
+    const input = pathProposal({ label: 'A', path: file }, { label: 'B', html: '<p>b</p>' });
+    assert.equal(proposalError(input), null);
+    assert.deepEqual(proposalFileMocks(input), [{ label: 'A', html: '<p>from file</p>' }]);
+  }),
+);
+
+test(
+  'a mock file is refused outside the mocks directory, through a symlink, without .html, missing or oversized',
+  withHome((mocks, home) => {
+    const outside = path.join(home, 'secret.html');
+    fs.writeFileSync(outside, '<p>secret</p>');
+    assert.match(proposalError(pathProposal({ label: 'A', path: outside })) ?? '', /must live under/);
+
+    const link = path.join(mocks, 'link.html');
+    fs.symlinkSync(outside, link);
+    assert.match(proposalError(pathProposal({ label: 'A', path: link })) ?? '', /must live under/);
+
+    const txt = path.join(mocks, 'A.txt');
+    fs.writeFileSync(txt, 'x');
+    assert.match(proposalError(pathProposal({ label: 'A', path: txt })) ?? '', /\.html/);
+
+    assert.match(proposalError(pathProposal({ label: 'A', path: path.join(mocks, 'gone.html') })) ?? '', /no file/);
+    assert.match(proposalError(pathProposal({ label: 'A', path: 'sidebar/A.html' })) ?? '', /absolute/);
+
+    const big = path.join(mocks, 'big.html');
+    fs.writeFileSync(big, 'x'.repeat(200_001));
+    assert.match(proposalError(pathProposal({ label: 'A', path: big })) ?? '', /KB/);
+  }),
+);
+
+test(
+  'a version passes path or html, exactly one',
+  withHome((mocks) => {
+    const file = path.join(mocks, 'A.html');
+    fs.writeFileSync(file, '<p>a</p>');
+    assert.match(proposalError(pathProposal({ label: 'A', path: file, html: '<p>a</p>' })) ?? '', /not both/);
+    assert.match(proposalError(pathProposal({ label: 'A' })) ?? '', /needs its `html`/);
+  }),
+);
+
+test(
+  'a codex call cannot pass a mock file: nothing would copy it into the transcript',
+  withHome(async (mocks) => {
+    const file = path.join(mocks, 'A.html');
+    fs.writeFileSync(file, '<p>a</p>');
+    const result = await harness().callReadOnly('propose_ui', pathProposal({ label: 'A', path: file }));
+    assert.equal(result.isError, true);
+    assert.match(text(result), /inline as `html`/);
+  }),
+);
+
+test('a mock file is not a plan file', () => {
+  assert.equal(isPlanFilePath('/Users/u/.claude/plans/mocks/sidebar/A.html'), false);
+  assert.equal(isPlanFilePath('/Users/u/.claude/plans/velvety-lampson.md'), true);
 });

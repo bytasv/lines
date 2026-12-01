@@ -5,6 +5,7 @@ import {
   ALWAYS_ASK_TOOLS,
   diffAllowlists,
   normalizeAllowEntry,
+  PROPOSAL_MOCKS_SUBDIR,
   sameAllowEntry,
   type GuardAllowEntry,
   type GuardAllowlistBlob,
@@ -645,6 +646,26 @@ export function isPlanPath(filePath: string, roots: string[]): boolean {
   // plans directory counts as a link to somewhere else.
   const realDirs = [realBelow(claudeHome, 'plans'), ...roots.map((root) => realBelow(root, '.claude', 'plans'))];
   return isRealInside(dirs, filePath, realDirs);
+}
+
+/**
+ * Where `propose_ui` mocks are written as files: below the plans directory, so
+ * writing them auto-approves in every mode (plan mode included, where the tool
+ * is used most) and nothing lands in the user's repo. Read at call time so a
+ * test can point HOME elsewhere.
+ */
+export function proposalMocksDir(): string {
+  return path.join(os.homedir(), '.claude', 'plans', PROPOSAL_MOCKS_SUBDIR);
+}
+
+/**
+ * True when `filePath` is inside {@link proposalMocksDir}, as written and once
+ * symlinks are followed — the same containment as isPlanPath, so a link planted
+ * there cannot hand propose_ui some other file to show.
+ */
+export function isProposalMockPath(filePath: string): boolean {
+  const claudeHome = path.join(os.homedir(), '.claude');
+  return isRealInside([proposalMocksDir()], filePath, [realBelow(claudeHome, 'plans', PROPOSAL_MOCKS_SUBDIR)]);
 }
 
 /**
