@@ -11,8 +11,8 @@ import * as pageLinesTest from './scenarios/page-lines-test';
 import * as page17919581889488394 from './scenarios/page-17919581889488394';
 import * as page17919650064905394 from './scenarios/page-17919650064905394';
 import * as capture1791980722496 from './scenarios/capture-1791980722496';
-import * as capture1795445993512 from './scenarios/capture-1795445993512';
-import * as capture1795452972276 from './scenarios/capture-1795452972276';
+import * as capture1795531121256 from './scenarios/capture-1795531121256';
+import * as capture1795558656547 from './scenarios/capture-1795558656547';
 // Settings › Updates reads __LINES_VERSION__ while it renders.
 import './mocks/viteDefines';
 
@@ -40,8 +40,8 @@ const SCENARIOS: Record<
   'page-17919581889488394': page17919581889488394,
   'page-17919650064905394': page17919650064905394,
   'capture-1791980722496': capture1791980722496,
-  'capture-1795445993512': capture1795445993512,
-  'capture-1795452972276': capture1795452972276,
+  'capture-1795531121256': capture1795531121256,
+  'capture-1795558656547': capture1795558656547,
 };
 
 /**
@@ -120,6 +120,8 @@ function scopeContainer(el: unknown) {
   if (!(el instanceof HTMLElement)) return;
   el.classList.add(SCOPE);
   el.setAttribute('data-mantine-color-scheme', 'dark');
+  // light-dark() follows `color-scheme`, which Mantine sets on <html>, outside the shadow root.
+  el.style.colorScheme = 'dark';
 }
 
 export default {
@@ -160,6 +162,7 @@ export default {
             className={SCOPE}
             data-mantine-color-scheme="dark"
             style={{
+              colorScheme: 'dark',
               background: 'var(--mantine-color-body)',
               color: 'var(--mantine-color-text)',
               fontFamily: 'var(--mantine-font-family)',
@@ -190,8 +193,14 @@ export default {
      * mocks/store): a story can drop the link or fail storage without taking
      * every other component on the canvas down with it.
      */
-    (Story: ComponentType, context: { parameters?: { store?: Record<string, unknown> } }) =>
-      context.parameters?.store ? (
+    // A captured page's scenario (below) names the store it showed; the
+    // definition's own `parameters.store` would sit inside it and win, so it
+    // stands down for those islands.
+    (
+      Story: ComponentType,
+      context: { parameters?: { store?: Record<string, unknown> }; kubi?: { scenario?: string } },
+    ) =>
+      context.parameters?.store && !(context.kubi?.scenario && SCENARIOS[context.kubi.scenario]) ? (
         <StoreOverrides value={context.parameters.store}>
           <Story />
         </StoreOverrides>

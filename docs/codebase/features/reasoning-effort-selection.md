@@ -10,7 +10,8 @@ the same thinking budget.
 
 ## Entry points
 
-- Session composer, next to the model `Select` (`web/src/components/Composer.tsx`)
+- Session composer effort menu, beside the model picker; a `Menu` whose rows show a five-bar meter
+  (`web/src/components/Composer.tsx`)
 - New-session defaults and the global plan-mode effort in the settings modal's Sessions/Plan-mode
   groups of the Sessions pane (`web/src/components/SessionsSection.tsx`)
 - Workflow step editor and step library (`web/src/components/workflow/StepSettings.tsx`, rendered

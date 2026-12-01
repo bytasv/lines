@@ -12,6 +12,19 @@
   --composer-muted: light-dark(var(--mantine-color-gray-7), var(--mantine-color-dark-2));
   --composer-faint: light-dark(var(--mantine-color-gray-6), var(--mantine-color-dark-3));
   --composer-shadow: light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.6));
+  /* The sunken card and the quiet toolbar controls on it. */
+  --composer-card: light-dark(var(--mantine-color-gray-0), #212121);
+  --composer-card-inset: light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.3));
+  --composer-card-top: light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.38));
+  --composer-label: light-dark(var(--mantine-color-gray-6), #7a7a7a);
+  --composer-label-hover: light-dark(var(--mantine-color-gray-8), #c9c9c9);
+  --composer-picker: light-dark(var(--mantine-color-gray-7), #a8a8a8);
+  --composer-picker-hover: light-dark(var(--mantine-color-black), #e6e6e6);
+  --composer-quiet-hover: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.06));
+  --composer-glass-menu: light-dark(rgba(255, 255, 255, 0.92), rgba(40, 40, 40, 0.9));
+  --composer-glass-border: light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.07));
+  --composer-menu-text: light-dark(var(--mantine-color-black), #e0e0e0);
+  --composer-menu-hint: light-dark(var(--mantine-color-gray-6), #696969);
 }
 
 .root {
@@ -29,11 +42,11 @@
   align-self: stretch;
   display: flex;
   flex-direction: column;
-  padding: 1px;
-  border-radius: 21px;
+  border-radius: 10px;
 }
 
-/* Running: a blurred halo behind the card and a sharp ring along its edge. */
+/* Running: a blurred, pulsing halo behind the card and a thin ring just
+   outside its edge. */
 .halo,
 .ring {
   position: absolute;
@@ -42,16 +55,16 @@
 }
 
 .halo {
-  inset: -1px;
-  border-radius: 22px;
-  filter: blur(4px);
-  animation: composer-fade-in 600ms ease-out both;
+  inset: -2px;
+  border-radius: 12px;
+  filter: blur(3px);
+  animation: composer-fade-in 500ms ease-out both;
 }
 
 .ring {
-  inset: 0;
-  border-radius: 21px;
-  animation: composer-fade-in 500ms ease-out both;
+  inset: -1px;
+  border-radius: 11px;
+  animation: composer-fade-in 400ms ease-out both;
 }
 
 .halo[data-exiting],
@@ -61,106 +74,53 @@
 
 .spinner {
   position: absolute;
-  top: -625px;
+  top: -630px;
   left: -240px;
   width: 1400px;
   height: 1400px;
-  animation: composer-spin 3500ms linear infinite;
+  animation: composer-spin 3200ms linear infinite;
 }
 
-/* Opacity sits on the spinners: the halo and ring fade in and out to 1. */
+/* Opacity sits on the spinners: the halo and ring fade in and out to 1. The
+   halo's spinner also breathes, from 0.45 to 1 of its 0.4. */
 .haloSpinner {
-  opacity: 0.18;
+  opacity: 0.4;
   background: conic-gradient(
-    rgba(75, 132, 190, 0) 0deg,
-    rgba(75, 132, 190, 0) 290deg,
-    rgba(133, 182, 233, 0.6) 330deg,
-    rgba(75, 132, 190, 0) 360deg
+    rgba(110, 165, 235, 0) 0deg,
+    rgba(110, 165, 235, 0) 260deg,
+    rgba(150, 195, 250, 0.85) 325deg,
+    rgba(110, 165, 235, 0) 360deg
   );
+  animation:
+    composer-spin 3200ms linear infinite,
+    composer-halo-pulse 2400ms ease-in-out infinite;
 }
 
 .ringSpinner {
-  opacity: 0.6;
+  opacity: 0.85;
   background: conic-gradient(
-    rgba(75, 132, 190, 0) 0deg,
-    rgba(75, 132, 190, 0) 300deg,
-    rgba(169, 207, 247, 0.7) 335deg,
-    rgba(75, 132, 190, 0) 360deg
+    rgba(120, 175, 240, 0) 0deg,
+    rgba(120, 175, 240, 0) 275deg,
+    rgb(185, 218, 255) 332deg,
+    rgba(120, 175, 240, 0) 360deg
   );
 }
 
+/* A sunken card. The transparent border only shows when dragging files in or
+   for a remote session (its colour comes inline). */
 .card {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 0 14px 10px;
-  background: var(--composer-surface);
-  border: 1px solid rgba(150, 142, 212, 0.3);
-  border-radius: 20px;
-  box-shadow: 0 10px 32px rgba(150, 142, 212, 0.07);
-  transition:
-    border-color 300ms ease,
-    box-shadow 400ms ease;
-}
-
-.edge {
-  height: 1px;
-  min-height: 1px;
-  margin: 0 80px 12px;
-  background: linear-gradient(
-    90deg,
-    rgba(150, 142, 212, 0),
-    rgba(200, 196, 246, 0.45),
-    rgba(150, 142, 212, 0)
-  );
-  transition: background 300ms ease;
-}
-
-/* The card takes the colour of the permission mode: Plan violet (the default
-   above), Full Auto teal, every other mode neutral. */
-.card:where(:not([data-mode='plan']):not([data-mode='bypassPermissions'])) {
-  border-color: light-dark(var(--mantine-color-gray-3), #3a3a3a);
-  box-shadow: 0 10px 32px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.3));
-}
-
-.card:where(:not([data-mode='plan']):not([data-mode='bypassPermissions'])) > .edge {
-  background: linear-gradient(
-    90deg,
-    rgba(212, 212, 212, 0),
-    rgba(212, 212, 212, 0.16),
-    rgba(212, 212, 212, 0)
-  );
-}
-
-.card[data-mode='bypassPermissions'] {
-  border-color: rgba(64, 173, 155, 0.32);
-  box-shadow: 0 10px 32px rgba(64, 173, 155, 0.07);
-}
-
-.card[data-mode='bypassPermissions'] > .edge {
-  background: linear-gradient(
-    90deg,
-    rgba(64, 173, 155, 0),
-    rgba(152, 218, 204, 0.45),
-    rgba(64, 173, 155, 0)
-  );
-}
-
-/* Running wins over the mode colour: a faint blue edge under the thin ring. */
-.card[data-running] {
-  border-color: rgba(133, 182, 233, 0.12);
-  box-shadow: 0 0 8px rgba(75, 132, 190, 0.08);
-}
-
-.card[data-running] > .edge {
-  margin-inline: 120px;
-  background: linear-gradient(
-    90deg,
-    rgba(133, 182, 233, 0),
-    rgba(169, 207, 247, 0.25),
-    rgba(133, 182, 233, 0)
-  );
+  gap: 6px;
+  padding: 17px 13px;
+  background: var(--composer-card);
+  border: 1px solid transparent;
+  border-radius: 10px;
+  box-shadow:
+    inset 0 0 2px 1px var(--composer-card-inset),
+    inset 0 1px 0 var(--composer-card-top);
+  transition: border-color 300ms ease;
 }
 
 /* Attachments */
@@ -251,15 +211,22 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  min-height: 34px;
+  gap: 8px;
+  min-height: 30px;
 }
 
 .tools {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+}
+
+/* Attach and Goal sit closer together than the rest of the toolbar. */
+.toolPair {
+  display: flex;
+  align-items: center;
+  gap: 2px;
 }
 
 .anchor {
@@ -271,14 +238,15 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   flex-shrink: 0;
-  border-radius: 10px;
+  border-radius: 15px;
   color: var(--composer-muted);
   transition:
     background 150ms ease,
-    color 150ms ease;
+    color 150ms ease,
+    transform 120ms ease;
 }
 
 .iconButton:hover:not(:disabled),
@@ -287,7 +255,11 @@
 }
 
 .iconButton:hover:not(:disabled) {
-  background: var(--composer-hover);
+  background: var(--composer-quiet-hover);
+}
+
+.iconButton:active:not(:disabled) {
+  transform: scale(0.92);
 }
 
 .iconButton:disabled {
@@ -295,77 +267,121 @@
   cursor: not-allowed;
 }
 
-.divider {
-  width: 1px;
-  height: 18px;
-  flex-shrink: 0;
-  background: var(--composer-border);
-}
-
+/* Permission mode: a flat, faintly filled track with a flat pill one step
+   lighter that slides under the active mode. No shadows or gradients, so it
+   sits level with the rest of the toolbar. Each mode has a dot that takes its
+   colour when active. */
 .modes {
+  position: relative;
   display: flex;
   gap: 2px;
   padding: 3px;
-  border-radius: 10px;
-  background: var(--composer-sunken);
+  border-radius: 8px;
+  background: light-dark(rgba(0, 0, 0, 0.03), rgba(255, 255, 255, 0.03));
+}
+
+.modePill {
+  position: absolute;
+  top: 3px;
+  left: 0;
+  height: 24px;
+  border-radius: 6px;
+  background: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.08));
+  pointer-events: none;
+  transition:
+    transform 220ms ease-out,
+    width 220ms ease-out;
 }
 
 .mode {
+  position: relative;
   display: flex;
   align-items: center;
-  padding: 4px 10px;
-  border-radius: 7px;
-  color: var(--composer-faint);
-  font-size: 12.5px;
+  justify-content: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 11px;
+  border-radius: 6px;
+  color: var(--composer-label);
+  font-size: 11.5px;
   font-weight: 500;
-  line-height: 14.5px;
-  transition:
-    background 200ms ease,
-    color 200ms ease;
+  line-height: 14px;
+  letter-spacing: 0.1px;
+  transition: color 150ms ease, transform 120ms ease;
 }
 
 .mode:hover:not(:disabled) {
-  color: var(--composer-text);
+  color: var(--composer-label-hover);
 }
 
 .mode[data-active] {
-  color: var(--composer-text);
-  background: var(--composer-hover);
+  color: light-dark(var(--mantine-color-black), #f2f2f2);
 }
 
-.mode[data-active][data-mode='plan'] {
-  color: light-dark(#5f56b8, #c8c4f6);
-  background: rgba(150, 142, 212, 0.16);
-}
-
-.mode[data-active][data-mode='bypassPermissions'] {
-  color: light-dark(#2a7d6f, #98dacc);
-  background: rgba(64, 173, 155, 0.16);
+.mode:active:not(:disabled) {
+  transform: scale(0.92);
 }
 
 .mode:disabled {
   cursor: not-allowed;
 }
 
+.modeDot {
+  --dot: light-dark(rgb(120, 120, 120), rgb(214, 214, 214));
+  width: 5px;
+  height: 5px;
+  flex-shrink: 0;
+  border-radius: 3px;
+  background: light-dark(rgba(0, 0, 0, 0.16), rgba(255, 255, 255, 0.16));
+  scale: 0.6;
+  transition:
+    scale 200ms ease-out,
+    background 200ms ease-out;
+}
+
+.mode[data-mode='plan'] .modeDot {
+  --dot: rgb(182, 174, 247);
+}
+
+.mode[data-mode='bypassPermissions'] .modeDot {
+  --dot: rgb(111, 211, 189);
+}
+
+.mode[data-active] .modeDot {
+  scale: 1;
+  background: var(--dot);
+}
+
+/* Model and effort: quiet text buttons. */
 .picker {
   display: flex;
   align-items: center;
-  gap: 4px;
-  height: 30px;
-  padding: 0 10px;
-  border-radius: 9px;
-  color: var(--composer-strong);
-  font-size: 12.5px;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--composer-picker);
+  font-size: 11.5px;
   font-weight: 500;
-  line-height: 14.5px;
+  line-height: 14px;
+  letter-spacing: 0.1px;
   white-space: nowrap;
+  transition:
+    background 120ms ease,
+    color 120ms ease,
+    transform 120ms ease;
   /* Never squeezed narrower than its label. */
   flex-shrink: 0;
   min-width: max-content;
 }
 
 .picker:hover:not(:disabled) {
-  background: var(--composer-hover);
+  color: var(--composer-picker-hover);
+  background: var(--composer-quiet-hover);
+}
+
+.picker:active:not(:disabled) {
+  transform: scale(0.95);
 }
 
 .picker:disabled {
@@ -385,17 +401,18 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
   flex-shrink: 0;
-  border-radius: 17px;
+  border-radius: 15px;
 }
 
 .send {
   color: var(--composer-faint);
-  background: var(--composer-hover);
+  background: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.05));
   transition:
-    background 150ms ease,
+    background 160ms ease,
+    box-shadow 160ms ease,
     color 150ms ease,
     transform 120ms ease;
 }
@@ -415,8 +432,18 @@
 }
 
 .stop {
-  background: var(--composer-text);
+  background: light-dark(var(--mantine-color-dark-6), #e6e6e6);
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  transition:
+    background 120ms ease,
+    transform 120ms ease;
   animation: composer-spring-in 320ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.stop:hover:not(:disabled) {
+  background: light-dark(var(--mantine-color-dark-8), #ffffff);
 }
 
 .stop:disabled {
@@ -425,47 +452,59 @@
 }
 
 .stopSquare {
-  width: 10px;
-  height: 10px;
+  width: 9px;
+  height: 9px;
   border-radius: 2px;
-  background: var(--composer-sunken);
+  background: light-dark(#ffffff, #242424);
 }
 
 /* Menus and popovers (rendered in a portal: pair with `.palette`) */
 
+/* Model and effort menus: compact, frosted glass. */
 .menu {
-  padding: 6px;
-  border: 1px solid var(--composer-border);
-  border-radius: 14px;
-  background: var(--composer-surface);
-  box-shadow: 0 20px 50px var(--composer-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 3px;
+  border: 1px solid var(--composer-glass-border);
+  border-radius: 8px;
+  background: var(--composer-glass-menu);
+  box-shadow:
+    0 14px 34px var(--composer-shadow),
+    inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0.06));
+  backdrop-filter: blur(18px) saturate(1.5);
 }
 
 /* The model menu grows to fit its longest model name and description, from the
-   design's 234px up to what the window allows. */
+   design's 158px up to what the window allows. */
 .modelMenu {
-  min-width: 234px;
+  min-width: 158px;
   max-width: min(420px, calc(100vw - 32px));
 }
 
 .menuLabel {
-  margin: 6px 10px 4px;
+  margin: 7px;
   padding: 0;
-  color: var(--composer-faint);
-  font-size: 11px;
+  color: var(--composer-menu-hint);
+  font-size: 9.5px;
   font-weight: 600;
-  line-height: 13px;
-  letter-spacing: 0.44px;
+  line-height: 11px;
+  letter-spacing: 0.5px;
   text-transform: uppercase;
 }
 
 .menuItem {
-  padding: 8px 10px;
-  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 7px;
+  border-radius: 5px;
+  transition: background 80ms ease;
 }
 
-.menuItem[data-hovered] {
-  background: var(--composer-hover);
+.menuItem[data-hovered],
+.menuItem[data-selected] {
+  background: var(--composer-quiet-hover);
 }
 
 .menuItem[data-unavailable] {
@@ -476,7 +515,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
 }
 
 .menuItemLabel {
@@ -484,21 +523,42 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  color: var(--composer-text);
-  font-size: 13px;
+  color: var(--composer-menu-text);
+  font-size: 11.5px;
   font-weight: 500;
-  line-height: 15px;
+  line-height: 14px;
+  white-space: nowrap;
 }
 
 .menuItem[data-unavailable] .menuItemLabel {
-  color: var(--composer-faint);
+  color: var(--composer-menu-hint);
 }
 
 .menuItemHint {
-  color: var(--composer-faint);
-  font-size: 12px;
-  line-height: 14px;
+  color: var(--composer-menu-hint);
+  font-size: 10.5px;
+  line-height: 13px;
   text-align: right;
+  white-space: nowrap;
+}
+
+/* Effort level: five rising bars, as many lit as the level. */
+.meter {
+  display: flex;
+  align-items: flex-end;
+  flex-shrink: 0;
+  gap: 1.5px;
+  height: 9px;
+}
+
+.meterBar {
+  width: 2.5px;
+  border-radius: 1px;
+  background: light-dark(rgba(0, 0, 0, 0.12), rgba(255, 255, 255, 0.12));
+}
+
+.meterBar[data-on] {
+  background: light-dark(var(--mantine-color-gray-6), #b8b8b8);
 }
 
 .popover {
@@ -696,7 +756,8 @@
   width: 8px;
   height: 8px;
   border-radius: 4px;
-  background: var(--composer-surface);
+  /* The ring sits on the sunken card. */
+  background: var(--composer-card);
 }
 
 .contextPopover {
@@ -1079,6 +1140,16 @@
   }
   to {
     transform: rotate(360deg);
+  }
+}
+
+@keyframes composer-halo-pulse {
+  0%,
+  100% {
+    opacity: 0.18;
+  }
+  50% {
+    opacity: 0.4;
   }
 }
 

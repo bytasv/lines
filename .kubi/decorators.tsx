@@ -45,12 +45,32 @@ useDevices.setState({ devices: FIXTURE_DEVICES, error: null, refresh: async () =
 /** Marks a definition as reading the seeded store; the seeding itself is the import. */
 export const withSessionStore = (Story: ComponentType) => <Story />;
 
-/** The composer and the rows above it sit in a 920px column in the app. */
+/**
+ * The composer and the rows above it sit in a 920px column in the app. A
+ * captured page can widen it with `--kubi-composer-column` (see kubi.config):
+ * the stepper spans the main column there, and the composer centres itself.
+ */
 export const withComposerColumn = (Story: ComponentType) => (
-  <div style={{ maxWidth: 920, margin: '0 auto' }}>
+  <div style={{ maxWidth: 'var(--kubi-composer-column, 920px)', margin: '0 auto' }}>
     <Story />
   </div>
 );
+
+/**
+ * The composer on a captured page: its instance is the composer's own box (`.root`'s 920px), but
+ * `.root` sizes itself as `min(920px, 100% - 32px)` of its column, which would take 16px off either
+ * side again, so there it is the instance's width. Elsewhere (stories) it is `withComposerColumn`.
+ */
+export const withComposerRoot = (Story: ComponentType, context?: { kubi?: { scenario?: string | null } }) =>
+  context?.kubi?.scenario ? (
+    <div className="kubi-composer-instance">
+      {/* Scoped to the island's shadow root, so it reaches only this composer. */}
+      <style>{'.kubi-composer-instance [class*="Composer_root"] { width: 100%; }'}</style>
+      <Story />
+    </div>
+  ) : (
+    withComposerColumn(Story)
+  );
 
 /** Transcript fills a flex column and scrolls inside it, so it needs a height. */
 export const withTranscriptPane = (Story: ComponentType) => (

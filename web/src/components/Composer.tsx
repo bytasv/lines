@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ActionIcon,
   Badge,
@@ -17,9 +17,10 @@ import {
   Switch,
   Text,
   ThemeIcon,
-  Tooltip,
+  Tooltip as MantineTooltip,
   UnstyledButton,
   type MantineTransition,
+  type TooltipProps,
 } from '@mantine/core';
 import { useHover, useLocalStorage } from '@mantine/hooks';
 import {
@@ -294,6 +295,62 @@ const POPOVER_TRANSITION: MantineTransition = {
 /** A spring's settle (stiffness ~500, damping ~33) as a CSS curve. */
 const SPRING_EASE = 'cubic-bezier(0.22, 1.15, 0.36, 1)';
 
+/** How long the pointer rests on a composer control before its tooltip shows. */
+const TOOLTIP_OPEN_DELAY = 900;
+
+/**
+ * Mantine's Tooltip, except that pressing the control hides it: once you have
+ * clicked, the label has done its job, so it stays hidden while the pointer
+ * rests there and comes back only after the pointer leaves and re-enters.
+ *
+ * The press forces the tooltip closed (`opened={false}`) rather than just
+ * hiding it with `disabled`. A disabled tooltip still counts as open in the
+ * delay group, which would show the next control's tooltip with no delay.
+ * Closing it resets the group, so the neighbour waits the full open delay.
+ */
+function Tooltip({ opened, onPointerDown, onPointerEnter, ...props }: TooltipProps) {
+  const [pressed, setPressed] = useState(false);
+  return (
+    <MantineTooltip
+      {...props}
+      opened={pressed ? false : opened}
+      onPointerDown={(e) => {
+        setPressed(true);
+        onPointerDown?.(e);
+      }}
+      onPointerEnter={(e) => {
+        setPressed(false);
+        onPointerEnter?.(e);
+      }}
+    />
+  );
+}
+
+/** How many of the effort menu's five meter bars each level lights. Auto has no meter. */
+const EFFORT_LEVEL: Record<string, number | undefined> = {
+  low: 1,
+  medium: 2,
+  high: 3,
+  xhigh: 4,
+  max: 5,
+};
+
+/** Five rising bars, `level` of them lit: the effort picker's icon and each menu row's. */
+function EffortMeter({ level }: { level: number }) {
+  return (
+    <span className={styles.meter} aria-hidden>
+      {[1, 2, 3, 4, 5].map((bar) => (
+        <i
+          key={bar}
+          className={styles.meterBar}
+          style={{ height: 1.5 + bar * 1.5 }}
+          data-on={bar <= level || undefined}
+        />
+      ))}
+    </span>
+  );
+}
+
 export function Composer({ session }: { session: SessionMeta }) {
   const isPhone = useIsPhone();
   const [optionsOpen, setOptionsOpen] = useState(false);
@@ -413,6 +470,28 @@ export function Composer({ session }: { session: SessionMeta }) {
    * replaces what the dropdown renders with and the picker stops opening.
    */
   const [modelDropdownOpen, setModelDropdownOpen] = useState(false);
+  /**
+   * The mode switch's glass pill: measured off the active mode button, so it
+   * slides between segments of different widths. Null for a legacy mode
+   * outside the switch (and on phone, where there is no switch).
+   */
+  const modesRef = useRef<HTMLDivElement>(null);
+  const [modePill, setModePill] = useState<{ left: number; width: number } | null>(null);
+  useLayoutEffect(() => {
+    const track = modesRef.current;
+    if (!track) {
+      setModePill(null);
+      return;
+    }
+    const measure = () => {
+      const active = track.querySelector<HTMLElement>('[data-active]');
+      setModePill(active ? { left: active.offsetLeft, width: active.offsetWidth } : null);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(track);
+    return () => observer.disconnect();
+  }, [session.permissionMode]);
   /** A model's display label, falling back to its id for one no longer offered. */
   const modelLabel = (id: string): string => models.find((m) => m.id === id)?.label ?? id;
   /**
@@ -896,7 +975,14 @@ export function Composer({ session }: { session: SessionMeta }) {
     setSettingsSection('updates');
   };
   const modeSwitch = (
-    <div className={styles.modes} role="radiogroup" aria-label="Permission mode">
+    <div ref={modesRef} className={styles.modes} role="radiogroup" aria-label="Permission mode">
+      {modePill && (
+        <span
+          className={styles.modePill}
+          style={{ width: modePill.width, transform: `translateX(${modePill.left}px)` }}
+          aria-hidden
+        />
+      )}
       {SEGMENT_MODES.map((value) => {
         const mode = PERMISSION_MODES.find((m) => m.value === value)!;
         const active = session.permissionMode === value;
@@ -911,6 +997,7 @@ export function Composer({ session }: { session: SessionMeta }) {
               disabled={!canSetMode || !caps.approvals}
               onClick={() => !active && setPermissionMode(value)}
             >
+              <span className={styles.modeDot} aria-hidden />
               {mode.label}
             </UnstyledButton>
           </Tooltip>
@@ -921,7 +1008,7 @@ export function Composer({ session }: { session: SessionMeta }) {
   const modelMenu = (
     <Menu
       position="top-start"
-      offset={10}
+      offset={8}
       width="max-content"
       opened={modelDropdownOpen}
       onChange={setModelDropdownOpen}
@@ -935,7 +1022,6 @@ export function Composer({ session }: { session: SessionMeta }) {
       <Menu.Target>
         <UnstyledButton className={styles.picker} disabled={!canSetModel} aria-label="Model">
           {modelLabel(session.model)}
-          <IconChevronDown size={12} />
         </UnstyledButton>
       </Menu.Target>
       <Menu.Dropdown>
@@ -983,8 +1069,8 @@ export function Composer({ session }: { session: SessionMeta }) {
   const effortMenu = (
     <Menu
       position="top-start"
-      offset={10}
-      width={174}
+      offset={8}
+      width={128}
       transitionProps={{ transition: MENU_TRANSITION, duration: 240, timingFunction: SPRING_EASE }}
       classNames={{
         dropdown: `${styles.palette} ${styles.menu}`,
@@ -1010,8 +1096,8 @@ export function Composer({ session }: { session: SessionMeta }) {
               disabled={!canSetModel || caps.reasoningEfforts.length === 0}
               aria-label="Reasoning effort"
             >
-              {effortLabel} effort
-              <IconChevronDown size={12} />
+              <EffortMeter level={EFFORT_LEVEL[effortValue] ?? 0} />
+              {effortLabel}
             </UnstyledButton>
           </Tooltip>
         </span>
@@ -1023,10 +1109,12 @@ export function Composer({ session }: { session: SessionMeta }) {
             key={item.value}
             disabled={item.disabled}
             data-unavailable={item.disabled || undefined}
+            data-selected={item.value === effortValue || undefined}
             onClick={() => item.value !== effortValue && chooseEffort(item.value)}
           >
             <div className={styles.menuRow}>
               <span className={styles.menuItemLabel}>{item.label}</span>
+              {EFFORT_LEVEL[item.value] !== undefined && <EffortMeter level={EFFORT_LEVEL[item.value]!} />}
             </div>
           </Menu.Item>
         ))}
@@ -1178,8 +1266,11 @@ export function Composer({ session }: { session: SessionMeta }) {
     sessionCost.usd != null &&
     (!caps.contextWindow || (!session.contextSummary && !session.contextUsage));
 
+  // One delay group for every tooltip in the composer: the first waits
+  // TOOLTIP_OPEN_DELAY before showing, and moving on to a neighbour while one
+  // is open shows the next straight away.
   const body = (
-    <>
+    <MantineTooltip.Group openDelay={TOOLTIP_OPEN_DELAY} closeDelay={100}>
       {dragging && (
         <Stack
           align="center"
@@ -1362,7 +1453,7 @@ export function Composer({ session }: { session: SessionMeta }) {
           }
           textareaRef={textareaRef}
           handleRef={mentionRef}
-          minRows={isPhone ? 1 : 2}
+          minRows={isPhone ? 1 : 3}
           onFocusChange={setComposerFocused}
           onPasteFiles={(files) => void addFiles(files)}
         />
@@ -1447,29 +1538,30 @@ export function Composer({ session }: { session: SessionMeta }) {
         // `wrap`: a narrow window must not clip the send button off the row.
         <div className={`${styles.toolbar} lines-safe-bottom`}>
           <div className={styles.tools}>
-            <Tooltip label="Attach files">
-              <UnstyledButton
-                className={styles.iconButton}
-                aria-label="Attach files"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <IconPaperclip size={16} />
-              </UnstyledButton>
-            </Tooltip>
-            <Tooltip label={goalTooltip}>
-              <span className={styles.anchor}>
+            <div className={styles.toolPair}>
+              <Tooltip label="Attach files">
                 <UnstyledButton
                   className={styles.iconButton}
-                  data-active={shownGoal ? true : undefined}
-                  aria-label="Goal"
-                  disabled={goalDisabledReason !== null}
-                  onClick={() => setGoalOpen(true)}
+                  aria-label="Attach files"
+                  onClick={() => fileInputRef.current?.click()}
                 >
-                  <IconTarget size={16} />
+                  <IconPaperclip size={14} />
                 </UnstyledButton>
-              </span>
-            </Tooltip>
-            <div className={styles.divider} />
+              </Tooltip>
+              <Tooltip label={goalTooltip}>
+                <span className={styles.anchor}>
+                  <UnstyledButton
+                    className={styles.iconButton}
+                    data-active={shownGoal ? true : undefined}
+                    aria-label="Goal"
+                    disabled={goalDisabledReason !== null}
+                    onClick={() => setGoalOpen(true)}
+                  >
+                    <IconTarget size={14} />
+                  </UnstyledButton>
+                </span>
+              </Tooltip>
+            </div>
             {/* Visible but disabled for a codex session, deliberately: its absence
                 would read as a bug, and the tooltip is where the reduced surface
                 gets explained. Only wrapped in that disabled state — each mode
@@ -1659,7 +1751,7 @@ export function Composer({ session }: { session: SessionMeta }) {
           />
         )}
       </Modal>
-    </>
+    </MantineTooltip.Group>
   );
 
   if (isPhone) {
@@ -1709,7 +1801,6 @@ export function Composer({ session }: { session: SessionMeta }) {
           style={{ borderColor }}
           {...dropHandlers}
         >
-          <div className={styles.edge} aria-hidden />
           {body}
         </div>
       </div>
