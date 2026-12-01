@@ -1656,7 +1656,7 @@ export function groupSummary(tools: ToolBlock[]): string {
   const counts = new Map<string, number>();
   // An MCP tool reads by its humanized name (`Linear · Create issue`), not `mcp__linear__create_issue`.
   for (const t of tools) {
-    const name = mcpToolTitle(t.name) ?? t.name;
+    const name = mcpToolTitle(t.name) ?? mcpGroupKey(t.name).label;
     counts.set(name, (counts.get(name) ?? 0) + 1);
   }
   const parts = [...counts.entries()].map(([name, n]) => `${name} ×${n}`);

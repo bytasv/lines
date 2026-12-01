@@ -1,5 +1,7 @@
 import type { PermissionRequestData, TranscriptEvent } from '@lines/shared';
 import { parseMcpToolName } from './mcpTools.ts';
+import { toolSummary } from './toolFields.ts';
+import { narrationLabel } from './turnSteps.ts';
 
 /**
  * How the calls to one tool got permission. Approximate: a permission event
@@ -25,20 +27,58 @@ export interface McpToolUsage {
   access: McpAccess;
 }
 
+/** One MCP call, for the popover's per-call rows. */
+export interface McpCall {
+  /** The tool_use id. */
+  id: string;
+  /** The tool's own name, without the `mcp__<server>__` prefix. */
+  tool: string;
+  failed: boolean;
+  /**
+   * Why the agent made the call, when it said: the input's `description` or
+   * `reason`, else the narration just before the call, cut to a label. A
+   * heuristic — one sentence of narration may cover several calls.
+   */
+  reason?: string;
+  /** The input as one line (`projectKey: default`), as a collapsed tool row shows it. */
+  summary?: string;
+  /** The call's full input, for the row's detail tooltip. */
+  input: Record<string, unknown>;
+}
+
 export interface McpUsage {
   server: string;
   calls: number;
   errors: number;
   /** Most-called first. */
   tools: McpToolUsage[];
+  /** Every call to this server in transcript order, newest last. */
+  callList: McpCall[];
 }
 
 interface SdkBlock {
   type?: string;
   id?: string;
   name?: string;
+  input?: unknown;
+  text?: string;
   tool_use_id?: string;
   is_error?: boolean;
+}
+
+interface SeenCall {
+  name: string;
+  input: Record<string, unknown>;
+  reason?: string;
+}
+
+/** The input's own say on why: `description` or `reason`, when the tool takes one. */
+function inputReason(input: Record<string, unknown>): string | undefined {
+  for (const key of ['description', 'reason']) {
+    const v = input[key];
+    if (typeof v === 'string' && v.trim()) return v.trim();
+  }
+  return undefined;
 }
 
 function contentOf(data: unknown): SdkBlock[] | null {
@@ -57,8 +97,10 @@ const RULE = new Set(['auto', 'plan-readonly', 'plan-ai-read']);
  * they are assistant messages like any other, only with a parent tool id.
  */
 export function summarizeMcpUsage(events: readonly TranscriptEvent[]): McpUsage[] {
-  /** tool_use id -> full tool name, deduped (a message can be re-delivered). */
-  const calls = new Map<string, string>();
+  /** tool_use id -> the call, deduped (a message can be re-delivered). */
+  const calls = new Map<string, SeenCall>();
+  /** Assistant text since the last tool call, per agent (subagents narrate on their own). */
+  const narration = new Map<string, string>();
   const failed = new Set<string>();
   /** requestId -> full tool name, from the request event. */
   const asked = new Map<string, string>();
@@ -91,21 +133,35 @@ export function summarizeMcpUsage(events: readonly TranscriptEvent[]): McpUsage[
     if (type !== 'assistant' && type !== 'user') continue;
     const blocks = contentOf(event.data);
     if (!blocks) continue;
+    const agent = (event.data as { parent_tool_use_id?: string | null }).parent_tool_use_id ?? '';
+    /** Text earlier in this same message. */
+    let said = '';
     for (const b of blocks) {
-      if (type === 'assistant' && b?.type === 'tool_use' && b.id && b.name && parseMcpToolName(b.name)) {
-        calls.set(b.id, b.name);
+      if (type === 'assistant' && b?.type === 'text' && typeof b.text === 'string') {
+        said = said ? `${said}\n${b.text}` : b.text;
+      } else if (type === 'assistant' && b?.type === 'tool_use') {
+        const before = said || narration.get(agent) || '';
+        said = '';
+        narration.delete(agent);
+        if (!b.id || !b.name || !parseMcpToolName(b.name) || calls.has(b.id)) continue;
+        const input =
+          b.input && typeof b.input === 'object' && !Array.isArray(b.input) ? (b.input as Record<string, unknown>) : {};
+        const reason = inputReason(input) ?? (before ? (narrationLabel(before) ?? undefined) : undefined);
+        calls.set(b.id, { name: b.name, input, ...(reason ? { reason } : {}) });
       } else if (type === 'user' && b?.type === 'tool_result' && b.tool_use_id && b.is_error) {
         failed.add(b.tool_use_id);
       }
     }
+    if (said) narration.set(agent, said);
   }
 
   const servers = new Map<string, McpUsage>();
   const tools = new Map<string, McpToolUsage>();
-  for (const [id, name] of calls) {
+  for (const [id, seen] of calls) {
+    const { name } = seen;
     const { server, tool } = parseMcpToolName(name)!;
     let s = servers.get(server);
-    if (!s) servers.set(server, (s = { server, calls: 0, errors: 0, tools: [] }));
+    if (!s) servers.set(server, (s = { server, calls: 0, errors: 0, tools: [], callList: [] }));
     let t = tools.get(name);
     if (!t) {
       t = { tool, calls: 0, errors: 0, access: accessOf(name) };
@@ -117,6 +173,15 @@ export function summarizeMcpUsage(events: readonly TranscriptEvent[]): McpUsage[
     s.errors += err;
     t.calls++;
     t.errors += err;
+    const summary = toolSummary({ type: 'tool', id, name, input: seen.input });
+    s.callList.push({
+      id,
+      tool,
+      failed: err === 1,
+      input: seen.input,
+      ...(seen.reason ? { reason: seen.reason } : {}),
+      ...(summary ? { summary } : {}),
+    });
   }
   for (const t of tools.values()) {
     const resolved = t.access.user + t.access.auto + t.access.denied;

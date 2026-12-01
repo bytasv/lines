@@ -19,8 +19,10 @@ corrects the occupancy reading afterwards.
 
 - Composer toolbar `ContextWindowIndicator` chip, next to the cumulative `totalCostUsd` text. Once
   the session has MCP calls, the chip also shows up to three provider logos and the call count.
-- The popover's "Connections used" column: MCP providers the session called, with their calls,
-  context cost and how access was granted.
+- The popover's "Connections used" column: MCP providers the session called, each with its calls
+  as rows (tool, input summary, the agent's stated reason when found, and a copy-input button).
+  The popover keeps a fixed height; only this column scrolls. Access and context cost are per
+  provider.
 - `ContextWindowIndicator`'s "Compact now" button (in its popover).
 - Passive near-limit warning badge on the same indicator.
 
@@ -45,8 +47,8 @@ corrects the occupancy reading afterwards.
 - `web/src/components/Transcript.tsx` — `ContextCompactMarker`
 - `web/src/components/ContextWindowIndicator.tsx` — ring chip, popover, `CompactButton`,
   near-limit badge, `McpConnectionsUsed` (the popover's connections column)
-- `web/src/lib/mcpUsage.ts` — `summarizeMcpUsage`: MCP calls and access per server and tool, read
-  from the transcript
+- `web/src/lib/mcpUsage.ts` — `summarizeMcpUsage`: MCP calls and access per server and tool, plus
+  each server's calls in transcript order (`McpCall`), read from the transcript
 - `web/src/lib/mcpTools.ts`, `web/src/components/McpToolLabel.tsx` — provider names and logos
   shared with the transcript (see [transcript-rendering](transcript-rendering.md))
 - `web/src/lib/format.ts` — `formatTokens`, `usageColor`

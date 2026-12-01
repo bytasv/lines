@@ -3,6 +3,7 @@ import {
   Box,
   Button,
   Collapse,
+  CopyButton,
   Divider,
   Group,
   Loader,
@@ -16,7 +17,7 @@ import {
   type MantineTransition,
 } from '@mantine/core';
 import { useHover } from '@mantine/hooks';
-import { IconAlertTriangle, IconChevronRight, IconPlugConnected } from '@tabler/icons-react';
+import { IconAlertTriangle, IconCheck, IconChevronRight, IconCopy, IconPlugConnected } from '@tabler/icons-react';
 import type {
   ContextBreakdown,
   ContextCategory,
@@ -37,7 +38,7 @@ import { sessionCaps } from '../lib/capabilities';
 import { useStore } from '../store';
 import { useIsGuestOnSession, useSessionMachineHealth } from '../lib/can';
 import { humanizeToolName, mcpProvider } from '../lib/mcpTools';
-import { mcpCallCount, summarizeMcpUsage, type McpAccess, type McpUsage } from '../lib/mcpUsage';
+import { mcpCallCount, summarizeMcpUsage, type McpAccess, type McpCall, type McpUsage } from '../lib/mcpUsage';
 import { McpLogo } from './McpToolLabel';
 import { useReveal } from '../lib/layout';
 import { send } from '../ws';
@@ -531,23 +532,71 @@ const ACCESS_CHIPS: { key: keyof McpAccess; label: string; color: string }[] = [
   { key: 'unprompted', label: 'No prompt', color: 'var(--composer-faint)' },
 ];
 
-function AccessChips({ access, calls }: { access: McpAccess; calls: number }) {
+/** How access was granted across a provider's tools, as one line: `Allowlist 8 · You allowed 2`. */
+function AccessLine({ tools }: { tools: McpUsage['tools'] }) {
+  const parts = ACCESS_CHIPS.map((c) => ({
+    ...c,
+    n: tools.reduce((sum, t) => sum + t.access[c.key], 0),
+  })).filter((c) => c.n > 0);
+  if (parts.length === 0) return null;
   return (
-    <span className={styles.cpChips}>
-      {ACCESS_CHIPS.filter((c) => access[c.key] > 0).map((c) => (
-        <span key={c.key} className={styles.cpChip} style={{ color: c.color }}>
-          {c.label}
-          {calls > 1 ? ` ${access[c.key]}` : ''}
+    <div className={styles.cpAccess}>
+      Access:{' '}
+      {parts.map((c, i) => (
+        <span key={c.key}>
+          {i > 0 && ' · '}
+          <span style={{ color: c.color }}>{c.label}</span> {c.n}
         </span>
       ))}
-    </span>
+    </div>
+  );
+}
+
+/** How many of a provider's calls show before "Show all". */
+const CALLS_SHOWN = 5;
+
+/**
+ * One MCP call: the tool and its input on a line, then why it was called, when
+ * known. The full input is one click away on the clipboard, as JSON, rather
+ * than laid out in a column too narrow to read it.
+ */
+function McpCallRow({ server, call }: { server: string; call: McpCall }) {
+  const hasInput = Object.keys(call.input).length > 0;
+  return (
+    <div className={styles.cpCall}>
+      <div className={styles.cpCallLine}>
+        {call.failed && <span className={styles.cpFailDot} aria-label="failed" />}
+        <span className={styles.cpCallTool} title={`mcp__${server}__${call.tool}`}>
+          {humanizeToolName(call.tool)}
+        </span>
+        {call.summary && <span className={styles.cpCallSummary}>{call.summary}</span>}
+        {call.failed && <span className={styles.cpCallFailed}>failed</span>}
+        {hasInput && (
+          <CopyButton value={JSON.stringify(call.input, null, 2)}>
+            {({ copied, copy }) => (
+              <Tooltip label={copied ? 'Copied' : 'Copy input'} withArrow>
+                <UnstyledButton className={styles.cpCallCopy} onClick={copy} aria-label="Copy call input">
+                  {copied ? <IconCheck size={13} /> : <IconCopy size={13} stroke={1.6} />}
+                </UnstyledButton>
+              </Tooltip>
+            )}
+          </CopyButton>
+        )}
+      </div>
+      {call.reason && (
+        <Tooltip label={call.reason} withArrow multiline maw={300} openDelay={300}>
+          <span className={styles.cpCallReason}>{call.reason}</span>
+        </Tooltip>
+      )}
+    </div>
   );
 }
 
 /**
- * The popover's right column: one card per MCP provider the session called,
- * expandable to its tools, how often each ran and how its access was granted;
- * an empty state until the first call. Connected servers nothing called are not
+ * The popover's right column: one section per MCP provider the session called,
+ * expandable to its calls (newest last, the latest few until "Show all"), each
+ * with its input and the reason the agent gave, and how access was granted; an
+ * empty state until the first call. Connected servers nothing called are not
  * listed: Settings → Connections owns that view. Everything but the status dot
  * comes from the transcript (see summarizeMcpUsage). `statuses` is the owner's
  * alone — a guest passes none, so sees no status dot.
@@ -579,72 +628,64 @@ function McpConnectionsUsed({
           </span>
           <span className={styles.cpEmptyTitle}>No connections used yet</span>
           <span className={styles.cpNote}>
-            When the agent calls an MCP tool, the provider shows up here with its calls, context cost and how
-            access was granted.
+            When the agent calls an MCP tool, the provider shows up here with its calls, context cost and how access was
+            granted.
           </span>
         </div>
       ) : (
-        <div className={styles.cpRows}>
-          {usage.map((u) => {
-            const key = `mcp:${u.server}`;
-            const expanded = open.has(key);
-            const status = statusOf(u.server);
-            const tokens = tokensOf(u.server);
-            return (
-              <div key={u.server} className={styles.cpCard}>
-                <UnstyledButton
-                  className={styles.cpCardHead}
-                  onClick={() => toggle(key)}
-                  aria-expanded={expanded}
-                >
-                  <IconChevronRight
-                    size={12}
-                    style={{
-                      flexShrink: 0,
-                      transform: expanded ? 'rotate(90deg)' : undefined,
-                      transition: 'transform 150ms',
-                    }}
-                  />
-                  <McpLogo server={u.server} size={20} />
-                  <span className={styles.cpCardTitle} title={u.server}>
-                    {mcpProvider(u.server).label}
-                  </span>
-                  {status && (
-                    <Tooltip label={status.error ?? STATUS_LABEL[status.status]} withArrow multiline maw={240}>
-                      <span className={styles.cpStatusDot} style={{ background: STATUS_COLOR[status.status] }} />
-                    </Tooltip>
-                  )}
-                  <span className={styles.cpCardMeta}>
-                    {u.calls} call{u.calls === 1 ? '' : 's'}
-                    {u.errors > 0 && <span style={{ color: 'var(--mantine-color-red-text)' }}> · {u.errors} failed</span>}
-                    {tokens != null && ` · ${formatTokens(tokens)}`}
-                  </span>
-                </UnstyledButton>
-                <Collapse expanded={expanded} transitionDuration={150}>
-                  <div className={styles.cpCardBody}>
-                    {u.tools.map((t) => (
-                      <div key={t.tool} className={styles.cpToolRow}>
-                        <span className={styles.cpKey} title={`mcp__${u.server}__${t.tool}`}>
-                          {humanizeToolName(t.tool)}
-                        </span>
-                        <span className={styles.cpValue}>
-                          ×{t.calls}
-                          {t.errors > 0 && (
-                            <span style={{ color: 'var(--mantine-color-red-text)' }}> · {t.errors} failed</span>
-                          )}
-                        </span>
-                        <AccessChips access={t.access} calls={t.calls} />
-                      </div>
-                    ))}
-                    <span className={styles.cpNote}>
-                      How access was granted, matched by tool name — not a per-call record.
+        <>
+          <div className={styles.cpProviders}>
+            {usage.map((u) => {
+              const key = `mcp:${u.server}`;
+              const expanded = open.has(key);
+              const all = open.has(`${key}:all`);
+              const shown = all ? u.callList : u.callList.slice(-CALLS_SHOWN);
+              const status = statusOf(u.server);
+              const tokens = tokensOf(u.server);
+              return (
+                <section key={u.server} className={styles.cpProvider}>
+                  <UnstyledButton
+                    className={styles.cpProviderHead}
+                    onClick={() => toggle(key)}
+                    aria-expanded={expanded}
+                  >
+                    {/* No chevron: the logo leads, and the calls opening under it show the state. */}
+                    <McpLogo server={u.server} size={16} />
+                    <span className={styles.cpProviderTitle} title={u.server}>
+                      {mcpProvider(u.server).label}
                     </span>
-                  </div>
-                </Collapse>
-              </div>
-            );
-          })}
-        </div>
+                    {status && (
+                      <Tooltip label={status.error ?? STATUS_LABEL[status.status]} withArrow multiline maw={240}>
+                        <span className={styles.cpStatusDot} style={{ background: STATUS_COLOR[status.status] }} />
+                      </Tooltip>
+                    )}
+                    <span className={styles.cpProviderMeta}>
+                      {u.calls} call{u.calls === 1 ? '' : 's'}
+                      {u.errors > 0 && (
+                        <span style={{ color: 'var(--mantine-color-red-text)' }}> · {u.errors} failed</span>
+                      )}
+                      {tokens != null && ` · ${formatTokens(tokens)}`}
+                    </span>
+                  </UnstyledButton>
+                  <Collapse expanded={expanded} transitionDuration={150}>
+                    <div className={styles.cpCalls}>
+                      {shown.map((c) => (
+                        <McpCallRow key={c.id} server={u.server} call={c} />
+                      ))}
+                      {u.callList.length > CALLS_SHOWN && (
+                        <UnstyledButton className={styles.cpShowAll} onClick={() => toggle(`${key}:all`)}>
+                          {all ? `Show latest ${CALLS_SHOWN}` : `Show all ${u.callList.length}`}
+                        </UnstyledButton>
+                      )}
+                      <AccessLine tools={u.tools} />
+                    </div>
+                  </Collapse>
+                </section>
+              );
+            })}
+          </div>
+          <span className={styles.cpNote}>Access is matched by tool name, not recorded per call.</span>
+        </>
       )}
     </div>
   );
@@ -1023,16 +1064,35 @@ export function ContextWindowIndicator({
         </UnstyledButton>
       </Popover.Target>
       <Popover.Dropdown p={16}>
-        <ScrollArea.Autosize mah={480} type="auto">
-          {connections ? (
-            <div className={styles.cpGrid}>
+        {connections ? (
+          // The breakdown sets the height (capped for small viewports); the
+          // connections column fills it and scrolls on its own, so a long call
+          // list never grows the popover.
+          <div className={styles.cpGrid}>
+            <ScrollArea.Autosize mah={480} type="auto">
               {popoverContent}
-              <div className={styles.cpSide}>{connections}</div>
+            </ScrollArea.Autosize>
+            <div className={styles.cpSide}>
+              {mcpCalls > 0 ? (
+                <ScrollArea
+                  className={styles.cpSideScroll}
+                  classNames={{ content: styles.cpSideContent }}
+                  type="auto"
+                  scrollbars="y"
+                  offsetScrollbars
+                >
+                  {connections}
+                </ScrollArea>
+              ) : (
+                connections
+              )}
             </div>
-          ) : (
-            popoverContent
-          )}
-        </ScrollArea.Autosize>
+          </div>
+        ) : (
+          <ScrollArea.Autosize mah={480} type="auto">
+            {popoverContent}
+          </ScrollArea.Autosize>
+        )}
       </Popover.Dropdown>
     </Popover>
   );

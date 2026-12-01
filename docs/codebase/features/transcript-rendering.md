@@ -98,10 +98,15 @@ How everything in the transcript is drawn: text, tool calls, and subagent runs.
   `TaskState`; pure, runtime-importing only `groupSummary`/`toolSummary` plus types
 - `web/src/lib/mcpTools.ts` — `parseMcpToolName`, `humanizeToolName`, `mcpProvider`, `mcpToolTitle`,
   `mcpGroupKey`: an MCP tool's `mcp__<server>__<tool>` name as a provider and a readable tool name
-- `web/src/components/McpToolLabel.tsx` — `McpToolLabel` (logo tile, dimmed provider, tool name) and
-  `McpLogo`, shared by the tool card, the checklist and the context popover
+- `web/src/components/McpToolLabel.tsx` — `McpToolLabel` (dimmed provider, tool name) and
+  `McpLogo`, shared by the tool card, the checklist and the context popover. Logos are bundled
+  `simple-icons` brand paths, never fetched (a favicon fetch would tell a third party which services
+  the user works with); a brand too dark or light for the theme renders in `currentColor`, and a
+  provider with no logo gets a neutral plug
 - `web/src/components/TurnChecklist.tsx` — `TurnChecklist` and its `StepRow` (expand state, status
-  icon, tally and diff totals); passthrough items draw through `Transcript`'s `Item`
+  icon, tally and diff totals). An MCP step's row shows the provider logo in place of the status
+  icon, with the status as a small corner badge (spinner, check, `!`); passthrough items draw
+  through `Transcript`'s `Item`
 - `web/src/components/Reveal.tsx`, `web/src/components/CrossfadeLine.tsx`,
   `web/src/components/ShimmerText.tsx` — the motion primitives: grow-in, text crossfade, clock-synced shimmer
 - `web/src/lib/useChangeKey.ts` — a counter that moves only on a real change after mount
@@ -638,9 +643,8 @@ they belong to the card and not to the compaction.
 - An MCP tool name is never shown raw: it reads as its provider and tool (`Linear · Create issue`),
   with the provider's logo. The raw `mcp__<server>__<tool>` name is kept only as the tooltip. The
   server name ends at the first `__`, so a server name containing `__` would split wrongly.
-- A provider with no brand glyph in the web table gets a monogram tile with a colour hashed from its
-  name, and never a network favicon fetch: a fetch would tell a third party which services the user
-  connects.
+- A provider with no brand logo in the web table gets a neutral plug, and logos are never fetched
+  over the network: a fetch would tell a third party which services the user connects.
 - A checklist turn has no header line: its cost and duration sit on the last row, and the AI turn summary (when
   summaries are on) shows above the rows once the turn ends.
 - The activity row ("Thinking…") is hidden once a checklist shows, except while a plan or UI mock is being written,

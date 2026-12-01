@@ -29,8 +29,8 @@ import {
 } from '../lib/transcript';
 import { isAgentTool } from '../lib/agents';
 import { BODY_CAP, toolFields, toolSummary, type ToolField } from '../lib/toolFields';
-import { parseMcpToolName } from '../lib/mcpTools';
-import { McpToolLabel } from './McpToolLabel';
+import { parseMcpToolName, toolSearchTarget } from '../lib/mcpTools';
+import { McpToolLabel, ToolSearchLabel } from './McpToolLabel';
 import { QuestionReview } from './QuestionPrompt';
 import { TaskBody, TaskHeader } from './TaskCall';
 import { UiProposal } from './UiProposal';
@@ -171,6 +171,7 @@ export const ToolCallCard = memo(function ToolCallCard({
     });
 
   const editTool = isEditTool(tool.name);
+  const toolSearch = tool.name === 'ToolSearch' && toolSearchTarget(tool.input) !== null;
   // Memoized per tool block — the same diff is also asked for by the group
   // header and the folded turn's totals.
   const entry = toolDiff(tool);
@@ -259,6 +260,12 @@ export const ToolCallCard = memo(function ToolCallCard({
                   tool={tool.name}
                   color={tool.isError ? 'var(--mantine-color-red-text)' : undefined}
                 />
+              ) : toolSearch ? (
+                // Reads `Load · Linear · Create issue`, not `ToolSearch select:mcp__linear__…`.
+                <ToolSearchLabel
+                  input={tool.input}
+                  color={tool.isError ? 'var(--mantine-color-red-text)' : undefined}
+                />
               ) : (
                 <Badge
                   variant="light"
@@ -269,7 +276,7 @@ export const ToolCallCard = memo(function ToolCallCard({
                 </Badge>
               )}
               <Text size="xs" c="dimmed" ff="monospace" truncate style={{ flex: 1 }}>
-                {toolSummary(tool)}
+                {toolSearch ? null : toolSummary(tool)}
               </Text>
               {nested.length > 0 && (
                 <Text size="xs" c="dimmed" style={{ flexShrink: 0 }}>

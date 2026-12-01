@@ -17,12 +17,9 @@ interface LabelValue {
   status: TurnStep['status'];
   /** Only on a hand-off from the activity row: its ` · 12s`. */
   suffix?: string;
-  /** The MCP server the label names a call to: its logo leads the text. */
-  mcpServer?: string;
 }
 
-const sameLabel = (a: LabelValue, b: LabelValue) =>
-  a.label === b.label && a.status === b.status && a.mcpServer === b.mcpServer;
+const sameLabel = (a: LabelValue, b: LabelValue) => a.label === b.label && a.status === b.status;
 
 // Every label is dimmed but a failure's; in progress, dimmed is the shimmer's base
 // colour, so the ellipsis matches the sweep.
@@ -31,9 +28,6 @@ const labelTone = (v: LabelValue) =>
 
 const renderLabel = (v: LabelValue) => (
   <>
-    {v.mcpServer && (
-      <McpLogo server={v.mcpServer} size={14} style={{ marginRight: 6, verticalAlign: '-2px' }} />
-    )}
     {v.status === 'active' ? <ShimmerText>{v.label}</ShimmerText> : v.label}
     {v.suffix}
   </>
@@ -120,6 +114,75 @@ function IconSlot({ status, introGlyph }: { status: TurnStep['status']; introGly
   );
 }
 
+/** A step's status as a 9px corner badge on an MCP logo; nothing while pending. */
+function StepBadge({
+  kind,
+  className,
+  onAnimationEnd,
+}: {
+  kind: TurnStep['status'];
+  className?: string;
+  onAnimationEnd?: () => void;
+}) {
+  if (kind === 'pending') return null;
+  const label = kind === 'active' ? 'in progress' : kind;
+  return (
+    <span
+      className={`tx-step-badge tx-step-badge-${kind}${className ? ` ${className}` : ''}`}
+      aria-label={label}
+      onAnimationEnd={onAnimationEnd}
+    >
+      {kind === 'done' && <IconCheck size={7} stroke={4} />}
+      {kind === 'failed' && <IconExclamationMark size={7} stroke={4} />}
+    </span>
+  );
+}
+
+/**
+ * IconSlot for a step that calls one MCP provider: the provider's logo takes
+ * the status icon's place, and the status rides on it as a corner badge. Only
+ * the badge crossfades on a status change, so the logo never flickers; an
+ * `introGlyph` hand-off crossfades the activity row's glyph into the logo once.
+ */
+function McpStepSlot({
+  server,
+  status,
+  introGlyph,
+}: {
+  server: string;
+  status: TurnStep['status'];
+  introGlyph?: Icon;
+}) {
+  const [shown, setShown] = useState<{
+    cur: TurnStep['status'];
+    prev: TurnStep['status'] | null;
+    n: number;
+    faded: boolean;
+  }>(() => ({ cur: status, prev: null, n: 0, faded: !!introGlyph }));
+  if (shown.cur !== status) setShown({ cur: status, prev: shown.cur, n: shown.n + 1, faded: true });
+  const [intro, setIntro] = useState(!!introGlyph);
+  const { cur, prev, n, faded } = shown;
+  return (
+    <span className="tx-step-slot">
+      {intro && (
+        <StepIcon kind="agent" glyph={introGlyph} className="tx-icon-out" onAnimationEnd={() => setIntro(false)} />
+      )}
+      <span className={introGlyph ? 'tx-step-logo tx-icon-in' : 'tx-step-logo'}>
+        <McpLogo server={server} size={16} />
+      </span>
+      {prev && (
+        <StepBadge
+          key={`out${n}`}
+          kind={prev}
+          className="tx-icon-out"
+          onAnimationEnd={() => setShown((s) => (s.n === n ? { ...s, prev: null } : s))}
+        />
+      )}
+      <StepBadge key={`in${n}`} kind={cur} className={faded ? 'tx-icon-in' : undefined} />
+    </span>
+  );
+}
+
 const StepRow = memo(function StepRow({
   step,
   sessionId,
@@ -139,10 +202,7 @@ const StepRow = memo(function StepRow({
    *  and crossfades to its own icon and label. Read once, at mount. */
   intro: ActivityHandoff | null;
 }) {
-  const label = useMemo<LabelValue>(
-    () => ({ label: step.label, status: step.status, mcpServer: step.mcpServer }),
-    [step.label, step.status, step.mcpServer],
-  );
+  const label = useMemo<LabelValue>(() => ({ label: step.label, status: step.status }), [step.label, step.status]);
   // The figures appear on a row that is already there (the first spend estimate):
   // fade them in. Moving to a new last row needs nothing, that row grows in.
   const metaKey = useChangeKey(meta != null);
@@ -190,7 +250,11 @@ const StepRow = memo(function StepRow({
             })}
       >
         <Group gap="xs" wrap="nowrap" style={{ minWidth: 0, flex: 1 }}>
-          <IconSlot status={step.status} introGlyph={intro?.glyph} />
+          {step.mcpServer ? (
+            <McpStepSlot server={step.mcpServer} status={step.status} introGlyph={intro?.glyph} />
+          ) : (
+            <IconSlot status={step.status} introGlyph={intro?.glyph} />
+          )}
           {/* A new label or status crossfades: active → done fades the shimmer out. */}
           <Text size="sm" component="div" style={{ minWidth: 0, flex: 1 }}>
             <CrossfadeLine
@@ -205,10 +269,10 @@ const StepRow = memo(function StepRow({
         <Group gap={6} wrap="nowrap" style={{ flexShrink: 0 }}>
           {tally && (
             <Text size="xs" c="dimmed" visibleFrom="xs" component="div">
-              <Group gap={4} wrap="nowrap">
+              <Group gap={4} wrap="nowrap" align="center">
                 {step.tools.length} actions ·
                 {tally.map((part, i) => (
-                  <Group key={part.server ?? part.label} gap={3} wrap="nowrap">
+                  <Group key={part.server ?? part.label} gap={3} wrap="nowrap" align="center">
                     {part.server && <McpLogo server={part.server} size={11} />}
                     {part.label} ×{part.count}
                     {i < tally.length - 1 ? ',' : ''}

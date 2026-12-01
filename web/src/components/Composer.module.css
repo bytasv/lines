@@ -799,16 +799,32 @@
   gap: 20px;
 }
 
+/* The grid stretches the column to the breakdown's height. With calls, its
+   content sits in an absolutely placed scroll area, so the column never adds
+   height of its own; the min-height keeps the list usable beside a short
+   breakdown. */
 .cpSide {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 320px;
   padding-left: 20px;
   border-left: 1px solid var(--composer-border);
 }
 
-/* The grid stretches the column to the breakdown's height; its content follows,
-   so an empty state can centre in all of it. */
+.cpSideScroll {
+  position: absolute;
+  inset: 0 0 0 20px;
+}
+
+/* Mantine's content box is a table, which grows to fit unwrapped text; a
+   block keeps it to the column so long summaries truncate. */
+.cpSideScroll .cpSideContent {
+  display: block;
+}
+
+/* No calls: the empty state is in flow and centres in the whole column. */
 .cpSide > .contextPopover {
   flex: 1;
 }
@@ -819,10 +835,16 @@
   }
 
   .cpSide {
+    height: 280px;
+    min-height: 0;
     padding-top: 16px;
     padding-left: 0;
     border-top: 1px solid var(--composer-border);
     border-left: 0;
+  }
+
+  .cpSideScroll {
+    inset: 16px 0 0 0;
   }
 }
 
@@ -869,26 +891,35 @@
   max-width: 240px;
 }
 
-.cpCard {
-  border: 1px solid var(--composer-border);
-  border-radius: 10px;
+/* One provider: a sticky header row, then its calls. Sections part on a
+   hairline, no boxes. */
+.cpProviders {
+  display: flex;
+  flex-direction: column;
 }
 
-.cpCardHead {
+.cpProvider + .cpProvider {
+  border-top: 1px solid var(--composer-border);
+}
+
+.cpProviderHead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 7px 9px;
-  border-radius: 10px;
+  padding: 8px 0;
   color: var(--composer-muted);
+  background: var(--composer-surface);
 }
 
-.cpCardHead:hover {
-  background: var(--composer-hover);
+.cpProviderHead:hover {
+  color: var(--composer-text);
 }
 
-.cpCardTitle {
+.cpProviderTitle {
   overflow: hidden;
   color: var(--composer-text);
   font-size: 12.5px;
@@ -905,7 +936,7 @@
   border-radius: 4px;
 }
 
-.cpCardMeta {
+.cpProviderMeta {
   margin-left: auto;
   flex-shrink: 0;
   color: var(--composer-faint);
@@ -915,41 +946,112 @@
   white-space: nowrap;
 }
 
-.cpCardBody {
+.cpCalls {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 2px 10px 9px 29px;
+  gap: 8px;
+  /* Flush with the heading and the chevron: one left edge for the whole column. */
+  padding: 0 0 10px;
 }
 
-.cpToolRow {
+.cpCall {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: 8px;
-  row-gap: 3px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
-.cpToolRow .cpKey {
-  overflow: hidden;
+.cpCallLine {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
   min-width: 0;
-  flex: 1;
+}
+
+.cpCallTool {
+  flex-shrink: 0;
+  max-width: 60%;
+  overflow: hidden;
+  color: var(--composer-text);
+  font-size: 12.5px;
+  line-height: 14.5px;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.cpChips {
-  display: flex;
-  flex-basis: 100%;
-  flex-wrap: wrap;
-  gap: 4px;
+.cpCallSummary {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--composer-faint);
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 11px;
+  line-height: 14.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
-.cpChip {
-  padding: 1px 6px;
-  border: 1px solid var(--composer-border);
-  border-radius: 6px;
-  font-size: 10.5px;
+.cpFailDot {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  align-self: center;
+  border-radius: 3px;
+  background: var(--mantine-color-red-6);
+}
+
+.cpCallCopy {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-self: center;
+  margin-left: auto;
+  padding: 2px;
+  border-radius: 4px;
+  color: var(--composer-faint);
+}
+
+.cpCallCopy:hover {
+  color: var(--composer-text);
+  background: var(--composer-hover);
+}
+
+.cpCallFailed + .cpCallCopy {
+  margin-left: 0;
+}
+
+.cpCallFailed {
+  margin-left: auto;
+  flex-shrink: 0;
+  color: var(--mantine-color-red-text);
+  font-size: 11px;
+  line-height: 14.5px;
+}
+
+.cpCallReason {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--composer-faint);
+  font-size: 11.5px;
+  line-height: 14px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.cpShowAll {
+  align-self: flex-start;
+  color: var(--composer-muted);
+  font-size: 11.5px;
+  line-height: 13.5px;
+}
+
+.cpShowAll:hover {
+  color: var(--composer-text);
+  text-decoration: underline;
+}
+
+.cpAccess {
+  color: var(--composer-faint);
+  font-size: 11px;
   line-height: 13px;
 }
 

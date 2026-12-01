@@ -1,6 +1,6 @@
 {
   "name": "@lines/web",
-  "version": "0.1.50",
+  "version": "0.1.51",
   "private": true,
   "license": "AGPL-3.0-only",
   "repository": {
@@ -31,6 +31,7 @@
     "react-router-dom": "^7.18.1",
     "rehype-highlight": "^7.0.2",
     "remark-gfm": "^4.0.1",
+    "simple-icons": "^16.39.0",
     "zustand": "^5.0.2"
   },
   "devDependencies": {

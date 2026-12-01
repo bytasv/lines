@@ -317,11 +317,11 @@ const mcpAsk = (requestId: string, toolName: string, resolution?: 'allow' | 'den
 export const MCP_EVENTS: TranscriptEvent[] = [
   ev('sdk', { type: 'system', subtype: 'init', model: 'claude-opus-5-5' }),
   ev('user', { text: 'The last deploy is timing out. Find out why and file it in Linear with the design link.' }),
-  mcpCall('toolu_mcp_logs', 'mcp__vercel__get_runtime_logs', { projectId: 'prj_lines', query: 'timeout' }),
+  mcpCall('toolu_mcp_logs', 'mcp__vercel__get_runtime_logs', { projectId: 'prj_lines', query: 'timeout' }, 'Let me pull the runtime logs for the timing-out deploy.'),
   mcpResult('toolu_mcp_logs', '12 log lines: FUNCTION_INVOCATION_TIMEOUT on /api/sessions'),
   mcpCall('toolu_mcp_deploy', 'mcp__vercel__get_deployment', { idOrUrl: 'dpl_8f2c' }),
   mcpResult('toolu_mcp_deploy', '{ "state": "READY", "regions": ["fra1"] }'),
-  mcpCall('toolu_mcp_figma', 'mcp__figma__get_screenshot', { nodeId: '12:345' }),
+  mcpCall('toolu_mcp_figma', 'mcp__figma__get_screenshot', { nodeId: '12:345' }, 'Grabbing the session list design so the issue can link it.'),
   mcpAsk('perm_mcp_figma', 'mcp__figma__get_screenshot'),
   mcpAsk('perm_mcp_figma', 'mcp__figma__get_screenshot', 'deny', 'user'),
   mcpResult('toolu_mcp_figma', 'The user denied this tool call.', true),

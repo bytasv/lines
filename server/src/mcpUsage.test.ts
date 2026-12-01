@@ -13,11 +13,32 @@ function ev(kind: TranscriptEvent['kind'], data: unknown): TranscriptEvent {
   return { seq: ++seq, ts: seq, kind, data };
 }
 
-function call(id: string, name: string, parent?: string): TranscriptEvent {
+function call(id: string, name: string, parent?: string, input: Record<string, unknown> = {}): TranscriptEvent {
   return ev('sdk', {
     type: 'assistant',
     ...(parent ? { parent_tool_use_id: parent } : {}),
-    message: { content: [{ type: 'tool_use', id, name, input: {} }] },
+    message: { content: [{ type: 'tool_use', id, name, input }] },
+  });
+}
+
+function say(text: string, parent?: string): TranscriptEvent {
+  return ev('sdk', {
+    type: 'assistant',
+    ...(parent ? { parent_tool_use_id: parent } : {}),
+    message: { content: [{ type: 'text', text }] },
+  });
+}
+
+/** One assistant message: narration, then a tool call. */
+function sayAndCall(text: string, id: string, name: string, input: Record<string, unknown> = {}): TranscriptEvent {
+  return ev('sdk', {
+    type: 'assistant',
+    message: {
+      content: [
+        { type: 'text', text },
+        { type: 'tool_use', id, name, input },
+      ],
+    },
   });
 }
 
@@ -96,6 +117,61 @@ describe('summarizeMcpUsage', () => {
     ]);
     assert.equal(usage.length, 1);
     assert.deepEqual(usage[0].tools[0].access, { user: 1, auto: 1, denied: 1, unprompted: 1 });
+  });
+
+  test('lists each call in transcript order with failure, reason and input summary', () => {
+    const usage = summarizeMcpUsage([
+      sayAndCall('Let me look up the feature flags in the default project.', 't1', 'mcp__launchdarkly__list_flags', {
+        projectKey: 'default',
+      }),
+      result('t1'),
+      say('Now I will fetch the evaluation details for the checkout flag.'),
+      call('t2', 'mcp__launchdarkly__get_flag', undefined, { flagKey: 'checkout' }),
+      result('t2', true),
+      // The input's own description wins over the narration before it.
+      sayAndCall('Retrying the flag lookup with the environment set.', 't3', 'mcp__launchdarkly__get_flag', {
+        description: 'Fetch checkout flag in production',
+        flagKey: 'checkout',
+      }),
+      result('t3'),
+      // A tool call in between consumes the narration: this call has no reason.
+      call('t4', 'Bash'),
+      call('t5', 'mcp__launchdarkly__list_flags'),
+      // A re-delivered message adds no second call.
+      call('t2', 'mcp__launchdarkly__get_flag', undefined, { flagKey: 'checkout' }),
+    ]);
+    assert.equal(usage.length, 1);
+    const calls = usage[0].callList;
+    assert.deepEqual(
+      calls.map((c) => [c.id, c.tool, c.failed]),
+      [
+        ['t1', 'list_flags', false],
+        ['t2', 'get_flag', true],
+        ['t3', 'get_flag', false],
+        ['t5', 'list_flags', false],
+      ],
+    );
+    assert.equal(calls[0].reason, 'Look up the feature flags in the default project');
+    assert.equal(calls[1].reason, 'Fetch the evaluation details for the checkout flag');
+    assert.equal(calls[2].reason, 'Fetch checkout flag in production');
+    assert.equal(calls[3].reason, undefined);
+    assert.equal(calls[0].summary, 'projectKey: default');
+    assert.equal(calls[3].summary, undefined);
+    assert.deepEqual(calls[1].input, { flagKey: 'checkout' });
+    assert.deepEqual(calls[3].input, {});
+    assert.equal(usage[0].calls, 4);
+    assert.equal(usage[0].errors, 1);
+  });
+
+  test('a subagent narrates on its own: its text is not the main agent\'s reason', () => {
+    const usage = summarizeMcpUsage([
+      say('Searching the issue tracker for duplicate reports now.', 'agent1'),
+      call('t1', 'mcp__linear__search_issues'),
+      call('t2', 'mcp__linear__search_issues', 'agent1'),
+    ]);
+    const calls = usage[0].callList;
+    assert.equal(calls[0].reason, undefined);
+    assert.equal(calls[1].reason, 'Searching the issue tracker for duplicate reports now');
   });
 
   test('empty for a session with no MCP calls', () => {

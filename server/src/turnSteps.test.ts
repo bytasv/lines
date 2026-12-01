@@ -227,6 +227,18 @@ describe('turnSteps with MCP calls', () => {
     assert.equal(out[0].mcpServer, undefined);
   });
 
+  test('a ToolSearch that loads MCP tools reads as a load, with the provider logo', () => {
+    const out = steps([group(tool('t1', 'ToolSearch', { query: 'select:mcp__lines__propose_ui', max_results: 1 }))]);
+    assert.equal(out[0].label, 'Load Lines · Propose ui');
+    assert.equal(out[0].mcpServer, 'lines');
+  });
+
+  test('a keyword ToolSearch reads as a search, with no logo', () => {
+    const out = steps([group(tool('t1', 'ToolSearch', { query: 'notebook jupyter' }))]);
+    assert.equal(out[0].label, 'Search tools for "notebook jupyter"');
+    assert.equal(out[0].mcpServer, undefined);
+  });
+
   test('a built-in tool step has no mcpServer', () => {
     assert.equal(steps([group(tool('t1', 'Bash', { command: 'ls' }))])[0].mcpServer, undefined);
   });

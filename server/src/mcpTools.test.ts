@@ -6,6 +6,8 @@ import {
   mcpProvider,
   mcpToolTitle,
   parseMcpToolName,
+  toolSearchServer,
+  toolSearchTitle,
 } from '../../web/src/lib/mcpTools.ts';
 
 /**
@@ -55,23 +57,28 @@ describe('humanizeToolName', () => {
 });
 
 describe('mcpProvider', () => {
-  test('known vendors get their label and glyph', () => {
+  test('known vendors get their label and logo', () => {
     const p = mcpProvider('vercel');
     assert.equal(p.label, 'Vercel');
     assert.equal(p.icon, 'vercel');
+    assert.equal(mcpProvider('linear').icon, 'linear');
+    assert.equal(mcpProvider('awsknowledge').icon, 'aws');
+  });
+
+  test('a vendor with no logo keeps its label', () => {
+    const p = mcpProvider('launchdarkly');
+    assert.equal(p.label, 'LaunchDarkly');
+    assert.equal(p.icon, undefined);
   });
 
   test('a connector prefix is stripped before lookup', () => {
     assert.equal(mcpProvider('claude_ai_Linear').label, 'Linear');
+    assert.equal(mcpProvider('claude_ai_Linear').icon, 'linear');
   });
 
-  test('unknown servers fall back to a title-cased label, a monogram and a stable colour', () => {
+  test('unknown servers fall back to a title-cased label and no logo', () => {
     const p = mcpProvider('acme_tracker');
-    assert.equal(p.label, 'Acme tracker');
-    assert.equal(p.icon, undefined);
-    assert.equal(p.monogram, 'AT');
-    assert.equal(mcpProvider('acme_tracker').color, p.color);
-    assert.match(p.color, /^hsl\(/);
+    assert.deepEqual(p, { server: 'acme_tracker', label: 'Acme tracker' });
   });
 
   test('title and group key', () => {
@@ -83,5 +90,28 @@ describe('mcpProvider', () => {
       label: 'Figma',
     });
     assert.deepEqual(mcpGroupKey('Read'), { key: 'Read', label: 'Read' });
+  });
+});
+
+describe('toolSearchTitle', () => {
+  test('a select loads named tools, MCP ones by provider and tool', () => {
+    assert.equal(toolSearchTitle({ query: 'select:mcp__lines__propose_ui' }), 'Load Lines · Propose ui');
+    assert.equal(
+      toolSearchTitle({ query: 'select:mcp__linear__create_issue,mcp__linear__get_issue,Read' }),
+      'Load Linear · Create issue and 2 more',
+    );
+    assert.equal(toolSearchTitle({ query: 'select:TaskCreate' }), 'Load TaskCreate');
+  });
+
+  test('anything else is a keyword search; no query is null', () => {
+    assert.equal(toolSearchTitle({ query: 'notebook jupyter' }), 'Search tools for "notebook jupyter"');
+    assert.equal(toolSearchTitle({}), null);
+  });
+
+  test('the logo server is set only when every loaded tool is from one MCP server', () => {
+    assert.equal(toolSearchServer({ query: 'select:mcp__linear__a,mcp__linear__b' }), 'linear');
+    assert.equal(toolSearchServer({ query: 'select:mcp__linear__a,mcp__figma__b' }), undefined);
+    assert.equal(toolSearchServer({ query: 'select:mcp__linear__a,Read' }), undefined);
+    assert.equal(toolSearchServer({ query: 'linear' }), undefined);
   });
 });

@@ -6,8 +6,7 @@
  * can show, keeping the raw name for a tooltip.
  *
  * Pure, and free of React and icon imports, so the server's test runner can load
- * it: the logo glyph is named by `icon`, and McpToolLabel maps the name to a
- * component.
+ * it: the logo is named by `icon`, and McpToolLabel maps the name to its glyph.
  */
 
 export interface McpToolName {
@@ -43,88 +42,131 @@ export function humanizeToolName(tool: string): string {
   return sentence[0].toUpperCase() + sentence.slice(1);
 }
 
-/** Logo glyph names McpToolLabel knows; anything else renders a monogram. */
+/**
+ * Logo names McpToolLabel knows: simple-icons slugs, plus the few brands
+ * simple-icons no longer carries (`aws`, `openai`, `slack`, `twilio`), which
+ * keep a Tabler glyph, and `lines` for Lines' own mark. Anything else renders a
+ * neutral plug.
+ */
 export type McpIconKey =
   | 'airtable'
   | 'asana'
+  | 'astro'
+  | 'atlassian'
   | 'aws'
+  | 'box'
+  | 'buildkite'
   | 'cloudflare'
+  | 'cloudinary'
+  | 'datadog'
+  | 'egnyte'
   | 'figma'
   | 'github'
   | 'gitlab'
-  | 'google'
+  | 'googlebigquery'
+  | 'googlecloud'
+  | 'googlemaps'
+  | 'hubspot'
+  | 'huggingface'
+  | 'indeed'
   | 'intercom'
   | 'jira'
+  | 'kubernetes'
+  | 'linear'
   | 'lines'
+  | 'mercadopago'
   | 'mongodb'
+  | 'neon'
+  | 'netlify'
   | 'notion'
   | 'openai'
+  | 'openzeppelin'
   | 'paypal'
   | 'prisma'
   | 'sentry'
   | 'slack'
+  | 'snowflake'
+  | 'square'
+  | 'stackoverflow'
   | 'stripe'
   | 'supabase'
   | 'trello'
   | 'twilio'
   | 'vercel'
   | 'webflow'
+  | 'wix'
+  | 'wolfram'
   | 'zapier';
 
 export interface McpProvider {
   /** Server name as the CLI reports it: the grouping key. */
   server: string;
   label: string;
+  /** Absent for a provider with no known logo. */
   icon?: McpIconKey;
-  /** CSS colour for the tile. */
-  color: string;
-  /** One or two letters, for a tile with no glyph. */
-  monogram: string;
 }
 
 /**
  * Known providers, keyed by lowercased server name. Labels mirror the `vendor`
  * column of server/src/mcpDirectory.ts for the vendors listed there (kept as a
- * small web-side copy: web never imports server code). No favicon fetch for the
- * rest — that would tell a third party which services the user works with.
+ * small web-side copy: web never imports server code). Logos are bundled
+ * (simple-icons), never fetched: a favicon fetch would tell a third party which
+ * services the user works with.
  */
-const BRANDS: Record<string, { label: string; icon?: McpIconKey; color: string }> = {
-  lines: { label: 'Lines', icon: 'lines', color: '#1f2328' },
-  linear: { label: 'Linear', color: '#5e6ad2' },
-  atlassian: { label: 'Atlassian', icon: 'jira', color: '#0052cc' },
-  jira: { label: 'Jira', icon: 'jira', color: '#0052cc' },
-  notion: { label: 'Notion', icon: 'notion', color: '#1f1f1f' },
-  asana: { label: 'Asana', icon: 'asana', color: '#f06a6a' },
-  airtable: { label: 'Airtable', icon: 'airtable', color: '#18bfff' },
-  trello: { label: 'Trello', icon: 'trello', color: '#0079bf' },
-  github: { label: 'GitHub', icon: 'github', color: '#1f2328' },
-  gitlab: { label: 'GitLab', icon: 'gitlab', color: '#fc6d26' },
-  sentry: { label: 'Sentry', icon: 'sentry', color: '#362d59' },
-  datadog: { label: 'Datadog', color: '#632ca6' },
-  vercel: { label: 'Vercel', icon: 'vercel', color: '#000000' },
-  netlify: { label: 'Netlify', color: '#00ad9f' },
-  cloudflare: { label: 'Cloudflare', icon: 'cloudflare', color: '#f38020' },
-  supabase: { label: 'Supabase', icon: 'supabase', color: '#3ecf8e' },
-  neon: { label: 'Neon', color: '#00e599' },
-  prisma: { label: 'Prisma', icon: 'prisma', color: '#2d3748' },
-  mongodb: { label: 'MongoDB', icon: 'mongodb', color: '#47a248' },
-  awsknowledge: { label: 'AWS Knowledge', icon: 'aws', color: '#ff9900' },
-  bigquery: { label: 'Google BigQuery', icon: 'google', color: '#4285f4' },
-  googlemaps: { label: 'Google Maps', icon: 'google', color: '#4285f4' },
-  figma: { label: 'Figma', icon: 'figma', color: '#a259ff' },
-  canva: { label: 'Canva', color: '#00c4cc' },
-  webflow: { label: 'Webflow', icon: 'webflow', color: '#4353ff' },
-  stripe: { label: 'Stripe', icon: 'stripe', color: '#635bff' },
-  paypal: { label: 'PayPal', icon: 'paypal', color: '#003087' },
-  slack: { label: 'Slack', icon: 'slack', color: '#4a154b' },
-  intercom: { label: 'Intercom', icon: 'intercom', color: '#1f8ded' },
-  hubspot: { label: 'HubSpot', color: '#ff7a59' },
-  twilio: { label: 'Twilio', icon: 'twilio', color: '#f22f46' },
-  zapier: { label: 'Zapier', icon: 'zapier', color: '#ff4f00' },
-  openai: { label: 'OpenAI', icon: 'openai', color: '#10a37f' },
-  playwright: { label: 'Playwright', color: '#2ead33' },
-  pencil: { label: 'Pencil', color: '#f59f00' },
-  context7: { label: 'Context7', color: '#0f766e' },
+const BRANDS: Record<string, { label: string; icon?: McpIconKey }> = {
+  lines: { label: 'Lines', icon: 'lines' },
+  linear: { label: 'Linear', icon: 'linear' },
+  launchdarkly: { label: 'LaunchDarkly' },
+  atlassian: { label: 'Atlassian', icon: 'atlassian' },
+  jira: { label: 'Jira', icon: 'jira' },
+  notion: { label: 'Notion', icon: 'notion' },
+  asana: { label: 'Asana', icon: 'asana' },
+  airtable: { label: 'Airtable', icon: 'airtable' },
+  box: { label: 'Box', icon: 'box' },
+  egnyte: { label: 'Egnyte', icon: 'egnyte' },
+  trello: { label: 'Trello', icon: 'trello' },
+  github: { label: 'GitHub', icon: 'github' },
+  gitlab: { label: 'GitLab', icon: 'gitlab' },
+  buildkite: { label: 'Buildkite', icon: 'buildkite' },
+  stackoverflow: { label: 'Stack Overflow', icon: 'stackoverflow' },
+  openzeppelin: { label: 'OpenZeppelin', icon: 'openzeppelin' },
+  astro: { label: 'Astro', icon: 'astro' },
+  sentry: { label: 'Sentry', icon: 'sentry' },
+  datadog: { label: 'Datadog', icon: 'datadog' },
+  vercel: { label: 'Vercel', icon: 'vercel' },
+  netlify: { label: 'Netlify', icon: 'netlify' },
+  cloudflare: { label: 'Cloudflare', icon: 'cloudflare' },
+  supabase: { label: 'Supabase', icon: 'supabase' },
+  neon: { label: 'Neon', icon: 'neon' },
+  prisma: { label: 'Prisma', icon: 'prisma' },
+  snowflake: { label: 'Snowflake', icon: 'snowflake' },
+  mongodb: { label: 'MongoDB', icon: 'mongodb' },
+  awsknowledge: { label: 'AWS Knowledge', icon: 'aws' },
+  bigquery: { label: 'Google BigQuery', icon: 'googlebigquery' },
+  gke: { label: 'Google Kubernetes Engine', icon: 'kubernetes' },
+  gce: { label: 'Google Compute Engine', icon: 'googlecloud' },
+  googlemaps: { label: 'Google Maps', icon: 'googlemaps' },
+  figma: { label: 'Figma', icon: 'figma' },
+  canva: { label: 'Canva' },
+  webflow: { label: 'Webflow', icon: 'webflow' },
+  wix: { label: 'Wix', icon: 'wix' },
+  cloudinary: { label: 'Cloudinary', icon: 'cloudinary' },
+  stripe: { label: 'Stripe', icon: 'stripe' },
+  square: { label: 'Square', icon: 'square' },
+  paypal: { label: 'PayPal', icon: 'paypal' },
+  mercadopago: { label: 'Mercado Pago', icon: 'mercadopago' },
+  slack: { label: 'Slack', icon: 'slack' },
+  intercom: { label: 'Intercom', icon: 'intercom' },
+  hubspot: { label: 'HubSpot', icon: 'hubspot' },
+  twilio: { label: 'Twilio', icon: 'twilio' },
+  indeed: { label: 'Indeed', icon: 'indeed' },
+  wolfram: { label: 'Wolfram', icon: 'wolfram' },
+  huggingface: { label: 'Hugging Face', icon: 'huggingface' },
+  zapier: { label: 'Zapier', icon: 'zapier' },
+  openai: { label: 'OpenAI', icon: 'openai' },
+  playwright: { label: 'Playwright' },
+  pencil: { label: 'Pencil' },
+  context7: { label: 'Context7' },
 };
 
 /** Prefixes connectors carry in front of the vendor's own name (`claude_ai_Linear`). */
@@ -143,33 +185,17 @@ function fallbackLabel(server: string): string {
   return humanizeToolName(key || server);
 }
 
-/** A stable hue per name, so an unknown provider keeps its colour across renders and sessions. */
-function hashColor(name: string): string {
-  let h = 0;
-  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
-  return `hsl(${h % 360} 55% 45%)`;
-}
-
-function monogramOf(label: string): string {
-  const words = label.split(/\s+/).filter(Boolean);
-  if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
-  return (label[0] ?? '?').toUpperCase();
-}
-
 const providerCache = new Map<string, McpProvider>();
 
-/** How one MCP server is shown: label, logo glyph or monogram, and tile colour. */
+/** How one MCP server is shown: label and logo. */
 export function mcpProvider(server: string): McpProvider {
   const cached = providerCache.get(server);
   if (cached) return cached;
   const brand = BRANDS[brandKey(server)];
-  const label = brand?.label ?? fallbackLabel(server);
   const provider: McpProvider = {
     server,
-    label,
-    icon: brand?.icon,
-    color: brand?.color ?? hashColor(brandKey(server)),
-    monogram: monogramOf(label),
+    label: brand?.label ?? fallbackLabel(server),
+    ...(brand?.icon ? { icon: brand.icon } : {}),
   };
   providerCache.set(server, provider);
   return provider;
@@ -182,9 +208,59 @@ export function mcpToolTitle(name: string): string | null {
   return `${mcpProvider(parsed.server).label} · ${humanizeToolName(parsed.tool)}`;
 }
 
+/**
+ * What a `ToolSearch` call asked for: `select:<a>,<b>` loads named tools (most
+ * often MCP tools whose schemas were deferred), anything else is a keyword
+ * search. Null when the input has no query.
+ */
+export function toolSearchTarget(
+  input: Record<string, unknown> | undefined,
+): { kind: 'select'; names: string[] } | { kind: 'search'; query: string } | null {
+  const query = typeof input?.query === 'string' ? input.query.trim() : '';
+  if (!query) return null;
+  if (query.startsWith('select:')) {
+    const names = query
+      .slice(7)
+      .split(',')
+      .map((n) => n.trim())
+      .filter(Boolean);
+    if (names.length > 0) return { kind: 'select', names };
+  }
+  return { kind: 'search', query };
+}
+
+/** One loaded tool as people read it: `Linear · Create issue`, or the built-in's own name. */
+export function toolDisplayName(name: string): string {
+  return mcpToolTitle(name) ?? name;
+}
+
+/**
+ * A `ToolSearch` call as a sentence: `Load Lines · Propose ui`, `Load Linear ·
+ * Create issue and 2 more`, `Search tools for "deploy"`. Null without a query.
+ */
+export function toolSearchTitle(input: Record<string, unknown> | undefined): string | null {
+  const target = toolSearchTarget(input);
+  if (!target) return null;
+  if (target.kind === 'search') return `Search tools for "${target.query}"`;
+  const [first, ...rest] = target.names;
+  return `Load ${toolDisplayName(first)}${rest.length > 0 ? ` and ${rest.length} more` : ''}`;
+}
+
+/** The one MCP server every tool a `ToolSearch` loads belongs to, if there is one: its logo leads the row. */
+export function toolSearchServer(input: Record<string, unknown> | undefined): string | undefined {
+  const target = toolSearchTarget(input);
+  if (target?.kind !== 'select') return undefined;
+  const servers = new Set(target.names.map((n) => parseMcpToolName(n)?.server));
+  if (servers.size !== 1) return undefined;
+  return [...servers][0];
+}
+
+/** Built-in tools whose own name reads badly in a tally. */
+const BUILTIN_LABELS: Record<string, string> = { ToolSearch: 'Tool search' };
+
 /** The grouping key for a tally: the server for an MCP tool, the tool name otherwise. */
 export function mcpGroupKey(name: string): { key: string; server?: string; label: string } {
   const parsed = parseMcpToolName(name);
-  if (!parsed) return { key: name, label: name };
+  if (!parsed) return { key: name, label: BUILTIN_LABELS[name] ?? name };
   return { key: `mcp:${parsed.server}`, server: parsed.server, label: mcpProvider(parsed.server).label };
 }

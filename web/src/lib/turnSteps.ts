@@ -1,7 +1,7 @@
 import type { ToolBlock, ToolGroupItem, TranscriptItem } from './transcript.ts';
 import { groupSummary } from './transcript.ts';
 import { toolSummary } from './toolFields.ts';
-import { humanizeToolName, mcpProvider, parseMcpToolName } from './mcpTools.ts';
+import { humanizeToolName, mcpProvider, parseMcpToolName, toolSearchServer, toolSearchTitle } from './mcpTools.ts';
 
 /**
  * One row of a folded turn's checklist (Compact level): a stretch of the turn
@@ -143,6 +143,11 @@ function toolLabel(tools: ToolBlock[]): string | null {
     const label = spawnLabel(first);
     if (label) return label;
   }
+  // `select:mcp__linear__create_issue` reads `Load Linear · Create issue`.
+  if (first.name === 'ToolSearch') {
+    const title = toolSearchTitle(first.input);
+    if (title) return capped(title);
+  }
   // The agent's own words for the call (Bash's `description`) beat any rendering of its input.
   const description = str(first.input?.description);
   if (description) return capped(description[0].toUpperCase() + description.slice(1));
@@ -169,6 +174,7 @@ function toolLabel(tools: ToolBlock[]): string | null {
 function labelServer(tools: ToolBlock[]): string | undefined {
   const first = tools[0];
   if (!first || str(first.input?.description)) return undefined;
+  if (first.name === 'ToolSearch') return toolSearchServer(first.input);
   return parseMcpToolName(first.name)?.server;
 }
 

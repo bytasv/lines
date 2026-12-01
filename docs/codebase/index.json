@@ -1581,7 +1581,7 @@
         "a checklist turn has no header line: its cost and duration sit on the last row, and the AI turn summary shows above the rows once the turn ends",
         "a task list is a presentation source only: no event is added, and old transcripts with task calls reflow on reload",
         "an MCP tool name is never shown raw: it reads as provider and tool (Linear · Create issue) with the provider's logo; the raw mcp__<server>__<tool> name is only the tooltip",
-        "a provider with no brand glyph gets a monogram tile with a colour hashed from its name, never a network favicon fetch"
+        "a provider with no brand logo gets a neutral plug, and logos are bundled, never a network favicon fetch"
       ],
       "architecturalRules": [
         "user and agent transcript text share one markdown renderer instead of separate text-rendering paths; ColorizedText.tsx deleted as dead code",
@@ -2062,7 +2062,7 @@
       "id": "context-window",
       "name": "Context window",
       "doc": "features/context-window.md",
-      "purpose": "Live context-window occupancy in the composer with a per-category breakdown, a connections column of the MCP providers the session called (derived from the transcript, never persisted), plus manual compaction, a near-limit warning, and readable transcript events for both manual and CLI auto-compaction.",
+      "purpose": "Live context-window occupancy in the composer with a per-category breakdown, a connections column of MCP calls per provider, with reasons and copyable input (derived from the transcript, never persisted), plus manual compaction, a near-limit warning, and readable transcript events for both manual and CLI auto-compaction.",
       "covers": [
         "context-window-inspector",
         "context-compaction"
@@ -2112,6 +2112,7 @@
         "SessionManager.restoreCompactedStatus",
         "LiveState.compactResume",
         "summarizeMcpUsage",
+        "McpCall",
         "McpUsage",
         "McpConnectionsUsed"
       ],

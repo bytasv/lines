@@ -420,6 +420,61 @@
   color: var(--mantine-color-white);
 }
 
+/* An MCP step's slot: the provider logo in the icon's place, its status as a
+   corner badge (McpStepSlot). The badge's ring is the page colour, so it reads
+   as cut out of the logo. */
+.tx-step-logo {
+  position: absolute;
+  inset: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tx-step-badge {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 0 1.5px var(--mantine-color-body);
+  color: var(--mantine-color-white);
+}
+
+.tx-step-badge-done {
+  background: var(--mantine-color-dimmed);
+}
+
+.tx-step-badge-failed {
+  background: var(--mantine-color-red-filled);
+}
+
+/* The spinner turns on a pseudo-element, so the crossfade's transform on the
+   badge itself never fights the rotation. */
+.tx-step-badge-active {
+  background: var(--mantine-color-body);
+}
+
+.tx-step-badge-active::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1.5px solid var(--mantine-color-dimmed);
+  border-top-color: transparent;
+  animation: tx-badge-spin 800ms linear infinite;
+}
+
+@keyframes tx-badge-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* Checklist motion. Nothing that is replaced ever disappears before its
    successor is visible — that empty frame is what reads as flicker:
    - a changed icon crossfades: the old one fades out on top of the new one;
@@ -802,7 +857,8 @@
   }
   .tx-icon-in,
   .tx-text-in,
-  .tx-fade {
+  .tx-fade,
+  .tx-step-badge-active::before {
     animation: none;
   }
   .tx-text-out {
