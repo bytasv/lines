@@ -158,6 +158,11 @@ an iPad in landscape is neither.
   `opacity`/`pointerEvents`, which no CSS override can beat.
 - `PermissionPrompt` becomes a bottom sheet on a phone. Dismissing it **denies** — a swipe is a
   decision, and the safe reading of it is "no", which the sheet's title says.
+- On a phone, an open plan side-chat takes over the whole focus body. The plan and the approve footer
+  are hidden, and the plan stays mounted so its scroll and half-typed comments survive. A `← Plan`
+  header button returns to the plan. `PlanChat` takes `hideHeader` there, since the host header
+  carries the title and close. Approve and decline come back with the plan view: presentation
+  only, one approval path.
 - Deferred behind `BestOnDesktop` on a phone: the file browser, the workflow editor, the diff
   and preview modals. `FilePalette` is simply absent — its only entry point is `mod+P`, so there
   is nothing to defer.

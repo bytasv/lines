@@ -20,6 +20,7 @@ import {
   Tooltip,
 } from '@mantine/core';
 import {
+  IconArrowLeft,
   IconArrowsMaximize,
   IconChevronDown,
   IconChevronRight,
@@ -1314,6 +1315,8 @@ function PlanApproval({
   const onAsk = canAsk ? (quote: string) => openChat(quote) : undefined;
   const chatOpen = chat.open && (canAsk || chatEntries.length > 0);
   const isPhone = useIsPhone();
+  // On a phone the open chat takes over the whole focus body; `← Plan` returns.
+  const chatTakeover = isPhone && chatOpen;
 
   const toggle = () => {
     if (hasPlan) setExpanded((v) => !v);
@@ -1704,6 +1707,34 @@ function PlanApproval({
           className="lines-safe-top"
           style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}
         >
+          {chatTakeover ? (
+            <Group
+              px="sm"
+              py="xs"
+              justify="space-between"
+              wrap="nowrap"
+              style={{ borderBottom: '1px solid var(--mantine-color-default-border)' }}
+            >
+              <Button
+                variant="subtle"
+                color="violet"
+                size="xs"
+                leftSection={<IconArrowLeft size={14} />}
+                onClick={() => setChat({ open: false })}
+              >
+                Plan
+              </Button>
+              <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
+                <IconMessageQuestion size={16} color="var(--mantine-color-violet-5)" style={{ flexShrink: 0 }} />
+                <Text size="sm" fw={600} truncate>
+                  Ask about the plan
+                </Text>
+              </Group>
+              <Button variant="subtle" color="gray" size="xs" onClick={dismissFocus}>
+                Exit focus
+              </Button>
+            </Group>
+          ) : (
           <Group px="xl" py="md" justify="space-between">
             <Group gap="xs">
               <IconMap size={18} color="var(--mantine-color-violet-5)" />
@@ -1722,10 +1753,11 @@ function PlanApproval({
                 </Button>
               )}
               <Button variant="subtle" color="gray" size="xs" onClick={dismissFocus}>
-                Exit focus (Esc)
+                {isPhone ? 'Exit focus' : 'Exit focus (Esc)'}
               </Button>
             </Group>
           </Group>
+          )}
           <Box
             style={{
               flex: 1,
@@ -1735,7 +1767,9 @@ function PlanApproval({
               flexDirection: isPhone ? 'column' : 'row',
             }}
           >
-          <ScrollArea style={{ flex: 1, minHeight: 0 }}>
+          {/* Hidden, not unmounted, under the phone chat: scroll position, a
+              half-typed comment and the selection survive the round trip. */}
+          <ScrollArea style={{ flex: 1, minHeight: 0, display: chatTakeover ? 'none' : undefined }}>
             <Box maw={760} mx="auto" px="xl" pb="xl">
               <ChosenDesigns sessionId={sessionId} before={data.requestId} mb="md" />
               <CommentablePlan
@@ -1761,7 +1795,7 @@ function PlanApproval({
             <Box
               style={
                 isPhone
-                  ? { height: '50%', minHeight: 0, borderTop: '1px solid var(--mantine-color-default-border)' }
+                  ? { flex: 1, minHeight: 0 }
                   : {
                       width: 420,
                       flexShrink: 0,
@@ -1779,12 +1813,13 @@ function PlanApproval({
                 onClearQuote={() => setChat((c) => ({ ...c, quote: undefined }))}
                 onAddComment={resolution ? undefined : addComment}
                 onClose={() => setChat({ open: false })}
+                hideHeader={isPhone}
               />
             </Box>
           )}
           </Box>
           {/* A resolved plan opens read-only — the footer and its border go with the buttons. */}
-          {!resolution && (
+          {!resolution && !chatTakeover && (
             <Group
               justify="center"
               py="md"

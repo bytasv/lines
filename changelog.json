@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.53",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "text": "On a phone, asking about a plan now uses the whole screen, and a Plan button takes you back to the plan.",
+          "image": "web-0.1.53-plan-chat-phone.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.52",
       "date": "2026-12-01",
       "items": [

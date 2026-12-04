@@ -70,6 +70,7 @@ export function PlanChat({
   onClearQuote,
   onAddComment,
   onClose,
+  hideHeader,
 }: {
   sessionId: string;
   requestId: string;
@@ -82,6 +83,8 @@ export function PlanChat({
   /** Absent on a resolved card — there is no review left to comment on. */
   onAddComment?: (quote: string, note: string) => void;
   onClose: () => void;
+  /** The host's header carries the title and close, as on a phone. */
+  hideHeader?: boolean;
 }) {
   const isPhone = useIsPhone();
   const exchanges = exchangesOf(entries);
@@ -146,19 +149,23 @@ export function PlanChat({
 
   return (
     <Box style={{ display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' }}>
-      <Group px="md" py="xs" justify="space-between" wrap="nowrap">
-        <Group gap={6} wrap="nowrap">
-          <IconMessageQuestion size={16} color="var(--mantine-color-violet-5)" />
-          <Text size="sm" fw={600}>
-            Ask about the plan
+      {!hideHeader && (
+        <>
+          <Group px="md" py="xs" justify="space-between" wrap="nowrap">
+            <Group gap={6} wrap="nowrap">
+              <IconMessageQuestion size={16} color="var(--mantine-color-violet-5)" />
+              <Text size="sm" fw={600}>
+                Ask about the plan
+              </Text>
+            </Group>
+            <CloseButton size="sm" aria-label="Close questions" onClick={onClose} />
+          </Group>
+          <Text size="xs" c="dimmed" px="md" pb="xs">
+            Answered by a copy of the agent that can read files, and change the plan when you ask it to.
+            Add an answer as a comment to act on it otherwise.
           </Text>
-        </Group>
-        <CloseButton size="sm" aria-label="Close questions" onClick={onClose} />
-      </Group>
-      <Text size="xs" c="dimmed" px="md" pb="xs">
-        Answered by a copy of the agent that can read files, and change the plan when you ask it to.
-        Add an answer as a comment to act on it otherwise.
-      </Text>
+        </>
+      )}
       <ScrollArea viewportRef={viewport} style={{ flex: 1, minHeight: 0 }} px="md">
         <Stack gap="sm" pb="sm">
           {exchanges.length === 0 && (

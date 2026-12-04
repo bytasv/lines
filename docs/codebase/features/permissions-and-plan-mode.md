@@ -799,6 +799,8 @@ is open, otherwise the inline one.
 
 ### Plan side-chat
 
+On a phone the chat takes over the whole focus body and hides the plan and approve footer; `← Plan` returns to the card (see [mobile-client](mobile-client.md)).
+
 A question about a pending ExitPlanMode card is answered by a side query on the bridge, not by the
 live turn. The web client sends `planChatAsk` (text, optional highlighted quote). `index.ts` checks
 the actor holds `approvePermissions` and not `promptNeedsApproval`, then `SessionManager.askPlanChat`

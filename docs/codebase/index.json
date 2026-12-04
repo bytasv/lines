@@ -4573,6 +4573,7 @@
         "web/src/index.css",
         "web/src/components/BestOnDesktop.tsx",
         "web/src/components/PermissionPrompt.tsx",
+        "web/src/components/PlanChat.tsx",
         "web/src/components/Composer.tsx",
         "web/src/components/Sidebar.tsx",
         "web/src/components/SessionView.tsx",
@@ -4604,6 +4605,7 @@
       ],
       "businessRules": [
         "phone is Mantine's default sm breakpoint (48em); no custom breakpoints were added",
+        "on a phone an open plan side-chat takes over the whole focus body: the plan and approve footer are hidden while the ScrollArea stays mounted under display:none (scroll, half-typed comments and selection survive), and a `← Plan` header button returns to the card; PlanChat takes hideHeader there so the host header carries the title and close; approve and decline return with the plan view, presentation only",
         "the sidebar is a real drawer on a phone and closes when a session is picked or created; createSession also synchronously focuses a hidden keyboard-primer input so iOS keeps its keyboard up across the round-trip to the new session's composer",
         "full-screen modals and bottom sheets never size from 100dvh/--lines-viewport, which is not reliably the screen height in a standalone iOS home-screen app: they size against the fixed Mantine overlay inner (the screen) and pad by env(safe-area-inset-*); the full-screen modal rule is global, not phone-only, so an iPad home-screen app gets it too",
         "sidebar width is clamped against the viewport on every read, so a width saved on a large display cannot cover a 390px screen",
