@@ -176,7 +176,8 @@
         "plan-mode-reads",
         "plan-mode-write-rejection",
         "plan-mode-ai-read-check",
-        "plan-side-chat"
+        "plan-side-chat",
+        "ai-permission-judge"
       ],
       "entryPoints": [
         "web/src/components/Composer.tsx",
@@ -306,7 +307,13 @@
         "runPlanChatTurn",
         "ChosenDesigns",
         "pickedProposals",
-        "proposalAnswers"
+        "proposalAnswers",
+        "permissionJudge",
+        "parseJudgeVerdict",
+        "judgeExcluded",
+        "GuardVerdict.hard",
+        "aiPermissionJudge",
+        "aiPermissionJudgeModel"
       ],
       "tests": [
         "server/src/autoGuard.plan.test.ts",
@@ -319,7 +326,9 @@
         "server/src/sessions.queue.test.ts",
         "server/src/autoGuard.paths.test.ts",
         "server/src/guestAccess.test.ts",
-        "server/src/planSideChat.test.ts"
+        "server/src/planSideChat.test.ts",
+        "server/src/sessions.aiJudge.test.ts",
+        "server/src/autoGuard.judge.test.ts"
       ],
       "businessRules": [
         "every picker (composer/settings pills, workflow step Select, recipe run modal, MCP save_step) offers only Plan, Assist and Full Auto; all five PermissionMode values stay valid and in PERMISSION_MODES for labels, and a step holding legacy default/acceptEdits shows it as an extra Select option via permissionModeSelectData; new steps and presets default to auto",
@@ -387,7 +396,8 @@
         "plan side-chat partial answers are broadcast only and never persisted; the final answer is the saved record",
         "plan side-chat is Claude-only; the planSideChat capability is false for codex",
         "propose_ui is always-ask: no mode, guard or allowlist auto-allows it, and a restart or interrupt never expires its card",
-        "the plan card shows the design picked on a propose_ui card earlier in the session (the latest pick per title, before the plan's own request)"
+        "the plan card shows the design picked on a propose_ui card earlier in the session (the latest pick per title, before the plan's own request)",
+        "the AI permission judge (aiPermissionJudge, off unless true) decides a card-raising call only when no hard rule applies (always-ask tools, MCP elicitations, add_mcp_connection, Lines MCP writes, persistent-file and credential calls, permissionCeiling sessions, codex sessions, a card already on screen, plan-mode writes); safe allows with resolvedBy 'ai-judge', unsafe denies with the reason, anything unparseable or failed raises the card; three consecutive judge denials pause it until a user answers a card"
       ],
       "architecturalRules": [
         "single shared PERMISSION_MODES list — no component defines its own label/description array; PERMISSION_MODE_SEGMENTS is a three-item, independently-ordered subset (plan, auto, bypassPermissions) built by mapping over that subset, not by filtering PERMISSION_MODES",

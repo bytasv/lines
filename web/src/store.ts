@@ -45,11 +45,13 @@ import type {
   UsageSnapshot,
   SessionGroup,
   SessionLayout,
+  SessionTabRef,
   UserUiSettings,
   WorkerStatus,
   WorkflowDef,
 } from '@lines/shared';
 import {
+  aiPermissionJudgeModel,
   allSessionGroups,
   APP_PROTOCOL_VERSION,
   DEFAULT_MODEL,
@@ -123,6 +125,17 @@ import {
   type SessionSort,
 } from './lib/format';
 import type { MentionValue } from './lib/mentions';
+import {
+  loadSessionTabs,
+  loadSessionTabsSync,
+  mergeSessionTabs,
+  neighbourTab,
+  normalizeSessionTabs,
+  sameSessionTabs,
+  saveSessionTabs,
+  saveSessionTabsSync,
+  withSessionTab,
+} from './lib/sessionTabs';
 
 const ACTIVE_PROJECT_KEY = 'lines.activeProject';
 const NEW_SESSION_DEFAULTS_KEY = 'lines.newSessionDefaults';
@@ -136,6 +149,8 @@ const TURN_SUMMARIES_ENABLED_KEY = 'lines.turnSummariesEnabled';
 const AUTO_CONTINUE_KEY = 'lines.autoContinueInterrupted';
 const PLAN_REJECT_WRITES_KEY = 'lines.planModeRejectWrites';
 const PLAN_AI_READ_CHECK_KEY = 'lines.planModeAiReadCheck';
+const AI_PERMISSION_JUDGE_KEY = 'lines.aiPermissionJudge';
+const AI_PERMISSION_JUDGE_MODEL_KEY = 'lines.aiPermissionJudgeModel';
 const COMPRESS_RESPONSES_KEY = 'lines.compressResponses';
 const CLAUDE_CODE_MODE_KEY = 'lines.claudeCodeMode';
 const PLAN_REASONING_EFFORT_KEY = 'lines.planReasoningEffort';
@@ -260,6 +275,16 @@ function loadPlanModeRejectWrites(): boolean {
 /** Off unless explicitly turned on, matching the bridge-side default. */
 function loadPlanModeAiReadCheck(): boolean {
   return localStorage.getItem(PLAN_AI_READ_CHECK_KEY) === 'true';
+}
+
+/** Off unless explicitly turned on, matching the bridge-side default. */
+function loadAiPermissionJudge(): boolean {
+  return localStorage.getItem(AI_PERMISSION_JUDGE_KEY) === 'true';
+}
+
+/** The saved judge model when it is a current Claude model, otherwise the default. */
+function loadAiPermissionJudgeModel(): string {
+  return aiPermissionJudgeModel(localStorage.getItem(AI_PERMISSION_JUDGE_MODEL_KEY) ?? undefined);
 }
 
 /** On unless explicitly turned off, matching the bridge-side default. */
@@ -1356,6 +1381,10 @@ interface UiState {
   planModeRejectWrites: boolean;
   /** In plan mode, ask Claude Haiku about shell commands the classifier can't place. Global. */
   planModeAiReadCheck: boolean;
+  /** Let an AI judge decide allow/deny cards in Assist, Manual and Plan. Global. */
+  aiPermissionJudge: boolean;
+  /** Claude model the AI permission judge runs on. Global. */
+  aiPermissionJudgeModel: string;
   /** Append the response-compression ruleset to every session's system prompt. Global. */
   compressResponses: boolean;
   /** Experimental: run Claude queries with Code Mode on. Global. */
@@ -1371,6 +1400,16 @@ interface UiState {
   smartRouting?: UserUiSettings['smartRouting'];
   /** Open editor tabs per project path; persisted in localStorage. */
   openFiles: Record<string, OpenFilesState>;
+  /**
+   * Open session tabs, in strip order (see lib/sessionTabs.ts). The active tab is
+   * `selectedSessionId`. A tab whose machine is unreachable stays, drawn from its
+   * cached labels; only closing it or deleting its session removes it.
+   */
+  sessionTabs: SessionTabRef[];
+  /** This device's "Sync open tabs across devices" switch. */
+  sessionTabsSync: boolean;
+  /** Bumped by the tab strip's "+"; the sidebar answers with a new session. */
+  newSessionRequest: number;
 
   /** `deviceId` is the link the frame arrived on — '' for a direct bridge. */
   applyServerMessage: (msg: ServerMessage, deviceId?: string) => void;
@@ -1415,6 +1454,20 @@ interface UiState {
    */
   restorePrompt: (rejected: Extract<ClientMessage, { type: 'prompt' }>) => void;
   selectSession: (id: string | null) => void;
+  /**
+   * Open `id` as a tab right after `after` (the end when `after` is not open).
+   * Never selects it: a ⌘-click opens a background tab. Already open: unchanged.
+   */
+  openSessionTab: (id: string, after?: string | null) => void;
+  /** Make a tab the active one: its machine, its project, then the session. */
+  activateSessionTab: (id: string) => void;
+  /** Close a tab. Closing the active one lands on its neighbour (right, else left). */
+  closeSessionTab: (id: string) => void;
+  /** Refresh the labels a tab keeps for when its machine is unreachable. */
+  noteSessionTabLabels: (id: string, labels: Omit<SessionTabRef, 'id'>) => void;
+  setSessionTabsSync: (on: boolean) => void;
+  /** Ask the sidebar for a new session in the active project (the tab strip's "+"). */
+  requestNewSession: () => void;
   /**
    * Land on a session from a notification click: its machine, then its project
    * tab, then the session itself. `selectSession` alone left the UI on another
@@ -1527,6 +1580,8 @@ interface UiState {
   setAutoContinueInterrupted: (on: boolean) => void;
   setPlanModeRejectWrites: (on: boolean) => void;
   setPlanModeAiReadCheck: (on: boolean) => void;
+  setAiPermissionJudge: (on: boolean) => void;
+  setAiPermissionJudgeModel: (model: string) => void;
   setCompressResponses: (on: boolean) => void;
   setClaudeCodeMode: (on: boolean) => void;
   setVoiceLanguage: (code: string) => void;
@@ -1557,6 +1612,15 @@ const CREATE_INTENT_TTL_MS = 15_000;
 let createIntentTimer: ReturnType<typeof setTimeout> | null = null;
 
 export const useStore = create<UiState>((set, get) => {
+  // --- Session tabs: sync bookkeeping -----------------------------------------
+  /** When this device last changed its tab list: an older synced list must not undo it. */
+  let tabsChangedAt = 0;
+  /** The last tab list a device with sync on saved, kept so switching sync on can merge it. */
+  let lastRemoteTabs: SessionTabRef[] | null = null;
+  /** Whether a synced tab list has arrived since this page loaded. */
+  let tabsRemoteSeen = false;
+  let tabsPushTimer: ReturnType<typeof setTimeout> | null = null;
+
   /** Mirror the current UI settings to the bridge (and through it, the storage server). */
   const pushSettings = () => {
     const s = get();
@@ -1570,6 +1634,8 @@ export const useStore = create<UiState>((set, get) => {
         autoContinueInterrupted: s.autoContinueInterrupted,
         planModeRejectWrites: s.planModeRejectWrites,
         planModeAiReadCheck: s.planModeAiReadCheck,
+        aiPermissionJudge: s.aiPermissionJudge,
+        aiPermissionJudgeModel: s.aiPermissionJudgeModel,
         compressResponses: s.compressResponses,
         claudeCodeMode: s.claudeCodeMode,
         voiceLanguage: s.voiceLanguage,
@@ -1582,9 +1648,36 @@ export const useStore = create<UiState>((set, get) => {
         sessionGroups: s.sessionGroups,
         sessionOrder: s.sessionOrder,
         sessionPrefs: s.sessionPrefs,
+        // A device that opted in saves its own tabs. One that did not passes on
+        // the list it last received untouched: the blob is saved whole, and
+        // leaving the key out would wipe the synced list for everyone.
+        ...(s.sessionTabsSync
+          ? { sessionTabs: s.sessionTabs }
+          : lastRemoteTabs
+            ? { sessionTabs: lastRemoteTabs }
+            : {}),
         updatedAt: Date.now(),
       },
     });
+  };
+
+  // --- Session tabs ---------------------------------------------------------
+  /**
+   * Store and persist a new tab list. With sync on the settings blob follows a
+   * moment later: tabs change in bursts (a ⌘-click run, closing a few), and the
+   * blob is saved whole, so one push per burst rather than one per click.
+   */
+  const commitTabs = (next: SessionTabRef[]) => {
+    if (sameSessionTabs(next, get().sessionTabs)) return;
+    tabsChangedAt = Date.now();
+    saveSessionTabs(next);
+    set({ sessionTabs: next });
+    if (!get().sessionTabsSync || get().access) return;
+    if (tabsPushTimer) clearTimeout(tabsPushTimer);
+    tabsPushTimer = setTimeout(() => {
+      tabsPushTimer = null;
+      pushSettings();
+    }, 1200);
   };
 
   // --- Transcript event coalescing ------------------------------------------
@@ -1686,6 +1779,10 @@ export const useStore = create<UiState>((set, get) => {
       autoContinueInterrupted: s.autoContinueInterrupted ?? state.autoContinueInterrupted,
       planModeRejectWrites: s.planModeRejectWrites ?? state.planModeRejectWrites,
       planModeAiReadCheck: s.planModeAiReadCheck ?? state.planModeAiReadCheck,
+      aiPermissionJudge: s.aiPermissionJudge ?? state.aiPermissionJudge,
+      aiPermissionJudgeModel: s.aiPermissionJudgeModel
+        ? aiPermissionJudgeModel(s.aiPermissionJudgeModel)
+        : state.aiPermissionJudgeModel,
       compressResponses: s.compressResponses ?? state.compressResponses,
       claudeCodeMode: s.claudeCodeMode ?? state.claudeCodeMode,
       voiceLanguage: s.voiceLanguage ?? state.voiceLanguage,
@@ -1707,6 +1804,8 @@ export const useStore = create<UiState>((set, get) => {
     if (s.autoContinueInterrupted != null) localStorage.setItem(AUTO_CONTINUE_KEY, String(s.autoContinueInterrupted));
     if (s.planModeRejectWrites != null) localStorage.setItem(PLAN_REJECT_WRITES_KEY, String(s.planModeRejectWrites));
     if (s.planModeAiReadCheck != null) localStorage.setItem(PLAN_AI_READ_CHECK_KEY, String(s.planModeAiReadCheck));
+    if (s.aiPermissionJudge != null) localStorage.setItem(AI_PERMISSION_JUDGE_KEY, String(s.aiPermissionJudge));
+    if (s.aiPermissionJudgeModel) localStorage.setItem(AI_PERMISSION_JUDGE_MODEL_KEY, s.aiPermissionJudgeModel);
     if (s.compressResponses != null) localStorage.setItem(COMPRESS_RESPONSES_KEY, String(s.compressResponses));
     if (s.claudeCodeMode != null) localStorage.setItem(CLAUDE_CODE_MODE_KEY, String(s.claudeCodeMode));
     if (s.voiceLanguage) localStorage.setItem(VOICE_LANGUAGE_KEY, s.voiceLanguage);
@@ -1721,6 +1820,24 @@ export const useStore = create<UiState>((set, get) => {
     if (s.sessionGroups) localStorage.setItem(SESSION_GROUPS_KEY, JSON.stringify(s.sessionGroups));
     if (s.sessionOrder) localStorage.setItem(SESSION_ORDER_KEY, JSON.stringify(s.sessionOrder));
     if (s.sessionPrefs) localStorage.setItem(SESSION_PREFS_KEY, JSON.stringify(s.sessionPrefs));
+    // Tabs only follow the blob while this device has sync on, and never back
+    // over a change made here after the blob was written.
+    if (s.sessionTabs) {
+      const remote = normalizeSessionTabs(s.sessionTabs);
+      lastRemoteTabs = remote;
+      if (get().sessionTabsSync) {
+        if (!tabsRemoteSeen) {
+          // The first synced list since this page loaded: whatever opened here
+          // before it arrived (the URL's session) joins it rather than either
+          // side being dropped, and the union goes back up.
+          tabsRemoteSeen = true;
+          commitTabs(mergeSessionTabs(remote, get().sessionTabs));
+        } else if ((s.updatedAt ?? 0) >= tabsChangedAt && !sameSessionTabs(remote, get().sessionTabs)) {
+          saveSessionTabs(remote);
+          set({ sessionTabs: remote });
+        }
+      }
+    }
   };
 
   /** Replace one project's group list, cache it, and push the settings blob. */
@@ -1870,6 +1987,8 @@ export const useStore = create<UiState>((set, get) => {
   autoContinueInterrupted: loadAutoContinueInterrupted(),
   planModeRejectWrites: loadPlanModeRejectWrites(),
   planModeAiReadCheck: loadPlanModeAiReadCheck(),
+  aiPermissionJudge: loadAiPermissionJudge(),
+  aiPermissionJudgeModel: loadAiPermissionJudgeModel(),
   compressResponses: loadCompressResponses(),
   claudeCodeMode: loadClaudeCodeMode(),
   voiceLanguage: loadVoiceLanguage(),
@@ -1877,6 +1996,9 @@ export const useStore = create<UiState>((set, get) => {
   planReasoningEffort: loadPlanReasoningEffort(),
   smartRouting: loadSmartRouting(),
   openFiles: loadOpenFiles(),
+  sessionTabs: loadSessionTabs(),
+  sessionTabsSync: loadSessionTabsSync(),
+  newSessionRequest: 0,
 
   setConnectionStatus: (status, deviceId) =>
     set((state) => {
@@ -2023,6 +2145,71 @@ export const useStore = create<UiState>((set, get) => {
     return queued;
   },
   selectSession: (id) => set({ selectedSessionId: id }),
+  openSessionTab: (id, after) => {
+    const state = get();
+    const session: SessionMeta | undefined = state.sessions[id];
+    let project: string | undefined;
+    if (session?.cwd) {
+      const s = session;
+      project = state.projects.find((p) => inProject(s, state.projectKeys, p))?.path ?? s.cwd;
+    }
+    commitTabs(
+      withSessionTab(
+        state.sessionTabs,
+        {
+          id,
+          ...(session ? { name: session.name } : {}),
+          ...(project ? { project: project.split('/').filter(Boolean).pop() ?? project } : {}),
+          ...(state.sessionMachine[id] !== undefined ? { deviceId: state.sessionMachine[id] } : {}),
+        },
+        after,
+      ),
+    );
+  },
+  activateSessionTab: (id) => {
+    if (get().selectedSessionId === id) return;
+    // A known session goes through the alert path: it switches machine and
+    // project first, which a tab from another machine needs. An unknown one —
+    // its machine unreachable — is still selected, so its tab shows as active
+    // and the main pane can say why there is nothing to show.
+    if (get().sessions[id]) get().openSessionFromAlert(id);
+    else get().selectSession(id);
+  },
+  closeSessionTab: (id) => {
+    const state = get();
+    if (state.selectedSessionId === id) {
+      const next = neighbourTab(state.sessionTabs, id);
+      commitTabs(state.sessionTabs.filter((t) => t.id !== id));
+      if (next) get().activateSessionTab(next);
+      else get().selectSession(null);
+      return;
+    }
+    commitTabs(state.sessionTabs.filter((t) => t.id !== id));
+  },
+  noteSessionTabLabels: (id, labels) => {
+    const tabs = get().sessionTabs;
+    const at = tabs.findIndex((t) => t.id === id);
+    if (at < 0) return;
+    const merged = { ...tabs[at], ...labels };
+    if (sameSessionTabs([merged], [tabs[at]])) return;
+    commitTabs([...tabs.slice(0, at), merged, ...tabs.slice(at + 1)]);
+  },
+  setSessionTabsSync: (on) => {
+    saveSessionTabsSync(on);
+    if (on && lastRemoteTabs) {
+      // Switching on merges rather than overwrites: tabs another device already
+      // synced join the end of this one's strip.
+      const merged = mergeSessionTabs(get().sessionTabs, lastRemoteTabs);
+      tabsRemoteSeen = true;
+      saveSessionTabs(merged);
+      set({ sessionTabsSync: on, sessionTabs: merged });
+    } else {
+      set({ sessionTabsSync: on });
+    }
+    tabsChangedAt = Date.now();
+    if (on && !get().access) pushSettings();
+  },
+  requestNewSession: () => set((state) => ({ newSessionRequest: state.newSessionRequest + 1 })),
   openSessionFromAlert: (id) => {
     const state = get();
     const target = alertTarget({
@@ -2262,6 +2449,19 @@ export const useStore = create<UiState>((set, get) => {
   setPlanModeAiReadCheck: (on) => {
     localStorage.setItem(PLAN_AI_READ_CHECK_KEY, String(on));
     set({ planModeAiReadCheck: on });
+    pushSettings();
+  },
+
+  setAiPermissionJudge: (on) => {
+    localStorage.setItem(AI_PERMISSION_JUDGE_KEY, String(on));
+    set({ aiPermissionJudge: on });
+    pushSettings();
+  },
+
+  setAiPermissionJudgeModel: (model) => {
+    const id = aiPermissionJudgeModel(model);
+    localStorage.setItem(AI_PERMISSION_JUDGE_MODEL_KEY, id);
+    set({ aiPermissionJudgeModel: id });
     pushSettings();
   },
 
@@ -2940,6 +3140,11 @@ export const useStore = create<UiState>((set, get) => {
         }));
         break;
       case 'sessionDeleted':
+        // A deleted session takes its tab with it. Unreachable is not deleted:
+        // those tabs stay.
+        if (get().sessionTabs.some((t) => t.id === msg.sessionId)) {
+          commitTabs(get().sessionTabs.filter((t) => t.id !== msg.sessionId));
+        }
         set((state) => {
           const sessions = { ...state.sessions };
           delete sessions[msg.sessionId];

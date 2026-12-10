@@ -14,6 +14,7 @@ import {
   describedOptionRenderer,
   describedOptionStyles,
   effortSelectData,
+  modelComboboxProps,
   modelSelectData,
   renderOptionWithDescription,
 } from '../lib/modelSelect';
@@ -47,6 +48,12 @@ export function SessionsSection({ onOpenUpdates }: { onOpenUpdates: () => void }
   const setPlanModeRejectWrites = useStore((s) => s.setPlanModeRejectWrites);
   const planModeAiReadCheck = useStore((s) => s.planModeAiReadCheck);
   const setPlanModeAiReadCheck = useStore((s) => s.setPlanModeAiReadCheck);
+  const aiPermissionJudge = useStore((s) => s.aiPermissionJudge);
+  const setAiPermissionJudge = useStore((s) => s.setAiPermissionJudge);
+  const aiPermissionJudgeModel = useStore((s) => s.aiPermissionJudgeModel);
+  const setAiPermissionJudgeModel = useStore((s) => s.setAiPermissionJudgeModel);
+  const sessionTabsSync = useStore((s) => s.sessionTabsSync);
+  const setSessionTabsSync = useStore((s) => s.setSessionTabsSync);
 
   // Same verdict the bridge reaches before setting the env var: a missing or
   // outdated CLI, or a known version below the Code Mode floor. Unknown (no
@@ -175,6 +182,44 @@ export function SessionsSection({ onOpenUpdates }: { onOpenUpdates: () => void }
           description="Shell commands the plan-mode check can't place are judged by Claude Haiku first, and run without a card if it calls them read-only. Recognised writes still follow the setting above. The command text comes from the agent and could try to mislead the judge, so a wrong approval is possible."
           checked={planModeAiReadCheck}
           onChange={setPlanModeAiReadCheck}
+        />
+      </SettingsGroup>
+
+      <SettingsGroup title="AI permission judge">
+        <SettingsSwitchRow
+          label="Let an AI judge decide permission cards"
+          description="In Assist, Manual and Plan, a call that would ask you goes to an AI judge first: safe calls run, unsafe ones are refused with its reason, and anything it can't decide still asks you. In Plan it approves reads only. Questions, plan approvals, UI picks, new MCP servers, Lines workflow changes, writes to hooks, settings or shell startup files, credential files, recipe sessions and Codex sessions always ask you. After 3 refusals in a row it pauses until you answer a card. The call text comes from the agent and could try to mislead the judge, so a wrong approval is possible."
+          checked={aiPermissionJudge}
+          onChange={setAiPermissionJudge}
+        />
+        <SettingsRow
+          label="Judge model"
+          description="The Claude model that decides. Each decision is one call to it."
+          htmlFor={`${id}-judge-model`}
+          controlWidth={CONTROL_WIDTH}
+          control={
+            <Select
+              id={`${id}-judge-model`}
+              data={modelSelectData(models, aiPermissionJudgeModel, { providers: ['anthropic'] })}
+              renderOption={renderOptionWithDescription}
+              comboboxProps={modelComboboxProps}
+              value={aiPermissionJudgeModel}
+              onChange={(v) => v && setAiPermissionJudgeModel(v)}
+              allowDeselect={false}
+              disabled={!aiPermissionJudge}
+            />
+          }
+        />
+      </SettingsGroup>
+
+      {/* This device's choice, not a synced setting: turning it on is what puts
+          the tab list in the synced settings in the first place. */}
+      <SettingsGroup title="Tabs">
+        <SettingsSwitchRow
+          label="Sync open tabs across devices"
+          description="Off: this browser keeps its own open tabs. On: the tab list follows you to every device with this on. A tab whose machine is offline stays open either way."
+          checked={sessionTabsSync}
+          onChange={setSessionTabsSync}
         />
       </SettingsGroup>
 

@@ -27,6 +27,7 @@ import type { Actor, ClientMessage, ServerMessage, SocketAccess, UserUiSettings 
 import { smartRoutingIssues } from './turnRouting.ts';
 import {
   APP_PROTOCOL_VERSION,
+  aiPermissionJudgeModel,
   DEFAULT_MODELS,
   OWNER_ACCESS,
   authorizeMessage,
@@ -2053,7 +2054,11 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
         reply = {
           type: 'transcription',
           requestId: msg.requestId,
-          text: await transcribe(msg.audio, { language: msg.language, translate: msg.translate }),
+          text: await transcribe(msg.audio, {
+            language: msg.language,
+            translate: msg.translate,
+            interim: msg.interim === true,
+          }),
         };
       } catch (err) {
         reply = {
@@ -2355,6 +2360,14 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
             message: `Smart routing not saved: ${routingIssues.join('; ')}`,
           } satisfies ServerMessage),
         );
+      }
+      // The AI permission judge runs on a Claude token: an unknown or non-Claude
+      // model id is dropped, which means the default.
+      if (
+        incoming.aiPermissionJudgeModel !== undefined &&
+        aiPermissionJudgeModel(incoming.aiPermissionJudgeModel) !== incoming.aiPermissionJudgeModel
+      ) {
+        delete incoming.aiPermissionJudgeModel;
       }
       store.saveSettings(incoming);
       ctx.sync.pushSettings(incoming);

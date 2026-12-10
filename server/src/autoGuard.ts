@@ -32,6 +32,12 @@ export { ALWAYS_ASK_TOOLS, type GuardAllowEntry };
 export interface GuardVerdict {
   dangerous: boolean;
   reason?: string;
+  /**
+   * A call the user always decides: a write to a file that runs code later
+   * (persistentFileReason) or a touch of credentials. The AI permission judge
+   * never sees these — the card stays the user's (see judgeExcluded).
+   */
+  hard?: true;
 }
 
 interface BashRule {
@@ -1024,7 +1030,10 @@ export function assessToolCall(
     // Ahead of the allowlist, like the file-tool check below: an allowlisted
     // `echo` or `cp` must not disarm a write to a file that runs code later.
     const persistent = persistentShellWrite(chain, roots[0] ?? process.cwd());
-    if (persistent) return { dangerous: true, reason: persistent };
+    if (persistent) return { dangerous: true, reason: persistent, hard: true };
+    // Marks, never decides: a credential path only makes a verdict that is
+    // already dangerous a hard one.
+    const credential = CREDENTIAL_PATH.test(line);
     let masked: string[] | null | undefined;
     for (const command of chain) {
       if (segmentAllowed(command, allowlist)) continue;
@@ -1033,7 +1042,9 @@ export function assessToolCall(
         if (!rule.pattern.test(text)) continue;
         // A raw hit stands unless the quote-aware reading puts it inside data.
         masked ??= maskedCommands(line);
-        if (!masked || ruleHitsMasked(rule, masked)) return { dangerous: true, reason: rule.reason };
+        if (!masked || ruleHitsMasked(rule, masked)) {
+          return { dangerous: true, reason: rule.reason, ...(credential ? { hard: true as const } : {}) };
+        }
       }
     }
     return { dangerous: false };
@@ -1053,7 +1064,7 @@ export function assessToolCall(
     };
   }
   const persistent = writes ? persistentFileReason(filePath) : undefined;
-  if (persistent) return { dangerous: true, reason: persistent };
+  if (persistent) return { dangerous: true, reason: persistent, hard: true };
 
   if (allowlist.some((e) => !e.prefix && e.tool === toolName)) {
     // Nor does one cover a write that can't be placed: through a climbing `..`
@@ -1070,20 +1081,13 @@ export function assessToolCall(
     if (filePath && !isRealInside(roots, filePath)) {
       // Home-directory dotfiles and credentials are the riskiest targets, as
       // written or wherever a link leads.
-      const home = os.homedir();
-      const real = realPathOf(filePath);
-      const sensitive = [filePath, ...(real ? [real] : [])].some(
-        (p) => isInside(path.join(home, '.ssh'), p) || isInside(path.join(home, '.aws'), p) || p.includes('.env'),
-      );
+      const sensitive = sensitiveOutsidePath(filePath);
       // Plan mode's deliverable lives outside cwd by design; reading or
       // authoring it shouldn't prompt.
       if (!sensitive && isPlanPath(filePath, roots)) return { dangerous: false };
-      return {
-        dangerous: true,
-        reason: sensitive
-          ? 'Touches credential/secret files outside the project'
-          : 'File access outside the working directory',
-      };
+      return sensitive
+        ? { dangerous: true, reason: 'Touches credential/secret files outside the project', hard: true }
+        : { dangerous: true, reason: 'File access outside the working directory' };
     }
     return { dangerous: false };
   }
@@ -1099,6 +1103,35 @@ export function assessToolCall(
   // Unknown tools (MCP etc.): allow reads, flag the rest conservatively.
   if (MCP_READ_TOOL_PATTERN.test(toolName)) return { dangerous: false };
   return { dangerous: true, reason: `Unrecognized tool "${toolName}" — review before running` };
+}
+
+/** A path outside the project that is a home credential directory or a `.env` file, as written or wherever a link leads. */
+function sensitiveOutsidePath(filePath: string): boolean {
+  const home = os.homedir();
+  const real = realPathOf(filePath);
+  return [filePath, ...(real ? [real] : [])].some(
+    (p) => isInside(path.join(home, '.ssh'), p) || isInside(path.join(home, '.aws'), p) || p.includes('.env'),
+  );
+}
+
+/**
+ * Calls the AI permission judge must never decide, in any mode: the same set
+ * assessToolCall marks `hard` — a write that plants code to run later
+ * (persistent files, git config) and anything touching credentials. Checked on
+ * its own because outside auto mode assessToolCall is not what raised the card.
+ */
+export function judgeExcluded(toolName: string, input: Record<string, unknown>, roots: string[]): boolean {
+  if (toolName === 'Bash' || toolName === 'Monitor') {
+    const line = String(input.command ?? '');
+    if (CREDENTIAL_PATH.test(line)) return true;
+    return Boolean(persistentShellWrite(chainedCommands(line), roots[0] ?? process.cwd()));
+  }
+  const filePath = String(input.file_path ?? input.notebook_path ?? '');
+  if (!filePath) return false;
+  if (PLAN_WRITE_TOOLS.has(toolName) && persistentFileReason(filePath)) return true;
+  if (!FILE_TOOLS.has(toolName)) return false;
+  if (CREDENTIAL_PATH.test(filePath)) return true;
+  return !isRealInside(roots, filePath) && sensitiveOutsidePath(filePath);
 }
 
 /** Name fragments that mark an unknown (MCP) tool as a read in auto mode. */

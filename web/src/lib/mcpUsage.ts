@@ -89,7 +89,7 @@ function contentOf(data: unknown): SdkBlock[] | null {
 /** Resolution sources where a person answered the card. Absent reads as 'user' (older transcripts). */
 const HUMAN = new Set(['user', 'plan-reply']);
 /** Resolution sources where a rule answered it without asking. */
-const RULE = new Set(['auto', 'plan-readonly', 'plan-ai-read']);
+const RULE = new Set(['auto', 'plan-readonly', 'plan-ai-read', 'ai-judge']);
 
 /**
  * The session's MCP calls, per server and tool, most-called first. Derived from

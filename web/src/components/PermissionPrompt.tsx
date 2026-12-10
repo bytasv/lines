@@ -108,7 +108,15 @@ function ResolutionBadge({
   color: string;
   children: React.ReactNode;
 }) {
-  const note = data.resolvedBy ? SOURCE_NOTE[data.resolvedBy] : undefined;
+  // The AI judge both allows and denies, so its note depends on which.
+  const note =
+    data.resolvedBy === 'ai-judge'
+      ? data.resolution === 'deny'
+        ? 'blocked by AI judge'
+        : `approved automatically — AI judge${data.guardReason ? `: ${data.guardReason}` : ''}`
+      : data.resolvedBy
+        ? SOURCE_NOTE[data.resolvedBy]
+        : undefined;
   const identify = useIdentityResolver();
   // Who clicked, when it was not you. "Approved by Antanas" is the thing you most
   // want to know after the fact — a permission ran a command on this machine.
@@ -2027,6 +2035,14 @@ function PermissionCard({
               review these yourself.
             </Text>
           )}
+          {data.resolvedBy === 'ai-judge' && (
+            <Text size="xs" c="dimmed" mt={6}>
+              {data.resolution === 'deny' ? 'Blocked' : 'Approved'} automatically by your AI
+              permission judge{data.guardReason ? `: ${data.guardReason}` : ''}. Turn off{' '}
+              <em>Let an AI judge decide permission cards</em> in Settings → Sessions to review
+              these yourself.
+            </Text>
+          )}
         </Collapse>
       )}
       {resolution === 'expired' && (
@@ -2045,6 +2061,11 @@ function PermissionCard({
           {data.guardReason && (
             <Text size="xs" c="orange" mb={6}>
               ⚠ Flagged by auto-mode guard: {data.guardReason}
+            </Text>
+          )}
+          {data.judgePaused && (
+            <Text size="xs" c="dimmed" mb={6}>
+              AI judge paused after 3 denials. It resumes once you answer a card.
             </Text>
           )}
           {data.planRead && (

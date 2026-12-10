@@ -350,6 +350,12 @@ export const VOICE_WARN_SECONDS = 30;
 /** Hard ceiling, however many times the limit is extended; the bridge's byte
  *  cap is sized from it. */
 export const VOICE_MAX_SECONDS = 600;
+/** Live dictation: at least this much new audio before the next interim preview. */
+export const VOICE_INTERIM_TICK_SECONDS = 1.5;
+/** Live dictation: an open tail longer than this is cut and transcribed once ("committed"). */
+export const VOICE_COMMIT_SECONDS = 15;
+/** Live dictation: the cut lands on the quietest frame within this many seconds of the tail's end. */
+export const VOICE_CUT_SEARCH_SECONDS = 3;
 /**
  * Decoded WAV bytes the bridge accepts in one `transcribe`. 16 kHz mono 16-bit
  * PCM is 32 KB/s, so {@link VOICE_MAX_SECONDS} is ~19.2 MB; the rest is headroom.
@@ -1695,6 +1701,8 @@ export type PermissionResolutionSource =
   | 'auto'
   | 'plan-readonly'
   | 'plan-ai-read'
+  /** The AI permission judge (`aiPermissionJudge`) allowed or denied the call. */
+  | 'ai-judge'
   | 'recovery'
   | 'workflow-advance'
   | 'interrupt-expire'
@@ -1733,6 +1741,8 @@ export interface PermissionRequestData {
    * Why the auto-mode guard flagged this call for manual review. On a
    * `plan-readonly` rejection: what made the call count as a write. On a
    * `plan-ai-read` approval: why Claude Haiku judged the command read-only.
+   * On an `ai-judge` resolution: the AI permission judge's reason for its
+   * allow or deny.
    */
   guardReason?: string;
   /**
@@ -1751,6 +1761,11 @@ export interface PermissionRequestData {
    * `plan-read` allowlist entry; absent when no single command is to blame.
    */
   planRead?: { reason: string; prefix?: string };
+  /**
+   * The AI permission judge would have decided this call, but paused after too
+   * many denials in a row; it resumes once the user answers a card.
+   */
+  judgePaused?: boolean;
   /**
    * Set instead of a tool call when an MCP server asked the user for something
    * — in practice an OAuth authorization URL. Carried on the permission card
@@ -3085,6 +3100,9 @@ export type ClientMessage =
       language?: string;
       /** Have whisper translate the speech into English text. */
       translate?: boolean;
+      /** A live-preview pass: the bridge refuses it (as a `transcription`
+       *  error) instead of queueing it whenever another one is running. */
+      interim?: boolean;
     }
   /** Have the bridge download one of WHISPER_MODELS. Progress arrives as
    *  `whisperModelDownload`; completion as a `cliStatus` listing the model. */
@@ -3608,6 +3626,16 @@ export interface UserUiSettings {
    *  classifier can't place only reads, and approve it without a card if so.
    *  Off unless explicitly `true`. Global, read fresh on every call. */
   planModeAiReadCheck?: boolean;
+  /**
+   * Before raising an allow/deny card in Assist, Manual or Plan mode, ask an AI
+   * judge: safe calls are allowed, unsafe ones denied with its reason, anything
+   * else still raises the card. Hard-rule calls (always-ask tools, persistent
+   * files, credentials, Lines writes, recipe ceilings, codex) never reach it.
+   * Off unless explicitly `true`. Global, read fresh on every call.
+   */
+  aiPermissionJudge?: boolean;
+  /** Claude model the AI permission judge runs on. Absent = `claude-sonnet-5-5`. */
+  aiPermissionJudgeModel?: string;
   /** Append the response-compression ruleset to every session's system prompt.
    *  On unless explicitly `false` — absent means enabled. Global: sessions no
    *  longer carry their own toggle, so changing it applies the next time each
@@ -3671,8 +3699,29 @@ export interface UserUiSettings {
   voiceLanguage?: string;
   /** Turn dictation in any language into English text. Absent = off. */
   voiceTranslate?: boolean;
+  /**
+   * Open session tabs, in strip order. Written only by a device whose "Sync open
+   * tabs across devices" switch is on; absent means this blob says nothing about
+   * tabs and every device keeps its own list (`lines.sessionTabs`).
+   */
+  sessionTabs?: SessionTabRef[];
   /** ms epoch of the last change — last-write-wins key. */
   updatedAt?: number;
+}
+
+/**
+ * One open session tab. Name, project and machine are a cache of what the tab
+ * last showed: a tab whose machine is unreachable is still drawn — marked
+ * offline — from these, and is never dropped for being unreachable.
+ */
+export interface SessionTabRef {
+  id: string;
+  /** The session's name when last seen. */
+  name?: string;
+  /** The project's label (folder name) when last seen. */
+  project?: string;
+  /** The machine the session runs on — a device id, '' for a direct bridge. */
+  deviceId?: string;
 }
 
 /**
@@ -4660,6 +4709,18 @@ export const LEGACY_MODEL_MAP: Record<string, string> = {
 /** True when `id` is one of the currently offered models. */
 export function isKnownModel(id: string): boolean {
   return DEFAULT_MODELS.some((m) => m.id === id);
+}
+
+/** The model the AI permission judge runs on when `aiPermissionJudgeModel` is absent. */
+export const AI_PERMISSION_JUDGE_DEFAULT_MODEL = 'claude-sonnet-5-5';
+
+/**
+ * The AI permission judge's model: the saved one when it is a currently offered
+ * Claude model, otherwise the default. The judge runs on a Claude token only.
+ */
+export function aiPermissionJudgeModel(saved: string | undefined): string {
+  const known = saved ? DEFAULT_MODELS.find((m) => m.id === saved) : undefined;
+  return known && (known.provider ?? 'anthropic') === 'anthropic' ? known.id : AI_PERMISSION_JUDGE_DEFAULT_MODEL;
 }
 
 /** Known ids pass through; otherwise apply the legacy map, else return as-is. */

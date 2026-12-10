@@ -2,7 +2,7 @@
 
 Covers: `permission-mode-selector`, `permission-resolution-provenance`, `guard-allowlist`,
 `plan-file-auto-approve`, `plan-mode-reads`, `plan-mode-write-rejection`, `plan-review-card`,
-`plan-reply-keeps-planning`, `plan-comments`, `plan-side-chat`.
+`plan-reply-keeps-planning`, `plan-comments`, `plan-side-chat`, `ai-permission-judge`.
 
 ## Purpose
 
@@ -624,6 +624,46 @@ Residual risk: the command text is written by the model and can contain text aim
 strict and only unknown commands reach it, but a wrong approval is still possible. The setting's
 description says so.
 
+### AI permission judge
+
+Off unless `UserUiSettings.aiPermissionJudge === true` (Settings → Sessions, "Let an AI judge decide
+permission cards"). The judge model is `UserUiSettings.aiPermissionJudgeModel`, a Claude model that
+defaults to Sonnet 5.5; an unknown or non-Claude id is dropped on save and falls back to the default.
+
+When the setting is on, a call that would raise a card in Assist, Manual or Plan goes to the judge
+first, at the same point as the plan-mode AI read check and before MCP vetting. It is asked only for
+calls that are not hard rules (below) and only while the session's denial count is under the
+pause threshold. The judge sees the tool name, its JSON input, the working directory, the mode, the
+guard's reason when there is one, and the user's last three prompts. Tool results are never shown,
+since that is where injected text would come from.
+
+The verdict is read strictly. Only `{"safe":true|false,…}` counts; anything else (malformed,
+non-boolean, timeout, no provider) raises the card, so the failure mode is always a human prompt.
+
+- `safe` allows the call with no card. It is recorded as `resolvedBy: 'ai-judge'`, with the reason
+  shown on the resolved card.
+- `unsafe` denies the call. The agent receives the judge's reason and is told to try a safer
+  approach or ask the user in text. It is recorded as a `'ai-judge'` deny.
+- Three consecutive judge denials pause the judge for the session. Its next card shows "AI judge
+  paused after 3 denials" and the judge resumes after the user answers any card. A judge allow also
+  resets the count.
+
+Hard rules never reach the judge, and their cards stay with the user in every mode: always-ask
+tools (`AskUserQuestion`, `ExitPlanMode`, `propose_ui`), MCP elicitations, `add_mcp_connection`,
+Lines MCP write tools, writes to files that run code later (hooks, settings, git hooks and config,
+MCP config, shell startup files), credential paths, sessions with a `permissionCeiling` (a recipe's
+run), codex sessions (their approval path differs), and a card already on screen. In plan mode a
+call the plan check recognises as a write is also excluded, so the judge can never approve a write;
+its prompt additionally says only read-only actions are safe.
+
+Only `safe` verdicts are cached per bridge process, keyed by mode, working directory, tool and
+stable input JSON, with the same cap as the plan read check. An `unsafe` verdict is never cached,
+since the user's prompts can change the answer.
+
+Residual risk: the tool input is written by the model and can contain text aimed at the judge. The
+hard rules keep the most dangerous targets with the user, and the setting's description says a
+wrong approval is possible.
+
 ### UI proposal answers
 
 `propose_ui` is in `ALWAYS_ASK_TOOLS`, so no mode, guard or allowlist can auto-allow it, and an
@@ -867,6 +907,14 @@ next time the card is touched.
   by an `'highlights' in CSS` check.
 
 ## Tests
+
+- `server/src/autoGuard.judge.test.ts` — `GuardVerdict.hard` is set on persistent-file and credential
+  verdicts and not on ordinary `BASH_RULES` hits or out-of-root paths; `judgeExcluded` covers the same
+  set for Manual and Plan.
+- `server/src/sessions.aiJudge.test.ts` — verdict parsing (fenced, non-boolean, missing or truncated
+  reason); the judge's allow, deny, pause and reset; fail-to-card on null, garbage or non-boolean
+  answers; Manual and Plan behaviour; each hard rule never asked; resend replays the recorded
+  resolution; only `safe` cached.
 
 - `server/src/autoGuard.plan.test.ts` — the hook returns `permissionDecision: 'ask'` for both
   `ALWAYS_ASK_TOOLS` in every `PermissionMode`, including `bypassPermissions`; under
@@ -1209,6 +1257,11 @@ next time the card is touched.
 - The side chat is Claude-only. The provider's `planSideChat` capability is false for codex.
 - A side question's cost is shown on its answer only and is not added to session spend.
 - Partial answer text is live-only and never persisted.
+
+- The AI permission judge (`aiPermissionJudge`) is opt-in. A call goes to the judge only when no hard rule applies. Its `safe` verdict allows the call without a card, `unsafe` denies it with the reason, and anything else raises the card.
+- Three consecutive AI-judge denials in a session pause the judge for that session. A user answer to any card, or a judge allow, resets the count.
+- In plan mode the AI judge never approves a call the plan check recognises as a write.
+- Judge-decided calls are recorded with `resolvedBy: 'ai-judge'` (allow or deny). A resend replays the recorded answer and emits no new event.
 
 ## Architectural rules
 
