@@ -3,6 +3,7 @@ import type {
   AttachmentBody,
   DocsResponse,
   FileContentResponse,
+  FilePathResponse,
   FileWriteResponse,
   FindResponse,
   GrepResponse,
@@ -235,6 +236,63 @@ export async function saveFile(
   if (status === 409) return { conflict: true, mtimeMs: (body as FileWriteResponse).mtimeMs };
   if (status !== 200) fail(status, SAVE_ERROR_MESSAGES, 'Failed to save file');
   return { conflict: false, mtimeMs: (body as FileWriteResponse).mtimeMs };
+}
+
+const CREATE_ERROR_MESSAGES: Record<number, string> = {
+  // A bare 400 is also what a bridge older than the `createPath` kind answers.
+  400: 'This bridge cannot create files yet — restart or update it.',
+  403: 'You can only view files on this machine.',
+  409: 'Something with that name already exists.',
+};
+
+/**
+ * Create an empty file or a directory at `path` (missing parents included).
+ * Owner-only and inside a project root; failures reject with a user-facing message.
+ */
+export async function createPath(path: string, type: 'file' | 'dir'): Promise<void> {
+  const { status } = await fileRequest('createPath', { paths: [path], type });
+  if (status !== 201 && status !== 200) fail(status, CREATE_ERROR_MESSAGES, 'Failed to create');
+}
+
+const EDIT_ERROR_MESSAGES: Record<number, string> = {
+  ...CREATE_ERROR_MESSAGES,
+  // From an up-to-date bridge a 400 is a move into its own folder; an older
+  // bridge answers the same to a kind it does not know.
+  400: 'Cannot move or copy a folder into itself (or this bridge needs a restart or update).',
+  403: 'Not allowed here: project folders stay put, and edits stay inside the project.',
+  404: 'It is no longer there.',
+};
+
+/** Rename or move `src` to `dest`; resolves to where it landed. */
+export async function movePath(src: string, dest: string): Promise<string> {
+  const { status, body } = await fileRequest('movePath', { paths: [src, dest] });
+  if (status !== 201 && status !== 200) fail(status, EDIT_ERROR_MESSAGES, 'Failed to move');
+  return (body as FilePathResponse).path;
+}
+
+/** Copy `src` to `dest`; with `unique`, an occupied `dest` gets a free `copy`
+ *  name beside it. Resolves to where the copy landed. */
+export async function copyPath(src: string, dest: string, opts: { unique?: boolean } = {}): Promise<string> {
+  const { status, body } = await fileRequest('copyPath', {
+    paths: [src, dest],
+    ...(opts.unique ? { unique: true } : {}),
+  });
+  if (status !== 201 && status !== 200) fail(status, EDIT_ERROR_MESSAGES, 'Failed to copy');
+  return (body as FilePathResponse).path;
+}
+
+/**
+ * Delete `paths`: to the OS trash, or outright with `permanent`. Resolves to
+ * `'noTrash'` when the machine has nowhere to put them, so the caller can offer
+ * a permanent delete instead.
+ */
+export async function deletePaths(paths: string[], permanent = false): Promise<'done' | 'noTrash'> {
+  const { status } = await fileRequest('deletePath', { paths, ...(permanent ? { permanent: true } : {}) });
+  if (status === 501) return 'noTrash';
+  if (status !== 200) {
+    fail(status, { ...EDIT_ERROR_MESSAGES, 400: 'This bridge cannot delete files yet — restart or update it.' }, 'Failed to delete');
+  }
+  return 'done';
 }
 
 /**

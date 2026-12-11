@@ -147,6 +147,14 @@ describe('guest file scope', () => {
     assert.equal((await write(fullSession)).status, 403);
     assert.equal((await write(fullMachineGuest)).status, 403);
     assert.equal(fs.readFileSync(target, 'utf8'), 'readable');
+    for (const type of ['file', 'dir'] as const) {
+      const fresh = path.join(shared, `guest-${type}`);
+      const create = (access: SocketAccess) =>
+        handleFileRequest(ctx(), 'createPath', { paths: [fresh], type }, access);
+      assert.equal((await create(fullSession)).status, 403);
+      assert.equal((await create(fullMachineGuest)).status, 403);
+      assert.ok(!fs.existsSync(fresh));
+    }
   });
 
   test('the owner’s reach beyond every root does not extend to a guest', async () => {
@@ -161,6 +169,10 @@ describe('guest file scope', () => {
       ['file', { paths: [path.join(dir, file)] }],
       ['media', { paths: [path.join(dir, 'shot.png')] }],
       ['writeFile', { paths: [path.join(dir, file)], content: 'guest was here' }],
+      ['createPath', { paths: [path.join(dir, 'guest-made.txt')], type: 'file' }],
+      ['movePath', { paths: [path.join(dir, file), path.join(dir, 'moved.txt')] }],
+      ['copyPath', { paths: [path.join(dir, file), path.join(dir, 'copied.txt')] }],
+      ['deletePath', { paths: [path.join(dir, file)], permanent: true }],
     ];
 
     for (const [kind, params] of kinds(beyond, 'out.md')) {

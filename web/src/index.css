@@ -109,6 +109,18 @@
   padding-bottom: 0;
 }
 
+/* Plan focus mode on desktop portals into the session card and fills only it:
+   overlay and inner pinned to the card instead of the window, and the content
+   takes the card's own surface so it reads as the card. */
+#lines-session-card .mantine-Modal-overlay,
+#lines-session-card .mantine-Modal-inner {
+  position: absolute;
+}
+
+.lines-plan-focus .mantine-Modal-content {
+  background: var(--lines-card);
+}
+
 @keyframes status-pulse {
   0% {
     box-shadow: 0 0 0 0 var(--status-pulse-color);
@@ -212,6 +224,8 @@
 /* The session card. Its top-left corner is square while the first tab is the
    active one, so tab and card read as one shape. */
 .lines-shell-card {
+  /* Containing block for plan focus mode, which portals in here (desktop). */
+  position: relative;
   height: 100%;
   overflow: hidden;
   background: var(--lines-card);
@@ -771,6 +785,67 @@
 .lines-tab:hover .lines-tab-close,
 .lines-tab[data-active] .lines-tab-close {
   opacity: 1;
+}
+
+/* File tree: rows being dragged, and the row a drag is over (Mantine's
+   data attributes). Any drop position reads as "into this row's folder". */
+.lines-tree-row[data-dragging] {
+  opacity: 0.4;
+}
+
+.lines-tree-row[data-drag-over] {
+  background: var(--mantine-primary-color-light) !important;
+}
+
+/* The tree's right-click menu: editor-sized, not page-sized. */
+.lines-tree-menu {
+  padding: 4px;
+}
+
+.lines-tree-menu .mantine-Menu-item {
+  padding: 3px 8px;
+  font-size: 12px;
+  min-height: 0;
+  border-radius: 4px;
+}
+
+.lines-tree-menu .mantine-Menu-divider {
+  margin: 3px 4px;
+}
+
+/* The inline name field (new entry, rename): a tree row's text, boxed.
+   Outline rather than border so it adds no height; the negative margin keeps
+   the typed text on the column of the names around it. */
+.lines-tree-input {
+  flex: 1;
+  min-width: 0;
+  margin: 0 0 0 -3px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 3px;
+  outline: 1px solid var(--mantine-primary-color-filled);
+  outline-offset: 0;
+  background: var(--mantine-color-body);
+  color: inherit;
+  font: inherit;
+  font-size: var(--mantine-font-size-sm);
+  line-height: var(--mantine-line-height-sm);
+}
+
+.lines-tree-input[aria-invalid] {
+  outline-color: var(--mantine-color-red-filled);
+}
+
+.lines-tree-input-error {
+  position: absolute;
+  top: 100%;
+  right: 4px;
+  z-index: 2;
+  padding: 4px 6px;
+  border: 1px solid var(--mantine-color-red-filled);
+  border-top: 0;
+  background: var(--mantine-color-body);
+  color: var(--mantine-color-red-text);
 }
 
 /* Projects panel: one section per project, a hairline between them. */

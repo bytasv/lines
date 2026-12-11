@@ -195,6 +195,8 @@
         "server/src/planSideChat.ts"
       ],
       "files": [
+    "web/src/App.tsx",
+    "web/src/index.css",
         "shared/types.ts",
         "web/src/lib/permissionModes.tsx",
         "web/src/lib/modelSelect.tsx",
@@ -331,6 +333,7 @@
         "server/src/autoGuard.judge.test.ts"
       ],
       "businessRules": [
+    "desktop plan focus mode fills only the session card (rail, projects panel and tab strip stay usable); phone plan focus stays full screen; a plan whose focus mode the user closed stays closed across tab switches and window refocus until focus is reopened by the user",
         "every picker (composer/settings pills, workflow step Select, recipe run modal, MCP save_step) offers only Plan, Assist and Full Auto; all five PermissionMode values stay valid and in PERMISSION_MODES for labels, and a step holding legacy default/acceptEdits shows it as an extra Select option via permissionModeSelectData; new steps and presets default to auto",
         "'default' displays as Manual; the stored value is unchanged (used for the workflow step badge and any session outside the three pill values)",
         "the shipped new-session default is 'auto' (Assist), and a session lands on the mode picked while the plan card was pending, else 'auto' rather than 'default', after a plan is approved on every path that used to reset it, all routed through setPermissionMode so the worker is told rather than only the stored meta changing; where 'auto' would be the target, a session carrying permissionCeiling (it runs someone else's recipe) resumes in 'default' instead",
@@ -1375,7 +1378,12 @@
         "closeVisibleTab",
         "noteVisibleTab",
         "tabAfterClose",
-        "__linesCloseVisibleTab"
+        "__linesCloseVisibleTab",
+        "steppedTab",
+        "nthTab",
+        "stepSessionTab",
+        "activateNthSessionTab",
+        "overlayOpen"
       ],
       "tests": [
         "server/src/statusMeta.test.ts",
@@ -1436,7 +1444,11 @@
         "a preview is kept by ⌘-click or Open in new tab (a kept open of a preview pins it), double-click, drag, or a prompt sent in its session",
         "the synced tab list carries kept tabs only; a synced list from another device keeps this device's preview at the end",
         "on desktop, ⌘W closes the file preview overlay first if open, else the active tab through closeSessionTab (dirty file confirm, focus returns to the previously visible tab); a cancelled discard still counts as handled",
-        "the tab-visit history that closing walks back through is in memory and per device only: not synced, not persisted, and not part of UiState; it records every visible tab id (file or session, with or without a tab yet) and closing the active tab lands on the most recent other tab still open, skipping stale entries; with none left it falls back to the right neighbour, then the left"
+        "the tab-visit history that closing walks back through is in memory and per device only: not synced, not persisted, and not part of UiState; it records every visible tab id (file or session, with or without a tab yet) and closing the active tab lands on the most recent other tab still open, skipping stale entries; with none left it falls back to the right neighbour, then the left",
+        "on desktop, ⌘⇧] / ⌘⇧[ step to the next / previous tab (physical bracket keys, so any layout works) and wrap at the ends; with no tab on screen, ] starts at the first and [ at the last; both route through activateSessionTab, so file dirty-confirm and machine/project switching apply",
+        "on desktop, ⌘1–⌘8 activate the tab at that position and ⌘9 always the last tab (browser convention), even when there are more than nine tabs; a position with no tab does nothing",
+        "tab keyboard navigation (⌘⇧[ / ⌘⇧] and ⌘1–⌘9) does nothing on a phone, with no tabs, while the file preview overlay is open, or while any Mantine overlay (modal, menu, popover, hover card) is on screen; the default is prevented only when a tab was activated, so an unhandled press still reaches the browser",
+        "⌘1–⌘9 are registered only in the desktop window: in a browser tab those keys belong to the browser's own tabs; ⌘⇧[ / ⌘⇧] are registered in both"
       ],
       "architecturalRules": [
         "per-project sidebar prefs are one keyed map in settings (sessionPrefs), not per-field keys; prefsFor is the only resolver and a missing field falls back to the legacy global key",
@@ -2946,7 +2958,7 @@
       "id": "file-routes-over-ws",
       "name": "Workspace reads over the WebSocket",
       "doc": "features/file-routes-over-ws.md",
-      "purpose": "File contents, directory listings, the docs bundle, @mention search, attachments and chunked media previews (image, video, audio, pdf) travel over the authenticated WebSocket instead of bridge HTTP routes, removing the Clerk token from query strings and leaving the bridge with no file-serving HTTP surface. One kind, writeFile, lets the owner save an edit to an existing text file.",
+      "purpose": "File contents, directory listings, the docs bundle, @mention search, attachments and chunked media previews (image, video, audio, pdf) travel over the authenticated WebSocket instead of bridge HTTP routes, removing the Clerk token from query strings and leaving the bridge with no file-serving HTTP surface. Four owner-only kinds: writeFile saves an edit to an existing text file, and createPath, movePath, copyPath and deletePath back the file tree's create, rename, move, copy and delete (root-scoped, moved to the trash by default).",
       "entryPoints": [
         "web/src/lib/files.ts",
         "server/src/index.ts",
@@ -2980,6 +2992,11 @@
         "mediaKindFor",
         "media",
         "writeFile",
+        "createPath",
+        "movePath",
+        "copyPath",
+        "deletePath",
+        "trash",
         "saveFile",
         "FileWriteResponse",
         "resolveWorkspacePath",
@@ -3011,7 +3028,10 @@
         "writeFile writes only existing regular text files, and answers 413 over 2MB, 415 on a NUL byte, 400 without content",
         "an attachment is served only to a connection that reaches its session (sessionInReach): a session-scope guest reads its own sessions' attachments and no others'; the session is read off where the file really is, so a link planted in the attachments directory, or from one session's folder into another's, is refused",
         "grep never searches through a symlink that leaves its root (git lists a symlink by its own path, and its index can name a file under a directory since swapped for a link)",
-        "writeFile with a stale expectedMtimeMs answers 409 with the current mtime and writes nothing; absent expectedMtimeMs writes unconditionally"
+        "writeFile with a stale expectedMtimeMs answers 409 with the current mtime and writes nothing; absent expectedMtimeMs writes unconditionally",
+        "the file tree's createPath, movePath, copyPath and deletePath are owner-only (handleFileRequest and each handler) and root-scoped for everyone, so a project root itself cannot be moved or deleted from the tree",
+        "a delete goes to the OS trash by the platform's tool and answers 501 noTrash when none exists, so the client offers a permanent delete; every path is checked before any is touched",
+        "a taken destination answers 409 for create, move and copy; copy with unique picks the next free 'name copy' name instead"
       ],
       "architecturalRules": [
         "handlers are pure {status, body} functions in their own module rather than http.ServerResponse writers, so they can serve a relay channel and are testable without a socket (index.ts listens on import)",
@@ -4089,7 +4109,15 @@
         "hasRenderedPreview",
         "HtmlFrame",
         "openFileTab",
-        "fileTabJump"
+        "fileTabJump",
+        "canEdit",
+        "createPath",
+        "movePath",
+        "copyPath",
+        "deletePath",
+        "fileClipboard",
+        "retargetFilePaths",
+        "dropFilePaths"
       ],
       "tests": [
         "server/src/fileSearch.test.ts",
@@ -4107,7 +4135,10 @@
         "save state shows in the host's header beside its own buttons (dot + 'Unsaved changes', Discard, Save; on a conflict 'Changed on disk', Reload, Overwrite) and a dirty files-mode tab shows a dot; Discard reverts in place so it is one undo away",
         "hideIgnored defaults to on and is local-only (not part of synced settings)",
         "on macOS, walks from a root at or above home skip ~/Library, ~/Desktop, ~/Documents and ~/Downloads to avoid TCC prompts attributed to Lines; a root inside them is searched normally and the file tree still browses them",
-        "non-ignored files fill the capped candidate list before ignored ones, so a large gitignored tree cannot starve the palette or find-in-files"
+        "non-ignored files fill the capped candidate list before ignored ones, so a large gitignored tree cannot starve the palette or find-in-files",
+        "the file tree's editing (new file or folder, rename, delete, cut/copy/paste, duplicate, drag-to-move) is owner-only: canEdit is off for guests, so no menu or keys",
+        "a new file opens as a files-mode tab; delete moves to the trash after a confirm and asks about a permanent delete only without a trash; open file tabs follow a rename or move and close on delete",
+        "paste and duplicate never overwrite: a taken name becomes 'name copy.ext', then 'name copy 2.ext'"
       ],
       "architecturalRules": [
         "the palette is a global overlay mounted in App.tsx alongside MonacoPreviewModal/LoginModal, not scoped under any route, so the shortcut works from the docs reader too",

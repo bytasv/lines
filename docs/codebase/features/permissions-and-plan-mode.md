@@ -106,7 +106,7 @@ deliverable is written and reviewed.
 - A `file` request over the WebSocket, when the resolved path falls outside every
   project/session root but inside a plan directory
 - Composer send while a plan-review card is open; "Keep planning" button on the plan card
-- Selecting text inside `PlanApproval`'s rendered plan (inline card or fullscreen focus mode) —
+- Selecting text inside `PlanApproval`'s rendered plan (inline card or focus mode) —
   the floating comment icon, its overlay, and the comment list underneath
 - Hovering a highlighted (commented) passage in the plan body, or a row in the comment list
 - `permissionResponse`'s `planComments` field, consumed only on an `ExitPlanMode` resolution
@@ -291,8 +291,9 @@ deliverable is written and reviewed.
   `mcp__<server>__` prefix) *starts with* a read verb (`read`/`list`/`get`/`search`/`view`) — an
   anchored check, unlike auto mode's looser substring match, so a write like
   `submit_diff_review` (contains "view") is not mistaken for a read
-- `PlanApproval` — the plan card + fullscreen focus modal; owns `expanded` (collapsed/open)
-  independently of `focus` (fullscreen)
+- `PlanApproval` — the plan card + focus modal; owns `expanded` (collapsed/open)
+  independently of `focus`. Desktop focus mode portals into the session card; phone is full screen.
+  Dismissals are kept in a module-level set keyed by `requestId`, so they survive a tab switch.
 - `withPlanFileText(data, planWrite)` — on the permission *request* event only, fills
   `data.input.plan` from the turn's last plan-file write when the inline argument is empty, and
   always sets `data.input.planPath` to that write's path when one is known (independent of which
@@ -343,7 +344,7 @@ deliverable is written and reviewed.
   session id *and* `requestId`, so comments belong to the plan round they were written against
 - `CommentablePlan` — wraps a rendered plan copy with select-to-comment (an `ActionIcon` at the
   selection, an overlay `Textarea`) and the highlight paint/hover-bubble machinery; rendered once
-  for the inline card and once for fullscreen focus mode, each its own instance. Selection capture
+  for the inline card and once for focus mode, each its own instance. Selection capture
   listens on the document (not the plan wrapper), so a drag released outside the text still
   surfaces the icon
 - `locateQuotes(root, comments)` / `flattenText(root)` — best-effort re-location of each comment's
@@ -834,7 +835,7 @@ note in a small bubble with the same edit/delete actions the list row has.
 
 Hover only highlights. Neither hovering a list row nor a highlighted passage scrolls the plan;
 clicking a list row scrolls its passage into view (nearest edge, so an already-visible passage
-doesn't jolt), and only in the copy the user is looking at — the fullscreen copy when focus mode
+doesn't jolt), and only in the copy the user is looking at — the focus-mode copy when focus mode
 is open, otherwise the inline one.
 
 ### Plan side-chat
@@ -1156,9 +1157,17 @@ next time the card is touched.
 - A resolved plan card renders collapsed by default but is always reopenable — the plan markdown
   and Focus mode are never permanently hidden.
 - Action buttons (`Approve plan & start`, `Keep planning`) never render once a request is
-  resolved, in the inline card or the fullscreen modal — there is no live `requestId` left to
+  resolved, in the inline card or the focus modal — there is no live `requestId` left to
   answer.
-- Fullscreen focus mode opens read-only for a resolved plan (just "Exit focus (Esc)").
+- Focus mode opens read-only for a resolved plan (just "Exit focus (Esc)").
+- Focus mode on desktop fills only the session card (`.lines-shell-card`), never the window: the machine
+  rail, projects panel and session tab strip stay visible and clickable, and Esc or "Exit focus" closes it.
+  The card portal is a DOM target lookup with a fallback to the document body if the card is missing.
+  On a phone it stays full screen. Modals opened from inside focus mode (Monaco diff, UI proposal) still
+  cover the whole window.
+- A plan whose focus mode the user closed (Esc, "Exit focus", Approve, Keep planning) stays closed when
+  its tab is switched away and back, and on window refocus. Opening focus again (the maximize icon or a side-chat
+  question) clears the dismissal.
 - When the harness passes no inline `plan` argument, the card shows the turn's last plan-file
   write instead of rendering empty; an `Edit`-revised plan shows the final text, not the pre-edit
   version.
@@ -1351,7 +1360,7 @@ next time the card is touched.
 - The plan-file text tracking is turn-scoped for text stitching (`lastPlanWrite`) but the path
   also has a session-wide fallback (`sessionPlanWrite`, never reset) — only consulted when the
   turn-scoped write is absent, so it can't override a genuine same-turn write.
-- `expanded` and `focus` (fullscreen) are independent pieces of state; resolving a request forces
+- `expanded` and `focus` (focus mode) are independent pieces of state; resolving a request forces
   both closed via an effect keyed only on `resolution`, so manually re-expanding an
   already-resolved card does not get fought by that effect.
 - The card's live read means a resolved card no longer necessarily shows the exact text the user

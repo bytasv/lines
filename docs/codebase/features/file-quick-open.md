@@ -41,7 +41,12 @@ in a floating palette.
   (hosted and desktop local mode)
 - `web/src/components/Markdown.tsx` — renders the Preview body
 - `web/src/components/FileTree.tsx`, `web/src/components/Sidebar.tsx` — the
-  same toggle and dimming applied to the sidebar's file tree
+  same toggle and dimming applied to the sidebar's file tree. The tree also carries the owner's
+  file editing: a right-click menu (new file or folder, cut, copy, paste, duplicate, copy path,
+  rename, delete), the inline name field, selection and drag-to-move. The menu is hidden for guests
+  (`canEdit`, passed by `Sidebar.tsx` and `MonacoPreviewModal.tsx`).
+- `web/src/lib/files.ts` — `createPath`, `movePath`, `copyPath`, `deletePaths`
+- `web/src/store.ts` — `fileClipboard`, `retargetFilePaths`, `dropFilePaths`, `treeChange`
 
 ## Symbols
 
@@ -94,7 +99,7 @@ listing) so the toggle never needs a round trip.
 
 - `server/src/fileSearch.test.ts`, `server/src/fileRoutes.test.ts` — the
   shared search/tree behavior this feature depends on (`includeIgnored`,
-  `ignored` marks, dotfile candidates).
+  `ignored` marks, dotfile candidates), and the tree's create, move, copy and delete kinds.
 - None yet directly on `FilePalette.tsx` — the web package has no test runner.
 
 ## Business rules
@@ -134,6 +139,17 @@ listing) so the toggle never needs a round trip.
   or Discard hands focus back to the editor.
 - `hideIgnored` defaults to on and is local-only (not part of synced
   settings) — a per-browser view choice, not a project setting.
+- The file tree's editing is owner-only: no menu, drag or editing keys for guests. Right-click is
+  the only entry point (no hover buttons). Keys: F2 or Enter renames; Delete or Cmd+Backspace deletes;
+  Cmd/Ctrl+C, X and V copy, cut and paste.
+- A new file opens as a files-mode tab; a new folder only expands the tree. Creating a name with
+  slashes (`src/util/x.ts`) makes the missing folders on the way.
+- Delete moves to the OS trash after a confirm. Only when the machine has no trash tool does it ask
+  again about a permanent delete. Open file tabs follow a rename or move and close on delete; unsaved
+  edits to any affected file ask first.
+- Paste and duplicate never overwrite: a taken name becomes `name copy.ext`, then `name copy 2.ext`.
+- A newly created file that matches `.gitignore` disappears from the tree while `hideIgnored` is on,
+  though its tab still opens.
 
 - On macOS, a search whose root is home or above it skips `~/Library`, `~/Desktop`,
   `~/Documents` and `~/Downloads`, because every process Lines.app spawns counts as Lines for
@@ -171,4 +187,5 @@ listing) so the toggle never needs a round trip.
   and `find`/`tree` routes this feature reuses unchanged
 - [multi-root-projects](multi-root-projects.md) — `rootsForCwd`, the roots
   the search spans
-- [file-routes-over-ws](file-routes-over-ws.md) — transport for `find`/`tree`
+- [file-routes-over-ws](file-routes-over-ws.md) — transport for `find`/`tree`, and the owner-only
+  `createPath`, `movePath`, `copyPath` and `deletePath` kinds behind the tree's editing

@@ -70,10 +70,16 @@ export type FileRequestKind =
   | 'grep'
   | 'sessionSearch'
   | 'media'
-  | 'writeFile';
+  | 'writeFile'
+  | 'createPath'
+  | 'movePath'
+  | 'copyPath'
+  | 'deletePath';
 
 export interface FileRequestParams {
-  /** file/tree/docs/media/writeFile: exactly one. find/grep: one per project root.
+  /** file/tree/docs/media/writeFile/createPath: exactly one (createPath: the
+   *  absolute path to create, which need not exist yet). movePath/copyPath:
+   *  `[source, destination]`. deletePath: one or more. find/grep: one per project root.
    *  sessionSearch: the project roots whose sessions are searched when
    *  `sessionIds` is absent. */
   paths?: string[];
@@ -100,6 +106,13 @@ export interface FileRequestParams {
   /** writeFile only: the `mtimeMs` the edit was based on. A file changed since
    *  then answers 409 instead of being overwritten; absent = write unconditionally. */
   expectedMtimeMs?: number;
+  /** createPath only: whether to create an empty file or a directory. */
+  type?: 'file' | 'dir';
+  /** copyPath only: when the destination is taken, copy to a free name beside
+   *  it (`a copy.ts`, `a copy 2.ts`) instead of answering 409. */
+  unique?: boolean;
+  /** deletePath only: remove outright rather than move to the OS trash. */
+  permanent?: boolean;
 }
 
 /** Bodies mirror the old JSON responses; `attachment` returns base64 bytes. */
@@ -2044,6 +2057,11 @@ export interface FileContentResponse {
  *  on-disk mtime that made the save stale. */
 export interface FileWriteResponse {
   mtimeMs: number;
+}
+
+/** Response body of a successful `movePath` / `copyPath`: where the entry now is. */
+export interface FilePathResponse {
+  path: string;
 }
 
 /** One entry in a directory listing from the bridge's GET /tree endpoint. */

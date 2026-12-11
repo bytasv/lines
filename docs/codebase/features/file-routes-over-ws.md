@@ -4,7 +4,7 @@
 
 File contents, directory listings, the docs bundle, `@mention` file search,
 stored attachments, and previewable media (images, video, audio, pdf) travel over the browser's existing WebSocket instead of the
-bridge's HTTP server. One kind, `writeFile`, goes the other way: the owner saving an edit to an existing text file.
+bridge's HTTP server. Four kinds go the other way, all owner-only: `writeFile` (saving an edit to an existing text file) and the file tree's `createPath`, `movePath`, `copyPath` and `deletePath`.
 
 They used to be `GET /file`, `/tree`, `/find`, `/docs` and `/attachments/*` with
 the Clerk token in the query string. That put a live credential into URLs — and
@@ -105,6 +105,16 @@ chmod'ed to the original's mode and renamed over the target, so a crash never
 leaves a truncated file and a symlink stays a symlink. Version skew works like
 `media`: an old bridge answers a bare 400, shown as "restart or update it".
 
+The file tree's edit kinds are root-scoped, unlike `writeFile`: they go through `resolveWorkspacePath`
+and touch only paths inside a project root (or session cwd), checked as written and once links are
+followed. `createPath` makes an empty file or a folder (missing parents included); `movePath` renames or
+moves (also cut/paste and drag); `copyPath` copies (links copied as links, never followed out);
+`deletePath` moves entries to the OS trash by the platform's own tool, or removes them outright with
+`permanent`. Status: 409 when the target is taken, 400 for a bad name or a folder moved into itself,
+403 for a project root itself, 404 for a missing source, and 501 `noTrash` when the machine has no trash
+tool, so the client offers a permanent delete instead. Version skew works like `media`: an old bridge
+answers a bare 400, shown as "restart or update it".
+
 Two search kinds ride the same route table: `grep` (file contents, see
 [find-in-files](find-in-files.md)) and `sessionSearch` (transcripts, see
 [session-search](session-search.md)). Both share `buildMatcher` from
@@ -129,7 +139,11 @@ fallback.
   only the real path it checked; `grep` skipping a symlink git lists and a tracked
   file under a since-linked directory; a session-scope guest reading its own
   sessions' attachments and no others', not by `..` nor through a planted link
-- `server/src/guestAccess.test.ts` — a Full-share guest still gets 403 on `writeFile`; session and
+- `server/src/fileRoutes.test.ts` also covers the tree edit kinds: create (file, folder, nested name,
+  409, file-as-parent, bad name, symlink escape), move (rename, into a folder, 409, into own subtree,
+  root itself), copy (file, folder, `unique` naming, links kept) and delete (trash via a stubbed tool,
+  501 without one, permanent, one bad path deletes nothing).
+- `server/src/guestAccess.test.ts` — a Full-share guest still gets 403 on `writeFile` and on all four tree edit kinds; session and
   machine guests get 403 on `file`, `media` and `writeFile` outside their session cwds (`/tmp`, `~`,
   a host project that is not theirs)
 - `server/src/index.planFile.test.ts` — the plan-directory exception, unchanged
@@ -166,8 +180,13 @@ fallback.
   that cannot be followed is 403 like one that leaves the root. The owner's single-file routes skip
   the root check but still read and write the real path they checked; listing and search stay
   root-scoped for everyone.
-- `writeFile` writes only existing regular text files (404 otherwise); no
-  create, rename or delete. Content over 2 MB is 413, a NUL byte is 415, missing
+- The file tree's edit kinds (`createPath`, `movePath`, `copyPath`, `deletePath`) are owner-only,
+  checked in `handleFileRequest` and in each handler. They are root-scoped for everyone, owner
+  included, so a project root itself can never be moved or deleted from the tree, and a symlink
+  is moved, copied or deleted as a link. A delete checks every path first: one bad path deletes
+  nothing.
+- `writeFile` writes only existing regular text files (404 otherwise); it never creates, renames or
+  deletes (those are the tree kinds above). Content over 2 MB is 413, a NUL byte is 415, missing
   content is 400, a stale `expectedMtimeMs` is 409.
 - An attachment is served only to a connection that reaches its session
   (`sessionInReach`): a session-scope guest reads its own sessions' attachments

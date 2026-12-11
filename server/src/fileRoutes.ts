@@ -2,7 +2,9 @@
  * Workspace reads requested by the browser: file contents, directory listings,
  * the docs bundle, `@mention` file search, stored attachments, and chunked
  * media (image/video/audio/pdf) for the file viewer — plus the one write, the
- * owner saving an edit to an existing text file (`writeFile`).
+ * owner saving an edit to an existing text file (`writeFile`) and the file
+ * tree's edits: create, move/rename, copy and delete (`createPath`, `movePath`,
+ * `copyPath`, `deletePath`).
  *
  * Pure functions returning `{ status, body }` rather than writing to a
  * `http.ServerResponse`, so they can be driven over the WebSocket (and, later,
@@ -20,6 +22,7 @@ import path from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import type {
   FileRequestKind,
+  FilePathResponse,
   FileRequestParams,
   FileWriteResponse,
   LineMatcher,
@@ -36,7 +39,7 @@ import { collectDocs } from './docsBundle.ts';
 import { searchFilesAcross } from './fileSearch.ts';
 import { searchSession } from './sessionSearch.ts';
 import type { UserContext } from './userContext.ts';
-import { resolveFilePath, resolveWorkspacePath } from './workspacePaths.ts';
+import { resolveFilePath, resolveWorkspacePath, workspaceRoots } from './workspacePaths.ts';
 
 export interface FileRouteResult {
   status: number;
@@ -203,6 +206,259 @@ function writeFile(ctx: UserContext, params: FileRequestParams, access: SocketAc
     throw err;
   }
   return { status: 200, body: { mtimeMs: fs.statSync(real).mtimeMs } satisfies FileWriteResponse };
+}
+
+/** A path segment that climbs (`..`) or names nothing (`.`). */
+const BAD_SEGMENT = /(?:^|\/)\.{1,2}(?:\/|$)/;
+
+/** A raw path the tree's edit routes refuse outright (400). Checked before
+ *  resolving, which would quietly fold `a/../b` into `b`. */
+function badRawPath(raw: string | undefined): boolean {
+  return !raw || raw.includes('\0') || BAD_SEGMENT.test(raw);
+}
+
+/**
+ * Create an empty file or a directory from the sidebar file tree. Owner-only,
+ * like {@link writeFile} (also gated in {@link handleFileRequest}). Unlike
+ * writeFile it stays root-scoped (resolveWorkspacePath, as `tree` does):
+ * creation is a tree action, so it lands inside a project root, and a symlinked
+ * parent that leaves the root fails the grantedReal re-check.
+ *
+ * Missing intermediate directories are created (`src/util/x.ts`). Anything
+ * already at the target, or a parent component that is a file, answers 409.
+ */
+function createPath(ctx: UserContext, params: FileRequestParams, access: SocketAccess): FileRouteResult {
+  if (access.scope !== 'owner') return { status: 403 };
+  const type = params.type;
+  if (type !== 'file' && type !== 'dir') return { status: 400 };
+  if (badRawPath(params.paths?.[0])) return { status: 400 };
+  const real = soleTarget(ctx, params, access)?.real;
+  if (!real) return { status: 403 };
+  const exists = (): boolean => {
+    try {
+      fs.lstatSync(real);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (exists()) return { status: 409 };
+  const conflict = (err: unknown): boolean => {
+    const code = (err as NodeJS.ErrnoException).code;
+    return code === 'EEXIST' || code === 'ENOTDIR';
+  };
+  try {
+    fs.mkdirSync(path.dirname(real), { recursive: true });
+    if (type === 'dir') {
+      fs.mkdirSync(real);
+      return { status: 201 };
+    }
+    fs.writeFileSync(real, '', { flag: 'wx' });
+  } catch (err) {
+    if (conflict(err)) return { status: 409 };
+    throw err;
+  }
+  return { status: 201, body: { mtimeMs: fs.statSync(real).mtimeMs } satisfies FileWriteResponse };
+}
+
+/**
+ * A directory entry the move/copy/delete routes act on — the entry itself, not
+ * what it links to: its parent's real path plus its own name, so moving or
+ * deleting a symlink moves or deletes the link. Root-scoped like `tree`
+ * (resolveWorkspacePath), checked as written and where it really lands.
+ * `abs` is the client's own spelling of the path, for echoing back.
+ */
+function entryTarget(
+  ctx: UserContext,
+  raw: string | undefined,
+  access: SocketAccess,
+): { abs: string; real: string } | { status: number } {
+  if (badRawPath(raw)) return { status: 400 };
+  const abs = resolveWorkspacePath(ctx, raw!, access);
+  if (!abs) return { status: 403 };
+  const parent = realPathOf(path.dirname(abs));
+  const real = parent && path.join(parent, path.basename(abs));
+  if (!real || !resolveWorkspacePath(ctx, real, access)) return { status: 403 };
+  return { abs, real };
+}
+
+/** Is `real` one of the workspace roots itself (a project folder or a session's
+ *  cwd)? Those are never moved or deleted from the tree. */
+function isWorkspaceRoot(ctx: UserContext, real: string, access: SocketAccess): boolean {
+  return workspaceRoots(ctx, access).some((root) => realPathOf(root) === real);
+}
+
+function lstatOrNull(p: string): fs.Stats | null {
+  try {
+    return fs.lstatSync(p);
+  } catch {
+    return null;
+  }
+}
+
+/** `child` is `parent` or somewhere below it. */
+function isWithin(parent: string, child: string): boolean {
+  return child === parent || child.startsWith(parent + path.sep);
+}
+
+function errCode(err: unknown): string | undefined {
+  return (err as NodeJS.ErrnoException).code;
+}
+
+/**
+ * Rename or move an entry (rename, cut/paste and drag in the tree). Owner-only
+ * and root-scoped at both ends. Missing destination folders are created; an
+ * occupied destination answers 409, a move into its own subtree 400. A
+ * case-only rename (`Foo.ts` → `foo.ts`) on a case-insensitive disk is allowed
+ * even though the destination "exists": it is the same file.
+ */
+function movePath(ctx: UserContext, params: FileRequestParams, access: SocketAccess): FileRouteResult {
+  if (access.scope !== 'owner') return { status: 403 };
+  const src = entryTarget(ctx, params.paths?.[0], access);
+  if ('status' in src) return src;
+  const dest = entryTarget(ctx, params.paths?.[1], access);
+  if ('status' in dest) return dest;
+  const srcStat = lstatOrNull(src.real);
+  if (!srcStat) return { status: 404 };
+  if (isWorkspaceRoot(ctx, src.real, access)) return { status: 403 };
+  if (dest.real === src.real) return { status: 400 };
+  if (isWithin(src.real, dest.real)) return { status: 400 };
+  const destStat = lstatOrNull(dest.real);
+  const sameFile = !!destStat && destStat.ino === srcStat.ino && destStat.dev === srcStat.dev;
+  if (destStat && !sameFile) return { status: 409 };
+  try {
+    fs.mkdirSync(path.dirname(dest.real), { recursive: true });
+    try {
+      fs.renameSync(src.real, dest.real);
+    } catch (err) {
+      if (errCode(err) !== 'EXDEV') throw err;
+      // Another volume: copy, then remove the original.
+      fs.cpSync(src.real, dest.real, { recursive: true, errorOnExist: true, force: false, verbatimSymlinks: true });
+      fs.rmSync(src.real, { recursive: true, force: true });
+    }
+  } catch (err) {
+    const code = errCode(err);
+    if (code === 'EEXIST' || code === 'ENOTDIR' || code === 'ENOTEMPTY') return { status: 409 };
+    throw err;
+  }
+  return { status: 201, body: { path: dest.abs } satisfies FilePathResponse };
+}
+
+/** A free name beside `real`: `a copy.ts`, `a copy 2.ts`, … (a folder keeps
+ *  dots in its name, so `v1.2` becomes `v1.2 copy`). */
+function freeName(real: string, isDir: boolean): string {
+  if (!lstatOrNull(real)) return real;
+  const dir = path.dirname(real);
+  const base = path.basename(real);
+  const ext = isDir ? '' : path.extname(base);
+  const stem = base.slice(0, base.length - ext.length);
+  for (let n = 1; ; n++) {
+    const candidate = path.join(dir, `${stem} copy${n > 1 ? ` ${n}` : ''}${ext}`);
+    if (!lstatOrNull(candidate)) return candidate;
+  }
+}
+
+/**
+ * Copy an entry (copy/paste and duplicate). Owner-only and root-scoped at both
+ * ends. Symlinks are copied as links, never followed, so a copy cannot pull in
+ * a tree from outside the root. With `unique`, an occupied destination gets the
+ * next free `copy` name rather than a 409 — that is what duplicate sends.
+ */
+function copyPath(ctx: UserContext, params: FileRequestParams, access: SocketAccess): FileRouteResult {
+  if (access.scope !== 'owner') return { status: 403 };
+  const src = entryTarget(ctx, params.paths?.[0], access);
+  if ('status' in src) return src;
+  const dest = entryTarget(ctx, params.paths?.[1], access);
+  if ('status' in dest) return dest;
+  const srcStat = lstatOrNull(src.real);
+  if (!srcStat) return { status: 404 };
+  if (dest.real !== src.real && isWithin(src.real, dest.real)) return { status: 400 };
+  let target = dest.real;
+  if (lstatOrNull(target)) {
+    if (!params.unique) return { status: 409 };
+    target = freeName(target, srcStat.isDirectory());
+  }
+  try {
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.cpSync(src.real, target, { recursive: true, errorOnExist: true, force: false, verbatimSymlinks: true });
+  } catch (err) {
+    const code = errCode(err);
+    if (code === 'EEXIST' || code === 'ENOTDIR' || code === 'ERR_FS_CP_EEXIST') return { status: 409 };
+    throw err;
+  }
+  const landed = path.join(path.dirname(dest.abs), path.basename(target));
+  return { status: 201, body: { path: landed } satisfies FilePathResponse };
+}
+
+/**
+ * Moves entries to the OS trash with the platform's own tool, so they can be
+ * restored from there (Finder's Put Back included). False when this machine
+ * has no such tool; the client then offers a permanent delete instead. An
+ * object so tests can stub it rather than fill the real Trash.
+ */
+export const trash = {
+  move(paths: string[]): boolean {
+    const run = (cmd: string, args: string[], env?: NodeJS.ProcessEnv): boolean => {
+      try {
+        execFileSync(cmd, args, { stdio: ['ignore', 'ignore', 'pipe'], timeout: 30_000, env });
+        return true;
+      } catch (err) {
+        if (errCode(err) === 'ENOENT') return false;
+        throw err;
+      }
+    };
+    switch (process.platform) {
+      case 'darwin':
+        // Ships with macOS 15 and later.
+        return fs.existsSync('/usr/bin/trash') && run('/usr/bin/trash', paths);
+      case 'linux':
+        return run('gio', ['trash', '--', ...paths]);
+      case 'win32':
+        // Paths ride an env var as JSON, so no quoting of them is needed.
+        return run(
+          'powershell.exe',
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-Command',
+            "Add-Type -AssemblyName Microsoft.VisualBasic; foreach ($p in ($env:LINES_TRASH | ConvertFrom-Json)) { if (Test-Path -LiteralPath $p -PathType Container) { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($p, 'OnlyErrorDialogs', 'SendToRecycleBin') } else { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p, 'OnlyErrorDialogs', 'SendToRecycleBin') } }",
+          ],
+          { ...process.env, LINES_TRASH: JSON.stringify(paths) },
+        );
+      default:
+        return false;
+    }
+  },
+};
+
+/** The 501 that tells the client this machine has no trash to move things to. */
+const NO_TRASH: FileRouteResult = { status: 501, body: { error: 'noTrash' } };
+
+/**
+ * Delete entries from the tree: to the OS trash by default, outright with
+ * `permanent`. Owner-only and root-scoped; every path is checked before any is
+ * touched, so one bad path deletes nothing. A workspace root itself is refused.
+ */
+function deletePath(ctx: UserContext, params: FileRequestParams, access: SocketAccess): FileRouteResult {
+  if (access.scope !== 'owner') return { status: 403 };
+  const raws = params.paths ?? [];
+  if (!raws.length) return { status: 400 };
+  const reals: string[] = [];
+  for (const raw of raws) {
+    const target = entryTarget(ctx, raw, access);
+    if ('status' in target) return target;
+    if (!lstatOrNull(target.real)) return { status: 404 };
+    if (isWorkspaceRoot(ctx, target.real, access)) return { status: 403 };
+    reals.push(target.real);
+  }
+  // A folder and something inside it, both selected: the folder covers it.
+  const unique = [...new Set(reals)];
+  const outermost = unique.filter((p) => !unique.some((other) => other !== p && isWithin(other, p)));
+  if (params.permanent) {
+    for (const p of outermost) fs.rmSync(p, { recursive: true, force: true });
+    return { status: 200 };
+  }
+  return trash.move(outermost) ? { status: 200 } : NO_TRASH;
 }
 
 /** One directory listing for the sidebar file tree. */
@@ -518,7 +774,14 @@ const ROUTES: Record<
   grep: grepFiles,
   sessionSearch: searchSessionsRoute,
   writeFile,
+  createPath,
+  movePath,
+  copyPath,
+  deletePath,
 };
+
+/** Kinds that change the host's disk: the owner's alone. */
+const OWNER_ONLY = new Set<FileRequestKind>(['writeFile', 'createPath', 'movePath', 'copyPath', 'deletePath']);
 
 /** Dispatch one request. An unknown kind is a client bug, not a path to serve. */
 export async function handleFileRequest(
@@ -535,7 +798,7 @@ export async function handleFileRequest(
   if (kind === 'syncLog' && access.scope !== 'owner') return { status: 403 };
   // Every file kind rides the `readFiles` cap; writing to the host's disk is the
   // owner's alone, whatever a guest's share preset says.
-  if (kind === 'writeFile' && access.scope !== 'owner') return { status: 403 };
+  if (OWNER_ONLY.has(kind) && access.scope !== 'owner') return { status: 403 };
   try {
     return await route(ctx, params, access);
   } catch (err) {

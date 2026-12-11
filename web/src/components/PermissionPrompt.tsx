@@ -1216,8 +1216,12 @@ function CommentablePlan({
   );
 }
 
+// Plans whose focus mode the user closed, by requestId. Module-level so it survives the
+// SessionView remount on a tab switch; asking or re-opening focus clears the entry.
+const dismissedPlanFocus = new Set<string>();
+
 /**
- * Plan review with a distraction-free full-screen focus mode (auto-opens while pending).
+ * Plan review with a distraction-free focus mode (the session card on desktop, the screen on a phone) (auto-opens while pending).
  * A resolved plan stays readable: collapsed by default, one click from full text, but
  * with no action buttons — its requestId is dead.
  */
@@ -1244,7 +1248,10 @@ function PlanApproval({
   });
   // Auto-open fullscreen only if this tab is focused now; a background tab must not steal focus
   // when the user later switches to it (precedent: alerts.ts document.hasFocus() guard).
-  const [focus, setFocus] = useState(() => document.hasFocus());
+  // A dismissal outlives the remount a tab switch causes, so a closed plan stays closed.
+  const [focus, setFocus] = useState(
+    () => document.hasFocus() && !dismissedPlanFocus.has(data.requestId),
+  );
   // Pending cards render open as before; one loaded from history renders collapsed.
   const [expanded, setExpanded] = useState(!resolution);
   const plan = String(data.input.plan ?? '');
@@ -1277,15 +1284,14 @@ function PlanApproval({
 
   // If the plan arrived while this tab was in the background, open focus mode once when the tab
   // regains focus — unless the user has already dismissed it.
-  const dismissed = useRef(false);
   useEffect(() => {
     if (focus || resolution) return;
     const onFocus = () => {
-      if (!dismissed.current) setFocus(true);
+      if (!dismissedPlanFocus.has(data.requestId)) setFocus(true);
     };
     window.addEventListener('focus', onFocus, { once: true });
     return () => window.removeEventListener('focus', onFocus);
-  }, [focus, resolution]);
+  }, [focus, resolution, data.requestId]);
 
   // Resolving closes focus mode and collapses the card in place, so an approved plan stops
   // dominating live scrollback. Also fires when another client resolves it. Deps are
@@ -1297,7 +1303,7 @@ function PlanApproval({
   }, [resolution]);
 
   const dismissFocus = () => {
-    dismissed.current = true;
+    dismissedPlanFocus.add(data.requestId);
     setFocus(false);
   };
 
@@ -1316,7 +1322,7 @@ function PlanApproval({
   const chatEntries = planChat ?? [];
   const [chat, setChat] = useState<{ open: boolean; quote?: string }>({ open: false });
   const openChat = (quote?: string) => {
-    dismissed.current = false;
+    dismissedPlanFocus.delete(data.requestId);
     setFocus(true);
     setChat((c) => ({ open: true, quote: quote ?? c.quote }));
   };
@@ -1643,7 +1649,7 @@ function PlanApproval({
               // Sits inside the header's click target — don't toggle the card too.
               onClick={(e) => {
                 e.stopPropagation();
-                dismissed.current = false;
+                dismissedPlanFocus.delete(data.requestId);
                 setFocus(true);
               }}
             >
@@ -1700,6 +1706,16 @@ function PlanApproval({
         opened={focus}
         onClose={dismissFocus}
         fullScreen
+        // Desktop: focus mode fills the session card only, so the rail, the projects
+        // panel and the tab strip stay usable. The page does not scroll there, so no
+        // body scroll lock (it would pad the shell). The phone keeps the whole screen.
+        {...(isPhone
+          ? {}
+          : {
+              portalProps: { target: document.getElementById('lines-session-card') ?? undefined },
+              lockScroll: false,
+              classNames: { root: 'lines-plan-focus' },
+            })}
         padding={0}
         withCloseButton={false}
         transitionProps={{ transition: 'fade', duration: 150 }}

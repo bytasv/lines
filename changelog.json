@@ -7,6 +7,14 @@
         {
           "text": "Closing a tab now takes you back to the tab you had open before it, instead of the one next to it.",
           "image": "web-0.1.59-tab-close-history.png"
+        },
+        {
+          "text": "Create, rename, move, copy and delete files and folders right in the file tree: right-click for the menu, or drag rows to move them.",
+          "image": "web-0.1.59-file-tree-edit.png"
+        },
+        {
+          "text": "Plan focus mode now fills only the session area, so the rail, projects panel and tabs stay in view.",
+          "image": "web-0.1.59-plan-focus-card.png"
         }
       ]
     },

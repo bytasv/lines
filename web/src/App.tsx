@@ -28,6 +28,7 @@ import { MemoryReviewModal } from './components/MemoryReviewModal';
 import { FilePalette } from './components/FilePalette';
 import { DocsPage } from './components/docs/DocsPage';
 import { useIsPhone } from './lib/layout';
+import { isDesktop, overlayOpen } from './lib/platform';
 import { send } from './ws';
 
 /**
@@ -231,6 +232,39 @@ function Shell() {
   );
   const panelShown = hasWorkspace && !collapsed;
 
+  // Browser tab habits for the header strip: ⌘⇧[ / ⌘⇧] step left / right with
+  // wrap-around, ⌘1–⌘8 jump by position and ⌘9 to the last tab. The brackets
+  // match the physical key (shift turns `]` into `}`); ⌘1–9 only in the desktop
+  // window, since a browser tab keeps them for its own tabs. Skipped on a phone
+  // (no strip) and while an overlay or the file preview owns the keyboard. The
+  // default is prevented only when a tab is activated, so an unhandled press
+  // still reaches the browser.
+  const tabKeyGuard = () =>
+    !isPhone && !useStore.getState().filePreview && useStore.getState().sessionTabs.length > 0 && !overlayOpen();
+  const stepTab = (delta: 1 | -1) => (e: KeyboardEvent) => {
+    if (tabKeyGuard() && useStore.getState().stepSessionTab(delta)) e.preventDefault();
+  };
+  const jumpTab = (n: number) => (e: KeyboardEvent) => {
+    if (tabKeyGuard() && useStore.getState().activateNthSessionTab(n)) e.preventDefault();
+  };
+  useHotkeys(
+    [
+      ['mod+shift+BracketLeft', stepTab(-1), { usePhysicalKeys: true }],
+      ['mod+shift+BracketRight', stepTab(1), { usePhysicalKeys: true }],
+      ...(isDesktop()
+        ? [1, 2, 3, 4, 5, 6, 7, 8, 9].map(
+            (n): [string, (e: KeyboardEvent) => void, { preventDefault: false }] => [
+              `mod+${n}`,
+              jumpTab(n),
+              { preventDefault: false },
+            ],
+          )
+        : []),
+    ],
+    [],
+    true,
+  );
+
   // The selected session is the active tab: selecting one opens it as the
   // strip's preview tab (replacing the last preview; a kept tab stays kept), and
   // a URL, a Back press or an auto-select all land the same way. The tab list
@@ -385,6 +419,7 @@ function Shell() {
           style={isPhone ? undefined : { padding: '0 8px 8px var(--lines-card-gap)' }}
         >
           <Box
+            id={isPhone ? undefined : 'lines-session-card'}
             className={isPhone ? undefined : 'lines-shell-card'}
             data-first-tab-active={(!isPhone && firstTabActive) || undefined}
             h="100%"

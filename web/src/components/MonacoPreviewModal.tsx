@@ -3,6 +3,7 @@ import { Modal, Text, Box, Group } from '@mantine/core';
 import { projectRoots } from '@lines/shared';
 import { useStore } from '../store';
 import { useIsPhone } from '../lib/layout';
+import { useIsGuest } from '../lib/can';
 import { BestOnDesktop } from './BestOnDesktop';
 import { FileTree } from './FileTree';
 import { isHtmlPath } from '../lib/language';
@@ -14,6 +15,7 @@ export function MonacoPreviewModal() {
   const filePreview = useStore((s) => s.filePreview);
   const closeFilePreview = useStore((s) => s.closeFilePreview);
   const openFilePreview = useStore((s) => s.openFilePreview);
+  const isGuest = useIsGuest();
   const projects = useStore((s) => s.projects);
 
   const path = filePreview?.path;
@@ -76,6 +78,7 @@ export function MonacoPreviewModal() {
               root={treeRoot}
               onFileClick={(p) => openFilePreview(p)}
               selectedPath={path ?? null}
+              canEdit={!isGuest}
             />
           </Box>
         )}

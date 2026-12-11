@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after, mock, test } from 'node:test';
 import type { SessionMeta, SocketAccess } from '@lines/shared';
 import { OWNER_ACCESS, capsForPreset } from '@lines/shared';
-import { handleFileRequest, MAX_MEDIA_BYTES, MEDIA_CHUNK_BYTES } from './fileRoutes.ts';
+import { handleFileRequest, MAX_MEDIA_BYTES, MEDIA_CHUNK_BYTES, trash } from './fileRoutes.ts';
 import type { UserContext } from './userContext.ts';
 
 /**
@@ -543,4 +543,217 @@ test('grep: a symlink git lists, or a tracked file whose directory became one, i
 test('attachment: a symlink that leaves its root is refused', async () => {
   fs.symlinkSync(path.join(outside, 'leak.txt'), path.join(attachments, 'leak.txt'));
   assert.equal((await call('attachment', { rel: 'leak.txt' })).status, 403);
+});
+
+// ---------------------------------------------------------------------------
+// createPath
+
+const createDir = path.join(root, 'sub', 'create');
+fs.mkdirSync(createDir);
+
+test('createPath: an empty file answers 201 with its mtime', async () => {
+  const p = path.join(createDir, 'new.ts');
+  const res = await call('createPath', { paths: [p], type: 'file' });
+  assert.equal(res.status, 201);
+  assert.equal(fs.readFileSync(p, 'utf8'), '');
+  assert.equal((res.body as { mtimeMs: number }).mtimeMs, fs.statSync(p).mtimeMs);
+});
+
+test('createPath: a directory answers 201', async () => {
+  const p = path.join(createDir, 'folder');
+  assert.equal((await call('createPath', { paths: [p], type: 'dir' })).status, 201);
+  assert.ok(fs.statSync(p).isDirectory());
+});
+
+test('createPath: a nested name creates its missing parents', async () => {
+  const p = path.join(createDir, 'a', 'b', 'c.txt');
+  assert.equal((await call('createPath', { paths: [p], type: 'file' })).status, 201);
+  assert.ok(fs.statSync(p).isFile());
+  const d = path.join(createDir, 'x', 'y');
+  assert.equal((await call('createPath', { paths: [d], type: 'dir' })).status, 201);
+  assert.ok(fs.statSync(d).isDirectory());
+});
+
+test('createPath: 409 when something exists there, which is left untouched', async () => {
+  const p = path.join(createDir, 'taken.txt');
+  fs.writeFileSync(p, 'keep');
+  assert.equal((await call('createPath', { paths: [p], type: 'file' })).status, 409);
+  assert.equal((await call('createPath', { paths: [p], type: 'dir' })).status, 409);
+  assert.equal(fs.readFileSync(p, 'utf8'), 'keep');
+  assert.equal((await call('createPath', { paths: [createDir], type: 'dir' })).status, 409);
+});
+
+test('createPath: 409 when a parent component is a file', async () => {
+  const file = path.join(createDir, 'plain.txt');
+  fs.writeFileSync(file, 'x');
+  assert.equal((await call('createPath', { paths: [path.join(file, 'child.ts')], type: 'file' })).status, 409);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'x');
+});
+
+test('createPath: root-scoped — 403 outside every root, even for the owner', async () => {
+  const beyond = outsideDir();
+  const p = path.join(beyond, 'nope.txt');
+  assert.equal((await call('createPath', { paths: [p], type: 'file' })).status, 403);
+  assert.ok(!fs.existsSync(p));
+});
+
+test('createPath: 403 through a symlinked directory that leaves the root', async () => {
+  const beyond = outsideDir();
+  const link = path.join(createDir, 'escape');
+  fs.symlinkSync(beyond, link);
+  assert.equal((await call('createPath', { paths: [path.join(link, 'x.txt')], type: 'file' })).status, 403);
+  assert.equal((await call('createPath', { paths: [path.join(link, 'd')], type: 'dir' })).status, 403);
+  assert.deepEqual(fs.readdirSync(beyond), []);
+});
+
+test('createPath: 400 on a bad name or a missing type; guests get 403', async () => {
+  assert.equal((await call('createPath', { paths: [`${createDir}/../sneaky.txt`], type: 'file' })).status, 400);
+  assert.equal((await call('createPath', { paths: [`${createDir}/.`], type: 'dir' })).status, 400);
+  assert.equal((await call('createPath', { paths: [`${createDir}/nul\0.txt`], type: 'file' })).status, 400);
+  assert.equal((await call('createPath', { paths: [path.join(createDir, 'untyped')] })).status, 400);
+  assert.equal((await call('createPath', { type: 'file' })).status, 400);
+  assert.ok(!fs.existsSync(path.join(root, 'sub', 'sneaky.txt')));
+  assert.ok(!fs.existsSync(path.join(createDir, 'untyped')));
+
+  const p = path.join(createDir, 'guest.txt');
+  assert.deepEqual(await guestCalls('createPath', { paths: [p], type: 'file' }), [403, 403]);
+  assert.ok(!fs.existsSync(p));
+});
+
+// ---------------------------------------------------------------------------
+// movePath / copyPath / deletePath
+
+const opsDir = path.join(root, 'sub', 'ops');
+fs.mkdirSync(opsDir);
+
+/** A fresh folder per test with the given files (`name: content`). */
+function opsCase(name: string, files: Record<string, string> = {}): string {
+  const dir = path.join(opsDir, name);
+  fs.mkdirSync(dir);
+  for (const [rel, content] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), content);
+  }
+  return dir;
+}
+
+test('movePath: renames a file and moves a folder with its contents', async () => {
+  const dir = opsCase('m1', { 'a.txt': 'A', 'f/inner.txt': 'I' });
+  const res = await call('movePath', { paths: [path.join(dir, 'a.txt'), path.join(dir, 'b.txt')] });
+  assert.equal(res.status, 201);
+  assert.deepEqual(res.body, { path: path.join(dir, 'b.txt') });
+  assert.equal(fs.readFileSync(path.join(dir, 'b.txt'), 'utf8'), 'A');
+  assert.ok(!fs.existsSync(path.join(dir, 'a.txt')));
+  assert.equal((await call('movePath', { paths: [path.join(dir, 'f'), path.join(dir, 'g', 'f')] })).status, 201);
+  assert.equal(fs.readFileSync(path.join(dir, 'g', 'f', 'inner.txt'), 'utf8'), 'I');
+});
+
+test('movePath: 409 onto something, 400 into its own subtree or onto itself, 404 missing', async () => {
+  const dir = opsCase('m2', { 'a.txt': 'A', 'b.txt': 'B', 'f/x.txt': 'X' });
+  assert.equal((await call('movePath', { paths: [path.join(dir, 'a.txt'), path.join(dir, 'b.txt')] })).status, 409);
+  assert.equal(fs.readFileSync(path.join(dir, 'b.txt'), 'utf8'), 'B');
+  assert.equal((await call('movePath', { paths: [path.join(dir, 'f'), path.join(dir, 'f', 'g')] })).status, 400);
+  assert.equal((await call('movePath', { paths: [path.join(dir, 'f'), path.join(dir, 'f')] })).status, 400);
+  assert.equal((await call('movePath', { paths: [path.join(dir, 'nope'), path.join(dir, 'x')] })).status, 404);
+  assert.equal((await call('movePath', { paths: [path.join(dir, 'a.txt')] })).status, 400);
+  assert.ok(fs.existsSync(path.join(dir, 'f', 'x.txt')));
+});
+
+test('movePath: a symlink moves as a link; out of the root, or the root itself, is 403', async () => {
+  const dir = opsCase('m3', { 'a.txt': 'A' });
+  const beyond = outsideDir();
+  fs.symlinkSync(path.join(dir, 'a.txt'), path.join(dir, 'link'));
+  assert.equal((await call('movePath', { paths: [path.join(dir, 'link'), path.join(dir, 'link2')] })).status, 201);
+  assert.ok(fs.lstatSync(path.join(dir, 'link2')).isSymbolicLink());
+  assert.ok(fs.existsSync(path.join(dir, 'a.txt')));
+
+  assert.equal((await call('movePath', { paths: [path.join(dir, 'a.txt'), path.join(beyond, 'a.txt')] })).status, 403);
+  fs.symlinkSync(beyond, path.join(dir, 'escape'));
+  assert.equal((await call('movePath', { paths: [path.join(dir, 'a.txt'), path.join(dir, 'escape', 'a.txt')] })).status, 403);
+  assert.equal((await call('movePath', { paths: [root, path.join(dir, 'moved-root')] })).status, 403);
+  assert.deepEqual(fs.readdirSync(beyond), []);
+  assert.ok(fs.existsSync(path.join(dir, 'a.txt')));
+});
+
+test('copyPath: copies a file and a folder; links stay links', async () => {
+  const dir = opsCase('c1', { 'a.txt': 'A', 'f/inner.txt': 'I' });
+  fs.symlinkSync('inner.txt', path.join(dir, 'f', 'rel-link'));
+  const res = await call('copyPath', { paths: [path.join(dir, 'a.txt'), path.join(dir, 'g', 'b.txt')] });
+  assert.equal(res.status, 201);
+  assert.deepEqual(res.body, { path: path.join(dir, 'g', 'b.txt') });
+  assert.equal(fs.readFileSync(path.join(dir, 'g', 'b.txt'), 'utf8'), 'A');
+  assert.equal((await call('copyPath', { paths: [path.join(dir, 'f'), path.join(dir, 'f2')] })).status, 201);
+  assert.equal(fs.readFileSync(path.join(dir, 'f2', 'inner.txt'), 'utf8'), 'I');
+  assert.equal(fs.readlinkSync(path.join(dir, 'f2', 'rel-link')), 'inner.txt');
+  assert.equal(fs.readFileSync(path.join(dir, 'a.txt'), 'utf8'), 'A');
+});
+
+test('copyPath: 409 onto something unless unique, which picks the next copy name', async () => {
+  const dir = opsCase('c2', { 'a.ts': 'A', 'v1.2/x': 'X' });
+  const a = path.join(dir, 'a.ts');
+  assert.equal((await call('copyPath', { paths: [a, a] })).status, 409);
+  const first = await call('copyPath', { paths: [a, a], unique: true });
+  assert.deepEqual(first.body, { path: path.join(dir, 'a copy.ts') });
+  const second = await call('copyPath', { paths: [a, a], unique: true });
+  assert.deepEqual(second.body, { path: path.join(dir, 'a copy 2.ts') });
+  assert.equal(fs.readFileSync(path.join(dir, 'a copy 2.ts'), 'utf8'), 'A');
+  const folder = await call('copyPath', { paths: [path.join(dir, 'v1.2'), path.join(dir, 'v1.2')], unique: true });
+  assert.deepEqual(folder.body, { path: path.join(dir, 'v1.2 copy') });
+  assert.ok(fs.existsSync(path.join(dir, 'v1.2 copy', 'x')));
+});
+
+test('copyPath: 400 into its own subtree, 403 out of the root', async () => {
+  const dir = opsCase('c3', { 'f/x.txt': 'X' });
+  const beyond = outsideDir();
+  assert.equal((await call('copyPath', { paths: [path.join(dir, 'f'), path.join(dir, 'f', 'sub')] })).status, 400);
+  assert.equal((await call('copyPath', { paths: [path.join(dir, 'f'), path.join(beyond, 'f')] })).status, 403);
+  assert.deepEqual(fs.readdirSync(beyond), []);
+});
+
+test('deletePath: to the trash by default, outermost entries only', async (t) => {
+  const dir = opsCase('d1', { 'a.txt': 'A', 'f/x.txt': 'X' });
+  const moved: string[][] = [];
+  t.mock.method(trash, 'move', (paths: string[]) => {
+    moved.push(paths);
+    return true;
+  });
+  const res = await call('deletePath', { paths: [path.join(dir, 'a.txt'), path.join(dir, 'f'), path.join(dir, 'f', 'x.txt')] });
+  assert.equal(res.status, 200);
+  assert.deepEqual(moved, [[fs.realpathSync(path.join(dir, 'a.txt')), fs.realpathSync(path.join(dir, 'f'))]]);
+});
+
+test('deletePath: 501 noTrash without a trash tool; permanent removes', async (t) => {
+  const dir = opsCase('d2', { 'a.txt': 'A', 'f/x.txt': 'X' });
+  t.mock.method(trash, 'move', () => false);
+  const res = await call('deletePath', { paths: [path.join(dir, 'a.txt')] });
+  assert.equal(res.status, 501);
+  assert.deepEqual(res.body, { error: 'noTrash' });
+  assert.ok(fs.existsSync(path.join(dir, 'a.txt')));
+  assert.equal((await call('deletePath', { paths: [path.join(dir, 'a.txt'), path.join(dir, 'f')], permanent: true })).status, 200);
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+test('deletePath: one bad path deletes nothing; the root itself and outside are 403', async (t) => {
+  const dir = opsCase('d3', { 'a.txt': 'A' });
+  const beyond = outsideDir();
+  fs.writeFileSync(path.join(beyond, 'keep.txt'), 'K');
+  const move = t.mock.method(trash, 'move', () => true);
+  const a = path.join(dir, 'a.txt');
+  assert.equal((await call('deletePath', { paths: [a, path.join(beyond, 'keep.txt')], permanent: true })).status, 403);
+  assert.equal((await call('deletePath', { paths: [a, path.join(dir, 'missing')], permanent: true })).status, 404);
+  assert.equal((await call('deletePath', { paths: [root], permanent: true })).status, 403);
+  assert.equal((await call('deletePath', { paths: [] })).status, 400);
+  assert.equal((await call('deletePath', { paths: [`${dir}/../d3/a.txt`] })).status, 400);
+  assert.equal(move.mock.callCount(), 0);
+  assert.ok(fs.existsSync(a));
+  assert.ok(fs.existsSync(path.join(beyond, 'keep.txt')));
+});
+
+test('move/copy/delete: guests get 403 and nothing changes', async () => {
+  const dir = opsCase('g1', { 'a.txt': 'A' });
+  const a = path.join(dir, 'a.txt');
+  assert.deepEqual(await guestCalls('movePath', { paths: [a, path.join(dir, 'b.txt')] }), [403, 403]);
+  assert.deepEqual(await guestCalls('copyPath', { paths: [a, path.join(dir, 'c.txt')] }), [403, 403]);
+  assert.deepEqual(await guestCalls('deletePath', { paths: [a], permanent: true }), [403, 403]);
+  assert.deepEqual(fs.readdirSync(dir), ['a.txt']);
 });

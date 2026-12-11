@@ -1466,6 +1466,7 @@ export function Sidebar({
   const canCreate = useCan('createSessions');
   const canManageGroups = useCan('manageSessions');
   const activeProject = useStore((s) => s.activeProject);
+  const isGuest = useIsGuest();
   const access = useStore((s) => s.access);
   const [collapsedGroups, setCollapsedGroups] = useLocalStorage<Record<string, string[]>>({
     key: COLLAPSED_GROUPS_KEY,
@@ -2228,14 +2229,21 @@ export function Sidebar({
             <Box pb="sm">
               {roots.map((root) => (
                 <Box key={root}>
-                  {/* Only a multi-root project needs headers — a single tree is
-                      already unambiguously the project's. */}
-                  {roots.length > 1 && (
-                    <Text size="10px" c="dimmed" fw={600} tt="uppercase" px={6} pt={6} truncate>
-                      {root.split('/').filter(Boolean).pop() ?? root}
-                    </Text>
-                  )}
-                  <FileTree root={root} onFileClick={openFileTab} selectedPath={activeFile} />
+                  <FileTree
+                    root={root}
+                    onFileClick={openFileTab}
+                    selectedPath={activeFile}
+                    canEdit={!isGuest}
+                    header={
+                      // Only a multi-root project needs headers — a single tree is
+                      // already unambiguously the project's.
+                      roots.length > 1 && (
+                        <Text size="10px" c="dimmed" fw={600} tt="uppercase" truncate>
+                          {root.split('/').filter(Boolean).pop() ?? root}
+                        </Text>
+                      )
+                    }
+                  />
                 </Box>
               ))}
             </Box>

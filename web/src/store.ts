@@ -1629,6 +1629,25 @@ interface UiState {
   fileTabJump: { path: string; line?: number; col?: number; seq: number } | null;
   closeFileTab: (path: string) => void;
   setActiveFileTab: (path: string) => void;
+  /** The file tree's cut/copy clipboard. In memory only, shared by every tree. */
+  fileClipboard: { paths: string[]; mode: 'cut' | 'copy' } | null;
+  setFileClipboard: (clip: { paths: string[]; mode: 'cut' | 'copy' } | null) => void;
+  /** Before the tree moves or deletes `paths`: ask about unsaved edits to any
+   *  open file at or under them. True when nothing is lost or the user agreed. */
+  confirmDiscardUnder: (paths: string[]) => boolean;
+  /** A rename or move in the tree: open file tabs at or under `from` follow it to `to`. */
+  retargetFilePaths: (from: string, to: string) => void;
+  /** A delete in the tree: close the file tabs at or under `paths`, edits dropped. */
+  dropFilePaths: (paths: string[]) => void;
+  /** Folders a tree edit changed, so every other open tree (another root, the
+   *  preview modal's) refetches them too. `origin` is the tree that did it. */
+  treeChange: { dirs: string[]; origin: string; seq: number } | null;
+  noteTreeChanged: (dirs: string[], origin: string) => void;
+}
+
+/** `p` is `base` or somewhere below it. */
+function isAtOrUnder(base: string, p: string): boolean {
+  return p === base || p.startsWith(base + '/');
 }
 
 /**
@@ -2052,6 +2071,8 @@ export const useStore = create<UiState>((set, get) => {
   searchFocus: 0,
   searchPreview: null,
   dirtyFiles: {},
+  fileClipboard: null,
+  treeChange: null,
   lastFileSave: null,
   transcriptJump: null,
   hideIgnored: loadHideIgnored(),
@@ -2701,6 +2722,64 @@ export const useStore = create<UiState>((set, get) => {
         active = tabs[Math.min(idx, tabs.length - 1)] ?? null;
       }
       const openFiles = { ...state.openFiles, [project]: { tabs, active } };
+      persistOpenFiles(openFiles);
+      return { openFiles };
+    });
+  },
+
+  setFileClipboard: (clip) => set({ fileClipboard: clip }),
+  noteTreeChanged: (dirs, origin) =>
+    set((s) => ({ treeChange: { dirs, origin, seq: (s.treeChange?.seq ?? 0) + 1 } })),
+
+  confirmDiscardUnder: (paths) => {
+    const dirty = Object.keys(get().dirtyFiles).filter((f) => paths.some((p) => isAtOrUnder(p, f)));
+    if (!dirty.length) return true;
+    if (dirty.length === 1) return confirmDiscard(get(), dirty[0]);
+    return window.confirm(`Discard unsaved changes to ${dirty.length} files?`);
+  },
+
+  retargetFilePaths: (from, to) => {
+    const move = (p: string | null | undefined): string | null =>
+      p && isAtOrUnder(from, p) ? to + p.slice(from.length) : null;
+    const state = get();
+    commitTabs(
+      state.sessionTabs.map((t) => {
+        const next = move(tabFile(t));
+        return next ? { ...t, id: fileTabId(next), file: next, name: next.split('/').pop() ?? next } : t;
+      }),
+    );
+    set((s) => {
+      const openFiles = Object.fromEntries(
+        Object.entries(s.openFiles).map(([project, o]) => [
+          project,
+          { tabs: o.tabs.map((t) => move(t) ?? t), active: move(o.active) ?? o.active },
+        ]),
+      );
+      persistOpenFiles(openFiles);
+      // The editor remounts on the new path and reloads from disk.
+      const dirtyFiles = Object.fromEntries(Object.entries(s.dirtyFiles).filter(([f]) => !move(f)));
+      return {
+        openFiles,
+        dirtyFiles,
+        activeFileTab: move(s.activeFileTab) ?? s.activeFileTab,
+        fileTabJump: s.fileTabJump && move(s.fileTabJump.path) ? null : s.fileTabJump,
+      };
+    });
+  },
+
+  dropFilePaths: (paths) => {
+    const gone = (p: string | null | undefined) => !!p && paths.some((base) => isAtOrUnder(base, p));
+    // Already confirmed by the caller (confirmDiscardUnder): drop the edits first
+    // so closing does not ask again.
+    set((s) => ({ dirtyFiles: Object.fromEntries(Object.entries(s.dirtyFiles).filter(([f]) => !gone(f))) }));
+    for (const tab of get().sessionTabs.filter((t) => gone(tabFile(t)))) get().closeSessionTab(tab.id);
+    set((s) => {
+      const openFiles = Object.fromEntries(
+        Object.entries(s.openFiles).map(([project, o]) => {
+          const tabs = o.tabs.filter((t) => !gone(t));
+          return [project, { tabs, active: gone(o.active) ? (tabs[tabs.length - 1] ?? null) : o.active }];
+        }),
+      );
       persistOpenFiles(openFiles);
       return { openFiles };
     });
