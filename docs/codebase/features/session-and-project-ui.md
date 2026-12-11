@@ -423,6 +423,11 @@ path) is opened from ⌘P, a search hit or the Files tree, and becomes the activ
 then shows that file instead of the selected session. Tabs reorder by drag (`moveSessionTab`). A file link clicked in the transcript opens a file tab
 the same way (`openFileLink`), except on a phone or with no project open, where it opens the
 full-screen preview.
+On the desktop app, ⌘W closes the visible tab instead of the window. The file preview overlay
+closes first if one is open. The active tab then closes through the same path as its close button,
+so a dirty file asks before it goes and focus moves to the neighbour. With no tab open, ⌘W closes
+the window as before (see [desktop-app](desktop-app.md)). The hosted web app keeps the browser's ⌘W.
+
 A tab whose machine is offline stays open and says so in the card; it is never closed for being
 unreachable. Tabs shrink evenly down to a minimum width, then the strip scrolls sideways (a
 mouse wheel's vertical turn is mapped onto it) with no scrollbar; a shadow at either end marks

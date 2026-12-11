@@ -92,6 +92,14 @@ export function App() {
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [hasUnsavedFiles]);
+  // The desktop shell's Cmd+W asks the page to close the visible tab before it
+  // falls back to closing the window. Nothing calls this in a browser.
+  useEffect(() => {
+    window.__linesCloseVisibleTab = () => useStore.getState().closeVisibleTab();
+    return () => {
+      delete window.__linesCloseVisibleTab;
+    };
+  }, []);
   return (
     <>
       <Routes>

@@ -629,5 +629,10 @@
       ]
     }
   ],
-  "desktopPending": []
+  "desktopPending": [
+    {
+      "text": "⌘W now closes the tab you are looking at instead of the whole window; with no tabs left it closes the window as before.",
+      "image": "desktop-next-cmd-w-close-tab.png"
+    }
+  ]
 }

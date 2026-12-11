@@ -1842,6 +1842,7 @@ function openWindow() {
     void w.loadURL(appUrlForOwnWindow());
   }
   attachNavigationGuards(w, 'app');
+  interceptCloseShortcut(w);
   w.webContents.on('did-navigate', (_event, url) => {
     if (w === win && !url.startsWith('data:')) offlinePageShown = false;
   });
@@ -2010,6 +2011,35 @@ function mirrorRendererLog(w: BrowserWindow) {
  * Best-effort: no window, a destroyed one, or a page still loading must not
  * throw past this into the powerMonitor callback.
  */
+/**
+ * Cmd+W (Ctrl+W off macOS) closes the visible tab, like a browser, instead of
+ * the default menu's Close Window. The page decides through its
+ * `__linesCloseVisibleTab` hook; with no hook (offline page, off-app sign-in,
+ * an older web bundle) or nothing left to close, the window closes as before.
+ */
+function interceptCloseShortcut(w: BrowserWindow): void {
+  const mod = process.platform === 'darwin' ? 'meta' : 'control';
+  w.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || input.key.toLowerCase() !== 'w') return;
+    if (!input[mod] || input.shift || input.alt || (mod === 'meta' ? input.control : input.meta)) return;
+    event.preventDefault();
+    // A held key must not close tab after tab.
+    if (input.isAutoRepeat) return;
+    w.webContents
+      .executeJavaScript(
+        "typeof window.__linesCloseVisibleTab === 'function' ? window.__linesCloseVisibleTab() : false",
+        true,
+      )
+      .then((closed: unknown) => {
+        if (closed !== true && !w.isDestroyed()) w.close();
+      })
+      .catch((err: Error) => {
+        shellLog(`[window] close-tab shortcut failed: ${err.message}`);
+        if (!w.isDestroyed()) w.close();
+      });
+  });
+}
+
 function nudgeWindowAwake(reason: 'resume' | 'unlock-screen'): void {
   if (!win || win.isDestroyed()) return;
   // The offline page has no app to nudge: try the app itself again.

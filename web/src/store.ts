@@ -1480,6 +1480,11 @@ interface UiState {
   activateSessionTab: (id: string) => void;
   /** Close a tab. Closing the active one lands on its neighbour (right, else left). */
   closeSessionTab: (id: string) => void;
+  /**
+   * Close whatever the user is looking at (desktop Cmd+W): the file preview
+   * overlay first, else the active tab. False when there is nothing to close.
+   */
+  closeVisibleTab: () => boolean;
   /** Refresh the labels a tab keeps for when its machine is unreachable. */
   noteSessionTabLabels: (id: string, labels: Omit<SessionTabRef, 'id'>) => void;
   setSessionTabsSync: (on: boolean) => void;
@@ -2302,6 +2307,18 @@ export const useStore = create<UiState>((set, get) => {
     // The selected session closed behind an active file tab: forget it, so the
     // card does not fall back to a session whose tab is gone.
     if (state.selectedSessionId === id) set({ selectedSessionId: null });
+  },
+  closeVisibleTab: () => {
+    const state = get();
+    if (state.filePreview) {
+      // Handled even if the user keeps an unsaved edit at the discard prompt.
+      state.closeFilePreview();
+      return true;
+    }
+    const id = state.activeFileTab ? fileTabId(state.activeFileTab) : state.selectedSessionId;
+    if (!id || !state.sessionTabs.some((t) => t.id === id)) return false;
+    state.closeSessionTab(id);
+    return true;
   },
   noteSessionTabLabels: (id, labels) => {
     const tabs = get().sessionTabs;

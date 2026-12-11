@@ -218,6 +218,11 @@ no Cmd-Tab and — the sharper problem — no application menu, so Cmd-C/Cmd-V w
 
 ### The desktop shell's own window
 
+On the main window, the shell intercepts ⌘W (Ctrl+W off macOS) before the default menu's Close
+Window. It asks the page to close the visible tab (see [session-and-project-ui](session-and-project-ui.md)).
+If the page has no such hook (offline page, off-app sign-in, older web bundle) or nothing is open
+to close, the window closes. Other windows and the red close button are unchanged.
+
 The shell's own window opens `appUrlForOwnWindow()`
 (see [end-to-end-encryption](end-to-end-encryption.md)), not `appUrl()` directly: in hosted mode
 its socket goes out over the relay like any other browser's, so the bridge cannot tell it apart

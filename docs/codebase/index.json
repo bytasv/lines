@@ -1371,7 +1371,9 @@
         "pinSessionTab",
         "keptSessionTabs",
         "withLocalPreview",
-        "openFileLink"
+        "openFileLink",
+        "closeVisibleTab",
+        "__linesCloseVisibleTab"
       ],
       "tests": [
         "server/src/statusMeta.test.ts",
@@ -1430,7 +1432,8 @@
         "a rename trims, collapses whitespace and caps at SESSION_NAME_MAX; empty or unchanged names are ignored",
         "a plain session selection opens a preview tab (italic): the strip holds at most one, a new one replaces it in place, and it is never a file",
         "a preview is kept by ⌘-click or Open in new tab (a kept open of a preview pins it), double-click, drag, or a prompt sent in its session",
-        "the synced tab list carries kept tabs only; a synced list from another device keeps this device's preview at the end"
+        "the synced tab list carries kept tabs only; a synced list from another device keeps this device's preview at the end",
+        "on desktop, ⌘W closes the file preview overlay first if open, else the active tab through closeSessionTab (dirty file confirm, neighbour focus); a cancelled discard still counts as handled"
       ],
       "architecturalRules": [
         "per-project sidebar prefs are one keyed map in settings (sessionPrefs), not per-field keys; prefsFor is the only resolver and a missing field falls back to the legacy global key",
@@ -3129,7 +3132,9 @@
         "foreignRelay",
         "lockFreeTicks",
         "ForeignBridge",
-        "loadErrorHtml"
+        "loadErrorHtml",
+        "closeVisibleTab",
+        "__linesCloseVisibleTab"
       ],
       "tests": [
         "server/src/updates.test.ts",
@@ -3181,7 +3186,8 @@
         "ship.mjs stamps desktopPending in changelog.json into a new desktop release when it commits a version bump, in the same commit; the release workflow's guard job fails if desktopPending is non-empty because CI cannot commit the stamp (see whats-new)",
         "every launch (manual start, login item, update restart, relaunch) opens Lines per openIn: the app window, or the system browser when openIn=browser; while unpaired it carries the pairing code in the URL fragment (pair=<code>, or #pair= in the browser); the data-URL pairing window stays in the tray and opens if the app window fails to load",
         "the local fallback window is off unless LINES_LOCAL_FALLBACK=1, and its shell never shows an error page for a cloud outage",
-        "the offline 'Can't reach Lines' page retries the app URL by itself on network online, every 10s while online, and on wake or unlock while still showing; it never retries from the data page itself"
+        "the offline 'Can't reach Lines' page retries the app URL by itself on network online, every 10s while online, and on wake or unlock while still showing; it never retries from the data page itself",
+        "on the main window ⌘W (Ctrl+W off macOS) is intercepted and asks the page to close the visible tab; with no hook or nothing to close, the window closes instead, and a held key closes one tab only"
       ],
       "architecturalRules": [
         "context menu hooked inside attachNavigationGuards so every window, including popups, gets it without a preload",
