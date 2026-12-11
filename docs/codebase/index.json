@@ -4656,7 +4656,7 @@
       "id": "voice-input",
       "name": "Voice input",
       "doc": "features/voice-input.md",
-      "purpose": "Dictate into the composer via a local whisper.cpp transcriber on the bridge, so audio never leaves the machine hosting the session and the provider only ever sees text.",
+      "purpose": "Dictate into the composer via a local whisper.cpp transcriber on the bridge, with the words appearing in the prompt while you speak, so audio never leaves the machine hosting the session and the provider only ever sees text.",
       "covers": [
         "voice-input",
         "whisper-transcription",
@@ -4706,7 +4706,11 @@
         "DictateButton",
         "extendVoiceLimit",
         "voiceLimitWarning",
-        "transcribeBudgetMs"
+        "transcribeBudgetMs",
+        "snapshot",
+        "quietestCut",
+        "liveText",
+        "TranscriberBusyError"
       ],
       "tests": [
         "server/src/whisperCli.test.ts",
@@ -4723,10 +4727,19 @@
         "a recording starts with a VOICE_INITIAL_SECONDS (2 min) limit; in the last VOICE_WARN_SECONDS (30s) a warning shows with a \"+2 min\" extend, each press adding VOICE_EXTEND_SECONDS up to the VOICE_MAX_SECONDS (10 min) ceiling",
         "at the limit a recording auto-stops and is transcribed as caught, and the transcribe timeout scales with the recording's length",
         "Send while recording or transcribing finishes the recording and sends once the transcript is spliced in; a failed or empty transcription sends nothing and leaves the prompt as it was",
-        "While dictating, a click on Insert text inserts the transcript and sends it when \"Send after insert\" is on (the default, remembered per browser), and only inserts when it is off; holding ⌘/Ctrl flips that choice for that click. Enter in the prompt sends the same way, and when sending is blocked (no prompt capability, or the machine cannot run the prompt) a click only inserts and Enter does nothing",
-        "Esc while recording cancels the dictation and closes the popover, discarding the audio and any transcript still in flight; an open @-mention menu takes the first Esc instead",
-        "a Send pressed while dictating survives leaving the session: the transcript is appended to the prompt as it stood at Send and sent to that session, and its draft is cleared; dictation that was not sent is still dropped on unmount",
+        "while recording, what is heard is written into the prompt at the caret as it is heard: committed text, then a preview of the open tail, with word-shaped placeholders for speech not yet transcribed; the prompt is read-only until the recording ends",
+        "Stop ends listening and finishes the transcription, leaving the text in the prompt to edit; Send does the same and sends the message once the final text lands; Discard throws the recording away and restores the prompt exactly as it was before dictating",
+        "once Stop or Send is pressed, Discard, Stop and Send are disabled until the final text lands, so a slow final transcription cannot be thrown away",
+        "Esc while recording discards the dictation as Discard does, dropping the audio and any transcript still in flight; an open @-mention menu takes the first Esc instead",
+        "interim previews are never queued: the bridge answers one busy while any transcription is running and the client skips that tick silently; commits and the final transcription queue as normal",
+        "audio is committed in chunks: once the open tail passes VOICE_COMMIT_SECONDS (15 s) it is cut at the quietest frame in its last VOICE_CUT_SEARCH_SECONDS (3 s) and transcribed once; at most one commit is in flight, and a failed commit's audio is folded into the next chunk or the final pass",
+        "Stop and Send transcribe only the audio after the last commit, and insert the committed text and that tail as one splice",
+        "during recording the prompt belongs to dictation: a change made to it from outside, such as a rewind prefill or a draft sent from another tab, is overwritten by the next preview update",
+        "a dictation's draft is not saved while it runs, so a reload mid-recording keeps none of the preview text",
+        "on a phone the waveform covers the field while recording, so live text is not shown there; the final text lands in the field as before",
+        "a Send pressed while dictating survives leaving the session: the message is built from the prompt as it stood before dictating, with the transcript at the place dictation started, and sent to that session; its draft is cleared. Dictation that was not sent is still dropped when the composer unmounts, and the mic is released either way",
         "dictation in a card field (an Other… answer, a plan-comment note) only fills or appends text; it never picks, advances, saves or submits, shows only with the prompt capability, and ends when its field closes",
+        "card mics show no live preview: they receive only the final transcript",
         "only one Other… answer records at a time; the other questions' mics are disabled",
         "a model download is refused while LINES_WHISPER_MODEL pins a single external model file",
         "an iOS home-screen app re-prompts for the mic on every recording (WebKit drops the grant once tracks stop, no per-site setting); the stream is not held open between recordings because that keeps the mic indicator lit"
@@ -4736,12 +4749,16 @@
         "voice input is not a ProviderCapabilities field — the prompt reaches either provider as plain text either way",
         "insertAtCaret is the one place text is spliced into a MentionValue and its ranges remapped; mention completion and voice insertion both call it",
         "the model a recording uses is decided twice by the same rule (pickWhisperModel server-side, whisperModelFor shared) rather than the client asking the bridge",
-        "a downloaded model is only renamed into place after its byte count matches the announced content-length and its header carries ggml's magic number"
+        "a downloaded model is only renamed into place after its byte count matches the announced content-length and its header carries ggml's magic number",
+        "live dictation writes through the same MentionInputHandle as the final insert: beginLive remembers the anchor, showLive and endLive write at it, and both go through insertAtCaret",
+        "the client keeps at most one preview and one commit in flight; the bridge refuses a preview while anything else runs, so previews are never queued behind a final result"
       ],
       "relatedDecisions": [
         "local whisper.cpp over a hosted STT API: private, no API key, same code path on browser, phone and desktop",
         "the dictation language decides the model rather than offering a model picker",
-        "auto-download deferred no further than the model: the binary is bundled on desktop but still a manual brew install elsewhere"
+        "auto-download deferred no further than the model: the binary is bundled on desktop but still a manual brew install elsewhere",
+        "interim previews are refused rather than queued: a preview delayed behind the final transcription would show stale text exactly while the user waits for the result",
+        "chunks are cut at the quietest frame near the end of the open tail rather than at a fixed length, so a cut is least likely to split a word"
       ]
     },
     {

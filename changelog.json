@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.55",
+      "date": "2026-12-11",
+      "items": [
+        {
+          "text": "Dictation now writes as you speak: your words appear in the prompt while you talk, and Stop, Send or Discard sit right above it.",
+          "image": "web-0.1.55-live-dictation.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.54",
       "date": "2026-12-10",
       "items": [

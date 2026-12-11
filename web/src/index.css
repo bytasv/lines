@@ -781,9 +781,11 @@
 }
 
 /* Live status text in ActivityRow: a highlight sweeps across the dimmed label,
-   standing in for a spinner. Pure CSS, so the row's 1s re-render never restarts it. */
-.lines-shimmer-text {
-  color: transparent;
+   standing in for a spinner. Pure CSS, so the row's 1s re-render never restarts it.
+   `.lines-shimmer-fill` is the same sweep as a plain fill, for shapes a mask
+   draws rather than text: the composer's dictation waves. */
+.lines-shimmer-text,
+.lines-shimmer-fill {
   background: linear-gradient(
       90deg,
       var(--mantine-color-dimmed) 0%,
@@ -795,7 +797,6 @@
     0 0 / 200% 100%;
   -webkit-background-clip: text;
   background-clip: text;
-  animation: lines-text-shimmer 2s linear infinite;
 }
 
 @keyframes lines-text-shimmer {
@@ -1263,3 +1264,12 @@
     }
   }
 }
+  animation: lines-text-shimmer 2s linear infinite;
+}
+
+.lines-shimmer-text {
+  color: transparent;
+  .lines-shimmer-fill {
+    animation: none;
+    background: var(--mantine-color-dimmed);
+  }

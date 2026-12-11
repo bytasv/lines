@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { transcribeBudgetMs, VOICE_AUDIO_MAX_BYTES } from '@lines/shared';
 import type { WhisperStatus } from '@lines/shared';
-import { cleanTranscript, createTranscriber, type ExecFileFn } from './transcribe.ts';
+import { cleanTranscript, createTranscriber, TranscriberBusyError, type ExecFileFn } from './transcribe.ts';
 
 const READY: WhisperStatus = {
   state: 'ready',
@@ -185,6 +185,73 @@ test('past the queue cap a request is refused rather than queued', async () => {
   await assert.rejects(run(wav()), /busy/);
   release();
   assert.deepEqual(await Promise.all([first, second]), ['ok', 'ok']);
+});
+
+test('an interim request is refused, not queued, while another runs', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let spawned = 0;
+  const execFile: ExecFileFn = async () => {
+    spawned++;
+    await gate;
+    return { stdout: 'ok', stderr: '' };
+  };
+  const run = createTranscriber({ status: () => READY, execFile, tmpDir: scratch() });
+  const commit = run(wav());
+  await assert.rejects(run(wav(), { interim: true }), TranscriberBusyError);
+  release();
+  assert.equal(await commit, 'ok');
+  assert.equal(spawned, 1);
+});
+
+test('an interim request runs when the transcriber is idle', async () => {
+  const run = createTranscriber({
+    status: () => READY,
+    execFile: async () => ({ stdout: 'preview', stderr: '' }),
+    tmpDir: scratch(),
+  });
+  assert.equal(await run(wav(), { interim: true }), 'preview');
+});
+
+test('a non-interim request still queues behind a running interim one', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let n = 0;
+  let running = 0;
+  let peak = 0;
+  const execFile: ExecFileFn = async () => {
+    const mine = ++n;
+    running++;
+    peak = Math.max(peak, running);
+    if (mine === 1) await gate;
+    running--;
+    return { stdout: `clip ${mine}`, stderr: '' };
+  };
+  const run = createTranscriber({ status: () => READY, execFile, tmpDir: scratch() });
+  const interim = run(wav(), { interim: true });
+  const final = run(wav());
+  release();
+  assert.deepEqual(await Promise.all([interim, final]), ['clip 1', 'clip 2']);
+  assert.equal(peak, 1);
+});
+
+test('an interim refusal does not break the chain', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let n = 0;
+  const execFile: ExecFileFn = async () => {
+    const mine = ++n;
+    if (mine === 1) await gate;
+    return { stdout: `clip ${mine}`, stderr: '' };
+  };
+  const run = createTranscriber({ status: () => READY, execFile, tmpDir: scratch() });
+  const first = run(wav());
+  await assert.rejects(run(wav(), { interim: true }), /busy/);
+  const second = run(wav());
+  release();
+  assert.deepEqual(await Promise.all([first, second]), ['clip 1', 'clip 2']);
+  // Idle again: previews run.
+  assert.equal(await run(wav(), { interim: true }), 'clip 3');
 });
 
 test('cleanTranscript drops silence entirely', () => {

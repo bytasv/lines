@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { Box, Group, Paper, Popover, Text, Textarea } from '@mantine/core';
 import {
   diffEdit,
@@ -11,6 +11,7 @@ import {
   type MentionValue,
 } from '../lib/mentions';
 import { MentionDropdown, useMentionSearch } from './MentionAutocomplete';
+import { useShimmerDelay } from './ShimmerText';
 
 /**
  * Text metrics the mirror must match for pill boxes to land under their glyphs.
@@ -74,10 +75,60 @@ export function spliceTranscript(
 ): { value: MentionValue; caret: number } | null {
   const words = raw.trim();
   if (!words) return null;
-  const { text } = value;
-  const lead = start > 0 && !/\s/.test(text.charAt(start - 1)) ? ' ' : '';
-  const trail = end < text.length && !/\s/.test(text.charAt(end)) ? ' ' : '';
+  const { lead, trail } = transcriptPadding(value.text, start, end);
   return insertAtCaret(value, start, end - start, lead + words + trail);
+}
+
+/** The spaces a transcript spliced over `[start, end)` needs so it does not run
+ *  into the words either side. */
+function transcriptPadding(text: string, start: number, end: number): { lead: string; trail: string } {
+  return {
+    lead: start > 0 && !/\s/.test(text.charAt(start - 1)) ? ' ' : '',
+    trail: end < text.length && !/\s/.test(text.charAt(end)) ? ' ' : '',
+  };
+}
+
+/** What a placeholder word is made of in the prompt: blank in the textarea,
+ *  painted as waves by the mirror, and never a line break inside a word. */
+const PLACEHOLDER_CHAR = '\u00a0';
+/** Placeholder characters per bar of a placeholder word (the mask stretches,
+ *  so a word's character count need not be a whole multiple of its bars). */
+const PLACEHOLDER_CHARS_PER_BAR = 1.5;
+
+/**
+ * One placeholder word's waves: a rounded line per height (0..1 of the line's
+ * full height), as a mask stretched over the word's box. The fill underneath is
+ * the app's loading shimmer (`.lines-shimmer-fill`, on {@link WaveWord}), so the
+ * waves read as being converted rather than stuck. A line takes 40% of its
+ * slot; `rx`/`ry` differ because the mask is stretched more across than down,
+ * which keeps the caps round.
+ *
+ * The box is the font's content area, which sits higher than the text looks:
+ * centred on it, the waves rode about 2px above the letters. Nudged down by
+ * 0.13em they centre on the capitals, the tallest reaching as far above the cap
+ * height as below the baseline. Relative positioning moves only the paint.
+ */
+function waveStyle(heights: number[]): CSSProperties {
+  const bars = heights
+    .map((height, i) => {
+      const h = Math.min(1, Math.max(0, height)) * 10;
+      return `<rect x='${i * 2 + 0.6}' y='${(10 - h) / 2}' width='0.8' height='${h}' rx='0.4' ry='0.7'/>`;
+    })
+    .join('');
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${heights.length * 2} 10' preserveAspectRatio='none'>${bars}</svg>`;
+  const mask = `url("data:image/svg+xml,${encodeURIComponent(svg)}") center / 100% 100% no-repeat`;
+  return { position: 'relative', top: '0.13em', mask, WebkitMask: mask };
+}
+
+/** A placeholder word in the mirror: its waves, shimmering in step with every
+ *  other shimmer on screen. A component so the phase is taken once, at mount. */
+function WaveWord({ heights, text }: { heights: number[]; text: string }) {
+  const delay = useShimmerDelay();
+  return (
+    <span className="lines-shimmer-fill" style={{ ...waveStyle(heights), animationDelay: delay }}>
+      {text}
+    </span>
+  );
 }
 
 /** What a parent may do to the prompt from outside — voice input, for one. */
@@ -85,6 +136,31 @@ export interface MentionInputHandle {
   /** Insert plain text at the caret (over the selection, if any), spaced from its neighbours.
    *  Returns the prompt after the insertion, or null when there was nothing to insert. */
   insertText: (text: string) => MentionValue | null;
+  /**
+   * Live dictation: remember the prompt as it is and where text will go (the
+   * caret, over any selection). No-op while one is already active.
+   */
+  beginLive: () => void;
+  /** Show `text` at the remembered place, in place of the last live text,
+   *  followed by one placeholder word per entry of `pending` (the bar heights,
+   *  0..1, of a burst of speech not yet transcribed), drawn as waves, spaces
+   *  between. */
+  showLive: (text: string, pending?: number[][]) => void;
+  /**
+   * End live dictation. With text, splice it in at the remembered place and
+   * return the prompt; with null, put the prompt back as it was. Without an
+   * active one, `text` is inserted as {@link insertText} would.
+   */
+  endLive: (text: string | null) => MentionValue | null;
+  /** The prompt and place `beginLive` captured, or null when none is active. */
+  liveAnchor: () => LiveAnchor | null;
+}
+
+/** Where live dictation writes: the prompt before it started and the span it replaces. */
+export interface LiveAnchor {
+  value: MentionValue;
+  start: number;
+  end: number;
 }
 
 /**
@@ -108,6 +184,7 @@ export function MentionInput({
   onFocusChange,
   onPasteFiles,
   handleRef,
+  readOnly = false,
 }: {
   value: MentionValue;
   onChange: (next: MentionValue) => void;
@@ -129,6 +206,8 @@ export function MentionInput({
   onFocusChange?: (focused: boolean) => void;
   onPasteFiles: (files: File[]) => void;
   handleRef?: RefObject<MentionInputHandle | null>;
+  /** Shown but not editable — while dictation writes into the prompt. */
+  readOnly?: boolean;
 }) {
   const { text, ranges } = value;
   // The token the caret sits in, the highlighted row, and a "dismissed" token
@@ -144,6 +223,10 @@ export function MentionInput({
   const wrapRef = useRef<HTMLDivElement>(null);
   /** Caret before the current key/click — gives {@link snapCaretOut} its direction. */
   const prevCaretRef = useRef(0);
+  /** The active live dictation's anchor, see {@link MentionInputHandle.beginLive}. */
+  const liveRef = useRef<LiveAnchor | null>(null);
+  /** The placeholder words `showLive` put in the prompt, for the mirror. */
+  const [liveWords, setLiveWords] = useState<{ start: number; end: number; heights: number[] }[]>([]);
 
   const results = useMentionSearch(token?.query ?? null, cwd, roots);
   const activeCandidate = results[Math.min(activeIndex, results.length - 1)];
@@ -229,18 +312,74 @@ export function MentionInput({
 
   // Re-bound every render, so an insertion that lands after an async wait (a
   // transcription) splices into the prompt as it is now, not as it was.
+  /** The caret (over any selection), bounced out of pills — where dictation lands. */
+  const caretSpan = () => {
+    const ta = textareaRef.current;
+    const start = ta ? snapCaretOut(ta.selectionStart, ranges, prevCaretRef.current) : text.length;
+    const end = ta && ta.selectionEnd > start ? ta.selectionEnd : start;
+    return { start, end };
+  };
+
+  /** Splice `raw` over `[start, end)` of `base`, then settle the caret after it. */
+  const commitSplice = (base: MentionValue, start: number, end: number, raw: string) => {
+    const next = spliceTranscript(base, start, end, raw);
+    if (!next) return null;
+    onChange(next.value);
+    setToken(null);
+    focusCaret(next.caret);
+    return next.value;
+  };
+
   useImperativeHandle(handleRef, () => ({
     insertText: (raw: string) => {
-      const ta = textareaRef.current;
-      const start = ta ? snapCaretOut(ta.selectionStart, ranges, prevCaretRef.current) : text.length;
-      const end = ta && ta.selectionEnd > start ? ta.selectionEnd : start;
-      const next = spliceTranscript(value, start, end, raw);
-      if (!next) return null;
-      onChange(next.value);
-      setToken(null);
-      focusCaret(next.caret);
-      return next.value;
+      const { start, end } = caretSpan();
+      return commitSplice(value, start, end, raw);
     },
+    beginLive: () => {
+      if (liveRef.current) return;
+      liveRef.current = { value, ...caretSpan() };
+      setLiveWords([]);
+      setToken(null);
+    },
+    showLive: (raw: string, pending: number[][] = []) => {
+      const live = liveRef.current;
+      if (!live) return;
+      const words = raw.trim();
+      const bursts = pending.filter((heights) => heights.length > 0);
+      const placeholders = bursts.map((heights) =>
+        PLACEHOLDER_CHAR.repeat(Math.max(1, Math.round(heights.length * PLACEHOLDER_CHARS_PER_BAR))),
+      );
+      const body = [words, ...placeholders].filter(Boolean).join(' ');
+      if (!body) {
+        onChange(live.value);
+        setLiveWords([]);
+        return;
+      }
+      const { lead, trail } = transcriptPadding(live.value.text, live.start, live.end);
+      onChange(insertAtCaret(live.value, live.start, live.end - live.start, lead + body + trail).value);
+      // Each placeholder's span, walking the body after the transcribed words.
+      const spans: { start: number; end: number; heights: number[] }[] = [];
+      let at = live.start + lead.length + (words ? words.length + 1 : 0);
+      placeholders.forEach((p, i) => {
+        spans.push({ start: at, end: at + p.length, heights: bursts[i] });
+        at += p.length + 1;
+      });
+      setLiveWords(spans);
+    },
+    endLive: (raw: string | null) => {
+      const live = liveRef.current;
+      liveRef.current = null;
+      setLiveWords([]);
+      if (!live) {
+        if (raw === null) return null;
+        const { start, end } = caretSpan();
+        return commitSplice(value, start, end, raw);
+      }
+      const next = raw === null ? null : commitSplice(live.value, live.start, live.end, raw);
+      if (!next) onChange(live.value);
+      return next;
+    },
+    liveAnchor: () => liveRef.current,
   }));
 
   /** Atomic token removal (Backspace/Delete at a pill edge or inside it). */
@@ -255,17 +394,29 @@ export function MentionInput({
 
   // Split the text into plain and mention segments for the mirror. Pill segments
   // carry their index in `ranges` so pointer hit-testing can name the mention.
+  // Live-dictation placeholder words are marked segments too, painted as waves.
   const segments = useMemo(() => {
-    const out: { text: string; kind?: string; rangeIndex?: number }[] = [];
+    type Mark = { start: number; end: number; kind?: string; rangeIndex?: number; wave?: number[] };
+    const marks: Mark[] = ranges.map((r, rangeIndex) => ({ start: r.start, end: r.end, kind: r.kind, rangeIndex }));
+    // Only while the prompt still holds them: the parent applies the text a render later.
+    const held = liveWords.filter(
+      (w) => text.slice(w.start, w.end) === PLACEHOLDER_CHAR.repeat(w.end - w.start),
+    );
+    if (held.length) {
+      marks.push(...held.map(({ start, end, heights }) => ({ start, end, wave: heights })));
+      marks.sort((a, b) => a.start - b.start);
+    }
+    const out: { text: string; kind?: string; rangeIndex?: number; wave?: number[] }[] = [];
     let pos = 0;
-    ranges.forEach((r, rangeIndex) => {
-      if (r.start > pos) out.push({ text: text.slice(pos, r.start) });
-      out.push({ text: text.slice(r.start, r.end), kind: r.kind, rangeIndex });
-      pos = r.end;
-    });
+    for (const { start, end, ...mark } of marks) {
+      if (start < pos) continue;
+      if (start > pos) out.push({ text: text.slice(pos, start) });
+      out.push({ text: text.slice(start, end), ...mark });
+      pos = end;
+    }
     out.push({ text: text.slice(pos) });
     return out;
-  }, [text, ranges]);
+  }, [text, ranges, liveWords]);
 
   /**
    * Hit-test the pointer against the mirror's pill spans. The mirror is
@@ -347,6 +498,8 @@ export function MentionInput({
                 >
                   {s.text}
                 </span>
+              ) : s.wave ? (
+                <WaveWord key={i} heights={s.wave} text={s.text} />
               ) : (
                 <span key={i}>{s.text}</span>
               ),
@@ -397,6 +550,7 @@ export function MentionInput({
             onFocus={() => onFocusChange?.(true)}
             onBlur={() => onFocusChange?.(false)}
             placeholder={placeholder}
+            readOnly={readOnly}
             autosize
             minRows={minRows}
             maxRows={10}

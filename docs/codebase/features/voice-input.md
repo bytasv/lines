@@ -8,8 +8,8 @@ Dictate into the composer instead of typing, transcribed locally on the machine 
 session — never sent to Anthropic or OpenAI as audio, and never sent to any third-party
 speech-to-text API. Neither Claude Code nor Codex expose their own CLI speech-to-text over the
 headless interfaces Lines drives (`@anthropic-ai/claude-agent-sdk`, `codex app-server`), so the
-app transcribes itself with a local `whisper-cli` and inserts the result as ordinary text at the
-caret — the provider only ever sees a normal prompt.
+app transcribes itself with a local `whisper-cli` and writes what it hears into the prompt at the
+caret while you speak — the provider only ever sees a normal prompt.
 
 Two things must be true on the machine for the mic to appear: a `whisper-cli` binary (the desktop
 app ships its own; anyone else installs `whisper-cpp` via Homebrew) and a downloaded model. Both
@@ -18,8 +18,10 @@ are auto-discovered and self-healing, on the same pattern as the Claude/Codex CL
 
 ## Entry points
 
-- Composer mic button (`web/src/components/Composer.tsx`) — idle / recording (live waveform) /
-  transcribing; disabled-with-a-warning-icon, never hidden, when voice input cannot run
+- Composer mic button (`web/src/components/Composer.tsx`) — idle / recording / transcribing;
+  disabled-with-a-warning-icon, never hidden, when voice input cannot run. While recording, a helmet
+  above the composer card carries the status, the time, and Discard, Stop and Send; the words heard
+  so far go into the prompt itself
 - `DictateButton` (`web/src/components/DictateButton.tsx`) — the same mic beside the AskUserQuestion
   "Other…" answer field and the plan-comment note fields (new note, bubble rewrite, list-row rewrite)
 - Settings → **Voice input** (`web/src/components/VoiceSection.tsx`) — dictation language,
@@ -29,10 +31,12 @@ are auto-discovered and self-healing, on the same pattern as the Claude/Codex CL
 ## Files
 
 - `web/src/lib/voiceRecorder.ts` — `getUserMedia` → 16 kHz mono WAV, base64; a loudness probe for
-  the waveform; the recording limit, its end-of-recording warning and "+2 min" extend
+  the waveform; the recording limit, its end-of-recording warning and "+2 min" extend; the audio snapshots and
+  quiet-cut search behind live dictation
 - `web/src/components/VoiceWaveform.tsx` — canvas bar waveform drawn from that loudness probe
 - `web/src/lib/useVoiceDictation.ts` — the one hook behind every mic: recording state, timer,
-  block reason, transcribe call; hands the text to a caller-supplied `onText`
+  block reason, transcribe call; hands the text to a caller-supplied `onText`. Its live loop sends
+  the previews and commits while recording, and Finish transcribes only the tail
 - `web/src/components/DictateButton.tsx` — mic/discard/finish controls, the disabled-with-reason
   state, and the limit notice (`VoiceLimitNotice`) shared by the composer and the cards
 - `web/src/components/Composer.tsx` — the recording overlay, Send-while-dictating, and the link
@@ -41,7 +45,10 @@ are auto-discovered and self-healing, on the same pattern as the Claude/Codex CL
   the "Other…" answer and the plan-comment notes
 - `web/src/components/MentionInput.tsx` — `insertAtCaret`, `spliceTranscript`,
   `MentionInputHandle.insertText`: splices dictated text at the caret (or over a selection) through
-  the same range-remap mention insertion uses, so an @mention pill before the caret shifts correctly
+  the same range-remap mention insertion uses, so an @mention pill before the caret shifts correctly.
+  Live dictation goes through it too: `beginLive`, `showLive` and `endLive` remember the caret and
+  write the preview, the final text and the restore there; the placeholder waves are painted by its
+  mirror layer
 - `web/src/components/VoiceSection.tsx` — the settings pane described above
 - `web/src/ws.ts` — `transcribeAudio()`; per-link `transcriptions` map, point-to-point like
   `fileRequest`
@@ -52,14 +59,15 @@ are auto-discovered and self-healing, on the same pattern as the Claude/Codex CL
 - `server/src/whisperModel.ts` — streams a model from Hugging Face into `<app root>/models/`,
   behind one bridge-wide download slot
 - `server/src/transcribe.ts` — validates and runs one `whisper-cli` invocation, with a timeout that
-  scales with the recording's length; the one-at-a-time queue
+  scales with the recording's length; the one-at-a-time queue, which interim requests bypass by
+  being refused instead
 - `desktop/scripts/build-whisper.mjs` — compiles a static, Metal-enabled `whisper-cli` into the
   desktop bundle
 - `desktop/src/main.ts` — `installMediaPermissions()` (mic only, app origin only, then
   `systemPreferences.askForMediaAccess`); `NSMicrophoneUsageDescription` in `desktop/package.json`
 - `shared/types.ts` — `WhisperStatus`, `WHISPER_MODELS`, `whisperModelFor`, `VOICE_LANGUAGES`, the
   recording-limit constants and helpers,
-  the `transcribe`/`installWhisperModel`/`transcription`/`whisperModelDownload` messages,
+  the `transcribe` (with its `interim` flag)/`installWhisperModel`/`transcription`/`whisperModelDownload` messages,
   `MESSAGE_AUTHZ.transcribe`/`installWhisperModel`
 
 ## Symbols
@@ -89,27 +97,42 @@ are auto-discovered and self-healing, on the same pattern as the Claude/Codex CL
   `remainingMs`/`canExtend`/`extend` for the limit warning, and `voiceBlock`; `cancel` also drops a transcript still in flight, and `commit` (a Send pressed
   while dictating) makes the transcript survive the composer unmounting
 
+- `TranscriberBusyError` — the refusal an interim request gets while anything is running; the
+  client treats it as a skipped preview, not a failure
+- `VoiceRecording.snapshot(from, to?)`, `quietestCut(from, to)`, `capturedSamples()` — encode a
+  range of the live recording, and find where to cut it; the live loop's only audio access
+- `useVoiceDictation(...).liveText` — `committed` (final text so far), `interim` (the current
+  preview of the open tail) and `pending` (word-shaped placeholders for speech not transcribed yet)
+
 ## Data flow
 
 The browser records through `voiceRecorder.ts`, encodes 16 kHz mono WAV client-side (so the bridge
-needs no ffmpeg), and on stop sends `{ type: 'transcribe', requestId, audio, language?, translate? }`
+needs no ffmpeg), and sends `{ type: 'transcribe', requestId, audio, language?, translate?, interim? }`
 over the existing WebSocket — the same encrypted path a `prompt` rides, because dictated audio is
 as sensitive as typed text (see [end-to-end-encryption](end-to-end-encryption.md)). The bridge
 validates size and WAV framing, resolves the model `pickWhisperModel` says the language needs,
 runs `whisper-cli -m <model> -f <wav> -nt -np -l <language> [-tr]` behind a one-request-at-a-time
 queue, and answers `{ type: 'transcription', requestId, text }` or `{ ..., error }` on the asking
-link only. The composer inserts `text` via `MentionInputHandle.insertText`, which reuses
-`insertAtCaret` (the same primitive mention-completion uses) so an @mention pill before the caret
-shifts rather than getting cut through.
+link only. While recording the hook cuts the audio into chunks and transcribes them as it goes, so text appears
+in the prompt as you speak. Once the open tail passes 15 s it is cut at a quiet frame and transcribed
+once (a commit); at most one commit is in flight. Whenever at least 1.5 s of new audio has arrived and
+no preview is in flight, the open tail is sent as a preview with `interim: true`; the bridge answers
+it busy when anything else is running, and the client skips that tick. Stop or Send transcribes only
+the audio after the last commit and inserts the committed text and that tail as one splice. The
+composer writes all of this through `MentionInputHandle`'s live calls, which reuse `insertAtCaret`
+(the same primitive mention-completion uses), so an @mention pill before the caret shifts rather
+than getting cut through. Speech not yet transcribed shows as word-shaped placeholder characters that
+the mirror layer paints as waves.
 
 Pressing Send while recording or transcribing (button, Enter, ⌘/Enter) finishes the recording, then
-sends the prompt `insertText` returns — the value after the async wait, not the one captured when
+sends the prompt `endLive` returns — the value after the async wait, not the one captured when
 Send was pressed — as one message through the normal `prompt` path.
 
 If the user leaves the session before the transcript lands, the Send is not lost. Send also commits
-the in-flight transcript to a handler that captured the session, the prompt as it stood at Send and
-its attachments. Unmounting the composer hands the transcript to that handler instead of dropping
-it; the handler appends the text to the captured prompt, sends it to the original session through
+the in-flight transcript to a handler that captured the session, the prompt as it stood before
+dictating, the place dictation started, and its attachments. Unmounting the composer hands the
+transcript to that handler instead of dropping it; the handler splices the text into the captured
+prompt at that place, sends it to the original session through
 the same `prompt` path, and clears that session's saved draft. A composer that has remounted on the
 same session before then clears its restored draft through the `lines:draft-sent` window event,
 unless its text has been edited since.
@@ -146,9 +169,32 @@ approval staging when they press Send.
 - the bridge's transcribe timeout scales with the recording's length, so a long clip on a slow
   machine is not cut short; the client waits a fixed margin longer than that budget
 - Send while recording or transcribing finishes the recording and sends once the transcript is spliced in; a failed or empty transcription sends nothing and leaves the prompt as it was
-- While dictating, a click on Insert text inserts the transcript and sends it when "Send after insert" is on (the default, remembered per browser), and only inserts when it is off; holding ⌘/Ctrl flips that choice for that click. Enter in the prompt sends the same way, and when sending is blocked (no prompt capability, or the machine cannot run the prompt) a click only inserts and Enter does nothing.
-- Esc while recording cancels the dictation and closes the popover, discarding the audio and any transcript still in flight; an open @-mention menu takes the first Esc instead.
-- a Send pressed while dictating survives leaving the session: the transcript is appended to the prompt as it stood at Send and sent to that session, and its draft is cleared. Dictation that was not sent is still dropped when the composer unmounts, and the mic is released either way
+- while recording, what is heard is written into the prompt at the caret as it is heard: committed
+  text, then a preview of the open tail, with word-shaped placeholders for speech not yet transcribed.
+  The prompt is read-only until the recording ends.
+- Stop ends listening and finishes the transcription, leaving the text in the prompt to edit. Send
+  does the same and sends the message once the final text lands. Discard throws the recording away and
+  restores the prompt exactly as it was before dictating.
+- once Stop or Send is pressed, Discard, Stop and Send are disabled until the final text lands, so a
+  slow final transcription cannot be thrown away.
+- Esc while recording discards the dictation as Discard does, dropping the audio and any transcript
+  still in flight; an open @-mention menu takes the first Esc instead.
+- interim previews are never queued: the bridge answers one busy while any transcription is running,
+  and the client skips that tick silently. Commits and the final transcription queue as normal.
+- audio is committed in chunks: once the open tail passes `VOICE_COMMIT_SECONDS` (15 s) it is cut at
+  the quietest frame in its last `VOICE_CUT_SEARCH_SECONDS` (3 s) and transcribed once. At most one
+  commit is in flight; a failed commit's audio is folded into the next chunk or the final pass.
+- Stop and Send transcribe only the audio after the last commit, and insert the committed text and
+  that tail as one splice.
+- during recording the prompt belongs to dictation: a change made to it from outside, such as a rewind
+  prefill or a draft sent from another tab, is overwritten by the next preview update.
+- a dictation's draft is not saved while it runs, so a reload mid-recording keeps none of the preview text.
+- on a phone the waveform covers the field while recording, so live text is not shown there; the final
+  text lands in the field as before.
+- a Send pressed while dictating survives leaving the session: the message is built from the prompt as
+  it stood before dictating, with the transcript at the place dictation started, and sent to that
+  session; its draft is cleared. Dictation that was not sent is still dropped when the composer
+  unmounts, and the mic is released either way.
 - dictation in a card field (an "Other…" answer, a plan-comment note) only fills or appends text;
   it never picks an option, advances, saves or submits. Those fields show the mic only with the
   `prompt` capability, and a recording ends when its field closes
@@ -180,7 +226,8 @@ approval staging when they press Send.
   installed-model discovery, `pickWhisperModel`'s language rules
 - `server/src/transcribe.test.ts` — language/translate flags reaching whisper, the English-only
   fallback, oversize/non-WAV/queue-cap refusals, timeout (including the length-scaled default) and
-  cleanup
+  cleanup, and interim requests: refused while anything runs, run when idle, and a refusal not
+  breaking the queue
 - `server/src/voiceLimit.test.ts` — the extend ceiling, the warning window, and the transcribe budget
 - `server/src/whisperModel.test.ts` — a complete download, an HTTP error, a truncated download, a
   non-model response — each checked against the `.part` file and the final path
@@ -192,6 +239,10 @@ approval staging when they press Send.
 - the dictation language decides the model rather than offering a model picker — only two files
   exist to choose between (English-only, and one multilingual model), so a separate model choice
   would only let someone pick the wrong one
+- interim previews are refused rather than queued: a preview delayed behind the final transcription
+  would show stale text exactly while the user waits for the result
+- chunks are cut at the quietest frame near the end of the open tail rather than at a fixed length,
+  so a cut is least likely to split a word
 - auto-download deferred no further than the model: the binary is bundled on desktop but still a
   manual `brew install` on any other machine, since a whisper.cpp release also needs `cmake` to
   build reproducibly at install time

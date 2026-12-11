@@ -16,6 +16,8 @@
   --composer-card: light-dark(var(--mantine-color-gray-0), #212121);
   --composer-card-inset: light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.3));
   --composer-card-top: light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.38));
+  /* The dictation helmet on top of the card: the card's own colour. */
+  --composer-helmet: var(--composer-card);
   --composer-label: light-dark(var(--mantine-color-gray-6), #7a7a7a);
   --composer-label-hover: light-dark(var(--mantine-color-gray-8), #c9c9c9);
   --composer-picker: light-dark(var(--mantine-color-gray-7), #a8a8a8);
@@ -561,78 +563,90 @@
   background: light-dark(var(--mantine-color-gray-6), #b8b8b8);
 }
 
-.popover {
-  border: 1px solid var(--composer-border);
-  border-radius: 16px;
-  background: var(--composer-surface);
-  box-shadow: 0 20px 50px var(--composer-shadow);
-}
+/* Dictation: a "helmet" on top of the card while recording, flush with its
+   edges and the same colour. The card's top corners square off to meet it, and
+   one inset edge runs around the two (`.wrap[data-dictating]::after`) instead
+   of each drawing its own, so nothing divides them: they read as one card. */
 
-.popoverArrow {
-  border-color: var(--composer-border);
-  background: var(--composer-surface);
-}
-
-/* Dictation */
-
-.dictation {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.dictationHeader {
+.dictationBar {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 10px;
+  /* The card's own insets (17px top, 13px sides), so the helmet's controls sit
+     where the toolbar's do at the bottom; the bottom stays tight to the prompt. */
+  padding: 17px 13px 6px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 10px 10px 0 0;
+  background: var(--composer-helmet);
+  transition: border-color 300ms ease;
 }
 
-.dictationTitle {
+/* Only the contents fade in. The helmet itself appears at once, in step with
+   the card squaring its top and handing its edge to the shared one: faded as a
+   whole, it showed the transcript through the top of the composer, under an
+   edge already drawn at full strength. */
+.dictationBar > * {
+  animation: composer-helmet-in 200ms ease-out both;
+}
+
+/* With no line between them, the card's own top padding would read as a gap
+   under the helmet; it keeps just enough to stay off the buttons. */
+.card[data-dictating] {
+  padding-top: 4px;
+  border-top-width: 0;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  box-shadow: none;
+}
+
+.wrap[data-dictating]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  box-shadow:
+    inset 0 0 2px 1px var(--composer-card-inset),
+    inset 0 1px 0 var(--composer-card-top);
+  pointer-events: none;
+}
+
+.dictationStatus {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  /* The prompt's own inline padding, so the status lines up with its text. */
+  padding-left: 6px;
   color: var(--composer-text);
-  font-size: 13px;
+  font-size: 11.5px;
   font-weight: 600;
-  line-height: 15px;
+  line-height: 14px;
 }
 
 .recordingDot {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   flex-shrink: 0;
-  border-radius: 4px;
-  background: #bf5f5a;
+  border-radius: 50%;
+  background: #d0605a;
+  transition: background-color 200ms ease;
   animation: composer-pulse 1100ms ease-in-out infinite;
 }
 
+.recordingDot[data-transcribing] {
+  background: var(--composer-faint);
+}
+
 .dictationTimer {
-  color: var(--composer-faint);
-  font-size: 12px;
-  line-height: 14px;
-  font-variant-numeric: tabular-nums;
-}
-
-.waveform {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
-  height: 44px;
-  padding: 0 10px;
-  border-radius: 10px;
-  color: var(--composer-strong);
-  background: var(--composer-sunken);
-}
-
-.waveformTrack {
-  flex: 1 1 0;
-  min-width: 0;
-  height: 32px;
-}
-
-.dictationText {
   color: var(--composer-muted);
-  font-size: 13px;
-  line-height: 18px;
+  font-size: 11px;
+  line-height: 13px;
+  font-variant-numeric: tabular-nums;
 }
 
 .actions {
@@ -640,19 +654,20 @@
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
+  margin-left: auto;
 }
 
 .ghostButton,
 .primaryButton {
   display: flex;
   align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 12px;
-  border-radius: 9px;
-  font-size: 12.5px;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: 11.5px;
   font-weight: 500;
-  line-height: 14.5px;
+  line-height: 13px;
   white-space: nowrap;
 }
 
@@ -663,6 +678,11 @@
 .ghostButton:hover:not(:disabled) {
   color: var(--composer-text);
   background: var(--composer-hover);
+}
+
+.ghostButton:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .primaryButton {
@@ -684,36 +704,14 @@
   cursor: not-allowed;
 }
 
-/* Dictation footer: "Send after insert" toggle and the ⌘/Ctrl hint. The
-   negative margins run it edge to edge under the popover's 14px padding. */
-
-.dictationFooter {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 2px -14px -14px;
-  padding: 8px 14px;
-  border-top: 1px solid var(--composer-border);
-  color: var(--composer-muted);
-  font-size: 11.5px;
+/* Discard is the destructive one, so red. */
+.dictationDiscard {
+  color: var(--mantine-color-red-text);
 }
 
-.dictationFooterLabel {
-  padding-left: 6px;
-  color: var(--composer-muted);
-  font-size: 11.5px;
-}
-
-.dictationHint {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
-}
-
-.dictationHint[data-active] {
-  color: var(--composer-text);
+.dictationDiscard:hover:not(:disabled) {
+  color: var(--mantine-color-red-text);
+  background: var(--mantine-color-red-light);
 }
 
 /* Context window (ContextWindowIndicator, desktop) */
@@ -1175,6 +1173,17 @@
   }
 }
 
+@keyframes composer-helmet-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 @keyframes composer-pulse {
   0%,
   100% {
@@ -1194,7 +1203,8 @@
   .halo,
   .ring,
   .file,
-  .stop {
+  .stop,
+  .dictationBar > * {
     animation-duration: 1ms;
   }
 }

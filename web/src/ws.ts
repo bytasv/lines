@@ -602,11 +602,12 @@ function transcribeDeadlineMs(audio: string): number {
  * Takes the machine for the reason `fileRequest` does: the session's host is
  * the one that transcribes, and its install is the one the mic button reflects.
  * Rides the link like any other message, so it is end-to-end encrypted wherever
- * prompts are.
+ * prompts are. `interim` marks a live-preview pass, which the bridge refuses
+ * rather than queues when it is busy.
  */
 export function transcribeAudio(
   audio: string,
-  options: { language?: string; translate?: boolean } = {},
+  options: { language?: string; translate?: boolean; interim?: boolean } = {},
   deviceId?: string,
 ): Promise<string> {
   const link = links.get(deviceId ?? machineForSelectedSession() ?? primaryDeviceId ?? '');

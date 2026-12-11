@@ -9,6 +9,10 @@
 import { extendVoiceLimit, VOICE_INITIAL_SECONDS } from '@lines/shared';
 
 const TARGET_RATE = 16_000;
+/** Shorter than this is not worth a whisper run (and its WAV would be empty). */
+const MIN_CLIP_SECONDS = 0.25;
+/** The frame the quietest-cut search compares loudness over. */
+const CUT_FRAME_SECONDS = 0.2;
 
 /** `getUserMedia` only exists on a secure context (https, or localhost). On a
  *  plain-http LAN address there is no way to ask, so the button is not offered. */
@@ -22,8 +26,24 @@ export function voiceInputSupported(): boolean {
 }
 
 export interface VoiceRecording {
-  /** Stop and resolve with the recording as raw base64 WAV. */
-  stop: () => Promise<string>;
+  /**
+   * Stop capture at once and resolve with the recording from `fromSample` on
+   * (device-rate samples; may arrive later, e.g. once a pending commit settles)
+   * as raw base64 WAV. Resolves `''` when that range is too short to be speech.
+   */
+  stop: (fromSample?: number | PromiseLike<number>) => Promise<string>;
+  /** The capture's own sample rate; every sample index here is at this rate. */
+  sampleRate: number;
+  /** Samples captured so far, at {@link VoiceRecording.sampleRate}. */
+  capturedSamples: () => number;
+  /** Samples `[fromSample, toSample)` (default: up to now) as raw base64 WAV,
+   *  `''` when too short. Capture keeps running. */
+  snapshot: (fromSample: number, toSample?: number) => Promise<string>;
+  /** Where to cut `[from, to)`: the middle of its quietest 200 ms frame. */
+  quietestCut: (from: number, to: number) => number;
+  /** Loudness of `[from, to)` in `bars` equal slices, each 0..1 on the same
+   *  scale as the live waveform. */
+  levels: (from: number, to: number, bars: number) => number[];
   /** Stop and throw the audio away. */
   cancel: () => void;
   /** Loudness right now, 0..1 — RMS of the latest analyser frame, for the
@@ -86,11 +106,37 @@ export async function startVoiceRecording({ onLimit }: { onLimit: () => void }):
     void ctx.close();
   };
 
+  const snapshot = (fromSample: number, toSample = captured): Promise<string> => {
+    const to = Math.min(toSample, captured);
+    const from = Math.max(0, Math.min(fromSample, to));
+    if (to - from < MIN_CLIP_SECONDS * ctx.sampleRate) return Promise.resolve('');
+    const samples = downsample(sliceChunks(chunks, from, to), ctx.sampleRate, TARGET_RATE);
+    return blobToBase64(encodeWav(samples, TARGET_RATE));
+  };
+
   return {
-    stop: async () => {
+    stop: async (fromSample = 0) => {
       release();
-      const samples = downsample(concat(chunks, captured), ctx.sampleRate, TARGET_RATE);
-      return blobToBase64(encodeWav(samples, TARGET_RATE));
+      // Capture is over, so `captured` is final even if `fromSample` is late.
+      const end = captured;
+      return snapshot(await fromSample, end);
+    },
+    sampleRate: ctx.sampleRate,
+    capturedSamples: () => captured,
+    snapshot,
+    levels: (from, to, bars) => {
+      const start = Math.max(0, Math.floor(from));
+      const end = Math.min(Math.floor(to), captured);
+      if (bars <= 0 || end <= start) return [];
+      return barLevels(sliceChunks(chunks, start, end), bars);
+    },
+    quietestCut: (from, to) => {
+      const start = Math.max(0, from);
+      const end = Math.min(to, captured);
+      if (end <= start) return Math.max(start, Math.min(to, captured));
+      const frame = Math.round(CUT_FRAME_SECONDS * ctx.sampleRate);
+      // The middle of the quietest frame: the gap, not its edge.
+      return Math.min(end, start + quietestFrame(sliceChunks(chunks, start, end), frame) + Math.floor(frame / 2));
     },
     cancel: release,
     level: () => {
@@ -108,14 +154,84 @@ export async function startVoiceRecording({ onLimit }: { onLimit: () => void }):
   };
 }
 
-function concat(chunks: Float32Array[], length: number): Float32Array {
-  const out = new Float32Array(length);
+/** Samples `[from, to)` of the captured chunks, copied into one array. */
+function sliceChunks(chunks: Float32Array[], from: number, to: number): Float32Array {
+  const out = new Float32Array(Math.max(0, to - from));
   let offset = 0;
   for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.length;
+    const end = offset + chunk.length;
+    if (end > from && offset < to) {
+      const a = Math.max(from, offset) - offset;
+      const b = Math.min(to, end) - offset;
+      out.set(chunk.subarray(a, b), offset + a - from);
+    }
+    if (end >= to) break;
+    offset = end;
   }
   return out;
+}
+
+/**
+ * Offset of the quietest `frame`-sample window in `samples` (lowest RMS, frames
+ * stepped by half a frame), for cutting a live recording where nobody is
+ * mid-word. A range shorter than one frame cuts at its start.
+ */
+export function quietestFrame(samples: Float32Array, frame: number): number {
+  if (frame <= 0 || samples.length <= frame) return 0;
+  const step = Math.max(1, Math.floor(frame / 2));
+  let best = 0;
+  let bestEnergy = Infinity;
+  for (let start = 0; start + frame <= samples.length; start += step) {
+    let sum = 0;
+    for (let i = start; i < start + frame; i++) sum += samples[i] * samples[i];
+    if (sum < bestEnergy) {
+      bestEnergy = sum;
+      best = start;
+    }
+  }
+  return best;
+}
+
+/** RMS of each of `bars` equal slices of `samples`, mapped the way the live
+ *  waveform maps the analyser's RMS, so the two look alike. */
+export function barLevels(samples: Float32Array, bars: number): number[] {
+  const out: number[] = [];
+  const size = samples.length / bars;
+  for (let b = 0; b < bars; b++) {
+    const start = Math.floor(b * size);
+    const end = Math.max(start + 1, Math.floor((b + 1) * size));
+    let sum = 0;
+    for (let i = start; i < end && i < samples.length; i++) sum += samples[i] * samples[i];
+    out.push(Math.min(1, Math.sqrt(Math.sqrt(sum / (end - start))) * 1.8));
+  }
+  return out;
+}
+
+/** A bar at or above this level (the {@link barLevels} scale) counts as speech. */
+const SPEECH_LEVEL = 0.25;
+
+/**
+ * Loudness bars read as speech and pauses: each burst of speech as its
+ * `[start, end)` range of bars, in order. Quiet stretches of `gapBars` or more
+ * separate bursts; a shorter dip stays inside its burst, and leading and
+ * trailing quiet are dropped.
+ */
+export function speechBursts(levels: number[], gapBars: number): [number, number][] {
+  const bursts: [number, number][] = [];
+  let start = -1;
+  /** One past the burst's last loud bar. */
+  let end = -1;
+  levels.forEach((level, i) => {
+    if (level < SPEECH_LEVEL) return;
+    if (start < 0) start = i;
+    else if (i - end >= gapBars) {
+      bursts.push([start, end]);
+      start = i;
+    }
+    end = i + 1;
+  });
+  if (start >= 0) bursts.push([start, end]);
+  return bursts;
 }
 
 /** Box-filter downsample: each output sample averages the input span it covers,

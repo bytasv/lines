@@ -86,6 +86,21 @@ export interface TranscribeOptions {
   language?: string;
   /** Translate the speech into English text. */
   translate?: boolean;
+  /**
+   * A live-preview pass over the open tail of a recording still in progress.
+   * Never queued: refused with {@link TranscriberBusyError} whenever anything is
+   * running or waiting, so previews can never delay a commit or the final pass.
+   */
+  interim?: boolean;
+}
+
+/** An interim request refused because the transcriber was not idle. The caller
+ *  skips that preview tick; it is not a failure worth showing. */
+export class TranscriberBusyError extends Error {
+  constructor() {
+    super('Transcriber busy; preview skipped.');
+    this.name = 'TranscriberBusyError';
+  }
 }
 
 /**
@@ -148,6 +163,7 @@ export function createTranscriber(
     const bytes = Buffer.from(audio, 'base64');
     if (bytes.length > VOICE_AUDIO_MAX_BYTES) throw new Error('That recording is too long to transcribe.');
     if (!isWav(bytes)) throw new Error('That recording is not a WAV file.');
+    if (options.interim && inFlight > 0) throw new TranscriberBusyError();
     if (inFlight > maxQueued) throw new Error('This machine is busy transcribing — try again in a moment.');
     inFlight++;
     const result = tail.then(() => run(bytes, language, options.translate === true));

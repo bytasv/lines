@@ -6,15 +6,12 @@ import {
   Button,
   Drawer,
   Group,
-  Kbd,
   Loader,
   Menu,
   Modal,
   Paper,
-  Popover,
   Select,
   Stack,
-  Switch,
   Text,
   ThemeIcon,
   Tooltip as MantineTooltip,
@@ -22,7 +19,7 @@ import {
   type MantineTransition,
   type TooltipProps,
 } from '@mantine/core';
-import { useHover, useLocalStorage } from '@mantine/hooks';
+import { useHover } from '@mantine/hooks';
 import {
   IconAdjustmentsHorizontal,
   IconAlertTriangle,
@@ -35,6 +32,8 @@ import {
   IconSend,
   IconTarget,
   IconUpload,
+  IconPlayerStopFilled,
+  IconTrash,
   IconX,
   IconZoomIn,
 } from '@tabler/icons-react';
@@ -92,7 +91,6 @@ import { send } from '../ws';
 import { formatElapsed, useVoiceDictation } from '../lib/useVoiceDictation';
 import { DictateButton, VoiceLimitNotice } from './DictateButton';
 import { useIsPhone } from '../lib/layout';
-import { MOD } from '../lib/platform';
 import { prepareAttachment } from '../lib/imageDownscale';
 import styles from './Composer.module.css';
 
@@ -281,15 +279,10 @@ function useExitDelay(show: boolean, ms: number): 'hidden' | 'shown' | 'exiting'
   return state;
 }
 
-/** Menus rise into place from 6px below; popovers from 8px, slightly scaled. */
+/** Menus rise into place from 6px below. */
 const MENU_TRANSITION: MantineTransition = {
   in: { opacity: 1, transform: 'translateY(0)' },
   out: { opacity: 0, transform: 'translateY(6px)' },
-  transitionProperty: 'opacity, transform',
-};
-const POPOVER_TRANSITION: MantineTransition = {
-  in: { opacity: 1, transform: 'translateY(0) scale(1)' },
-  out: { opacity: 0, transform: 'translateY(8px) scale(0.96)' },
   transitionProperty: 'opacity, transform',
 };
 /** A spring's settle (stiffness ~500, damping ~33) as a CSS curve. */
@@ -554,11 +547,31 @@ export function Composer({ session }: { session: SessionMeta }) {
   // Splice the transcript in at the caret — then send it, if Send was pressed
   // meanwhile. A failure leaves the prompt exactly as it was and sends nothing.
   const dictation = useVoiceDictation(session.id, (text) => {
-    const next = mentionRef.current?.insertText(text) ?? null;
+    // Replaces the live preview at the place dictation started.
+    const next = mentionRef.current?.endLive(text) ?? null;
     // Sends the prompt `insertText` returned, not this closure's stale `prompt`.
     if (next && sendAfterVoiceRef.current) sendPrompt(next, sendAfterVoiceOptsRef.current);
   });
   const { voice, voiceError, setVoiceError, voiceLevel } = dictation;
+  // Live dictation writes into the prompt (read-only meanwhile) at the caret as it
+  // was when recording started. However it ends without a transcript — cancel,
+  // failure, nothing heard — the prompt goes back to how it was.
+  //
+  // Layout effects, both: the prompt must change in the same paint as the helmet
+  // above it. As passive effects they ran after the paint, so the helmet went
+  // first and the live text and waves trailed it, for longer on a busy frame.
+  useLayoutEffect(() => {
+    if (voice === 'recording') mentionRef.current?.beginLive();
+    else if (voice === 'idle') mentionRef.current?.endLive(null);
+  }, [voice]);
+  // Text heard so far, then word-shaped waves standing in for speech not transcribed yet.
+  const { committed: liveCommitted, interim: liveInterim, pending: livePending } = dictation.liveText;
+  useLayoutEffect(() => {
+    if (voice === 'idle') return;
+    mentionRef.current?.showLive([liveCommitted, liveInterim].filter(Boolean).join(' '), livePending);
+    // `voice` only gates: a state change alone has nothing new to show.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveCommitted, liveInterim, livePending]);
   // However the dictation ended — sent, failed, discarded — a pending Send is spent.
   useEffect(() => {
     if (voice === 'idle') sendAfterVoiceRef.current = false;
@@ -611,41 +624,22 @@ export function Composer({ session }: { session: SessionMeta }) {
   const preparing = pendingFiles.length > 0;
   const cannotSend = nothingToSend || preparing || machineBlock !== null || !canPrompt;
 
-  // The dictation popover's primary button inserts the transcript and, with
-  // "Send after insert" on (the default, remembered per browser), sends it too.
-  // Holding ⌘/Ctrl flips that for one click. Listeners live only for the
-  // recording; blur clears a key released outside the window.
-  const [sendAfterInsert, setSendAfterInsert] = useLocalStorage({
-    key: 'lines.dictationSendAfterInsert',
-    defaultValue: true,
-  });
-  const [modHeld, setModHeld] = useState(false);
+  // Esc discards the recording and closes the popover. Bubble phase, so a nearer
+  // Esc owner (the mention menu) handles the key first and wins. Listens only
+  // for the recording.
   useEffect(() => {
     if (voice !== 'recording') return;
-    const onKey = (e: KeyboardEvent) => setModHeld(e.metaKey || e.ctrlKey);
-    // Esc cancels the recording and closes the popover. Bubble phase, so a
-    // nearer Esc owner (the mention menu) handles the key first and wins.
     const onKeyDown = (e: KeyboardEvent) => {
-      onKey(e);
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       e.preventDefault();
       dictation.cancel();
     };
-    const onBlur = () => setModHeld(false);
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKey);
-    window.addEventListener('blur', onBlur);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKey);
-      window.removeEventListener('blur', onBlur);
-      setModHeld(false);
-    };
+    return () => window.removeEventListener('keydown', onKeyDown);
     // `dictation.cancel` touches only refs and setters, so the closure from the
     // render that started recording stays valid.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [voice]);
-  const insertSends = sendAfterInsert !== modHeld && !cannotSend;
 
   // Focus the prompt on a session this tab just created. Keyed on the store's
   // create intent rather than `createdAt`, which is stamped on the bridge machine's
@@ -660,9 +654,10 @@ export function Composer({ session }: { session: SessionMeta }) {
   }, [focusComposerFor, session.id, takeComposerFocus]);
 
   // Mirror the draft into localStorage so a reload/restart keeps unsent text.
+  // Not while dictating: the prompt then holds a live preview, not the user's text.
   useEffect(() => {
-    writeDraft(session.id, prompt);
-  }, [session.id, prompt]);
+    if (voice === 'idle') writeDraft(session.id, prompt);
+  }, [session.id, prompt, voice]);
 
   // Restore staged attachments once on mount (SessionView remounts Composer per
   // session via `key`), then mirror every change back to IndexedDB.
@@ -760,13 +755,15 @@ export function Composer({ session }: { session: SessionMeta }) {
     sendAfterVoiceRef.current = true;
     sendAfterVoiceOptsRef.current = opts;
     // Leaving the session before the transcript lands must not lose the Send: it
-    // goes to this session with the prompt as it stood now, the transcript
-    // appended (the caret is gone by then).
+    // goes to this session with the prompt as it stood before dictating, the
+    // transcript at the place live dictation writes to (appended without one).
     const sessionId = session.id;
-    const snapshot = prompt;
+    const anchor = mentionRef.current?.liveAnchor() ?? null;
+    const snapshot = anchor?.value ?? prompt;
+    const at = anchor ?? { start: snapshot.text.length, end: snapshot.text.length };
     const staged = attachments;
     dictation.commit((text) => {
-      const next = spliceTranscript(snapshot, snapshot.text.length, snapshot.text.length, text);
+      const next = spliceTranscript(snapshot, at.start, at.end, text);
       if (!next) return;
       sendPromptMessage(sessionId, next.value, staged, opts);
       writeDraft(sessionId, { text: '', ranges: [] });
@@ -1139,117 +1136,83 @@ export function Composer({ session }: { session: SessionMeta }) {
         ? 'Transcribing…'
         : 'Dictate';
   const dictateControl = (
-    <Popover
-      opened={voice === 'recording'}
-      position="top-end"
-      offset={8}
-      width={330}
-      withArrow
-      arrowSize={13}
-      arrowOffset={10}
-      transitionProps={{ transition: POPOVER_TRANSITION, duration: 260, timingFunction: SPRING_EASE }}
-      classNames={{
-        dropdown: `${styles.palette} ${styles.popover}`,
-        arrow: styles.popoverArrow,
-      }}
-    >
-      <Popover.Target>
-        <div className={styles.anchor}>
-          <Tooltip label={micLabel} withArrow multiline maw={260} disabled={voice === 'recording'}>
-            <UnstyledButton
-              className={styles.iconButton}
-              data-active={voice === 'recording' || undefined}
-              aria-label={dictation.voiceBlock ?? micLabel}
-              aria-disabled={dictation.voiceBlock !== null || undefined}
-              disabled={voice === 'transcribing'}
-              onClick={onMic}
-            >
-              {voice === 'transcribing' ? (
-                <Loader size={14} color="gray" />
-              ) : (
-                <IconMicrophone size={16} opacity={dictation.voiceBlock ? 0.5 : 1} />
-              )}
-            </UnstyledButton>
-          </Tooltip>
-        </div>
-      </Popover.Target>
-      <Popover.Dropdown p={14}>
-        <div className={styles.dictation}>
-          <div className={styles.dictationHeader}>
-            <div className={styles.dictationTitle}>
-              <span className={styles.recordingDot} aria-hidden />
-              <IconMicrophone size={14} />
-              <span>Listening</span>
-            </div>
-            <span className={styles.dictationTimer}>
-              {formatElapsed(dictation.elapsed)} / {formatElapsed(dictation.limitSeconds * 1000)}
-            </span>
-          </div>
-          <div className={styles.waveform}>
-            <div className={styles.waveformTrack}>
-              {voiceLevel && <VoiceWaveform level={voiceLevel} height={32} />}
-            </div>
-          </div>
-          <div className={styles.dictationText}>
-            {/* Near the limit the hint gives way to the countdown and its "+2 min". */}
-            {dictation.remainingMs !== null ? (
-              <VoiceLimitNotice dictation={dictation} keepFocus />
-            ) : (
-              'Insert text transcribes what you say.'
-            )}
-          </div>
-          <div className={styles.actions}>
-            <UnstyledButton
-              className={styles.ghostButton}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={dictation.cancel}
-            >
-              <IconX size={13} />
-              Cancel
-            </UnstyledButton>
-            <UnstyledButton
-              className={styles.primaryButton}
-              onMouseDown={(e) => e.preventDefault()}
-              // Sending goes through submit(), which finishes the recording and
-              // sends once the transcript lands. When sending is blocked it
-              // still inserts.
-              onClick={(e) => {
-                const sends = sendAfterInsert !== (e.metaKey || e.ctrlKey);
-                if (sends && !cannotSend) submit();
-                else void dictation.finish();
-              }}
-              aria-label={`${insertSends ? 'Insert & send' : 'Insert text'} (hold ${MOD} to ${
-                sendAfterInsert ? 'insert only' : 'insert & send'
-              })`}
-            >
-              {insertSends ? <IconSend size={13} /> : <IconCheck size={13} />}
-              {insertSends ? 'Insert & send' : 'Insert text'}
-            </UnstyledButton>
-          </div>
-          <div className={styles.dictationFooter}>
-            <Switch
-              size="xs"
-              label="Send after insert"
-              checked={sendAfterInsert}
-              onChange={(e) => setSendAfterInsert(e.currentTarget.checked)}
-              onMouseDown={(e) => e.preventDefault()}
-              classNames={{ label: styles.dictationFooterLabel }}
-            />
-            <span className={styles.dictationHint} data-active={modHeld || undefined}>
-              {modHeld ? (
-                <>
-                  <Kbd size="xs">{MOD}</Kbd> {sendAfterInsert ? 'insert only' : 'insert & send'}
-                </>
-              ) : (
-                <>
-                  Hold <Kbd size="xs">{MOD}</Kbd> to {sendAfterInsert ? 'insert only' : 'insert & send'}
-                </>
-              )}
-            </span>
-          </div>
-        </div>
-      </Popover.Dropdown>
-    </Popover>
+    <div className={styles.anchor}>
+      <Tooltip label={micLabel} withArrow multiline maw={260} disabled={voice === 'recording'}>
+        <UnstyledButton
+          className={styles.iconButton}
+          data-active={voice === 'recording' || undefined}
+          aria-label={dictation.voiceBlock ?? micLabel}
+          aria-disabled={dictation.voiceBlock !== null || undefined}
+          disabled={voice === 'transcribing'}
+          onClick={onMic}
+        >
+          {voice === 'transcribing' ? (
+            <Loader size={14} color="gray" />
+          ) : (
+            <IconMicrophone size={16} opacity={dictation.voiceBlock ? 0.5 : 1} />
+          )}
+        </UnstyledButton>
+      </Tooltip>
+    </div>
+  );
+  // While dictating, a "helmet" on top of the composer card: status and time on
+  // the left, the actions on the right. What is heard goes into the prompt below
+  // it — text, and waves for speech not transcribed yet — so nothing covers the
+  // field. It stays through the final transcription with every action disabled:
+  // by then the recording is over and the text is on its way.
+  const dictationBar = voice !== 'idle' && (
+    // Shares the card's outline colour (a remote session's, a file drag's).
+    <div className={styles.dictationBar} style={{ borderColor }}>
+      <div className={styles.dictationStatus} aria-live="polite">
+        {/* One dot throughout, red while listening and grey while transcribing: a
+            spinner in its place was a different size and nudged the label. */}
+        <span
+          className={styles.recordingDot}
+          data-transcribing={voice === 'transcribing' || undefined}
+          aria-hidden
+        />
+        <span>{voice === 'recording' ? 'Listening' : 'Transcribing…'}</span>
+      </div>
+      {/* Near the limit the time gives way to the countdown and its "+2 min". */}
+      <div className={styles.dictationTimer}>
+        {dictation.remainingMs !== null ? (
+          <VoiceLimitNotice dictation={dictation} keepFocus />
+        ) : (
+          `${formatElapsed(dictation.elapsed)} / ${formatElapsed(dictation.limitSeconds * 1000)}`
+        )}
+      </div>
+      <div className={styles.actions}>
+        <UnstyledButton
+          className={`${styles.ghostButton} ${styles.dictationDiscard}`}
+          onMouseDown={(e) => e.preventDefault()}
+          disabled={voice !== 'recording'}
+          onClick={dictation.cancel}
+        >
+          <IconTrash size={12} />
+          Discard
+        </UnstyledButton>
+        <UnstyledButton
+          className={styles.ghostButton}
+          onMouseDown={(e) => e.preventDefault()}
+          disabled={voice !== 'recording'}
+          // Stops listening; the text stays in the prompt for editing.
+          onClick={() => void dictation.finish()}
+        >
+          <IconPlayerStopFilled size={12} />
+          Stop
+        </UnstyledButton>
+        <UnstyledButton
+          className={styles.primaryButton}
+          onMouseDown={(e) => e.preventDefault()}
+          // submit() finishes the recording and sends once the transcript lands.
+          disabled={cannotSend || voice !== 'recording'}
+          onClick={() => submit()}
+        >
+          <IconSend size={12} />
+          Send
+        </UnstyledButton>
+      </div>
+    </div>
   );
   const sendLabel = awaitingApproval
     ? "Send — keeps iterating on this step (won't advance the workflow)"
@@ -1456,6 +1419,7 @@ export function Composer({ session }: { session: SessionMeta }) {
           minRows={isPhone ? 1 : 3}
           onFocusChange={setComposerFocused}
           onPasteFiles={(files) => void addFiles(files)}
+          readOnly={voice !== 'idle'}
         />
         {isPhone && voice === 'recording' && voiceLevel && (
           // ChatGPT-style: while recording, the input *is* the waveform. A Paper
@@ -1783,7 +1747,7 @@ export function Composer({ session }: { session: SessionMeta }) {
 
   return (
     <div className={`${styles.palette} ${styles.root}`}>
-      <div className={styles.wrap}>
+      <div className={styles.wrap} data-dictating={voice !== 'idle' || undefined}>
         {runningFx !== 'hidden' && (
           <>
             <div className={styles.halo} data-exiting={runningFx === 'exiting' || undefined} aria-hidden>
@@ -1794,10 +1758,12 @@ export function Composer({ session }: { session: SessionMeta }) {
             </div>
           </>
         )}
+        {dictationBar}
         <div
           className={styles.card}
           data-mode={session.permissionMode}
           data-running={session.status === 'running' || undefined}
+          data-dictating={voice !== 'idle' || undefined}
           style={{ borderColor }}
           {...dropHandlers}
         >
