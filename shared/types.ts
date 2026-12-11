@@ -2776,6 +2776,7 @@ export const MESSAGE_AUTHZ: Record<ClientMessage['type'], MessageAuthz> = {
   closeProject: { needs: 'owner' },
   addProjectRoot: { needs: 'owner' },
   removeProjectRoot: { needs: 'owner' },
+  setProjectAppearance: { needs: 'owner' },
   createWorktree: { needs: 'owner' },
   removeWorktree: { needs: 'owner' },
   linkProjectPath: { needs: 'owner' },
@@ -3198,6 +3199,9 @@ export type ClientMessage =
    *  overloading `openProject`, so "new tab" and "new root" never get confused. */
   | { type: 'addProjectRoot'; project: string; path: string }
   | { type: 'removeProjectRoot'; project: string; path: string }
+  /** The project's chip in the sidebar. `null` clears a field back to the
+   *  folder / neutral; an absent field is left as it is. */
+  | { type: 'setProjectAppearance'; project: string; icon?: ProjectIcon | null; color?: ProjectColor | null }
   /** Cut a linked work tree off a project's repo. Two explicit intents, as the
    *  root messages above: creating a checkout and destroying one must never share
    *  a payload shape. */
@@ -3722,6 +3726,12 @@ export interface SessionTabRef {
   project?: string;
   /** The machine the session runs on — a device id, '' for a direct bridge. */
   deviceId?: string;
+  /**
+   * Set when the tab is an open file rather than a session: the file's absolute
+   * path on `deviceId`'s machine. Its `id` is `file:` + that path, and `name`
+   * the file name. Files share the strip with sessions, in one order.
+   */
+  file?: string;
 }
 
 /**
@@ -3775,6 +3785,43 @@ export interface Project {
   extraRoots?: string[];
   /** Linked work trees of this repo. Not roots — see `projectRoots` vs `projectPaths`. */
   worktrees?: WorktreeInfo[];
+  /** The sidebar chip's icon, one of PROJECT_ICONS. Absent: the folder. */
+  icon?: ProjectIcon;
+  /** The sidebar chip's colour, one of PROJECT_COLORS. Absent: neutral. */
+  color?: ProjectColor;
+}
+
+/** Icons a project's chip may show. Names, not SVG: the client maps each to a glyph. */
+export const PROJECT_ICONS = [
+  'folder',
+  'terminal',
+  'code',
+  'world',
+  'device-mobile',
+  'server',
+  'database',
+  'brush',
+  'book',
+  'flask',
+  'rocket',
+  'package',
+  'robot',
+  'shield',
+  'chart',
+  'bolt',
+] as const;
+export type ProjectIcon = (typeof PROJECT_ICONS)[number];
+
+/** Colours a project's chip may take: Mantine palette names. */
+export const PROJECT_COLORS = ['gray', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'violet', 'pink'] as const;
+export type ProjectColor = (typeof PROJECT_COLORS)[number];
+
+export function isProjectIcon(v: unknown): v is ProjectIcon {
+  return typeof v === 'string' && (PROJECT_ICONS as readonly string[]).includes(v);
+}
+
+export function isProjectColor(v: unknown): v is ProjectColor {
+  return typeof v === 'string' && (PROJECT_COLORS as readonly string[]).includes(v);
 }
 
 /** Strip trailing slashes; '/' survives. The one normalizer every root path goes through. */

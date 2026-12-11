@@ -273,6 +273,19 @@ test('a worktree record is kept only when its path is a usable string', () => {
   assert.deepEqual(load()[0].worktrees, [{ path: '/wt/keep', branch: 'b' }]);
 });
 
+test('a project keeps a known icon and colour and drops anything else', () => {
+  const { load } = projectsFile([
+    { path: '/a', icon: 'rocket', color: 'teal' },
+    { path: '/b', icon: 'not-an-icon', color: '#ff0000' },
+    // The folder is the default, so it is not stored.
+    { path: '/c', icon: 'folder' },
+  ]);
+  const [a, b, c] = load();
+  assert.deepEqual(a, { path: '/a', icon: 'rocket', color: 'teal' });
+  assert.deepEqual(b, { path: '/b' });
+  assert.deepEqual(c, { path: '/c' });
+});
+
 test('worktree paths are normalized and deduped, as roots are', () => {
   const { load } = projectsFile([
     { path: '/repo', worktrees: [{ path: '/wt/x/' }, { path: '/wt/x' }] },

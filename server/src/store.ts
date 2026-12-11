@@ -23,7 +23,7 @@ import type {
   WorkflowDef,
   WorktreeInfo,
 } from '@lines/shared';
-import { normalizeRootPath } from '@lines/shared';
+import { isProjectColor, isProjectIcon, normalizeRootPath } from '@lines/shared';
 
 /** Guard-allowlist sync bookkeeping, kept beside the entries but never mixed into them:
  *  `updatedAt` orders the storage row (LWW), `pending` is a remote list awaiting review,
@@ -204,10 +204,14 @@ function sanitizeProjects(raw: unknown): Project[] {
     }
     // Omitted when empty, so a project without work trees keeps byte-identical
     // JSON and the one-shot migration below stays a no-op on existing files.
+    const look = typeof item === 'string' ? undefined : (item as Project);
     out.push({
       path,
       ...(extraRoots.length ? { extraRoots } : {}),
       ...(worktrees.length ? { worktrees } : {}),
+      // Dropped when not one of the known names: never repaired.
+      ...(look && isProjectIcon(look.icon) && look.icon !== 'folder' ? { icon: look.icon } : {}),
+      ...(look && isProjectColor(look.color) ? { color: look.color } : {}),
     });
   }
   return out;

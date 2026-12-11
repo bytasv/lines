@@ -1,5 +1,5 @@
 import { ActionIcon, Box, Button, Center, Group, Menu, Popover, Text, TextInput, Tooltip, UnstyledButton } from '@mantine/core';
-import { IconBellOff, IconChevronDown, IconDots } from '@tabler/icons-react';
+import { IconBellOff, IconChevronDown, IconDotsVertical } from '@tabler/icons-react';
 import type { DraggableProvidedDragHandleProps } from '@hello-pangea/dnd';
 import type { CSSProperties, ReactNode } from 'react';
 import { useEffect, useState } from 'react';
@@ -52,24 +52,41 @@ export function SessionGroupSection({
   children: ReactNode;
 }) {
   const urgent = collapsed && !muted ? urgentMeta(sessions) : null;
+  // Flat: the chevron sits in the rows' status-icon margin and the label lines
+  // up with the session names, so a group adds no indentation of its own.
   const header = (
-    <Group gap={4} justify="space-between" wrap="nowrap" px="sm" pt={4} {...dragHandleProps}>
+    <Group
+      gap={8}
+      wrap="nowrap"
+      h={24}
+      pl={6}
+      pr={8}
+      mt={2}
+      className="lines-group-header"
+      data-has-menu={menu ? true : undefined}
+      {...dragHandleProps}
+    >
       <UnstyledButton
         onClick={onToggle}
         aria-expanded={!collapsed}
-        style={{ minWidth: 0, flex: 1, display: 'flex', alignItems: 'center', gap: 4 }}
+        style={{ minWidth: 0, flex: '0 1 auto', display: 'flex', alignItems: 'center', gap: 8 }}
       >
-        <IconChevronDown
-          size={14}
-          color="var(--mantine-color-dimmed)"
-          style={{
-            flexShrink: 0,
-            transform: collapsed ? 'rotate(-90deg)' : undefined,
-            transition: 'transform 120ms',
-          }}
-        />
-        <Text size="xs" fw={600} c="dimmed" tt="uppercase" truncate>
-          {title} ({sessions.length})
+        <Center w={16} style={{ flex: '0 0 16px' }}>
+          <IconChevronDown
+            size={11}
+            stroke={2.4}
+            color="var(--mantine-color-dimmed)"
+            style={{
+              transform: collapsed ? 'rotate(-90deg)' : undefined,
+              transition: 'transform 120ms',
+            }}
+          />
+        </Center>
+        <Text fz={10} fw={700} c="dimmed" tt="uppercase" truncate style={{ letterSpacing: '0.06em' }}>
+          {title}
+        </Text>
+        <Text fz={10} c="dimmed" style={{ flexShrink: 0, opacity: 0.75 }}>
+          {sessions.length}
         </Text>
         {muted && (
           <Tooltip label={MUTE_TOOLTIP} multiline maw={260} withArrow openDelay={300}>
@@ -94,11 +111,24 @@ export function SessionGroupSection({
           </Tooltip>
         )}
       </UnstyledButton>
+      {/* Runs to the row's edge; the ⋮ floats over its end (shortening it on
+          hover) instead of always holding that space. */}
+      <Box
+        className="lines-group-line"
+        onClick={onToggle}
+        style={{ flex: 1, minWidth: 8, height: 1, background: 'var(--lines-hairline)', cursor: 'pointer' }}
+      />
       {menu && (
         <Menu withinPortal position="bottom-end">
           <Menu.Target>
-            <ActionIcon size="xs" variant="subtle" color="gray" aria-label={`Actions for ${title}`}>
-              <IconDots size={14} />
+            <ActionIcon
+              size="xs"
+              variant="subtle"
+              color="gray"
+              className="lines-group-menu"
+              aria-label={`Actions for ${title}`}
+            >
+              <IconDotsVertical size={13} />
             </ActionIcon>
           </Menu.Target>
           <Menu.Dropdown>{menu}</Menu.Dropdown>

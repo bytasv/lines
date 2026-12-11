@@ -63,6 +63,40 @@ export function sessionRowMeta(session: SessionMeta): {
   };
 }
 
+/**
+ * Where a started multi-step workflow is: the current step, 1-based, of how
+ * many. Null for no workflow, one not started yet, or a single step.
+ */
+export function workflowStepProgress(session: SessionMeta): { step: number; total: number } | null {
+  const wf = session.workflow;
+  if (!wf?.started || wf.stepStatuses.length < 2) return null;
+  const total = wf.stepStatuses.length;
+  return { step: Math.min(Math.max(wf.stepIndex, 0), total - 1) + 1, total };
+}
+
+/**
+ * What a session row's or tab's status adds after the status itself: the tool
+ * waited on, the error, that an interrupted turn can continue, that a finished
+ * one has not been looked at, or a running workflow's step and whose turn it is.
+ * Null when there is nothing to add.
+ */
+export function sessionStatusDetail(
+  session: SessionMeta,
+  opts: { actorName?: string | null; finished?: boolean } = {},
+): string | null {
+  if (session.archived || opts.finished) return null;
+  if (session.status === 'waiting-permission') return session.pendingPermissionTool ?? null;
+  if (session.status === 'error') return session.errorMessage ?? null;
+  if (session.interruptedAt && !isSessionActive(session.status)) return 'can continue';
+  if (session.status === 'done') return 'not seen yet';
+  const progress = workflowStepProgress(session);
+  const parts = [
+    progress && isSessionActive(session.status) ? `Step ${progress.step}/${progress.total}` : null,
+    opts.actorName ?? null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(' · ') : null;
+}
+
 /** Every step of the session's workflow reached 'done' — see workflows advance():
  *  the last step is marked done with no further stepIndex bump, so there is no
  *  stored "finished" flag to read. */
@@ -214,6 +248,32 @@ const SESSION_SORT_RANK = new Map(SESSION_SORT_ORDER.map((m, i) => [m.label, i])
  */
 function lastActivityAt(session: SessionMeta): number {
   return session.updatedAt ?? session.createdAt;
+}
+
+/** The sidebar's activity clock, for the time a session row shows. */
+export function sessionActivityAt(session: SessionMeta): number {
+  return lastActivityAt(session);
+}
+
+const shortDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
+
+/**
+ * How long ago, as short as a row's corner allows: `now`, `4m`, `3h`, `2d`,
+ * `1w`, and past four weeks the date itself (`12 Oct`) — counting weeks stops
+ * meaning much.
+ */
+export function formatAgo(at: number, now: number = Date.now()): string {
+  const ms = Math.max(0, now - at);
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 1) return 'now';
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d`;
+  const weeks = Math.floor(days / 7);
+  if (weeks < 5) return `${weeks}w`;
+  return shortDate.format(at);
 }
 
 /**

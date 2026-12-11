@@ -572,6 +572,47 @@ export function FilesView() {
 }
 
 /**
+ * Desktop: one open file, the active tab of the header strip. Files are tabs
+ * there beside sessions, so this pane has no tab row of its own — only the
+ * file's path and its actions.
+ */
+export function FileTabPane({ path }: { path: string }) {
+  const activeProject = useStore((s) => s.activeProject);
+  const dirty = useStore((s) => !!s.dirtyFiles[path]);
+  // Opened at a line (Cmd+P, a search hit): land there, in Raw.
+  const jump = useStore((s) => (s.fileTabJump?.path === path ? s.fileTabJump : null));
+  const mdMode = useMarkdownMode(path, { line: jump?.line, openKey: jump ?? path });
+  const [actionsSlot, setActionsSlot] = useState<HTMLDivElement | null>(null);
+  const rel = activeProject && path.startsWith(activeProject + '/') ? path.slice(activeProject.length + 1) : path;
+  return (
+    <Stack gap={0} h="100%">
+      <Group gap={6} px="sm" py={6} wrap="nowrap" justify="space-between">
+        <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
+          <Text size="xs" ff="monospace" c="dimmed" truncate title={path}>
+            {rel}
+          </Text>
+          {dirty && <DirtyDot />}
+        </Group>
+        <Group gap={6} wrap="nowrap">
+          <FileActionsSlot onSlot={setActionsSlot} />
+          <MarkdownModeToggle state={mdMode} />
+        </Group>
+      </Group>
+      <Box style={{ flex: 1, minHeight: 0 }}>
+        <FileContentView
+          key={jump?.line ? `${path}#${jump.seq}` : path}
+          path={path}
+          line={jump?.line}
+          col={jump?.col}
+          mode={mdMode?.[0]}
+          actionsSlot={actionsSlot}
+        />
+      </Box>
+    </Stack>
+  );
+}
+
+/**
  * A file-search hit, open in the main pane while the results stay in the
  * sidebar — the files mode would swap the sidebar for its tree and lose them.
  */

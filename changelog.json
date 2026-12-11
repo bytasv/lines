@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.56",
+      "date": "2026-12-11",
+      "items": [
+        {
+          "text": "On a computer, Lines has a new layout: machines in a rail on the left, every project and its sessions in one panel you can hide with ⌘B, and sessions and files open as tabs you can drag into order.",
+          "image": "web-0.1.56-desktop-shell-tabs.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.55",
       "date": "2026-12-11",
       "items": [

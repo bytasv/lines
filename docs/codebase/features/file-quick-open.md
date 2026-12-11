@@ -64,10 +64,11 @@ the Monaco preview (`tagsToIgnore: []`, `triggerOnContentEditable: true`). It
 searches `rootsForCwd(projects, activeProject)` through the same
 `searchFiles` → `find` → `searchFilesAcross` path `@mention`'s file provider
 uses (debounced, sequence-guarded), so ranking and query normalization are
-identical between the two. Selecting a hit opens it in the existing
-full-screen preview overlay (`openFilePreview`) rather than a files-mode tab,
-so the palette works mid-session and from the docs reader without displacing
-the session pane.
+identical between the two. On the desktop shell, selecting a hit opens it as a
+file tab in the header strip beside the session tabs (`openFileTab`), so the
+session it came from stays one click away. Where there is no tab strip (phone,
+or no active project), it opens in the existing full-screen preview overlay
+(`openFilePreview`) instead.
 
 With no project open (or as a guest with no folder access) the hotkey no-ops
 without calling `preventDefault`, so the browser's own Cmd+P (print) still
@@ -100,8 +101,11 @@ listing) so the toggle never needs a round trip.
 
 - Cmd+P searches only the active project's roots (`rootsForCwd`), not every
   open project tab.
-- A hit always opens in the preview overlay, never a files-mode tab,
-  regardless of which sidebar mode is active when the palette opens.
+- On the desktop shell a hit opens as a file tab in the header strip, at the end
+  of the strip, and becomes the active tab. A search-panel hit opens the same way
+  at its line. Unsaved edits in the active file ask before a jump reloads it.
+- On a phone, or with no active project, a hit opens in the preview overlay,
+  never a files-mode tab, regardless of which sidebar mode is active.
 - A `.md`/`.markdown` hit (and a tree open) opens rendered in Preview, with a
   Preview/Raw toggle in the header; other files, and `.mdx`, open in Monaco
   with no toggle. The mode is not persisted: every open starts in its default.

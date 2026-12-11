@@ -1228,7 +1228,12 @@
         "web/src/components/Sidebar.tsx",
         "web/src/lib/alerts.ts",
         "web/src/components/SessionGroupSection.tsx",
-        "web/src/components/InlineSessionName.tsx"
+        "web/src/components/InlineSessionName.tsx",
+        "web/src/components/SessionTabs.tsx",
+        "web/src/components/MachineRail.tsx",
+        "web/src/components/SidebarEdge.tsx",
+        "web/src/components/ProjectAppearance.tsx",
+        "web/src/lib/sessionTabs.ts"
       ],
       "files": [
         "web/src/components/QueuedMessages.tsx",
@@ -1249,7 +1254,14 @@
         "web/src/components/NewSessionPicker.tsx",
         "web/src/lib/recentWorkflows.ts",
         "web/src/lib/useCreateSession.ts",
-        "web/src/lib/useLaunchableWorkflows.ts"
+        "web/src/lib/useLaunchableWorkflows.ts",
+        "web/src/components/SessionTabs.tsx",
+        "web/src/components/MachineRail.tsx",
+        "web/src/components/SidebarEdge.tsx",
+        "web/src/components/ProjectAppearance.tsx",
+        "web/src/lib/sessionTabs.ts",
+        "web/src/App.tsx",
+        "web/src/index.css"
       ],
       "symbols": [
         "OfflineQueuedMessages",
@@ -1336,7 +1348,21 @@
         "NewSessionPicker",
         "showsNewSessionView",
         "recentWorkflows",
-        "replaceOnCreate"
+        "replaceOnCreate",
+        "setProjectAppearance",
+        "PROJECT_ICONS",
+        "PROJECT_COLORS",
+        "sessionStatusDetail",
+        "formatAgo",
+        "moveSessionTab",
+        "activeFileTab",
+        "openFileTab",
+        "normalizeSessionTabs",
+        "withSessionTab",
+        "fileTabId",
+        "SessionTabs",
+        "MachineRail",
+        "SidebarEdge"
       ],
       "tests": [
         "server/src/statusMeta.test.ts",
@@ -1346,7 +1372,8 @@
         "server/src/store.test.ts",
         "server/src/broadcastScope.test.ts",
         "server/src/messageAuthz.test.ts",
-        "server/src/sessions.rename.test.ts"
+        "server/src/sessions.rename.test.ts",
+        "server/src/sessionTabs.test.ts"
       ],
       "businessRules": [
         "persisted text draft is the full MentionValue (text + ranges), not plain text, so restored pills/expansions stay intact",
@@ -4026,7 +4053,9 @@
         "FileActionsSlot",
         "isHtmlPath",
         "hasRenderedPreview",
-        "HtmlFrame"
+        "HtmlFrame",
+        "openFileTab",
+        "fileTabJump"
       ],
       "tests": [
         "server/src/fileSearch.test.ts",

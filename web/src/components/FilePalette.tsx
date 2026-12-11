@@ -19,14 +19,14 @@ type Hit = { root: string; rel: string };
  * so a query that finds a file in one finds it in the other — including the
  * fuzzy forms (`mntinpt`, `mention input`).
  *
- * A hit opens in the preview overlay rather than a files-mode tab: the palette
- * is reachable mid-session and from the docs reader, and neither should lose its
- * main pane to a file.
+ * A hit opens as a file tab in the header strip, beside the session tabs, so
+ * the session it was opened from stays one click away.
  */
 export function FilePalette() {
   const projects = useStore((s) => s.projects);
   const activeProject = useStore((s) => s.activeProject);
   const openFilePreview = useStore((s) => s.openFilePreview);
+  const openFileTab = useStore((s) => s.openFileTab);
   // Shared with the sidebar tree — one "Hide ignored" choice, not two.
   const hideIgnored = useStore((s) => s.hideIgnored);
   const setHideIgnored = useStore((s) => s.setHideIgnored);
@@ -67,9 +67,11 @@ export function FilePalette() {
   };
 
   const choose = (hit: Hit) => {
-    // Absolute, always: the preview resolves a relative path against the selected
-    // session's cwd, and the palette is usable with no session selected at all.
-    openFilePreview(`${hit.root}/${hit.rel}`);
+    // Absolute, always. A hit opens as a file tab in the header strip, as a
+    // pick in the Files tree does; the session stays one tab away.
+    const path = `${hit.root}/${hit.rel}`;
+    if (activeProject) openFileTab(path);
+    else openFilePreview(path);
     close();
   };
 

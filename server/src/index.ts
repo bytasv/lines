@@ -34,6 +34,8 @@ import {
   isSessionActive,
   normalizePlanComments,
   normalizePlanChatAsk,
+  isProjectColor,
+  isProjectIcon,
   normalizeRootPath,
   capsForPreset,
   projectRoots,
@@ -2153,6 +2155,27 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
       // The learned project key stays: the registry deliberately never forgets a
       // path's identity, so re-adding the folder resolves it without another git call.
       ctx.sessions.recycleIdleQueries();
+      broadcast({ type: 'projects', projects });
+      break;
+    }
+    case 'setProjectAppearance': {
+      const target = normalizeRootPath(msg.project) || '/';
+      const projects = store.loadProjects();
+      const project = projects.find((p) => p.path === target);
+      if (!project) break;
+      // `null` resets to the folder / neutral; an absent field is untouched; an
+      // unknown name is refused rather than stored.
+      if (msg.icon === null || msg.icon === 'folder') delete project.icon;
+      else if (msg.icon !== undefined) {
+        if (!isProjectIcon(msg.icon)) throw new Error(`Unknown project icon: ${String(msg.icon)}`);
+        project.icon = msg.icon;
+      }
+      if (msg.color === null) delete project.color;
+      else if (msg.color !== undefined) {
+        if (!isProjectColor(msg.color)) throw new Error(`Unknown project colour: ${String(msg.color)}`);
+        project.color = msg.color;
+      }
+      store.saveProjects(projects);
       broadcast({ type: 'projects', projects });
       break;
     }

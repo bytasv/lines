@@ -134,6 +134,8 @@ import {
   sameSessionTabs,
   saveSessionTabs,
   saveSessionTabsSync,
+  fileTabId,
+  tabFile,
   withSessionTab,
 } from './lib/sessionTabs';
 
@@ -1406,6 +1408,12 @@ interface UiState {
    * cached labels; only closing it or deleting its session removes it.
    */
   sessionTabs: SessionTabRef[];
+  /**
+   * Desktop: the file whose tab is active, shown in the card instead of the
+   * selected session. Null while a session tab is the active one. Selecting a
+   * session clears it.
+   */
+  activeFileTab: string | null;
   /** This device's "Sync open tabs across devices" switch. */
   sessionTabsSync: boolean;
   /** Bumped by the tab strip's "+"; the sidebar answers with a new session. */
@@ -1455,10 +1463,12 @@ interface UiState {
   restorePrompt: (rejected: Extract<ClientMessage, { type: 'prompt' }>) => void;
   selectSession: (id: string | null) => void;
   /**
-   * Open `id` as a tab right after `after` (the end when `after` is not open).
-   * Never selects it: a ⌘-click opens a background tab. Already open: unchanged.
+   * Open `id` as a tab at the end of the strip. Never selects it: a ⌘-click
+   * opens a background tab. Already open: unchanged, so it keeps its place.
    */
-  openSessionTab: (id: string, after?: string | null) => void;
+  openSessionTab: (id: string) => void;
+  /** Move the tab at `from` to `to` (indices in the strip): drag to reorder. */
+  moveSessionTab: (from: number, to: number) => void;
   /** Make a tab the active one: its machine, its project, then the session. */
   activateSessionTab: (id: string) => void;
   /** Close a tab. Closing the active one lands on its neighbour (right, else left). */
@@ -1593,7 +1603,10 @@ interface UiState {
   setTypesafeKey: (key: string) => void;
   clearTypesafeKey: () => void;
   setHideIgnored: (on: boolean) => void;
-  openFileTab: (path: string) => void;
+  /** Open `path` as a tab (desktop: in the strip) and show it; `at` jumps to a line. */
+  openFileTab: (path: string, at?: { line?: number; col?: number }) => void;
+  /** The line an `openFileTab` asked to land on; `seq` tells two jumps to the same line apart. */
+  fileTabJump: { path: string; line?: number; col?: number; seq: number } | null;
   closeFileTab: (path: string) => void;
   setActiveFileTab: (path: string) => void;
 }
@@ -1997,6 +2010,8 @@ export const useStore = create<UiState>((set, get) => {
   smartRouting: loadSmartRouting(),
   openFiles: loadOpenFiles(),
   sessionTabs: loadSessionTabs(),
+  activeFileTab: null,
+  fileTabJump: null,
   sessionTabsSync: loadSessionTabsSync(),
   newSessionRequest: 0,
 
@@ -2144,8 +2159,13 @@ export const useStore = create<UiState>((set, get) => {
     if (queued.length) set({ queuedPrompts: [] });
     return queued;
   },
-  selectSession: (id) => set({ selectedSessionId: id }),
-  openSessionTab: (id, after) => {
+  // Picking a session is choosing it over any file tab that was showing.
+  selectSession: (id) => {
+    const file = get().activeFileTab;
+    if (file && !confirmDiscard(get(), file)) return;
+    set({ selectedSessionId: id, activeFileTab: null });
+  },
+  openSessionTab: (id) => {
     const state = get();
     const session: SessionMeta | undefined = state.sessions[id];
     let project: string | undefined;
@@ -2162,12 +2182,37 @@ export const useStore = create<UiState>((set, get) => {
           ...(project ? { project: project.split('/').filter(Boolean).pop() ?? project } : {}),
           ...(state.sessionMachine[id] !== undefined ? { deviceId: state.sessionMachine[id] } : {}),
         },
-        after,
       ),
     );
   },
+  moveSessionTab: (from, to) => {
+    const tabs = get().sessionTabs;
+    if (from === to || from < 0 || from >= tabs.length || to < 0 || to >= tabs.length) return;
+    const next = [...tabs];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    commitTabs(next);
+  },
   activateSessionTab: (id) => {
-    if (get().selectedSessionId === id) return;
+    const state = get();
+    const tab = state.sessionTabs.find((t) => t.id === id);
+    const file = tab ? tabFile(tab) : null;
+    if (file) {
+      if (state.activeFileTab === file) return;
+      if (state.activeFileTab && !confirmDiscard(state, state.activeFileTab)) return;
+      // A file on another machine is read through that machine: switch the
+      // view to it first, as a session tab from there does.
+      const fileDevice = tab?.deviceId;
+      if (fileDevice && state.primaryDeviceId && fileDevice !== state.primaryDeviceId) {
+        switchDevice(fileDevice);
+      }
+      set({ activeFileTab: file });
+      return;
+    }
+    if (state.selectedSessionId === id) {
+      if (state.activeFileTab) get().selectSession(id);
+      return;
+    }
     // A known session goes through the alert path: it switches machine and
     // project first, which a tab from another machine needs. An unknown one —
     // its machine unreachable — is still selected, so its tab shows as active
@@ -2177,7 +2222,25 @@ export const useStore = create<UiState>((set, get) => {
   },
   closeSessionTab: (id) => {
     const state = get();
-    if (state.selectedSessionId === id) {
+    const closing = state.sessionTabs.find((t) => t.id === id);
+    const file = closing ? tabFile(closing) : null;
+    if (file) {
+      if (state.dirtyFiles[file] && !confirmDiscard(state, file)) return;
+      if (state.dirtyFiles[file]) {
+        const rest = { ...state.dirtyFiles };
+        delete rest[file];
+        set({ dirtyFiles: rest });
+      }
+      const wasActive = state.activeFileTab === file;
+      const next = wasActive ? neighbourTab(state.sessionTabs, id) : null;
+      commitTabs(state.sessionTabs.filter((t) => t.id !== id));
+      if (!wasActive) return;
+      set({ activeFileTab: null });
+      if (next) get().activateSessionTab(next);
+      return;
+    }
+    // A session tab is the active one only while no file tab is.
+    if (state.selectedSessionId === id && !state.activeFileTab) {
       const next = neighbourTab(state.sessionTabs, id);
       commitTabs(state.sessionTabs.filter((t) => t.id !== id));
       if (next) get().activateSessionTab(next);
@@ -2185,6 +2248,9 @@ export const useStore = create<UiState>((set, get) => {
       return;
     }
     commitTabs(state.sessionTabs.filter((t) => t.id !== id));
+    // The selected session closed behind an active file tab: forget it, so the
+    // card does not fall back to a session whose tab is gone.
+    if (state.selectedSessionId === id) set({ selectedSessionId: null });
   },
   noteSessionTabLabels: (id, labels) => {
     const tabs = get().sessionTabs;
@@ -2513,12 +2579,30 @@ export const useStore = create<UiState>((set, get) => {
     send({ type: 'clearTypesafeKey' });
   },
 
-  openFileTab: (path) => {
+  openFileTab: (path, at) => {
     const project = get().activeProject;
     if (!project) return;
     // Only the active tab's editor is mounted; switching away unmounts it.
-    const active = get().openFiles[project]?.active;
+    const active = get().activeFileTab ?? get().openFiles[project]?.active;
     if (active && active !== path && !confirmDiscard(get(), active)) return;
+    // A jump into the open file reloads its editor: unsaved edits would go.
+    if (active === path && at?.line && !confirmDiscard(get(), path)) return;
+    // The file gets its own tab in the strip, at the end like any new tab, and
+    // becomes the active one.
+    const state0 = get();
+    commitTabs(
+      withSessionTab(state0.sessionTabs, {
+        id: fileTabId(path),
+        file: path,
+        name: path.split('/').pop() ?? path,
+        project: project.split('/').filter(Boolean).pop() ?? project,
+        ...(state0.primaryDeviceId ? { deviceId: state0.primaryDeviceId } : {}),
+      }),
+    );
+    set((s) => ({
+      activeFileTab: path,
+      fileTabJump: { path, ...(at?.line ? { line: at.line } : {}), ...(at?.col ? { col: at.col } : {}), seq: (s.fileTabJump?.seq ?? 0) + 1 },
+    }));
     set((state) => {
       const current = state.openFiles[project] ?? { tabs: [], active: null };
       const tabs = current.tabs.includes(path) ? current.tabs : [...current.tabs, path];

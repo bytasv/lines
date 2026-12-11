@@ -7,6 +7,7 @@ import {
   Center,
   Divider,
   Group,
+  HoverCard,
   Loader,
   Menu,
   Popover,
@@ -20,20 +21,24 @@ import {
   UnstyledButton,
 } from '@mantine/core';
 import {
+  IconAppWindow,
   IconArchive,
   IconArchiveOff,
   IconArrowsSort,
   IconBook,
+  IconChevronDown,
   IconCircleCheck,
   IconCircleCheckFilled,
-  IconCoins,
   IconDots,
+  IconDotsVertical,
   IconEye,
   IconEyeOff,
   IconArrowDown,
   IconArrowUp,
   IconBell,
   IconBellOff,
+  IconEdit,
+  IconPalette,
   IconFolderPlus,
   IconFolderSymlink,
   IconPencil,
@@ -58,6 +63,7 @@ import {
   type DropResult,
 } from '@hello-pangea/dnd';
 import type {
+  Project,
   ProjectSessionPrefs,
   SessionGroup,
   SessionMeta,
@@ -66,16 +72,21 @@ import { findWorktree, hasEstimatedSpend, projectPaths, projectRoots, rootsForCw
 import type { SessionSort } from '../lib/format';
 import {
   compareSessions,
+  formatAgo,
   formatDuration,
   formatSpendUsd,
   isWorkflowFinished,
+  projectStatusMeta,
+  sessionActivityAt,
   sessionRowMeta,
+  sessionStatusDetail,
   withLiveSpend,
 } from '../lib/format';
-import { useCan, useCanOnSession, useSessionMachine } from '../lib/can';
+import { useCan, useCanOnSession, useIsGuest, useSessionMachine } from '../lib/can';
+import { ProjectAppearancePopover, ProjectChip } from './ProjectAppearance';
 import { searchSessions } from '../lib/files';
 import { sessionsOnMachine, uncoveredSharedSessions } from '../lib/machines';
-import { useIsPhone, useReveal } from '../lib/layout';
+import { useIsPhone } from '../lib/layout';
 import { MOD, newSessionHotkey } from '../lib/platform';
 import { ConfirmModal } from './ConfirmModal';
 import { SingleRunModal } from './workflow/SingleRunModal';
@@ -87,6 +98,7 @@ import type { SidebarMode, SidebarSearchScope } from '../store';
 import {
   activeGroupKey,
   groupKeyOf,
+  knownSessionGroups,
   prefsFor,
   projectAt,
   selectSidebarMode,
@@ -95,7 +107,9 @@ import {
   useStore,
 } from '../store';
 import { send } from '../ws';
+import { useDevices } from '../lib/devices';
 import { InlineSessionName } from './InlineSessionName';
+import { OpenProjectButton, ProjectActionsMenu } from './ProjectTabs';
 import { FileSearchResults, FlagToggle } from './FileSearchPanel';
 import { FileTree } from './FileTree';
 import { SearchPlaceholder, SessionSearchResults } from './SessionSearchResults';
@@ -114,6 +128,8 @@ const ARCHIVED_PAGE = 20;
  * every project keeps its own Archived state too.
  */
 const COLLAPSED_GROUPS_KEY = 'lines.collapsedGroups';
+/** Project paths folded shut in the projects panel, per browser. */
+const COLLAPSED_PROJECTS_KEY = 'lines.collapsedProjects';
 const ARCHIVED_SECTION = 'archived';
 /** The global Archived toggle `lines.collapsedGroups` replaced; migrated once. */
 const LEGACY_SHOW_ARCHIVED_KEY = 'lines.showArchived';
@@ -178,12 +194,21 @@ function overlayOpen(): boolean {
 /** Find-in-sessions re-queries this long after the last keystroke. */
 const SESSION_SEARCH_DEBOUNCE_MS = 250;
 
-/** One formatter for the whole list: `toLocaleDateString` builds a new one per call. */
-const rowDate = new Intl.DateTimeFormat('en-GB', {
-  day: '2-digit',
-  month: '2-digit',
+/** A session's start in its hover card, "12 Oct 2026, 14:02": one formatter for the whole list. */
+const cardDateTime = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
   year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
 });
+
+/** "18.4k", "1.2M": tokens as a hover card has room for them. */
+function compactTokens(n: number): string {
+  if (n < 1000) return String(n);
+  if (n < 1_000_000) return `${(n / 1000).toFixed(n < 100_000 ? 1 : 0).replace(/\.0$/, '')}k`;
+  return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+}
 
 function stop(e: { preventDefault: () => void; stopPropagation: () => void }) {
   e.preventDefault(); // don't follow the row link
@@ -233,8 +258,16 @@ const SessionRow = memo(function SessionRow({
   // Archive/complete and delete need Full access on a shared machine: a guest
   // without them never gets the controls, rather than ones that answer with an error.
   // A dev bridge's read-only session (the installed app runs it) takes no actions either.
-  const canManage = useCanOnSession(session.id, 'manageSessions') && !session.readOnly;
-  const canDelete = useCanOnSession(session.id, 'deleteSessions') && !session.readOnly;
+  const mayManage = useCanOnSession(session.id, 'manageSessions');
+  const mayDelete = useCanOnSession(session.id, 'deleteSessions');
+  const canManage = mayManage && !session.readOnly;
+  const canDelete = mayDelete && !session.readOnly;
+  // A read-only row's menu still lists the actions, greyed out under a line
+  // saying why: hiding them made the session look like it had none, not like it
+  // was locked. A guest's missing permissions still hide them, as above.
+  const locked = !!session.readOnly;
+  const showManage = canManage || (locked && mayManage);
+  const showDelete = canDelete || (locked && mayDelete);
   const identify = useIdentityResolver();
   // Whose machine this session runs on. A left accent in a colour reserved for
   // "somebody else's machine", plus their avatar — so a shared session is never
@@ -247,9 +280,6 @@ const SessionRow = memo(function SessionRow({
     ? identify(session.turnActor.userId, session.turnActor)
     : null;
   const { overflowing, check } = useOverflow();
-  const [hovered, setHovered] = useState(false);
-  // Touch has no hover, so the row's actions would never appear on a phone.
-  const show = useReveal(hovered);
   // A delete that has been sent but not echoed back. No optimistic removal: the
   // `sessionDeleted` echo stays the only thing that takes a row off the list, so a
   // delete that never lands leaves the row visible rather than silently "working".
@@ -280,10 +310,10 @@ const SessionRow = memo(function SessionRow({
   // Ran its workflow to the end but not manually completed — and never allowed to
   // mask a session that still needs the user.
   const finished = !session.completed && !status.actionable && isWorkflowFinished(session);
-  const wide = session.completed || session.archived || finished;
   // Same gating as archive: an archived row shows only under Archived, so it has
   // no group to move between until it is unarchived.
   const canGroup = canManage && !session.archived && !!groupKey;
+  const showGroup = showManage && !session.archived && !!groupKey;
   const createGroup = useStore((s) => s.createGroup);
   const [namingGroup, setNamingGroup] = useState(false);
   // Title swapped in place for an input (double-click on desktop, "Rename" in the
@@ -313,34 +343,88 @@ const SessionRow = memo(function SessionRow({
     </>
   );
 
-  return (
+  const openSessionTab = useStore((s) => s.openSessionTab);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const archivedOnly = session.archived && !session.completed;
+  // Left of the name, in the status margin: what the session is doing, or how it
+  // ended. Every kind drawn the same size (about 10px): the dot (index.css,
+  // `.lines-row .status-dot`), the spinner, and the checks, whose 13px glyphs
+  // draw a 10px circle.
+  const statusIcon =
+    session.completed ? (
+      <IconCircleCheck size={13} color="var(--mantine-color-green-6)" />
+    ) : archivedOnly ? (
+      // Archived without being completed reads apart from a completed one.
+      <IconArchive size={13} color="var(--mantine-color-dimmed)" />
+    ) : session.status === 'running' ? (
+      <Loader size={10} />
+    ) : finished ? (
+      // Filled check: same "done" green as the manual-completed outline check,
+      // inverted fill so the two read apart.
+      <IconCircleCheckFilled size={13} color="var(--mantine-color-green-6)" />
+    ) : (
+      // `running` renders a Loader above, so only non-running statuses reach
+      // here — `actionable` is the whole pulse rule.
+      <span
+        className="status-dot"
+        data-pulse={status.actionable ? true : undefined}
+        style={
+          {
+            '--status-dot-color': `var(--mantine-color-${status.color}-6)`,
+            '--status-pulse-color': `var(--mantine-color-${status.color}-5)`,
+          } as CSSProperties
+        }
+      />
+    );
+  // The second line: the status in words, plus what it is waiting on.
+  const statusWords = session.archived
+    ? session.completed
+      ? 'Completed'
+      : 'Archived'
+    : finished
+      ? 'Workflow finished'
+      : status.label.charAt(0).toUpperCase() + status.label.slice(1);
+  const statusColor =
+    session.archived || status.color === 'gray' ? 'dimmed' : finished ? 'green.6' : `${status.color}.6`;
+  const statusDetail = sessionStatusDetail(session, {
+    finished,
+    actorName: turnActor && !turnActor.self ? turnActor.name : null,
+  });
+  const canMenu = !renaming && (showManage || showDelete || !isPhone);
+  // The model's own label, as the composer's picker shows it.
+  const modelName = useStore((s) => s.models.find((m) => m.id === session.model)?.label) ?? session.model;
+
+  const row = (
     <UnstyledButton
       component={Link}
       to={`/session/${session.id}`}
-      onClick={() => onSelect?.()}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      px="sm"
-      py={6}
-      style={{
-        display: 'block',
-        borderRadius: 8,
-        textDecoration: 'none',
-        color: 'inherit',
-        background: selected ? 'var(--mantine-color-default-hover)' : undefined,
-        ...(host
-          ? {
-              borderLeft: '2px solid var(--mantine-color-grape-5)',
-              paddingInlineStart: 'calc(var(--mantine-spacing-sm) - 2px)',
-            }
-          : {}),
+      onClick={(e: ReactMouseEvent) => {
+        // ⌘-click opens a background tab, as a browser does with a link —
+        // instead of the browser's own new window. Not on a phone.
+        if (!isPhone && (e.metaKey || e.ctrlKey)) {
+          e.preventDefault();
+          openSessionTab(session.id);
+          return;
+        }
+        onSelect?.();
       }}
+      className="lines-row"
+      data-selected={selected || undefined}
+      data-menu-open={menuOpen || undefined}
+      style={
+        host
+          ? // Somebody else's machine: a left accent in the colour reserved for it.
+            { boxShadow: 'inset 2px 0 0 var(--mantine-color-grape-5)' }
+          : undefined
+      }
     >
-      <Group gap="xs" wrap="nowrap" justify="space-between">
-        <Box style={{ minWidth: 0 }}>
-          <Group gap={5} wrap="nowrap">
-            {/* Whose turn is running, when it is not yours. One field on the
-                synced meta, so this survives a reload and a bridge restart. */}
+      <Center w={16} h={18} style={{ flex: '0 0 16px' }}>
+        {statusIcon}
+      </Center>
+      {/* On a phone the ⋯ is always there, so the text keeps clear of it. */}
+      <Box style={{ flex: 1, minWidth: 0, paddingRight: isPhone && canMenu ? 32 : 0 }}>
+          <Group gap={5} wrap="nowrap" h={18}>
+            {/* Whose machine this runs on, when it is not yours. */}
             {host && (
               <Tooltip label={`Runs on ${host.name}’s machine`} openDelay={300} withArrow>
                 <Avatar
@@ -373,34 +457,6 @@ const SessionRow = memo(function SessionRow({
                 </Avatar>
               </Tooltip>
             )}
-            <Center w={wide ? 14 : 10} style={{ flex: wide ? '0 0 14px' : '0 0 10px' }}>
-              {session.completed || session.archived ? (
-                <IconCircleCheck size={14} color="var(--mantine-color-green-6)" style={{ flexShrink: 0 }} />
-              ) : session.status === 'running' ? (
-                <Loader size={10} />
-              ) : finished ? (
-                // Filled check: same "done" green as the manual-completed outline
-                // check, inverted fill so the two read apart.
-                <IconCircleCheckFilled
-                  size={14}
-                  color="var(--mantine-color-green-6)"
-                  style={{ flexShrink: 0 }}
-                />
-              ) : (
-                // `running` renders a Loader above, so only non-running
-                // statuses reach here — `actionable` is the whole pulse rule.
-                <span
-                  className="status-dot"
-                  data-pulse={status.actionable ? true : undefined}
-                  style={
-                    {
-                      '--status-dot-color': `var(--mantine-color-${status.color}-6)`,
-                      '--status-pulse-color': `var(--mantine-color-${status.color}-5)`,
-                    } as CSSProperties
-                  }
-                />
-              )}
-            </Center>
             {session.readOnly && (
               <Tooltip label="Read-only: runs in the installed Lines app" openDelay={300} withArrow>
                 <Center w={13} h={13} c="orange.6" style={{ flex: '0 0 13px' }}>
@@ -427,16 +483,19 @@ const SessionRow = memo(function SessionRow({
             ) : (
               <Tooltip
                 label={session.name}
-                disabled={!overflowing}
+                // A desktop row has its hover card, which leads with the full name.
+                disabled={!overflowing || !isPhone}
                 openDelay={400}
                 withArrow
                 multiline
                 maw={280}
               >
                 <Text
-                  size="sm"
-                  fw={500}
+                  fz={13}
+                  lh="18px"
+                  fw={selected ? 500 : 400}
                   truncate
+                  style={{ flex: 1, minWidth: 0 }}
                   ref={check}
                   onMouseEnter={(e) => check(e.currentTarget)}
                   onDoubleClick={
@@ -452,89 +511,115 @@ const SessionRow = memo(function SessionRow({
                 </Text>
               </Tooltip>
             )}
-          </Group>
-          <Group gap={6} wrap="nowrap" align="center" mih={17} mt={3}>
-            {isPhone || (!show && status.actionable) ? (
-              <Badge
-                variant="light" color={status.color} px={4}
-                h={isPhone ? 20 : 12} style={{ fontSize: isPhone ? 12 : 8 }}
-              >
-                {status.label}
-              </Badge>
-            ) : (
-              <>
-                <Text size="xs" c="dimmed">
-                  {rowDate.format(session.createdAt)}
-                </Text>
-                {cost.usd != null && (
-                  <Text size="xs" c="dimmed">
-                    {/* Derived from the session's own rows rather than its current
-                        model: a provider-crossing workflow keeps one session, so
-                        the model it is on now need not be the one it spent on. */}
-                    {formatSpendUsd(cost.usd, cost.estimated)}
-                  </Text>
-                )}
-                {session.totalTokens != null && (
-                  <Tooltip
-                    label={`${session.totalTokens.toLocaleString()} tokens spent`}
-                    withArrow
-                    fz="xs"
-                  >
-                    <Center c="dimmed">
-                      <IconCoins size={11} />
-                    </Center>
-                  </Tooltip>
-                )}
-                {session.totalDurationMs != null && (
-                  <Text size="xs" c="dimmed">
-                    {formatDuration(session.totalDurationMs)}
-                  </Text>
-                )}
-              </>
+            {/* Under the ⋮ when hovered, which floats over it rather than pushing
+                the name. A phone shows the ⋯ there instead. */}
+            {!isPhone && !renaming && (
+              <Text className="lines-row-time" fz={10} c="dimmed" style={{ flex: '0 0 auto' }}>
+                {formatAgo(sessionActivityAt(session))}
+              </Text>
             )}
           </Group>
-        </Box>
+          {/* One line on a desktop: the status and the details are in the
+              hover card. A phone has no hover, so it keeps the status here. */}
+          {isPhone && (
+            <Group className="lines-row-status" gap={4} wrap="nowrap" h={13} mt={1}>
+              <Text fz={10.5} lh="13px" c={statusColor} style={{ flex: '0 0 auto', whiteSpace: 'nowrap' }}>
+                {statusWords}
+              </Text>
+              {statusDetail && (
+                <Text fz={10.5} lh="13px" c="dimmed" truncate style={{ minWidth: 0 }}>
+                  · {statusDetail}
+                </Text>
+              )}
+            </Group>
+          )}
+      </Box>
         <GroupNamePopover
           opened={namingGroup}
           onClose={() => setNamingGroup(false)}
           submitLabel="Create"
           onSubmit={(name) => groupKey && moveToGroup(createGroup(groupKey, name))}
         >
-          <Group gap={2} wrap="nowrap">
+          <Box className="lines-row-kebab" onClick={stop}>
             {/* Hidden while renaming, so a stray click beside the input cannot archive. */}
-            {renaming || (!canManage && !canDelete) ? null : isPhone ? (
-              // No focus return: it would land on the ⋯ button after "Rename" and
+            {canMenu && (
+              // No focus return: it would land on the ⋮ button after "Rename" and
               // blur (so commit) the input that just took focus.
-              <Menu withinPortal position="bottom-end" returnFocus={false}>
+              <Menu withinPortal position="bottom-end" returnFocus={false} onChange={setMenuOpen} width={230}>
                 <Menu.Target>
                   <ActionIcon
-                    variant="subtle"
+                    variant={menuOpen ? 'light' : 'subtle'}
                     color="gray"
+                    size={isPhone ? 'md' : 'sm'}
                     aria-label={`Actions for ${session.name}`}
                     onClick={stop}
                   >
-                    <IconDots size={18} />
+                    {isPhone ? <IconDots size={18} /> : <IconDotsVertical size={14} />}
                   </ActionIcon>
                 </Menu.Target>
                 <Menu.Dropdown onClick={stop}>
-                  {canManage && (
-                    <Menu.Item leftSection={<IconPencil size={16} />} onClick={() => setRenaming(true)}>
+                  {!isPhone && (
+                    <Menu.Item
+                      leftSection={<IconAppWindow size={15} />}
+                      rightSection={
+                        <Text size="xs" c="dimmed">
+                          {MOD}-click
+                        </Text>
+                      }
+                      onClick={() => openSessionTab(session.id)}
+                    >
+                      Open in new tab
+                    </Menu.Item>
+                  )}
+                  {locked && (showManage || showDelete) && (
+                    <>
+                      {!isPhone && <Menu.Divider />}
+                      <Menu.Label>
+                        <Group gap={6} wrap="nowrap">
+                          <IconLock size={12} style={{ flex: '0 0 auto' }} />
+                          Read-only: runs in the installed Lines app
+                        </Group>
+                      </Menu.Label>
+                    </>
+                  )}
+                  {showManage && (
+                    <Menu.Item
+                      disabled={locked}
+                      leftSection={<IconPencil size={15} />}
+                      rightSection={
+                        isPhone ? undefined : (
+                          <Text size="xs" c="dimmed">
+                            Double-click
+                          </Text>
+                        )
+                      }
+                      onClick={() => setRenaming(true)}
+                    >
                       Rename
                     </Menu.Item>
                   )}
-                  {canGroup && (
+                  {canGroup ? (
                     <Menu.Sub>
                       <Menu.Sub.Target>
-                        <Menu.Sub.Item leftSection={<IconFolderSymlink size={16} />}>Move to group</Menu.Sub.Item>
+                        <Menu.Sub.Item leftSection={<IconFolderSymlink size={15} />}>Move to group</Menu.Sub.Item>
                       </Menu.Sub.Target>
                       <Menu.Sub.Dropdown onClick={stop}>{groupItems}</Menu.Sub.Dropdown>
                     </Menu.Sub>
+                  ) : (
+                    // Locked: the same row, greyed, with no submenu to open.
+                    showGroup && (
+                      <Menu.Item disabled leftSection={<IconFolderSymlink size={15} />}>
+                        Move to group
+                      </Menu.Item>
+                    )
                   )}
+                  {(showManage || showDelete) && <Menu.Divider />}
                   {session.archived ? (
                     <>
-                      {canManage && (
+                      {showManage && (
                         <Menu.Item
-                          leftSection={<IconArchiveOff size={16} />}
+                          disabled={locked}
+                          leftSection={<IconArchiveOff size={15} />}
                           onClick={() =>
                             send({
                               type: 'unarchiveSession',
@@ -542,36 +627,38 @@ const SessionRow = memo(function SessionRow({
                             })
                           }
                         >
-                          Unarchive session
+                          Unarchive
                         </Menu.Item>
                       )}
-                      {canDelete && (
+                      {showDelete && (
                         <Menu.Item
                           color="red"
-                          disabled={deleting}
-                          leftSection={<IconTrash size={16} />}
+                          disabled={locked || deleting}
+                          leftSection={<IconTrash size={15} />}
                           onClick={() => deleteSession({ confirmFirst: true })}
                         >
-                          Delete session
+                          Delete…
                         </Menu.Item>
                       )}
                     </>
                   ) : isNew ? (
-                    canDelete && (
+                    showDelete && (
+                      // No confirm: a session with no real prompt yet has nothing to lose.
                       <Menu.Item
                         color="red"
-                        disabled={deleting}
-                        leftSection={<IconTrash size={16} />}
+                        disabled={locked || deleting}
+                        leftSection={<IconTrash size={15} />}
                         onClick={() => deleteSession({ confirmFirst: false })}
                       >
-                        Delete session
+                        Delete
                       </Menu.Item>
                     )
                   ) : (
-                    canManage && (
+                    showManage && (
                       <>
                         <Menu.Item
-                          leftSection={<IconCircleCheck size={16} />}
+                          disabled={locked}
+                          leftSection={<IconCircleCheck size={15} />}
                           onClick={() => {
                             send({ type: 'completeSession', sessionId: session.id });
                             onLeave?.(session.id);
@@ -580,108 +667,23 @@ const SessionRow = memo(function SessionRow({
                           Mark completed
                         </Menu.Item>
                         <Menu.Item
-                          leftSection={<IconArchive size={16} />}
+                          disabled={locked}
+                          leftSection={<IconArchive size={15} />}
                           onClick={() => {
                             send({ type: 'archiveSession', sessionId: session.id });
                             onLeave?.(session.id);
                           }}
                         >
-                          Archive session
+                          Archive
                         </Menu.Item>
                       </>
                     )
                   )}
                 </Menu.Dropdown>
               </Menu>
-            ) : session.archived ? (
-              <>
-                {canManage && (
-                  <Tooltip label="Unarchive session">
-                    <ActionIcon
-                      size="xs"
-                      variant="subtle"
-                      color="gray"
-                      onClick={(e) => {
-                        stop(e);
-                        send({ type: 'unarchiveSession', sessionId: session.id });
-                      }}
-                    >
-                      <IconArchiveOff size={13} />
-                    </ActionIcon>
-                  </Tooltip>
-                )}
-                {canDelete && (
-                  <Tooltip label={deleting ? 'Deleting…' : 'Delete session'}>
-                    <ActionIcon
-                      size="xs"
-                      variant="subtle"
-                      color="gray"
-                      loading={deleting}
-                      onClick={(e) => {
-                        stop(e);
-                        deleteSession({ confirmFirst: true });
-                      }}
-                    >
-                      <IconTrash size={13} />
-                    </ActionIcon>
-                  </Tooltip>
-                )}
-              </>
-            ) : isNew ? (
-              canDelete && (
-                <Tooltip label={deleting ? 'Deleting…' : 'Delete session'}>
-                  <ActionIcon
-                    size="xs"
-                    variant="subtle"
-                    color="gray"
-                    loading={deleting}
-                    onClick={(e) => {
-                      // No confirm: a session with no real prompt yet has nothing to lose.
-                      stop(e);
-                      deleteSession({ confirmFirst: false });
-                    }}
-                  >
-                    <IconTrash size={13} />
-                  </ActionIcon>
-                </Tooltip>
-              )
-            ) : (
-              canManage && (
-                <>
-                  <Tooltip label="Mark completed">
-                    <ActionIcon
-                      size="xs"
-                      variant="subtle"
-                      color="gray"
-                      onClick={(e) => {
-                        stop(e);
-                        send({ type: 'completeSession', sessionId: session.id });
-                        onLeave?.(session.id);
-                      }}
-                    >
-                      <IconCircleCheck size={13} />
-                    </ActionIcon>
-                  </Tooltip>
-                  <Tooltip label="Archive session">
-                    <ActionIcon
-                      size="xs"
-                      variant="subtle"
-                      color="gray"
-                      onClick={(e) => {
-                        stop(e);
-                        send({ type: 'archiveSession', sessionId: session.id });
-                        onLeave?.(session.id);
-                      }}
-                    >
-                      <IconArchive size={13} />
-                    </ActionIcon>
-                  </Tooltip>
-                </>
-              )
             )}
-          </Group>
+          </Box>
         </GroupNamePopover>
-      </Group>
       <ConfirmModal
         opened={confirmingDelete}
         title="Delete session"
@@ -695,6 +697,106 @@ const SessionRow = memo(function SessionRow({
         }}
       />
     </UnstyledButton>
+  );
+
+  if (isPhone) return row;
+
+  // The row's details, beside it: out past the panel's edge, its arrow on the
+  // row's middle and its title on the row's own line. Not while renaming or
+  // with the row's menu open, where it would sit over what is being done.
+  return (
+    <HoverCard
+      position="right-start"
+      offset={{ mainAxis: 14, crossAxis: -6 }}
+      openDelay={300}
+      closeDelay={60}
+      withArrow
+      arrowPosition="side"
+      arrowOffset={15}
+      arrowSize={10}
+      width={280}
+      shadow="md"
+      disabled={renaming || menuOpen}
+      withinPortal
+    >
+      <HoverCard.Target>{row}</HoverCard.Target>
+      <HoverCard.Dropdown p="9px 12px 10px" onClick={stop}>
+        <Stack gap={7}>
+          <Text fz={13} fw={600} lh="18px" c="var(--mantine-color-text)" style={{ overflowWrap: 'anywhere' }}>
+            {session.name}
+          </Text>
+          <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
+            <Text fz={11.5} lh="15px" c={statusColor} style={{ flex: '0 0 auto', whiteSpace: 'nowrap' }}>
+              {statusWords}
+            </Text>
+            {statusDetail && (
+              <Text fz={11.5} lh="15px" c="dimmed" truncate style={{ minWidth: 0 }}>
+                · {statusDetail}
+              </Text>
+            )}
+          </Group>
+          <Box
+            pt={7}
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '64px 1fr',
+              gap: '4px 10px',
+              borderTop: '1px solid var(--lines-hairline)',
+              fontSize: 11.5,
+              lineHeight: '15px',
+            }}
+          >
+            <Text span fz={11.5} c="dimmed">
+              Started
+            </Text>
+            <Text span fz={11.5}>
+              {cardDateTime.format(session.createdAt)}
+            </Text>
+            {(cost.usd != null || session.totalTokens != null) && (
+              <>
+                <Text span fz={11.5} c="dimmed">
+                  Cost
+                </Text>
+                <Text span fz={11.5}>
+                  {/* Derived from the session's own rows rather than its current
+                      model: a provider-crossing workflow keeps one session, so
+                      the model it is on now need not be the one it spent on. */}
+                  {[
+                    cost.usd != null ? formatSpendUsd(cost.usd, cost.estimated) : null,
+                    session.totalTokens != null ? `${compactTokens(session.totalTokens)} tokens` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </Text>
+              </>
+            )}
+            {session.totalDurationMs != null && (
+              <>
+                <Text span fz={11.5} c="dimmed">
+                  Duration
+                </Text>
+                <Text span fz={11.5}>
+                  {formatDuration(session.totalDurationMs)}
+                </Text>
+              </>
+            )}
+            {modelName && (
+              <>
+                <Text span fz={11.5} c="dimmed">
+                  Model
+                </Text>
+                <Text span fz={11.5} truncate>
+                  {modelName}
+                </Text>
+              </>
+            )}
+          </Box>
+          <Text fz={10.5} c="dimmed" opacity={0.75}>
+            {MOD}-click opens it in a new tab
+          </Text>
+        </Stack>
+      </HoverCard.Dropdown>
+    </HoverCard>
   );
 });
 
@@ -926,6 +1028,420 @@ function UserGroupSection({
   );
 }
 
+function projectLabel(path: string): string {
+  return path.split('/').filter(Boolean).pop() ?? path;
+}
+
+/**
+ * One project in the projects panel: a header that folds it shut (its name,
+ * "+" for a new session there, ⋮ for its folders and groups), then its sessions,
+ * its groups and its Archived — the list the sidebar used to show for the one
+ * active project, now once per project. Each section is its own drag-and-drop
+ * context: a session moves between groups of its own project, not across.
+ */
+function ProjectSection({
+  project,
+  machineSessions,
+  selectedSessionId,
+  isActive,
+  collapsed,
+  onToggleCollapsed,
+  collapsedGroups,
+  setCollapsedGroups,
+  onNavigate,
+  onLeave,
+  onNewSession,
+  canCreate,
+}: {
+  project: Project;
+  machineSessions: Record<string, SessionMeta>;
+  selectedSessionId: string | null;
+  isActive: boolean;
+  collapsed: boolean;
+  onToggleCollapsed: () => void;
+  collapsedGroups: Record<string, string[]>;
+  setCollapsedGroups: (update: (all: Record<string, string[]>) => Record<string, string[]>) => void;
+  onNavigate?: () => void;
+  onLeave: (sessionId: string) => void;
+  onNewSession: (project: Project, e: ReactMouseEvent) => void;
+  canCreate: boolean;
+}) {
+  const access = useStore((s) => s.access);
+  const projectKeys = useStore((s) => s.projectKeys);
+  const sessions = useStore((s) => s.sessions);
+  const seen = useStore((s) => s.seenSessionStatus);
+  const sessionGroups = useStore((s) => s.sessionGroups);
+  const guestLayouts = useStore((s) => s.guestLayouts);
+  const canManageGroups = useCan('manageSessions');
+  const projectKey = groupKeyOf(projectKeys, project.path);
+  // Groups are the machine owner's. A machine guest shares them (and edits them
+  // with Full access); a session share has no project of its own, so stays flat.
+  const groupKey = !access || access.scope === 'machine' ? projectKey : null;
+  const groups = useStore((s) => (groupKey ? sidebarLayout(s).sessionGroups[groupKey] : undefined)) ?? NO_GROUPS;
+  const manualOrder = useStore((s) => (groupKey ? sidebarLayout(s).sessionOrder[groupKey] : undefined));
+  const sessionSort = useStore((s) => prefsFor(s, projectKey).sort);
+  const setSessionPrefs = useStore((s) => s.setSessionPrefs);
+  const createGroup = useStore((s) => s.createGroup);
+  const moveGroup = useStore((s) => s.moveGroup);
+  const setSessionOrder = useStore((s) => s.setSessionOrder);
+  const activeProjectKey = useStore((s) => (s.activeProject ? (s.projectKeys[s.activeProject] ?? null) : null));
+  const compare = useMemo(() => compareSessions(sessionSort, manualOrder), [sessionSort, manualOrder]);
+  const [archivedShown, setArchivedShown] = useState(ARCHIVED_PAGE);
+  const [draggingSession, setDraggingSession] = useState(false);
+  // A same-section drop under an automatic sort asks first: the sort would put
+  // the row straight back, so the drop only means something in manual order.
+  const [pendingReorder, setPendingReorder] = useState<DropResult | null>(null);
+  const [namingGroup, setNamingGroup] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const guest = useIsGuest();
+  const label = projectLabel(project.path);
+
+  // Collapse state is this browser's own, keyed like the owner's groups.
+  const collapsedSet = new Set(collapsedGroups[projectKey] ?? []);
+  const toggleGroup = (id: string) => {
+    setCollapsedGroups((all) => {
+      const cur = all[projectKey] ?? [];
+      const next = cur.includes(id) ? cur.filter((g) => g !== id) : [...cur, id];
+      const out = { ...all };
+      if (next.length) out[projectKey] = next;
+      else delete out[projectKey];
+      return out;
+    });
+  };
+
+  const projectSessions = sessionsInProject(machineSessions, projectKeys, project);
+  // A session shows up once it is started: an empty one stays out of the list
+  // until its first prompt.
+  const live = projectSessions.filter((s) => !s.archived && !isUnstarted(s)).sort(compare);
+  // A `groupId` naming no group of this project (deleted, or never synced here)
+  // reads as ungrouped, so the session falls back into the project's list.
+  const groupIds = new Set(groups.map((g) => g.id));
+  const list = live.filter((s) => !s.groupId || !groupIds.has(s.groupId));
+  const grouped = groups.map((group) => ({ group, sessions: live.filter((s) => s.groupId === group.id) }));
+  // Archived is never hand-placed: under `manual` it keeps "recently touched first".
+  const archived = projectSessions
+    .filter((s) => s.archived)
+    .sort(sessionSort === 'manual' ? compareSessions('activity') : compare);
+  // Folded shut, the header still says whether anything in it wants attention.
+  const summary = collapsed
+    ? projectStatusMeta(projectSessions, seen, Date.now(), knownSessionGroups({ sessionGroups, guestLayouts }))
+    : null;
+
+  const canDragSessions = !!groupKey && canManageGroups;
+  const sessionRows = (rows: SessionMeta[]) =>
+    rows.map((s, i) => (
+      <Draggable key={s.id} draggableId={s.id} index={i} isDragDisabled={!canDragSessions || !!s.readOnly}>
+        {(dragProvided) => (
+          <div ref={dragProvided.innerRef} {...dragProvided.draggableProps} {...dragProvided.dragHandleProps}>
+            <SessionRow
+              session={s}
+              selected={s.id === selectedSessionId}
+              onSelect={onNavigate}
+              groups={groups}
+              groupKey={groupKey}
+              onLeave={onLeave}
+            />
+          </div>
+        )}
+      </Draggable>
+    ));
+  /** The rows a session drop target shows, in display order. */
+  const sectionRows = (droppableId: string): SessionMeta[] =>
+    droppableId === ACTIVE_DROP
+      ? list
+      : droppableId === ARCHIVED_SECTION
+        ? archived
+        : (grouped.find((g) => `${GROUP_DROP_PREFIX}${g.group.id}` === droppableId)?.sessions ?? []);
+  /**
+   * Write the manual order with the dragged session placed where it was dropped.
+   * The base is what the section shows right now, so switching from an automatic
+   * sort keeps that order as the starting point. Placed ids this machine's list
+   * does not show are kept while the store still holds them (another machine's
+   * sessions in this project); the rest are dropped so the list does not grow.
+   */
+  const placeSession = (sessionId: string, droppableId: string, index: number) => {
+    if (!groupKey || droppableId === ARCHIVED_SECTION) return;
+    const shown = [...list, ...grouped.flatMap((g) => g.sessions)].map((s) => s.id);
+    const shownSet = new Set(shown);
+    const kept = (manualOrder ?? []).filter((id) => !shownSet.has(id) && sessions[id] && !sessions[id].archived);
+    const ids = shown.filter((id) => id !== sessionId);
+    const target = sectionRows(droppableId).filter((s) => s.id !== sessionId);
+    const before = target[index];
+    const after = target[target.length - 1];
+    const at = before ? ids.indexOf(before.id) : after ? ids.indexOf(after.id) + 1 : ids.length;
+    ids.splice(at, 0, sessionId);
+    setSessionOrder(groupKey, [...ids, ...kept]);
+  };
+  const onDragEnd = (result: DropResult) => {
+    setDraggingSession(false);
+    const to = result.destination;
+    if (!to || !groupKey) return;
+    if (result.type === 'GROUP') {
+      moveGroup(groupKey, result.source.index, to.index);
+      return;
+    }
+    if (to.droppableId === result.source.droppableId) {
+      if (to.index === result.source.index || to.droppableId === ARCHIVED_SECTION) return;
+      if (sessionSort === 'manual') placeSession(result.draggableId, to.droppableId, to.index);
+      else setPendingReorder(result);
+      return;
+    }
+    const session = sessions[result.draggableId];
+    if (!session) return;
+    if (sessionSort === 'manual') placeSession(session.id, to.droppableId, to.index);
+    if (to.droppableId === ARCHIVED_SECTION) {
+      // Archiving keeps the group, so unarchiving later returns it there.
+      send({ type: 'archiveSession', sessionId: session.id });
+      onLeave(session.id);
+      return;
+    }
+    const groupId = to.droppableId.startsWith(GROUP_DROP_PREFIX) ? to.droppableId.slice(GROUP_DROP_PREFIX.length) : null;
+    if (session.archived) send({ type: 'unarchiveSession', sessionId: session.id });
+    // A grouped session dragged out of Archived leaves its group too; one whose
+    // stored group is already the target needs no second write.
+    if ((session.groupId ?? null) !== groupId) {
+      send({ type: 'setSessionGroup', sessionId: session.id, groupId });
+    }
+  };
+
+  return (
+    <Box className="lines-project">
+        <div
+          className="lines-project-header"
+          role="button"
+          tabIndex={0}
+          aria-expanded={!collapsed}
+          title={projectPaths(project).join('\n')}
+          onClick={onToggleCollapsed}
+          onKeyDown={(e) => {
+            // Only the header's own keys: typing in the group-name popover or a
+            // menu inside it bubbles here through the React tree.
+            if (e.target !== e.currentTarget) return;
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onToggleCollapsed();
+            }
+          }}
+        >
+          {/* The project's chip: its icon and colour, saved on the machine with
+              the project (the folder until one is chosen). The owner picks them
+              from "Icon & colour…" in the ⋮, or by clicking the chip. */}
+          <ProjectAppearancePopover
+            project={project}
+            opened={appearanceOpen}
+            onClose={() => setAppearanceOpen(false)}
+          >
+            <span
+              onClick={(e) => {
+                if (guest) return;
+                e.stopPropagation();
+                setAppearanceOpen((o) => !o);
+              }}
+              style={{ display: 'flex', cursor: guest ? undefined : 'pointer' }}
+              title={guest ? undefined : 'Icon & colour'}
+            >
+              <ProjectChip project={project} />
+            </span>
+          </ProjectAppearancePopover>
+          <Text fz={13} fw={600} truncate style={{ flex: 1, minWidth: 0 }}>
+            {label}
+          </Text>
+          {collapsed && (
+            <Group className="lines-project-summary" gap={6} wrap="nowrap">
+              {summary && (
+                <span
+                  className="status-dot"
+                  data-pulse={summary.pulse || undefined}
+                  style={
+                    {
+                      '--status-dot-color': `var(--mantine-color-${summary.color}-6)`,
+                      '--status-pulse-color': `var(--mantine-color-${summary.color}-5)`,
+                    } as CSSProperties
+                  }
+                />
+              )}
+              <Text fz={10} c="dimmed">
+                {live.length}
+              </Text>
+            </Group>
+          )}
+          {/* The ⋮, over the chevron while the header is hovered or its menu is
+              open; a click anywhere else on the header folds the project. New
+              session lives in its menu, beside New group. */}
+          <Group
+            className="lines-project-actions"
+            data-open={menuOpen || undefined}
+            gap={2}
+            wrap="nowrap"
+            onClick={stop}
+          >
+            <ProjectActionsMenu
+              project={project}
+              onOpenChange={setMenuOpen}
+              extraItems={
+                canCreate || (groupKey && canManageGroups) || !guest ? (
+                  <>
+                    {!guest && (
+                      <Menu.Item leftSection={<IconPalette size={14} />} onClick={() => setAppearanceOpen(true)}>
+                        Icon & colour…
+                      </Menu.Item>
+                    )}
+                    {canCreate && (
+                      <Menu.Item leftSection={<IconPlus size={14} />} onClick={(e) => onNewSession(project, e)}>
+                        New session
+                      </Menu.Item>
+                    )}
+                    {groupKey && canManageGroups && (
+                      <Menu.Item leftSection={<IconFolderPlus size={14} />} onClick={() => setNamingGroup(true)}>
+                        New group…
+                      </Menu.Item>
+                    )}
+                  </>
+                ) : undefined
+              }
+              target={
+                <ActionIcon size="sm" variant="default" aria-label={`${label} actions`}>
+                  <IconDotsVertical size={14} />
+                </ActionIcon>
+              }
+            />
+          </Group>
+          {/* The group-name popover hangs off the chevron, the header's one
+              always-visible part on the right: on the header itself its target
+              props would overwrite the header's own aria-expanded. */}
+          <GroupNamePopover
+            opened={namingGroup}
+            onClose={() => setNamingGroup(false)}
+            submitLabel="Create"
+            onSubmit={(name) => {
+              if (groupKey) createGroup(groupKey, name);
+            }}
+          >
+            <Center className="lines-project-chevron" w={20} c="dimmed" style={{ flex: '0 0 20px' }}>
+              <IconChevronDown
+                size={12}
+                stroke={2.4}
+                style={{ transform: collapsed ? 'rotate(-90deg)' : undefined, transition: 'transform 120ms' }}
+              />
+            </Center>
+          </GroupNamePopover>
+        </div>
+      {!collapsed && (
+        <DragDropContext
+          // Before capture, not on start: the empty drop zones it reveals must
+          // exist before the library measures the droppables.
+          onBeforeCapture={(before) => setDraggingSession(!before.draggableId.startsWith('group:'))}
+          onDragEnd={onDragEnd}
+        >
+          <SessionDrop id={ACTIVE_DROP} label={draggingSession && list.length === 0 ? 'Drop here' : undefined}>
+            {sessionRows(list)}
+          </SessionDrop>
+          {groupKey && grouped.length > 0 && (
+            <Droppable droppableId="groups" type="GROUP">
+              {(dropProvided) => (
+                <div ref={dropProvided.innerRef} {...dropProvided.droppableProps}>
+                  {grouped.map(({ group, sessions: members }, i) => (
+                    <Draggable
+                      key={group.id}
+                      draggableId={`group:${group.id}`}
+                      index={i}
+                      isDragDisabled={!canManageGroups}
+                      // The header is a button (it toggles the section); without
+                      // this the library refuses to start a drag from it.
+                      disableInteractiveElementBlocking
+                    >
+                      {(dragProvided) => (
+                        <div ref={dragProvided.innerRef} {...dragProvided.draggableProps}>
+                          {/* The whole section is the drop target, header included,
+                              so a collapsed group still takes a dropped session. */}
+                          <SessionDrop
+                            id={`${GROUP_DROP_PREFIX}${group.id}`}
+                            label={
+                              draggingSession && (members.length === 0 || collapsedSet.has(group.id))
+                                ? 'Drop here'
+                                : undefined
+                            }
+                          >
+                            <UserGroupSection
+                              group={group}
+                              index={i}
+                              total={grouped.length}
+                              groupKey={groupKey}
+                              sessions={members}
+                              collapsed={collapsedSet.has(group.id)}
+                              onToggle={() => toggleGroup(group.id)}
+                              canEdit={canManageGroups}
+                              dragHandleProps={dragProvided.dragHandleProps}
+                            >
+                              {sessionRows(members)}
+                            </UserGroupSection>
+                          </SessionDrop>
+                        </div>
+                      )}
+                    </Draggable>
+                  ))}
+                  {dropProvided.placeholder}
+                </div>
+              )}
+            </Droppable>
+          )}
+          {live.length === 0 && archived.length === 0 && !draggingSession && (
+            <Text fz={11} c="dimmed" px={30} py={4}>
+              No sessions yet
+            </Text>
+          )}
+          {/* Shown empty while a session is dragged, so archiving by drop works
+              in a project with nothing archived yet. */}
+          {(archived.length > 0 || draggingSession) && (
+            <SessionDrop id={ARCHIVED_SECTION}>
+              <SessionGroupSection
+                title="Archived"
+                sessions={archived}
+                collapsed={collapsedSet.has(ARCHIVED_SECTION)}
+                onToggle={() => toggleGroup(ARCHIVED_SECTION)}
+              >
+                {sessionRows(archived.slice(0, archivedShown))}
+                {archived.length > archivedShown && (
+                  <Button
+                    variant="subtle"
+                    size="compact-xs"
+                    color="gray"
+                    ml={24}
+                    onClick={() => setArchivedShown((n) => n + ARCHIVED_PAGE)}
+                  >
+                    {archived.length - archivedShown > ARCHIVED_PAGE
+                      ? `Show ${ARCHIVED_PAGE} more of ${archived.length - archivedShown}`
+                      : `Show ${archived.length - archivedShown} more`}
+                  </Button>
+                )}
+              </SessionGroupSection>
+            </SessionDrop>
+          )}
+        </DragDropContext>
+      )}
+      {!collapsed && isActive && activeProjectKey && <UnlinkedCheckouts activeKey={activeProjectKey} />}
+      <ConfirmModal
+        opened={pendingReorder !== null}
+        title="Switch to manual order?"
+        message={`Sessions are sorted by ${(
+          SORT_OPTIONS.find((o) => o.value === sessionSort)?.label ?? sessionSort
+        ).toLowerCase()}, which would put this one straight back. Switch to manual order and keep the drop? The current order becomes the starting point; you can switch back from the sort menu.`}
+        confirmLabel="Switch to manual"
+        onConfirm={() => {
+          const drop = pendingReorder;
+          setPendingReorder(null);
+          if (!drop?.destination) return;
+          // Placed against the rows as sorted now, before the sort flips.
+          placeSession(drop.draggableId, drop.destination.droppableId, drop.destination.index);
+          setSessionPrefs(projectKey, { sort: 'manual' });
+        }}
+        onCancel={() => setPendingReorder(null)}
+      />
+    </Box>
+  );
+}
+
 export function Sidebar({
   onEditWorkflows,
   onBrowseRecipes,
@@ -940,6 +1456,8 @@ export function Sidebar({
   const sessions = useStore((s) => s.sessions);
   const sessionMachine = useStore((s) => s.sessionMachine);
   const primaryDeviceId = useStore((s) => s.primaryDeviceId);
+  // The panel's title on a desktop: the machine whose projects it lists.
+  const machineName = useDevices((s) => s.devices?.find((d) => d.id === primaryDeviceId)?.name);
   const { workflows, ownWorkflows, foreignWorkflows, resolveWorkflow, all } =
     useLaunchableWorkflows();
   const selectedSessionId = useStore((s) => s.selectedSessionId);
@@ -953,7 +1471,6 @@ export function Sidebar({
     key: COLLAPSED_GROUPS_KEY,
     defaultValue: {},
   });
-  const [archivedShown, setArchivedShown] = useState(ARCHIVED_PAGE);
   /**
    * Sort, new-session choice and worktree toggle follow the selected project.
    * Keyed by `activeGroupKey`, not `groupKey` below: that one is null for a
@@ -977,43 +1494,23 @@ export function Sidebar({
   // below newer idle ones in a busy project.
   const sessionSort = prefs.sort;
 
-  // A project switch starts the archived list over: the point of the cap is that
-  // the first paint of a tab is cheap.
-  useEffect(() => {
-    setArchivedShown(ARCHIVED_PAGE);
-  }, [activeProject]);
-
   const projectKeys = useStore((s) => s.projectKeys);
   const projects = useStore((s) => s.projects);
   const project = projectAt(projects, activeProject);
   const roots = project ? projectRoots(project) : [];
-  const activeProjectKey = activeProject ? (projectKeys[activeProject] ?? null) : null;
   // Groups are the machine owner's. A machine guest shares them (and edits them
   // with Full access); a session share has no project of its own, so stays flat.
   const groupKey =
     activeProject && (!access || access.scope === 'machine') ? groupKeyOf(projectKeys, activeProject) : null;
   const groups = useStore((s) => (groupKey ? sidebarLayout(s).sessionGroups[groupKey] : undefined)) ?? NO_GROUPS;
   const createGroup = useStore((s) => s.createGroup);
-  const moveGroup = useStore((s) => s.moveGroup);
   const manualOrder = useStore((s) => (groupKey ? sidebarLayout(s).sessionOrder[groupKey] : undefined));
-  const setSessionOrder = useStore((s) => s.setSessionOrder);
   const compare = useMemo(() => compareSessions(sessionSort, manualOrder), [sessionSort, manualOrder]);
   const [namingGroup, setNamingGroup] = useState(false);
   // Collapse state is this browser's own, so a guest keeps one too (Archived at
-  // least), keyed the same way as the owner's groups.
+  // least), keyed the same way as the owner's groups. Read and written per
+  // project by `ProjectSection`; only the legacy migration below runs here.
   const collapseKey = activeProject ? groupKeyOf(projectKeys, activeProject) : null;
-  const collapsed = new Set(collapseKey ? (collapsedGroups[collapseKey] ?? []) : []);
-  const toggleCollapsed = (id: string) => {
-    if (!collapseKey) return;
-    setCollapsedGroups((all) => {
-      const cur = all[collapseKey] ?? [];
-      const next = cur.includes(id) ? cur.filter((g) => g !== id) : [...cur, id];
-      const out = { ...all };
-      if (next.length) out[collapseKey] = next;
-      else delete out[collapseKey];
-      return out;
-    });
-  };
   // The old global toggle: a hidden Archived carries over to the project open
   // when this first runs, then the key goes.
   useEffect(() => {
@@ -1178,6 +1675,56 @@ export function Sidebar({
     }
   };
   const leaveSession = useCallback((sessionId: string) => leaveRef.current(sessionId), []);
+
+  // Projects folded shut, per browser — the panel lists every project, so each
+  // folds on its own. The active one opens again when a session of it is picked.
+  const [collapsedProjects, setCollapsedProjects] = useLocalStorage<string[]>({
+    key: COLLAPSED_PROJECTS_KEY,
+    defaultValue: [],
+  });
+  const toggleProject = (path: string) =>
+    setCollapsedProjects((cur) => (cur.includes(path) ? cur.filter((p) => p !== path) : [...cur, path]));
+  useEffect(() => {
+    if (activeProject && collapsedProjects.includes(activeProject)) {
+      setCollapsedProjects((cur) => cur.filter((p) => p !== activeProject));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedSessionId]);
+
+  /**
+   * A project header's "+". The active project's is the New session button's
+   * own click. Another project's starts the session there directly, with that
+   * project's own new-session choice — making it the active project first would
+   * select one of its sessions, and open a tab for it, on the way.
+   */
+  const setActiveProject = useStore((s) => s.setActiveProject);
+  const newSessionIn = (target: Project, e: ReactMouseEvent) => {
+    if (target.path === activeProject) {
+      createFromClick(e);
+      return;
+    }
+    if (e.metaKey || e.ctrlKey) {
+      // The single-run window runs in the active project, so this one becomes it.
+      setActiveProject(target.path);
+      setSingleRunFor('');
+      return;
+    }
+    const state = useStore.getState();
+    const there = prefsFor(state, groupKeyOf(state.projectKeys, target.path));
+    const workflow = there.newSessionChoice ? all.find((w) => w.id === there.newSessionChoice) : undefined;
+    createSession(workflow?.id, { project: target.path, worktree: there.worktree });
+  };
+
+  // The tab strip's "+" (it has no project of its own): a new session in the
+  // active project, exactly as the hotkey makes one.
+  const newSessionRequest = useStore((s) => s.newSessionRequest);
+  const lastNewSessionRequest = useRef(newSessionRequest);
+  useEffect(() => {
+    if (newSessionRequest === lastNewSessionRequest.current) return;
+    lastNewSessionRequest.current = newSessionRequest;
+    if (canCreate && activeProject && !worktreePending) openNewSession();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [newSessionRequest]);
   // Mirrors the primary button: a bare new session. Not on a
   // phone (no keyboard to speak of), and not while a modal or menu owns the keys.
   const hotkey = newSessionHotkey();
@@ -1204,8 +1751,9 @@ export function Sidebar({
   // The same flag the Cmd+P palette reads, so one toggle governs both views.
   const hideIgnored = useStore((s) => s.hideIgnored);
   const setHideIgnored = useStore((s) => s.setHideIgnored);
+  // Desktop: the file of the active tab in the strip; a phone keeps its list.
   const activeFile = useStore((s) =>
-    activeProject ? (s.openFiles[activeProject]?.active ?? null) : null,
+    s.activeFileTab ?? (activeProject ? (s.openFiles[activeProject]?.active ?? null) : null),
   );
 
   // The sidebar search, open over the session list. Its input takes the New
@@ -1324,133 +1872,115 @@ export function Sidebar({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [searching, setSidebarSearch]);
-  // Session drag: rows move between Active, the user's groups and Archived. Order
-  // inside a section stays the sort's, so only the destination section matters.
-  const [draggingSession, setDraggingSession] = useState(false);
-  const canDragSessions = !!groupKey && canManageGroups;
-  const sessionRows = (rows: SessionMeta[]) =>
-    rows.map((s, i) => (
-      <Draggable key={s.id} draggableId={s.id} index={i} isDragDisabled={!canDragSessions || !!s.readOnly}>
-        {(dragProvided) => (
-          <div ref={dragProvided.innerRef} {...dragProvided.draggableProps} {...dragProvided.dragHandleProps}>
-            <SessionRow
-              session={s}
-              selected={s.id === selectedSessionId}
-              onSelect={onNavigate}
-              groups={groups}
-              groupKey={groupKey}
-              onLeave={leaveSession}
-            />
-          </div>
-        )}
-      </Draggable>
-    ));
-  /** The rows a session drop target shows, in display order. */
-  const sectionRows = (droppableId: string): SessionMeta[] =>
-    droppableId === ACTIVE_DROP
-      ? list
-      : droppableId === ARCHIVED_SECTION
-        ? archived
-        : (grouped.find((g) => `${GROUP_DROP_PREFIX}${g.group.id}` === droppableId)?.sessions ?? []);
-  /**
-   * Write the manual order with the dragged session placed where it was dropped.
-   * The base is what the sidebar shows right now, so switching from an automatic
-   * sort keeps that order as the starting point. Placed ids this machine's list
-   * does not show are kept while the store still holds them (another machine's
-   * sessions in this project); the rest are dropped so the list does not grow.
-   */
-  const placeSession = (sessionId: string, droppableId: string, index: number) => {
-    if (!groupKey || droppableId === ARCHIVED_SECTION) return;
-    const shown = [...list, ...grouped.flatMap((g) => g.sessions)].map((s) => s.id);
-    const shownSet = new Set(shown);
-    const kept = (manualOrder ?? []).filter(
-      (id) => !shownSet.has(id) && sessions[id] && !sessions[id].archived,
-    );
-    const ids = shown.filter((id) => id !== sessionId);
-    const target = sectionRows(droppableId).filter((s) => s.id !== sessionId);
-    const before = target[index];
-    const after = target[target.length - 1];
-    const at = before
-      ? ids.indexOf(before.id)
-      : after
-        ? ids.indexOf(after.id) + 1
-        : ids.length;
-    ids.splice(at, 0, sessionId);
-    setSessionOrder(groupKey, [...ids, ...kept]);
-  };
-  // A same-section drop under an automatic sort asks first: the sort would put
-  // the row straight back, so the drop only means something in manual order.
-  const [pendingReorder, setPendingReorder] = useState<DropResult | null>(null);
-  const onSidebarDragEnd = (result: DropResult) => {
-    setDraggingSession(false);
-    const to = result.destination;
-    if (!to || !groupKey) return;
-    if (result.type === 'GROUP') {
-      moveGroup(groupKey, result.source.index, to.index);
-      return;
-    }
-    if (to.droppableId === result.source.droppableId) {
-      if (to.index === result.source.index || to.droppableId === ARCHIVED_SECTION) return;
-      if (sessionSort === 'manual') placeSession(result.draggableId, to.droppableId, to.index);
-      else setPendingReorder(result);
-      return;
-    }
-    const session = sessions[result.draggableId];
-    if (!session) return;
-    if (sessionSort === 'manual') placeSession(session.id, to.droppableId, to.index);
-    if (to.droppableId === ARCHIVED_SECTION) {
-      // Archiving keeps the group, so unarchiving later returns it there.
-      send({ type: 'archiveSession', sessionId: session.id });
-      leaveSession(session.id);
-      return;
-    }
-    const groupId = to.droppableId.startsWith(GROUP_DROP_PREFIX)
-      ? to.droppableId.slice(GROUP_DROP_PREFIX.length)
-      : null;
-    if (session.archived) send({ type: 'unarchiveSession', sessionId: session.id });
-    // A grouped session dragged out of Archived into Active leaves its group too;
-    // one whose stored group is already the target needs no second write.
-    if ((session.groupId ?? null) !== groupId) {
-      send({ type: 'setSessionGroup', sessionId: session.id, groupId });
-    }
-  };
+  // The session list itself — one section per project, each with its own drag
+  // and drop, groups and Archived — is `ProjectSection` below.
   const toggleSearch = () => (sidebarSearch ? setSidebarSearch(null) : openSidebarSearch());
   const searchLoading = searchScope === 'files' ? fileSearch.loading : !!sidebarSearch?.loading;
+  // The active project's sort. A phone keeps it beside the list's label; a
+  // desktop puts it beside the search field.
+  const sortMenu = (
+    <Menu position="bottom-start" width={180}>
+      <Menu.Target>
+        <Tooltip label="Sort sessions">
+          <ActionIcon variant="subtle" color="gray" size={isPhone ? 'sm' : 28} aria-label="Sort sessions">
+            <IconArrowsSort size={15} />
+          </ActionIcon>
+        </Tooltip>
+      </Menu.Target>
+      <Menu.Dropdown>
+        {SORT_OPTIONS.map((opt) => (
+          <Menu.Item
+            key={opt.value}
+            onClick={() => setPrefs({ sort: opt.value })}
+            rightSection={sessionSort === opt.value ? <IconCircleCheck size={14} /> : undefined}
+          >
+            {opt.label}
+          </Menu.Item>
+        ))}
+      </Menu.Dropdown>
+    </Menu>
+  );
 
   return (
     <Stack gap={0} h="100%">
-      <Group px="sm" py="xs" justify="space-between">
+      {/* Desktop: which machine this panel lists, and its new-session pencil.
+          Health and anything waiting live on the rail's badges, not here. */}
+      {!isPhone && (
+        // As tall as the tab strip (App's TAB_BAR), so its bottom sits on the
+        // line the tabs and the rail's divider draw across the window.
+        <Group h={54} pl={14} pr={8} gap={2} wrap="nowrap" style={{ flex: '0 0 auto' }}>
+          <Box style={{ flex: 1, minWidth: 0 }}>
+            <Text fz={15} fw={700} lh="18px" truncate>
+              {machineName ?? 'Projects'}
+            </Text>
+            <Text fz={11.5} lh="14px" c="dimmed">
+              {projects.length} project{projects.length === 1 ? '' : 's'}
+            </Text>
+          </Box>
+          {/* Recipes and Workflows sit with the new-session button: all three
+              start work, where the row below only governs the list. */}
+          {sidebarMode === 'sessions' && (
+            <>
+              <Tooltip label="Recipes" withArrow fz="xs" openDelay={400}>
+                <ActionIcon variant="subtle" color="gray" size="md" aria-label="Recipes" onClick={onBrowseRecipes}>
+                  <IconBook size={16} />
+                </ActionIcon>
+              </Tooltip>
+              <Tooltip label="Workflows" withArrow fz="xs" openDelay={400}>
+                <ActionIcon variant="subtle" color="gray" size="md" aria-label="Workflows" onClick={onEditWorkflows}>
+                  <IconRoute size={16} />
+                </ActionIcon>
+              </Tooltip>
+            </>
+          )}
+          {canCreate && (
+            <Tooltip
+              label={`New session${lastWorkflow ? ` · ${lastWorkflow.name}` : ''}${worktreeMode ? ' in worktree' : ''} (${hotkey.label}) · ${modHint}`}
+              withArrow
+              fz="xs"
+              openDelay={400}
+            >
+              <ActionIcon
+                variant="light"
+                color="gray"
+                size="md"
+                ml={4}
+                aria-label="New session"
+                disabled={!activeProject || worktreePending}
+                onClick={(e) => createFromClick(e)}
+              >
+                {worktreePending ? <Loader size={12} color="currentColor" /> : <IconEdit size={16} />}
+              </ActionIcon>
+            </Tooltip>
+          )}
+        </Group>
+      )}
+      {/* Desktop, sessions: the search drawn as a field, the sort beside it.
+          A click on it (or ⌘F) swaps in the real input and its scopes. */}
+      {!isPhone && sidebarMode === 'sessions' && !searching && (
+        // Right padding puts every trailing control on one column: icon centres
+        // 22px in from the panel's edge (header buttons, sort, open project, chevrons).
+        <Group gap={4} pl="sm" pr={8} pt={10} pb={6} wrap="nowrap">
+          <UnstyledButton className="lines-search-field" aria-label="Search sessions" onClick={() => openSidebarSearch()}>
+            <IconSearch size={13} style={{ flex: '0 0 auto' }} />
+            <span className="lines-search-field-label">Search sessions</span>
+            <span className="lines-search-field-hint">{MOD}F</span>
+          </UnstyledButton>
+          {sortMenu}
+        </Group>
+      )}
+      {/* While a desktop search is open its input takes this row's place, so the
+          field does not jump down a line when clicked. */}
+      {!(searching && !isPhone) && (
+      <Group pl="sm" pr={isPhone ? 'sm' : 11} py="xs" justify="space-between">
         <Group gap={4}>
           <Text size="xs" fw={600} c="dimmed" tt="uppercase">
-            {sidebarMode === 'files' ? 'Files' : 'Sessions'}
+            {sidebarMode === 'files' ? 'Files' : isPhone ? 'Sessions' : 'Projects'}
           </Text>
           {/* Next to the label rather than with the Recipes/Workflows icons on the
               right: this one governs the list below it, the others open dialogs. */}
-          {sidebarMode === 'sessions' && (
-            <Menu position="bottom-start" width={180}>
-              <Menu.Target>
-                <Tooltip label="Sort sessions">
-                  <ActionIcon variant="subtle" color="gray" size="sm">
-                    <IconArrowsSort size={15} />
-                  </ActionIcon>
-                </Tooltip>
-              </Menu.Target>
-              <Menu.Dropdown>
-                {SORT_OPTIONS.map((opt) => (
-                  <Menu.Item
-                    key={opt.value}
-                    onClick={() => setPrefs({ sort: opt.value })}
-                    rightSection={
-                      sessionSort === opt.value ? <IconCircleCheck size={14} /> : undefined
-                    }
-                  >
-                    {opt.label}
-                  </Menu.Item>
-                ))}
-              </Menu.Dropdown>
-            </Menu>
-          )}
-          {sidebarMode === 'sessions' && (
+          {isPhone && sidebarMode === 'sessions' && sortMenu}
+          {isPhone && sidebarMode === 'sessions' && (
             <Tooltip label={sidebarSearch ? 'Close search' : 'Search sessions and files'}>
               <ActionIcon
                 variant={sidebarSearch ? 'light' : 'subtle'}
@@ -1478,7 +2008,8 @@ export function Sidebar({
         )}
         {sidebarMode === 'sessions' && (
           <Group gap={2}>
-            {groupKey && canManageGroups && (
+            {/* A desktop names a group from the project's own ⋮ instead. */}
+            {isPhone && groupKey && canManageGroups && (
               <GroupNamePopover
                 opened={namingGroup}
                 onClose={() => setNamingGroup(false)}
@@ -1492,19 +2023,27 @@ export function Sidebar({
                 </Tooltip>
               </GroupNamePopover>
             )}
-            <Tooltip label="Recipes">
-              <ActionIcon variant="subtle" color="gray" size="sm" onClick={onBrowseRecipes}>
-                <IconBook size={15} />
-              </ActionIcon>
-            </Tooltip>
-            <Tooltip label="Workflows">
-              <ActionIcon variant="subtle" color="gray" size="sm" onClick={onEditWorkflows}>
-                <IconRoute size={15} />
-              </ActionIcon>
-            </Tooltip>
+            {/* On a desktop these two sit in the header beside the new-session button. */}
+            {isPhone && (
+              <>
+                <Tooltip label="Recipes">
+                  <ActionIcon variant="subtle" color="gray" size="sm" onClick={onBrowseRecipes}>
+                    <IconBook size={15} />
+                  </ActionIcon>
+                </Tooltip>
+                <Tooltip label="Workflows">
+                  <ActionIcon variant="subtle" color="gray" size="sm" onClick={onEditWorkflows}>
+                    <IconRoute size={15} />
+                  </ActionIcon>
+                </Tooltip>
+              </>
+            )}
+            {/* Projects open here on a desktop; the phone's header has its own picker. */}
+            {!isPhone && <OpenProjectButton />}
           </Group>
         )}
       </Group>
+      )}
       {searching && sidebarSearch && (
         <Stack gap={4} px="sm" pb="xs">
           <TextInput
@@ -1596,7 +2135,9 @@ export function Sidebar({
       )}
       {/* A guest creates sessions only with an explicit machine-scope grant: a
           session share has no folder to create in, and the bridge refuses it. */}
-      {sidebarMode === 'sessions' && !searching && canCreate && (
+      {/* On a desktop, New session is the pencil in the header above, each
+          project's "+" and the tab strip's "+"; the big button is the phone's. */}
+      {sidebarMode === 'sessions' && !searching && canCreate && isPhone && (
         <Box px="sm" pb="xs">
           {/* The keyboard primer. 16px so iOS does not zoom in on focus; pinned
               in view so focusing it does not scroll anything. */}
@@ -1638,20 +2179,22 @@ export function Sidebar({
               {worktreeMode ? ' in worktree' : ''}
             </Button>
           </Tooltip>
-          {singleRunFor !== null && (
-            <SingleRunModal
-              workflows={workflows}
-              ownWorkflows={ownWorkflows}
-              foreignWorkflows={foreignWorkflows}
-              resolveWorkflow={resolveWorkflow}
-              initialWorkflowId={singleRunFor}
-              defaults={newSessionDefaults}
-              worktree={worktreeMode}
-              onConfirm={(choice) => createSession(choice.workflowId, choice)}
-              onClose={() => setSingleRunFor(null)}
-            />
-          )}
         </Box>
+      )}
+      {/* Outside the button's block: on a desktop the ⌘-click that opens it comes
+          from the header pencil or a project's "+". */}
+      {singleRunFor !== null && (
+        <SingleRunModal
+          workflows={workflows}
+          ownWorkflows={ownWorkflows}
+          foreignWorkflows={foreignWorkflows}
+          resolveWorkflow={resolveWorkflow}
+          initialWorkflowId={singleRunFor}
+          defaults={newSessionDefaults}
+          worktree={worktreeMode}
+          onConfirm={(choice) => createSession(choice.workflowId, choice)}
+          onClose={() => setSingleRunFor(null)}
+        />
       )}
       {actionError && (
         // The one place a dropped control message becomes visible. Click to dismiss;
@@ -1719,120 +2262,30 @@ export function Sidebar({
                 ))}
               </>
             )}
-            <DragDropContext
-              // Before capture, not on start: the empty Active/Archived drop zones it
-              // reveals must exist before the library measures the droppables.
-              onBeforeCapture={(before) => setDraggingSession(!before.draggableId.startsWith('group:'))}
-              onDragEnd={onSidebarDragEnd}
-            >
-              <SessionDrop id={ACTIVE_DROP} label={draggingSession && list.length === 0 ? 'Active' : undefined}>
-                {sessionRows(list)}
-              </SessionDrop>
-              {groupKey && grouped.length > 0 && (
-                <Droppable droppableId="groups" type="GROUP">
-                  {(dropProvided) => (
-                    <div ref={dropProvided.innerRef} {...dropProvided.droppableProps}>
-                      {grouped.map(({ group, sessions: members }, i) => (
-                        <Draggable
-                          key={group.id}
-                          draggableId={`group:${group.id}`}
-                          index={i}
-                          isDragDisabled={!canManageGroups}
-                          // The header is a button (it toggles the section); without this the
-                          // library refuses to start a drag from it.
-                          disableInteractiveElementBlocking
-                        >
-                          {(dragProvided) => (
-                            <div ref={dragProvided.innerRef} {...dragProvided.draggableProps}>
-                              {/* The whole section is the drop target, header included,
-                                  so a collapsed group still takes a dropped session. */}
-                              <SessionDrop
-                                id={`${GROUP_DROP_PREFIX}${group.id}`}
-                                // A new (empty) or collapsed group is just its header,
-                                // too thin to aim at, so it opens a zone while dragging.
-                                label={
-                                  draggingSession && (members.length === 0 || collapsed.has(group.id))
-                                    ? 'Drop here'
-                                    : undefined
-                                }
-                              >
-                                <UserGroupSection
-                                  group={group}
-                                  index={i}
-                                  total={grouped.length}
-                                  groupKey={groupKey}
-                                  sessions={members}
-                                  collapsed={collapsed.has(group.id)}
-                                  onToggle={() => toggleCollapsed(group.id)}
-                                  canEdit={canManageGroups}
-                                  dragHandleProps={dragProvided.dragHandleProps}
-                                >
-                                  {sessionRows(members)}
-                                </UserGroupSection>
-                              </SessionDrop>
-                            </div>
-                          )}
-                        </Draggable>
-                      ))}
-                      {dropProvided.placeholder}
-                    </div>
-                  )}
-                </Droppable>
-              )}
-              {projectSessions.length === 0 && shared.length === 0 && (
-                <Text size="xs" c="dimmed" ta="center" pt="lg">
-                  {access?.scope === 'session' ? 'Nothing has been shared with you yet' : 'No sessions in this project yet'}
-                </Text>
-              )}
-              {/* Shown empty while a session is dragged, so archiving by drop works
-                  in a project with nothing archived yet. */}
-              {(archived.length > 0 || draggingSession) && (
-                <>
-                  {/* The active list above ends without a marker of its own, so the
-                      rule is what says "everything below here is finished". */}
-                  <Divider mt="xs" mx="sm" />
-                  <SessionDrop id={ARCHIVED_SECTION}>
-                    <SessionGroupSection
-                      title="Archived"
-                      sessions={archived}
-                      collapsed={collapsed.has(ARCHIVED_SECTION)}
-                      onToggle={() => toggleCollapsed(ARCHIVED_SECTION)}
-                    >
-                      {sessionRows(archived.slice(0, archivedShown))}
-                      {archived.length > archivedShown && (
-                        <Button
-                          variant="subtle"
-                          size="compact-xs"
-                          color="gray"
-                          onClick={() => setArchivedShown((n) => n + ARCHIVED_PAGE)}
-                        >
-                          Show {Math.min(ARCHIVED_PAGE, archived.length - archivedShown)} more of{' '}
-                          {archived.length - archivedShown}
-                        </Button>
-                      )}
-                    </SessionGroupSection>
-                  </SessionDrop>
-                </>
-              )}
-            </DragDropContext>
-            <ConfirmModal
-              opened={pendingReorder !== null}
-              title="Switch to manual order?"
-              message={`Sessions are sorted by ${(
-                SORT_OPTIONS.find((o) => o.value === sessionSort)?.label ?? sessionSort
-              ).toLowerCase()}, which would put this one straight back. Switch to manual order and keep the drop? The current order becomes the starting point; you can switch back from the sort menu.`}
-              confirmLabel="Switch to manual"
-              onConfirm={() => {
-                const drop = pendingReorder;
-                setPendingReorder(null);
-                if (!drop?.destination) return;
-                // Placed against the rows as sorted now, before the sort flips.
-                placeSession(drop.draggableId, drop.destination.droppableId, drop.destination.index);
-                setPrefs({ sort: 'manual' });
-              }}
-              onCancel={() => setPendingReorder(null)}
-            />
-            {activeProjectKey && <UnlinkedCheckouts activeKey={activeProjectKey} />}
+            {/* Every project on this machine, each its own collapsible section:
+                its sessions, its groups, its Archived. */}
+            {projects.map((p) => (
+              <ProjectSection
+                key={p.path}
+                project={p}
+                machineSessions={machineSessions}
+                selectedSessionId={selectedSessionId}
+                isActive={p.path === activeProject}
+                collapsed={collapsedProjects.includes(p.path)}
+                onToggleCollapsed={() => toggleProject(p.path)}
+                collapsedGroups={collapsedGroups}
+                setCollapsedGroups={setCollapsedGroups}
+                onNavigate={onNavigate}
+                onLeave={leaveSession}
+                onNewSession={newSessionIn}
+                canCreate={canCreate}
+              />
+            ))}
+            {projects.length === 0 && shared.length === 0 && (
+              <Text size="xs" c="dimmed" ta="center" pt="lg">
+                {access?.scope === 'session' ? 'Nothing has been shared with you yet' : 'No projects open yet'}
+              </Text>
+            )}
           </Stack>
         )}
       </ScrollArea>

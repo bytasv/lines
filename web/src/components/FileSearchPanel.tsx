@@ -5,6 +5,7 @@ import type { GrepHit, MatchOptions } from '@lines/shared';
 import { buildMatcher, rootsForCwd } from '@lines/shared';
 import { useStore } from '../store';
 import { grepFiles } from '../lib/files';
+import { useIsPhone } from '../lib/layout';
 
 const DEBOUNCE_MS = 250;
 
@@ -83,6 +84,8 @@ export function FileSearchResults({ query, onNavigate }: { query: string; onNavi
   const hideIgnored = useStore((s) => s.hideIgnored);
   const preview = useStore((s) => s.searchPreview);
   const setSearchPreview = useStore((s) => s.setSearchPreview);
+  const openFileTab = useStore((s) => s.openFileTab);
+  const isPhone = useIsPhone();
   const seqRef = useRef(0);
 
   // Same roots as Cmd+P, primary first.
@@ -164,7 +167,11 @@ export function FileSearchResults({ query, onNavigate }: { query: string; onNavi
   }
 
   const open = (hit: GrepHit, line: number, col: number) => {
-    setSearchPreview({ path: `${hit.root}/${hit.rel}`, line, col });
+    const path = `${hit.root}/${hit.rel}`;
+    // Desktop: a file tab in the header strip, at the hit's line; the results
+    // stay in the sidebar. A phone keeps its preview.
+    if (isPhone) setSearchPreview({ path, line, col });
+    else openFileTab(path, { line, col });
     onNavigate?.();
   };
 

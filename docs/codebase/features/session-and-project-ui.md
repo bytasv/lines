@@ -406,6 +406,25 @@ session. Drag and drop in the sidebar translates a drop into archive, unarchive,
 or a manual-order write, depending on the sections involved. The bridge's Web Push path reads the
 same group list from its own settings to skip muted sessions.
 
+### Desktop shell: rail, projects panel, tab strip
+
+On a desktop, the header is a tab strip and the sidebar is split in two. A machine rail runs
+the full height on the far left: one button per linked machine, the usage rings, the cloud sync
+button, and docs, theme and settings. Beside it, the projects panel lists every project as its
+own section (the sessions list described above, once per project). The panel folds with ⌘B or
+the edge handle and resizes by drag; the rail stays put while it is folded.
+
+The strip holds session tabs and file tabs in one order. Selecting a session opens its tab at
+the end of the strip, and re-opening a tab never moves it. A file tab (`file:` + the absolute
+path) is opened from ⌘P, a search hit or the Files tree, and becomes the active tab: the card
+then shows that file instead of the selected session. Tabs reorder by drag (`moveSessionTab`).
+A tab whose machine is offline stays open and says so in the card; it is never closed for being
+unreachable. The phone keeps its header bar and drawer.
+
+Projects carry an icon and a colour for their chip: `setProjectAppearance` sets either field
+(`null` clears it back to the folder and neutral; an absent field is left alone). The bridge
+owns the write and refuses an unknown name with an `error` envelope rather than storing it.
+
 ## Dependencies
 
 - `@mention` pill data model (`MentionValue` = `{ text, ranges }`) from `web/src/lib/mentions.ts`
@@ -418,7 +437,9 @@ same group list from its own settings to skip muted sessions.
 
 ## Tests
 
-Server-side: `server/src/sessions.groups.test.ts` (set/clear and persistence of `groupId`, kept
+Server-side: `server/src/sessionTabs.test.ts` (the tab strip's pure helpers: file-tab ids, tab
+normalizing, new tabs at the end, `formatAgo`, `sessionStatusDetail`), `server/src/store.test.ts`
+(project icon and colour kept when known, dropped otherwise), `server/src/sessions.groups.test.ts` (set/clear and persistence of `groupId`, kept
 through archive, unarchive, prompt reactivation and `adoptSynced`), `server/src/statusMeta.test.ts`
 (muted skip in `projectStatusMeta`/`machineActivity`, `isSessionMuted` with `isAlertTransition`,
 manual comparator), `server/src/sessions.rename.test.ts` (trim, cap, `nameAuto` flip, no-op
@@ -586,6 +607,13 @@ and "auto-select needs `pendingCreate`" is the recommended follow-up.
   auto-name settles reaches the branch namer.
 - An empty name is ignored and the old name kept; there is no revert to auto-name.
 
+
+### Desktop shell rules
+
+- A session tab and a file tab share one strip and one id space; a file tab's id is `file:` plus its path. Normalizing stored tabs drops a file whose path does not match its id.
+- Selecting a session clears the active file tab. Closing an active file tab with unsaved edits asks first.
+- A project's icon and colour are validated on load: an unknown icon or colour is dropped silently, never repaired. An older client that saves `projects.json` after a newer one wrote a look loses that look on its save.
+- Setting an appearance needs owner access (`MESSAGE_AUTHZ`).
 
 ## Architectural rules
 

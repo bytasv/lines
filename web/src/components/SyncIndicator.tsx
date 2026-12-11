@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { Anchor, Button, Divider, Group, Popover, Stack, Text, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Anchor, Box, Button, Divider, Group, Popover, Stack, Text, UnstyledButton } from '@mantine/core';
+import { IconCloud, IconCloudCheck } from '@tabler/icons-react';
 import type { SyncLogEntry } from '@lines/shared';
 import { formatTimestamp } from '@lines/shared';
 import { syncIndicator, useStore } from '../store';
@@ -36,8 +37,15 @@ const DOT_COLOR: Record<SyncReading['state'], string> = {
  *
  * Hidden for a guest: this status describes somebody else's machine and
  * account, and `syncNow` is owner-only.
+ *
+ * Two homes: the phone's header bar (`header`: the dot and count, details
+ * below) and the desktop machine rail (`rail`: a cloud button under the usage
+ * rings, details opening beside the rail). While all is well it is the cloud
+ * with its check; when it is not (the link to the machine down, or the cloud
+ * out of reach or signed out), a red badge sits where the check was, with the
+ * count of writes waiting, or "!".
  */
-export function SyncIndicator() {
+export function SyncIndicator({ placement = 'header' }: { placement?: 'header' | 'rail' } = {}) {
   const status = useStore((s) => s.storageStatus);
   const connection = useStore((s) => s.connectionStatus);
   const machineOffline = useStore((s) => s.machineOffline);
@@ -74,39 +82,68 @@ export function SyncIndicator() {
     setSyncing(true);
   };
 
+  const dot = (
+    <span
+      className="status-dot"
+      data-pulse={(!linkDown && sync.state === 'syncing') || undefined}
+      style={
+        {
+          '--status-dot-color': `var(--mantine-color-${color}-${color === 'gray' ? 5 : 6})`,
+          '--status-pulse-color': `var(--mantine-color-${color}-5)`,
+        } as CSSProperties
+      }
+    />
+  );
+  // The rail's only signal: something is not right. Draining the outbox while
+  // the cloud answers is normal work, not a problem.
+  const railProblem = linkDown || sync.cloud !== 'ok';
+
   return (
     <>
       <Popover
         opened={opened}
         onChange={setOpened}
         width="min(320px, calc(100vw - 2rem))"
-        position="bottom-end"
+        position={placement === 'rail' ? 'right-end' : 'bottom-end'}
         withArrow
         shadow="md"
       >
         <Popover.Target>
-          <UnstyledButton
-            onClick={() => setOpened((o) => !o)}
-            aria-label={label}
-            title={label}
-            style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '4px 2px', flexShrink: 0 }}
-          >
-            <span
-              className="status-dot"
-              data-pulse={(!linkDown && sync.state === 'syncing') || undefined}
-              style={
-                {
-                  '--status-dot-color': `var(--mantine-color-${color}-${color === 'gray' ? 5 : 6})`,
-                  '--status-pulse-color': `var(--mantine-color-${color}-5)`,
-                } as CSSProperties
-              }
-            />
-            {sync.pendingTotal > 0 && (
-              <Text size="xs" c="dimmed" lh={1}>
-                {sync.pendingTotal}
-              </Text>
-            )}
-          </UnstyledButton>
+          {placement === 'rail' ? (
+            <Box className="lines-rail-sync">
+              <ActionIcon
+                variant="subtle"
+                color="gray"
+                size="lg"
+                aria-label={label}
+                title={label}
+                onClick={() => setOpened((o) => !o)}
+              >
+                {/* The cloud's own check while all is well; with a problem the
+                    plain cloud, the red badge sitting where the check was. */}
+                {railProblem ? <IconCloud size={17} /> : <IconCloudCheck size={17} />}
+              </ActionIcon>
+              {railProblem && (
+                <span className="lines-rail-sync-alert">
+                  {!linkDown && sync.pendingTotal > 0 ? (sync.pendingTotal > 99 ? '99+' : sync.pendingTotal) : '!'}
+                </span>
+              )}
+            </Box>
+          ) : (
+            <UnstyledButton
+              onClick={() => setOpened((o) => !o)}
+              aria-label={label}
+              title={label}
+              style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '4px 2px', flexShrink: 0 }}
+            >
+              {dot}
+              {sync.pendingTotal > 0 && (
+                <Text size="xs" c="dimmed" lh={1}>
+                  {sync.pendingTotal}
+                </Text>
+              )}
+            </UnstyledButton>
+          )}
         </Popover.Target>
         <Popover.Dropdown>
           {linkDown ? (

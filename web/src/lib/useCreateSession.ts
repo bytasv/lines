@@ -12,6 +12,13 @@ export interface CreateSessionOptions {
   worktree?: boolean;
   /** A fresh session this one stands in for, deleted once it lands. */
   replaces?: ReplaceOnCreate;
+  /**
+   * The project to start it in; absent = the active project. The projects panel
+   * lists every project, and its "+" starts a session in that one directly —
+   * switching the active project first would select one of its sessions (and
+   * open a tab for it) on the way.
+   */
+  project?: string;
 }
 
 /** The active project's new-session prefs, and a setter that merges into them. */
@@ -97,7 +104,8 @@ export function useCreateSession() {
   const [worktreeMode] = useWorktreePref();
 
   return (workflowId?: string, opts?: CreateSessionOptions): boolean => {
-    if (!activeProject) return false;
+    const cwd = opts?.project ?? activeProject;
+    if (!cwd) return false;
     const stepOverrides = opts?.stepOverrides;
     const worktree = opts?.worktree ?? worktreeMode;
     const reasoningEffort =
@@ -123,7 +131,7 @@ export function useCreateSession() {
     send({
       type: 'createSession',
       name: 'New session',
-      cwd: activeProject,
+      cwd,
       model: opts?.model ?? newSessionDefaults.model,
       permissionMode: opts?.permissionMode ?? newSessionDefaults.permissionMode,
       reasoningEffort,

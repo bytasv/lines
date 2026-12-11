@@ -499,14 +499,17 @@ interface PlanUsageChipProps {
  * would be the one that quietly stops matching. What differs between them is
  * data — which windows exist, whether a cost is reported — and that is passed in.
  */
-function PlanUsageChip(props: PlanUsageChipProps) {
+function PlanUsageChip({ cardPosition = 'bottom-end', ...props }: PlanUsageChipProps & {
+  /** Where the details open: below a header's ring, beside a rail's. */
+  cardPosition?: 'bottom-end' | 'right-end';
+}) {
   return (
     // Wider than the plan-usage windows alone need: the spend heading now shares
     // its line with the period picker, and the pager's label has to fit between
     // its two arrows, both without wrapping.
     <HoverCard
       width="min(340px, calc(100vw - 2rem))"
-      position="bottom-end"
+      position={cardPosition}
       withArrow
       shadow="md"
       openDelay={100}
@@ -777,7 +780,16 @@ function rowsFor(spend: Record<string, ModelSpend>, provider: ModelProvider): [s
  * them — with no spend, credits, account or Disconnect. They are never told the
  * host's login, so a provider with no reading gets no chip rather than an empty one.
  */
-export function UsageIndicator() {
+export function UsageIndicator({
+  placement = 'rail',
+}: {
+  /**
+   * `rail` (the default, as a desktop shows usage nowhere else): the machine
+   * rail, rings stacked one above the other, details opening beside the rail.
+   * `header`: the phone's header bar, rings side by side, details below.
+   */
+  placement?: 'header' | 'rail';
+} = {}) {
   const usage = useStore((s) => s.usage);
   const openaiUsage = useStore((s) => s.openaiUsage);
   const auth = useStore((s) => s.auth);
@@ -864,6 +876,17 @@ export function UsageIndicator() {
 
   // A phone has no room for a ring per provider, so it shows one.
   if (isPhone && chips.length > 1) return <GroupedUsageChip chips={chips} />;
+
+  // The rail stacks the rings, one per provider; each one's details open beside it.
+  if (placement === 'rail') {
+    return (
+      <Stack gap={4} align="center">
+        {chips.map((chip) => (
+          <PlanUsageChip key={chip.provider} {...chip} cardPosition="right-end" />
+        ))}
+      </Stack>
+    );
+  }
 
   return (
     <Group gap={2} wrap="nowrap">

@@ -124,33 +124,6 @@
   }
 }
 
-.sidebar-resize-handle {
-  position: absolute;
-  top: 0;
-  right: -6px;
-  width: 14px;
-  height: 100%;
-  cursor: col-resize;
-  z-index: 10;
-  background: transparent;
-}
-
-.sidebar-resize-handle::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 6px;
-  width: 2px;
-  height: 100%;
-  background: transparent;
-  transition: background 120ms ease;
-}
-
-.sidebar-resize-handle:hover::after,
-.sidebar-resize-handle[data-resizing]::after {
-  background: var(--mantine-color-blue-4);
-}
-
 .status-dot {
   width: 8px;
   height: 8px;
@@ -161,6 +134,798 @@
 
 .status-dot[data-pulse] {
   animation: status-pulse 1.4s ease-out infinite;
+}
+
+/* --- Desktop shell (App.tsx) ----------------------------------------------
+   The machine rail, the projects panel and the tab strip share one chrome
+   surface; the session sits on a lighter card that the active tab opens into.
+   Phone layout is unchanged and uses none of this. */
+:root {
+  /* Between the projects panel and the session card; the tab strip repeats it
+     so the first tab lines up with the card (App.tsx, .lines-tabstrip). */
+  --lines-card-gap: 12px;
+}
+
+:root[data-mantine-color-scheme='dark'] {
+  --lines-chrome: #171717;
+  --lines-rail: #111111;
+  --lines-card: var(--mantine-color-body);
+  --lines-hover: rgba(255, 255, 255, 0.045);
+  --lines-selected: rgba(255, 255, 255, 0.075);
+  --lines-hairline: #262626;
+  --lines-popover: #242424;
+  /* Where the rail meets the panel: a faint line and a short shadow off it. */
+  --lines-rail-edge: rgba(255, 255, 255, 0.045);
+  --lines-rail-shadow: linear-gradient(90deg, rgba(0, 0, 0, 0.36) 0%, rgba(0, 0, 0, 0.14) 30%, rgba(0, 0, 0, 0) 100%);
+}
+
+:root[data-mantine-color-scheme='light'] {
+  --lines-chrome: #f4f4f4;
+  --lines-rail: #ebebeb;
+  --lines-card: #ffffff;
+  --lines-hover: rgba(0, 0, 0, 0.045);
+  --lines-selected: rgba(0, 0, 0, 0.07);
+  --lines-hairline: #e2e2e2;
+  --lines-popover: #ffffff;
+  --lines-rail-edge: rgba(0, 0, 0, 0.06);
+  --lines-rail-shadow: linear-gradient(90deg, rgba(0, 0, 0, 0.07) 0%, rgba(0, 0, 0, 0.025) 30%, rgba(0, 0, 0, 0) 100%);
+}
+
+.lines-shell-navbar {
+  display: flex;
+  flex-direction: row;
+  background: var(--lines-chrome);
+  border: none;
+}
+
+.lines-shell-header {
+  background: var(--lines-chrome);
+  border: none;
+}
+
+.lines-shell-main {
+  background: var(--lines-chrome);
+  /* Exactly the viewport, clipped: the card never moves under the fixed tab
+     strip; only the scrollers inside it do. */
+  height: var(--lines-viewport);
+  overflow: clip;
+}
+
+/* The desktop shell's page itself never scrolls or rubber-bands: a wheel or a
+   trackpad bounce that ends at the root would slide the card away from the tab
+   it opens out of. `clip`, not `hidden`, so scrollIntoView cannot scroll it
+   either. Phone layout has no .lines-shell-main and is untouched. */
+:root:has(.lines-shell-main),
+:root:has(.lines-shell-main) body {
+  height: 100%;
+  overflow: clip;
+  overscroll-behavior: none;
+}
+
+.lines-shell-panel {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+
+/* The session card. Its top-left corner is square while the first tab is the
+   active one, so tab and card read as one shape. */
+.lines-shell-card {
+  height: 100%;
+  overflow: hidden;
+  background: var(--lines-card);
+  border-radius: 12px;
+}
+
+.lines-shell-card[data-first-tab-active] {
+  border-top-left-radius: 0;
+}
+
+/* The projects panel's edge (SidebarEdge.tsx): the gap between the panel (or,
+   folded, the rail) and the card, the window's full height. Open, the pointer
+   on the edge lights a 1px line at once, and resting there brings up a round
+   pill on the line; pressed, the line takes the accent. Folded, no line, and a
+   tab grown from the rail stays put. Pill and tab are dressed alike. */
+.lines-sidebar-edge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 100%;
+  width: var(--lines-card-gap);
+  z-index: 12;
+  cursor: pointer;
+  outline: none;
+}
+
+.lines-sidebar-edge[data-pressed] {
+  cursor: ew-resize;
+}
+
+/* Open, once its pill is up the pill is the pointer: it sits where the cursor
+   is (and, pressed, shows the drag), so the cursor itself steps aside. */
+.lines-sidebar-edge[data-shown]:not([data-collapsed]) {
+  cursor: none;
+}
+
+/* Whole pixels, so the 1px line stays crisp. */
+.lines-sidebar-edge::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--lines-card-gap) / 2);
+  width: 1px;
+  background: var(--mantine-color-default-border);
+  opacity: 0;
+  transition: opacity 80ms ease, background 150ms ease;
+}
+
+.lines-sidebar-edge[data-hover]::before,
+.lines-sidebar-edge:focus-visible::before {
+  opacity: 1;
+}
+
+.lines-sidebar-edge[data-pressed]::before {
+  background: var(--mantine-color-blue-5);
+}
+
+/* What the two handles share: the rail's colour, its faint edge line, a soft
+   shadow. */
+.lines-sidebar-edge-tab,
+.lines-sidebar-edge-pill {
+  position: absolute;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--lines-rail);
+  color: var(--mantine-color-dimmed);
+  pointer-events: none;
+}
+
+/* Folded: a tab grown from the rail's edge. It covers the rail's hairline
+   where it sits, so the line runs round its right side instead. */
+.lines-sidebar-edge-tab {
+  left: 0;
+  width: 14px;
+  height: 44px;
+  margin-top: -22px;
+  border-radius: 0 10px 10px 0;
+  box-shadow: 1px 0 0 var(--lines-rail-edge), 3px 0 8px rgba(0, 0, 0, 0.18);
+  /* Eases back to the middle when the pointer leaves. */
+  transition: top 180ms ease, color 120ms ease, width 120ms ease;
+}
+
+/* While hovered it sits exactly at the pointer: no easing on its position, or
+   it trails behind every move. */
+.lines-sidebar-edge[data-hover] .lines-sidebar-edge-tab {
+  transition: color 120ms ease, width 120ms ease;
+}
+
+/* Open: a round pill centred on the line, the edge line all the way round. As
+   tall as the folded tab. */
+.lines-sidebar-edge-pill {
+  left: calc(var(--lines-card-gap) / 2);
+  width: 18px;
+  height: 44px;
+  margin: -22px 0 0 -9px;
+  border-radius: 9px;
+  box-shadow: 0 0 0 1px var(--lines-rail-edge), 0 2px 8px rgba(0, 0, 0, 0.22);
+  opacity: 0;
+  transform: scale(0.85);
+  transition: opacity 120ms ease, transform 120ms ease, color 120ms ease;
+}
+
+.lines-sidebar-edge[data-shown] .lines-sidebar-edge-pill,
+.lines-sidebar-edge:focus-visible .lines-sidebar-edge-pill {
+  opacity: 1;
+  transform: none;
+}
+
+.lines-sidebar-edge[data-pressed] .lines-sidebar-edge-pill {
+  color: var(--mantine-color-text);
+}
+
+/* Folded, the tab is the whole affordance: no hairline beside it. */
+.lines-sidebar-edge[data-collapsed]::before {
+  display: none;
+}
+
+.lines-sidebar-edge:hover .lines-sidebar-edge-tab,
+.lines-sidebar-edge:focus-visible .lines-sidebar-edge-tab,
+.lines-sidebar-edge[data-pressed] .lines-sidebar-edge-tab {
+  width: 16px;
+  color: var(--mantine-color-text);
+}
+
+/* Machine rail. Stacked above the panel beside it, so its edge shadow falls
+   over the panel (or, collapsed, over the gap before the card). */
+.lines-rail {
+  position: relative;
+  z-index: 1;
+  width: 68px;
+  flex: 0 0 68px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  /* 15 + the 26px mark + 12 puts the divider on the 54px line where the tab
+     strip and the projects panel's header end. */
+  padding: 15px 0 14px;
+  background: var(--lines-rail);
+}
+
+/* The shadow first, the line over it: painted in this order. */
+.lines-rail::before,
+.lines-rail::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 100%;
+  pointer-events: none;
+}
+
+.lines-rail::before {
+  width: 16px;
+  background: var(--lines-rail-shadow);
+}
+
+.lines-rail::after {
+  width: 1px;
+  background: var(--lines-rail-edge);
+}
+
+.lines-rail-divider {
+  width: 28px;
+  height: 1px;
+  flex: none;
+  background: var(--lines-hairline);
+}
+
+.lines-rail-machine {
+  position: relative;
+  width: 68px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+}
+
+.lines-rail-pill {
+  position: absolute;
+  left: 0;
+  top: 16px;
+  width: 4px;
+  height: 8px;
+  border-radius: 0 3px 3px 0;
+  background: var(--mantine-color-dimmed);
+  opacity: 0;
+  transition: opacity 120ms ease, height 120ms ease, top 120ms ease;
+}
+
+.lines-rail-machine:hover .lines-rail-pill {
+  opacity: 1;
+}
+
+.lines-rail-machine[data-active] .lines-rail-pill {
+  opacity: 1;
+  top: 6px;
+  height: 28px;
+  background: var(--mantine-color-text);
+}
+
+.lines-rail-button {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--lines-hover);
+  color: var(--mantine-color-text);
+}
+
+.lines-rail-machine:hover .lines-rail-button {
+  background: var(--lines-selected);
+}
+
+.lines-rail-machine[data-active] .lines-rail-button {
+  background: var(--lines-selected);
+  box-shadow: inset 0 0 0 1px var(--mantine-color-default-border);
+}
+
+.lines-rail-machine[data-offline] .lines-rail-button,
+.lines-rail-machine[data-offline] .lines-rail-name {
+  opacity: 0.5;
+}
+
+/* One badge slot per machine, top-right: amber with a count when sessions there
+   need you, red "!" when the machine itself needs attention. */
+.lines-rail-badge {
+  position: absolute;
+  top: -6px;
+  right: -7px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  border: 2px solid var(--lines-rail);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lines-rail-badge[data-tone='attention'] {
+  background: var(--mantine-color-yellow-5);
+  color: #1a1a1a;
+}
+
+.lines-rail-badge[data-tone='problem'] {
+  background: var(--mantine-color-red-6);
+  color: #ffffff;
+}
+
+/* Cloud sync in the rail (SyncIndicator placement="rail"): the cloud with its
+   own check while all is well; when not, a red badge where that check sits
+   (Tabler's check is on the cloud's lower-right edge: about 21px, 22px into
+   the 34px button), with the waiting count or "!". */
+.lines-rail-sync {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+
+.lines-rail-sync-alert {
+  position: absolute;
+  left: 21px;
+  top: 22px;
+  transform: translate(-50%, -50%);
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 8px;
+  border: 2px solid var(--lines-rail);
+  background: var(--mantine-color-red-6);
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.lines-rail-name {
+  max-width: 64px;
+  font-size: 9.5px;
+  line-height: 11px;
+  color: var(--mantine-color-dimmed);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lines-rail-machine[data-active] .lines-rail-name {
+  color: var(--mantine-color-text);
+}
+
+/* Session tab strip (desktop header). */
+.lines-tabstrip {
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  padding: 8px 8px 0 var(--lines-card-gap);
+  min-width: 0;
+}
+
+/* A gap between tabs is their only separator. */
+.lines-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* Every tab is the same paper shape, active or not: one width (shrinking
+   evenly when the strip is full), one height, so nothing shifts on a click.
+   `--tab-bg` paints the tab and the curves where it meets the card: clear at
+   rest, the card's colour while active, a see-through version of it on hover. */
+.lines-tab {
+  --tab-bg: transparent;
+  position: relative;
+  /* Width from the basis alone (never the text), so every tab is the same. */
+  flex: 0 1 200px;
+  width: 200px;
+  min-width: 110px;
+  height: 38px;
+  padding: 0 6px 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 12px 10px 0 0;
+  background: var(--tab-bg);
+  cursor: pointer;
+  user-select: none;
+}
+
+.lines-tab:hover {
+  --tab-bg: color-mix(in srgb, var(--lines-card) 45%, transparent);
+}
+
+.lines-tab[data-active] {
+  --tab-bg: var(--lines-card);
+}
+
+/* A file tab's unsaved mark, on the corner of its file icon. */
+.lines-tab-dirty {
+  position: absolute;
+  right: -2px;
+  bottom: -1px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mantine-color-yellow-5);
+  box-shadow: 0 0 0 1.5px var(--lines-chrome);
+}
+
+/* A tab being dragged: lifted off the strip, a whole rounded card rather than a
+   tab joined to the card below. The others slide aside (the drag library's own
+   transition); no hover tint on them while one moves. */
+.lines-tab[data-drag] {
+  --tab-bg: var(--lines-card);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  cursor: grabbing;
+}
+
+.lines-tab[data-drag]::before,
+.lines-tab[data-drag]::after {
+  display: none;
+}
+
+.lines-tabs[data-dragging] .lines-tab:not([data-drag]):not([data-active]):hover {
+  --tab-bg: transparent;
+}
+
+/* The curves where the tab meets the card. */
+.lines-tab::before,
+.lines-tab::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  width: 10px;
+  height: 10px;
+  pointer-events: none;
+}
+
+.lines-tab::before {
+  left: -10px;
+  background: radial-gradient(circle at 0 0, transparent 9.5px, var(--tab-bg) 10px);
+}
+
+.lines-tab::after {
+  right: -10px;
+  background: radial-gradient(circle at 100% 0, transparent 9.5px, var(--tab-bg) 10px);
+}
+
+/* The first tab starts where the card does: no curve to its left. */
+.lines-tab[data-first]::before {
+  display: none;
+}
+
+.lines-tab[data-offline] .lines-tab-text {
+  opacity: 0.55;
+}
+
+.lines-tab-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+  line-height: 13px;
+}
+
+.lines-tab-name {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--mantine-color-dimmed);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The active name reads heavier through a hairline stroke, not a bolder
+   weight: a weight change re-measures the text and moves the ellipsis, so the
+   tab seemed to change width on every switch. The stroke leaves metrics alone. */
+.lines-tab[data-active] .lines-tab-name {
+  color: var(--mantine-color-text);
+  -webkit-text-stroke: 0.35px currentColor;
+}
+
+.lines-tab-meta {
+  font-size: 10px;
+  color: var(--mantine-color-dimmed);
+  opacity: 0.8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lines-tab-close {
+  opacity: 0;
+}
+
+.lines-tab:hover .lines-tab-close,
+.lines-tab[data-active] .lines-tab-close {
+  opacity: 1;
+}
+
+/* Projects panel: one section per project, a hairline between them. */
+.lines-project + .lines-project {
+  border-top: 1px solid var(--lines-hairline);
+  margin-top: 8px;
+  padding-top: 8px;
+}
+
+/* Project header: its icon, its name, the chevron. A click folds the project;
+   hovered, a ⋮ takes the chevron's place for the project's menu. */
+.lines-project-header {
+  position: relative;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  /* Right 6px: with the list's 6px gutter the chevron centres 22px from the
+     panel's edge, on the column of the header's buttons. */
+  padding: 0 6px 0 4px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.lines-project-header:hover {
+  background: var(--lines-hover);
+}
+
+.lines-project-icon {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: var(--lines-hover);
+  color: var(--mantine-color-dimmed);
+}
+
+/* A project's colour: its tint behind the icon, the icon in the colour itself. */
+.lines-project-icon[data-color] {
+  background: color-mix(in srgb, var(--chip-color) 18%, transparent);
+  color: var(--chip-color);
+}
+
+.lines-project-icon[data-color='gray'] { --chip-color: var(--mantine-color-gray-5); }
+.lines-project-icon[data-color='red'] { --chip-color: var(--mantine-color-red-5); }
+.lines-project-icon[data-color='orange'] { --chip-color: var(--mantine-color-orange-5); }
+.lines-project-icon[data-color='yellow'] { --chip-color: var(--mantine-color-yellow-5); }
+.lines-project-icon[data-color='green'] { --chip-color: var(--mantine-color-green-5); }
+.lines-project-icon[data-color='teal'] { --chip-color: var(--mantine-color-teal-5); }
+.lines-project-icon[data-color='blue'] { --chip-color: var(--mantine-color-blue-5); }
+.lines-project-icon[data-color='violet'] { --chip-color: var(--mantine-color-violet-5); }
+.lines-project-icon[data-color='pink'] { --chip-color: var(--mantine-color-pink-5); }
+
+/* "Icon & colour…" picker (ProjectAppearance.tsx). */
+.lines-appearance-icon {
+  width: 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  color: var(--mantine-color-dimmed);
+}
+
+.lines-appearance-icon:hover {
+  background: var(--lines-hover);
+  color: var(--mantine-color-text);
+}
+
+.lines-appearance-icon[data-selected] {
+  background: var(--lines-selected);
+  color: var(--mantine-color-text);
+  box-shadow: inset 0 0 0 1px var(--mantine-color-default-border);
+}
+
+.lines-appearance-swatch {
+  width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+}
+
+.lines-appearance-swatch[aria-pressed='true'] {
+  box-shadow: 0 0 0 2px var(--mantine-color-body), 0 0 0 3px var(--mantine-color-default-border);
+}
+
+.lines-project-actions {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  display: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.lines-project-header:hover .lines-project-actions,
+.lines-project-actions[data-open] {
+  display: flex;
+}
+
+.lines-project-header:hover .lines-project-chevron,
+.lines-project-header:has(.lines-project-actions[data-open]) .lines-project-chevron {
+  visibility: hidden;
+}
+
+.lines-project-header:hover .lines-project-summary {
+  display: none;
+}
+
+/* Session row: the status icon in the margin, then the name and the time on one
+   line; the status and the details are in the row's hover card. A phone, with
+   no hover, keeps a second line for the status. The ⋮ floats over the time
+   instead of pushing the name. */
+.lines-row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  /* Right 8px: the time ends where the trailing icons above it end. */
+  padding: 6px 8px 6px 6px;
+  border-radius: 6px;
+  text-decoration: none;
+  color: inherit;
+}
+
+.lines-row:hover {
+  background: var(--lines-hover);
+}
+
+.lines-row[data-selected] {
+  background: var(--lines-selected);
+}
+
+/* Every status mark in a row the same size: dots here, the spinner and the
+   checks in SessionRow. */
+.lines-row .status-dot {
+  width: 10px;
+  height: 10px;
+}
+
+@media (hover: hover) {
+  .lines-row {
+    padding: 5px 8px 5px 6px;
+  }
+
+  .lines-row:hover .lines-row-time,
+  .lines-row[data-menu-open] .lines-row-time {
+    visibility: hidden;
+  }
+
+  .lines-row-kebab {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .lines-row:hover .lines-row-kebab,
+  .lines-row[data-menu-open] .lines-row-kebab {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+.lines-row-kebab {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+}
+
+.lines-group-header {
+  position: relative;
+  border-radius: 6px;
+}
+
+/* The ⋮ floats at the header's end, as a session row's does, so the line runs
+   the full width at rest; on hover the line stops short of it. */
+.lines-group-header .lines-group-menu {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+}
+
+.lines-group-line {
+  transition: margin-right 120ms ease;
+}
+
+.lines-group-header[data-has-menu]:hover .lines-group-line,
+.lines-group-header:has(.lines-group-menu[aria-expanded='true']) .lines-group-line {
+  margin-right: 18px;
+}
+
+@media (hover: none) {
+  .lines-group-header[data-has-menu] .lines-group-line {
+    margin-right: 18px;
+  }
+}
+
+/* The projects panel's search, drawn as a field while closed: a click (or ⌘F)
+   swaps in the real input with its scopes. */
+.lines-search-field {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--lines-hover);
+  border: 1px solid var(--lines-hairline);
+  color: var(--mantine-color-dimmed);
+  font-size: 12.5px;
+  cursor: text;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.lines-search-field:hover {
+  background: var(--lines-selected);
+}
+
+.lines-search-field-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.lines-search-field-hint {
+  flex: 0 0 auto;
+  font-size: 10.5px;
+  opacity: 0.8;
+}
+
+@media (hover: hover) {
+  .lines-group-menu {
+    opacity: 0;
+  }
+
+  .lines-group-header:hover .lines-group-menu,
+  .lines-group-menu[aria-expanded='true'] {
+    opacity: 1;
+  }
 }
 
 /* Settings rows share one bordered card per group (SettingsLayout.tsx). The
@@ -795,6 +1560,11 @@
       var(--mantine-color-dimmed) 100%
     )
     0 0 / 200% 100%;
+  animation: lines-text-shimmer 2s linear infinite;
+}
+
+.lines-shimmer-text {
+  color: transparent;
   -webkit-background-clip: text;
   background-clip: text;
 }
@@ -855,6 +1625,10 @@
     animation: none;
     color: inherit;
     background: none;
+  }
+  .lines-shimmer-fill {
+    animation: none;
+    background: var(--mantine-color-dimmed);
   }
   .tx-icon-in,
   .tx-text-in,
@@ -1264,12 +2038,3 @@
     }
   }
 }
-  animation: lines-text-shimmer 2s linear infinite;
-}
-
-.lines-shimmer-text {
-  color: transparent;
-  .lines-shimmer-fill {
-    animation: none;
-    background: var(--mantine-color-dimmed);
-  }

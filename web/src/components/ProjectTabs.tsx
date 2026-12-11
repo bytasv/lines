@@ -32,7 +32,7 @@ import {
   IconSettings,
   IconSun,
 } from '@tabler/icons-react';
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { Project, WorktreeInfo } from '@lines/shared';
 import { projectRoots } from '@lines/shared';
@@ -541,7 +541,7 @@ export function ProjectTabs() {
         </ScrollArea>
       )}
       <SyncIndicator />
-      <UsageIndicator />
+      <UsageIndicator placement="header" />
       <HeaderActions />
       <ConfirmModal
         opened={pendingRemove !== null}
@@ -583,9 +583,15 @@ export function ProjectTabs() {
  * The settings modal has to be mounted *outside* that menu: rendered inside the
  * dropdown, choosing "Settings" closes the menu, which unmounts the dropdown
  * and takes the modal with it.
+ *
+ * `rail` is the desktop shell's machine rail: the same controls, stacked, with
+ * bigger targets and tooltips to the right.
  */
-function HeaderActions() {
+export function HeaderActions({ rail = false }: { rail?: boolean } = {}) {
   const isPhone = useIsPhone();
+  const tooltipPosition = rail ? ('right' as const) : undefined;
+  const iconSize = rail ? 17 : 14;
+  const buttonSize = rail ? 'lg' : 'sm';
   const navigate = useNavigate();
   const activeProject = useStore((s) => s.activeProject);
   const onDocs = useLocation().pathname.startsWith('/docs');
@@ -696,37 +702,41 @@ function HeaderActions() {
       ) : (
         <>
           {!CLERK_ENABLED && (
-            <Tooltip label={activeProject ? 'Documentation' : 'Open a project to read its docs'}>
+            <Tooltip
+              label={activeProject ? 'Documentation' : 'Open a project to read its docs'}
+              position={tooltipPosition}
+            >
               <ActionIcon
                 variant={onDocs ? 'light' : 'subtle'}
                 color="gray"
-                size="sm"
+                size={buttonSize}
                 aria-label="Documentation"
                 disabled={!activeProject}
                 onClick={openDocs}
               >
-                <IconBooks size={14} />
+                <IconBooks size={iconSize} />
               </ActionIcon>
             </Tooltip>
           )}
-          <Tooltip label={themeLabel}>
-            <ActionIcon variant="subtle" color="gray" size="sm" onClick={toggleColorScheme}>
-              {dark ? <IconSun size={14} /> : <IconMoon size={14} />}
+          <Tooltip label={themeLabel} position={tooltipPosition}>
+            <ActionIcon variant="subtle" color="gray" size={buttonSize} onClick={toggleColorScheme}>
+              {dark ? <IconSun size={iconSize} /> : <IconMoon size={iconSize} />}
             </ActionIcon>
           </Tooltip>
-          <Tooltip label={settingsLabel}>
+          <Tooltip label={settingsLabel} position={tooltipPosition}>
             <Indicator size={6} color="yellow" disabled={!guardReview} offset={2}>
               <ActionIcon
                 variant="subtle"
                 color="gray"
-                size="sm"
+                size={buttonSize}
                 aria-label="Settings"
                 onClick={() => setSettingsOpen(true)}
               >
-                <IconSettings size={14} />
+                <IconSettings size={iconSize} />
               </ActionIcon>
             </Indicator>
           </Tooltip>
+          {rail && CLERK_ENABLED && <Box className="lines-rail-divider" />}
           <UserMenu actions={accountActions} />
         </>
       )}
@@ -741,6 +751,185 @@ function HeaderActions() {
           enrolling ? 'encryption' : guest ? 'devices' : guardReview ? 'allowlist' : undefined
         }
       />
+    </>
+  );
+}
+
+/**
+ * The "+" that opens a project: Finder on the host, or one of the recent
+ * folders. The desktop shell's projects panel uses it where the tab strip's "+"
+ * used to be. Owner-only on the host, like the strip's was.
+ */
+export function OpenProjectButton() {
+  const projects = useStore((s) => s.projects);
+  const recentDirs = useStore((s) => s.recentDirs);
+  const folderPickPending = useStore((s) => s.folderPickPending);
+  const setFolderPickPending = useStore((s) => s.setFolderPickPending);
+  const setFolderPickTarget = useStore((s) => s.setFolderPickTarget);
+  const canBrowse = useCanBrowseFolders();
+  const guest = useIsGuest();
+  if (guest) return null;
+  const browse = () => {
+    setFolderPickTarget(null);
+    setFolderPickPending(true);
+    send({ type: 'pickFolder' });
+  };
+  const openRecent = (dir: string) => {
+    send({ type: 'openProject', path: dir });
+    useStore.getState().setActiveProject(dir);
+  };
+  const recents = recentDirs.filter((d) => !projects.some((p) => p.path === d)).slice(0, 8);
+  return (
+    <Menu position="bottom-end" width="min(320px, calc(100vw - 2rem))">
+      <Menu.Target>
+        <Tooltip label="Open project">
+          <ActionIcon variant="subtle" color="gray" size="sm" disabled={folderPickPending} aria-label="Open project">
+            {folderPickPending ? <Loader size={12} /> : <IconFolderPlus size={15} />}
+          </ActionIcon>
+        </Tooltip>
+      </Menu.Target>
+      <Menu.Dropdown>
+        {canBrowse && (
+          <Menu.Item leftSection={<IconFolderOpen size={14} />} onClick={browse}>
+            Browse…
+          </Menu.Item>
+        )}
+        {recents.length > 0 && <Menu.Label>Recent</Menu.Label>}
+        {recents.map((d) => (
+          <Menu.Item key={d} onClick={() => openRecent(d)} title={d} styles={{ itemLabel: { minWidth: 0 } }}>
+            <Text size="xs" truncate="start" ff="monospace">
+              {d}
+            </Text>
+          </Menu.Item>
+        ))}
+        {!canBrowse && recents.length === 0 && (
+          <Menu.Item disabled>
+            <Text size="xs">No recent folders on this machine</Text>
+          </Menu.Item>
+        )}
+      </Menu.Dropdown>
+    </Menu>
+  );
+}
+
+/**
+ * One project's own menu — its folders, its work trees, closing it — for the
+ * projects panel's project headers. The same actions the project tab's ⋯ menu
+ * offers, with the confirm and work-tree dialogs it needs kept alongside.
+ */
+export function ProjectActionsMenu({
+  project,
+  target,
+  onOpenChange,
+  extraItems,
+}: {
+  project: Project;
+  /** The menu button; must accept a ref (an ActionIcon does). */
+  target: ReactElement;
+  onOpenChange?: (open: boolean) => void;
+  /** `Menu.Item`s the caller adds above the folder actions (New group…). */
+  extraItems?: ReactNode;
+}) {
+  const path = project.path;
+  const extraRoots = project.extraRoots ?? [];
+  const worktrees = project.worktrees ?? [];
+  const sessions = useStore((s) => s.sessions);
+  const setFolderPickPending = useStore((s) => s.setFolderPickPending);
+  const setFolderPickTarget = useStore((s) => s.setFolderPickTarget);
+  const canBrowse = useCanBrowseFolders();
+  const guest = useIsGuest();
+  const [pendingRemove, setPendingRemove] = useState<string | null>(null);
+  const [worktreeModal, setWorktreeModal] = useState<{ target: string | null } | null>(null);
+  if (guest) return null;
+  const addFolder = () => {
+    setFolderPickTarget(path);
+    setFolderPickPending(true);
+    send({ type: 'pickFolder' });
+  };
+  const worktreeLabel = (w: WorktreeInfo) => {
+    const branch = w.branch ?? 'detached';
+    const session = w.sessionId ? sessions[w.sessionId] : undefined;
+    if (w.sessionId != null && !session) return { title: branch, hint: 'orphaned' };
+    return session ? { title: session.name, hint: branch } : { title: branch, hint: null };
+  };
+  return (
+    <>
+      <Menu
+        position="bottom-end"
+        width="min(320px, calc(100vw - 2rem))"
+        withinPortal
+        onChange={onOpenChange}
+      >
+        <Menu.Target>{target}</Menu.Target>
+        {/* Stopped: the header under it toggles the project open and shut. */}
+        <Menu.Dropdown onClick={(e) => e.stopPropagation()}>
+          {extraItems}
+          {extraItems && <Menu.Divider />}
+          {canBrowse && (
+            <Menu.Item leftSection={<IconFolderPlus size={14} />} onClick={addFolder}>
+              Add folder…
+            </Menu.Item>
+          )}
+          {extraRoots.length > 0 && <Menu.Label>Extra folders</Menu.Label>}
+          {extraRoots.map((root) => (
+            <Menu.Item
+              key={root}
+              color="red"
+              leftSection={<IconFolderMinus size={14} />}
+              onClick={() => setPendingRemove(root)}
+            >
+              <Text size="xs">
+                Remove{' '}
+                <Text span ff="monospace" truncate="start">
+                  {root}
+                </Text>
+              </Text>
+            </Menu.Item>
+          ))}
+          <Menu.Divider />
+          <Menu.Item leftSection={<IconGitBranch size={14} />} onClick={() => setWorktreeModal({ target: null })}>
+            New worktree…
+          </Menu.Item>
+          {worktrees.length > 0 && <Menu.Label>Worktrees</Menu.Label>}
+          {worktrees.map((w) => {
+            const label = worktreeLabel(w);
+            return (
+              <Menu.Item
+                key={w.path}
+                leftSection={<IconGitBranch size={14} />}
+                onClick={() => setWorktreeModal({ target: w.path })}
+              >
+                <Text size="xs" truncate>
+                  {label.title}
+                  {label.hint && (
+                    <Text span c="dimmed">
+                      {' '}
+                      · {label.hint}
+                    </Text>
+                  )}
+                </Text>
+              </Menu.Item>
+            );
+          })}
+          <Menu.Divider />
+          <Menu.Item onClick={() => send({ type: 'closeProject', path })}>Close project</Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
+      <ConfirmModal
+        opened={pendingRemove !== null}
+        title="Remove folder"
+        message={`Remove ${pendingRemove ?? ''} from this project? Sessions in it lose access to it — nothing on disk is deleted.`}
+        confirmLabel="Remove"
+        confirmColor="red"
+        onCancel={() => setPendingRemove(null)}
+        onConfirm={() => {
+          if (pendingRemove) send({ type: 'removeProjectRoot', project: path, path: pendingRemove });
+          setPendingRemove(null);
+        }}
+      />
+      {worktreeModal && (
+        <WorktreeModal project={project} target={worktreeModal.target} onClose={() => setWorktreeModal(null)} />
+      )}
     </>
   );
 }
