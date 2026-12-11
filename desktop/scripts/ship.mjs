@@ -36,6 +36,7 @@ import readline from 'node:readline/promises';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { CHANGELOG, stampFile } from './stamp-changelog.mjs';
+import { LOCK, onlyVersionLines, syncLockFile } from './lock-version.mjs';
 
 const require = createRequire(import.meta.url);
 const DESKTOP = path.resolve(import.meta.dirname, '..');
@@ -146,8 +147,7 @@ async function promptForBump(message) {
 
   // A targeted replace on the first `"version"` — line 3 of this file — keeps
   // the formatting that `JSON.parse` + `stringify` would quietly rewrite.
-  // package-lock.json is deliberately left stale: every historical bump commit
-  // did the same, and it resyncs on the next install.
+  // package-lock.json's record of this version is synced at commit time, below.
   fs.writeFileSync(path.join(REPO, MANIFEST), text.replace(/"version": "[^"]+"/, `"version": "${next}"`));
   console.log(`Bumped ${MANIFEST} to ${next}.`);
   return next;
@@ -248,6 +248,17 @@ const toCommit = bumped ?? (process.stdin.isTTY && process.stdout.isTTY ? uncomm
 if (toCommit) {
   const git = (args) => execFileSync('git', args, { cwd: REPO, stdio: 'inherit' });
   const paths = [MANIFEST];
+  // The lock records each workspace's own version; left stale it shows up as a
+  // stray diff after the next install. It joins the commit only while its whole
+  // diff is version lines, never someone's dependency change.
+  try {
+    syncLockFile(REPO, 'desktop', '@lines/desktop', toCommit);
+    const diff = execFileSync('git', ['diff', 'HEAD', '--', LOCK], { cwd: REPO, encoding: 'utf8' });
+    if (onlyVersionLines(diff)) paths.push(LOCK);
+    else if (diff) console.error(`\n${LOCK} has changes besides versions; left out of the bump commit.`);
+  } catch (error) {
+    console.error(`\nCould not sync ${LOCK}: ${error.message}`);
+  }
   try {
     if (stampFile(toCommit)) {
       console.log(`Stamped pending desktop notes in ${CHANGELOG} as ${toCommit}.`);
