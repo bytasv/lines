@@ -86,6 +86,8 @@ reads as "done" without opening the session.
 - `SessionManager.TurnCompleteListener` (`interrupted` third argument)
 - `StepPromptInfo` (`shared/types.ts`; the `step` field on a step's opening `user` event: index, name, model, the user's own words, and the hand-off and goal offsets into the prompt text)
 - `WorkflowEngine.reopenParkedStep` (parked step back to `running`)
+- `WorkflowEngine.holdForBackground` (implicit advances park while background tasks live)
+- `SessionManager.hasBackgroundTasks` (live background-task set, never the persisted meta)
 - `SessionManager.setTurnResumedListener` / `TurnResumedListener`
 - `WorkflowEngine.snapshotOf` (frozen copy of a library row taken at attach)
 - `provesMainThreadTurn` (which events prove a main-thread turn)
@@ -467,13 +469,24 @@ workflow's step statuses. `SessionRow` computes
 same `SessionMeta` already used for `sessionRowMeta`. No new message type, no server or store
 change — purely a render-time derivation from `session.workflow.stepStatuses`.
 
+### Background tasks hold implicit advances
+
+A settle can end with the session's CLI still owning live background tasks: a review step that
+started subagents, whose `result` lands before they report back. An implicit advance (`autoAdvance`,
+a plan approved mid-step, a goal met with `onMet: advance`) never fires then. The step parks, and
+the notification turn that reports the tasks back reopens it (see above). That turn's settle decides
+again: advance once nothing is left running, park otherwise. A held plan approval keeps its flag and
+stamp, so the notification turn advances as approved. Nothing advances just because the set emptied.
+Explicit Approve and force-advance are not held; the stepper confirms first when tasks are live.
+
 ### Step goals
 
 A step can carry a goal (see [session-goals](session-goals.md)). While it is live, a settled
 step turn is judged instead of taking the autoAdvance or park path: met advances or parks per
 the goal's when-met choice, unmet iterates the same step, and a cap, judge failure, Stop or
 failed turn parks the step with the goal paused or stopped. Forced and plan-approval advances
-still win, and advance, approve, force-advance and rewind all drop the live goal.
+still win, and advance, approve, force-advance and rewind all drop the live goal. A met goal with `onMet: advance` is held the same way while background
+tasks run: the step parks with the goal left active, and the notification turn re-judges it.
 
 ### Step prompt in the transcript
 
@@ -587,6 +600,10 @@ installed icon, no new package). No other new dependencies.
   the bridge did not start (a background-task notification turn); it parks again on that
   turn's result. A `'pre-run'` failure, an in-flight advance, a Stop in progress and any
   bridge-started turn never re-open it.
+- An implicit advance (`autoAdvance`, a plan approved mid-step, a goal met with `onMet: advance`)
+  is held while the session has live background tasks: the step parks and the notification turn's
+  settle decides again. Explicit Approve and force-advance are not held. A new user prompt sent to
+  the parked step drops a held plan approval.
 - A closed query is final: nothing it emits afterwards reaches the session, and a workflow
   advance holds prompts and queue flushes until it finishes.
 - A parked step's status (`waiting-approval`, or `error` for a failed step) survives a manual
@@ -793,6 +810,8 @@ is attached to, which is not known until the run. The runner handles it with the
 
 ## Architectural rules
 
+- Implicit advances go through `WorkflowEngine.holdForBackground`, never a bare `advance()`. It reads
+  only the live background-task set, so a stale persisted list cannot hold a step.
 - `interrupt()` stays intent-free — no caller may infer "advance" from "stop". Only
   `forceAdvance` sets `advanceOnComplete` (+ its step stamp); a plain Stop leaves it unset and
   arms no watchdog.

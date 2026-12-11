@@ -56,6 +56,9 @@ decides whether the step iterates, advances or parks (see
 - A planned step goal from the run picker is seeded when that step starts. Without a planned
   goal, a step behaves as before.
 - A plan-approval or force-advance advance still wins over a live step goal.
+- A met step goal with `onMet: advance` is held while the session has live background tasks. The
+  step parks with the goal left `active`, and the notification turn that reports them back is judged
+  again through the normal goal path.
 
 ## Architectural rules
 

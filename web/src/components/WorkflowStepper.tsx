@@ -382,10 +382,14 @@ export function WorkflowStepper({
    *  else runs a turn on a parked step. The server refuses approve/force-advance for
    *  the duration (see WorkflowEngine.approve), so the button must not offer it. */
   const compacting = waiting && isSessionInterruptible(session.status);
-  /** Parked only because the main thread ended its turn while a background agent
-   *  works on; that agent's result opens a turn that re-opens the step. Approve
-   *  stays available — the user may still proceed without waiting. */
-  const backgroundBusy = waiting && !!session.backgroundTasks?.length;
+  /** Background tasks the session's CLI still runs. Any implicit advance (auto-
+   *  advance, an approved plan, a met goal) is held server-side while there are any
+   *  (see WorkflowEngine.holdForBackground). */
+  const backgroundCount = session.backgroundTasks?.length ?? 0;
+  /** Parked only because the main thread ended its turn while background agents
+   *  work on; their result opens a turn that re-opens the step. Approve stays
+   *  available — the user may still proceed without waiting, after a confirm. */
+  const backgroundBusy = waiting && backgroundCount > 0;
   /** Server-owned: an approve is in flight and the step's output is being consolidated. */
   const advancing = !!state.advancing;
   /** A force-advance stopped the live turn and the advance waits on it settling. */
@@ -740,7 +744,7 @@ export function WorkflowStepper({
                 : stopping
                   ? 'Stopping — the next step starts once it settles'
                   : backgroundBusy
-                    ? 'Background agent still running — its result will resume this step'
+                    ? `Waiting on ${backgroundCount} background ${backgroundCount === 1 ? 'task' : 'tasks'} — continues when ${backgroundCount === 1 ? 'it reports' : 'they report'} back`
                     : stalled
                       ? 'Never started, and nothing is running'
                       : resumable
@@ -772,7 +776,9 @@ export function WorkflowStepper({
             leftSection={compacting || advancing || stopping ? <Loader size={12} /> : undefined}
             disabled={compacting || advancing || stopping || !connected}
             onClick={() =>
-              stalled
+              // Proceeding past live background tasks sends their report into the
+              // next step, so it asks first.
+              stalled || backgroundBusy
                 ? setConfirmIndex(state.stepIndex)
                 : send({
                     // A resumable step is already approved and done; re-approving it
@@ -871,7 +877,13 @@ export function WorkflowStepper({
             : (confirmRunning
                 ? `“${confirmName}” is still running — its turn is stopped and whatever it said last becomes the step's output. `
                 : `“${confirmName}” is marked done. `) +
-              (confirmLast ? 'The workflow finishes.' : 'The next step starts right away.')
+              (confirmLast ? 'The workflow finishes.' : 'The next step starts right away.') +
+              (backgroundCount > 0
+                ? ` ${backgroundCount} background ${backgroundCount === 1 ? 'task is' : 'tasks are'} still running — ` +
+                  (confirmLast
+                    ? 'what they report comes after the workflow has finished.'
+                    : 'what they report lands in the next step, not this one.')
+                : '')
         }
         confirmLabel={confirmPending ? 'Start step' : 'Mark completed'}
         onConfirm={() => {

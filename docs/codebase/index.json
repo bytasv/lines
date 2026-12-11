@@ -860,7 +860,9 @@
         "WorkflowEngine.updatePendingSteps",
         "StepPromptInfo",
         "WorkflowEngine.attachPending",
-        "WorkflowEngine.detachPending"
+        "WorkflowEngine.detachPending",
+        "WorkflowEngine.holdForBackground",
+        "SessionManager.hasBackgroundTasks"
       ],
       "tests": [
         "server/src/workflows.advance.test.ts",
@@ -923,7 +925,8 @@
         "a closed query is final: nothing it emits afterwards reaches the session, and a workflow advance holds prompts and queue flushes until it finishes",
         "a clean park (waiting-approval, no stepFailure) presents like done: green, non-pulsing 'step finished', actionable false — project tab shows a steady green dot only while recent and unseen (see session-and-project-ui), not in the machine 'needs you' count, sorted above done and below anything needing the user; the stored status stays waiting-approval and approval lives on the stepper; a failed park stays a red actionable error",
         "WorkflowState.iteratedStep is set when iterateStep re-runs a clean park (free-text iterate, a queued/held follow-up drained into the step); never by a Retry of a failed turn or a background-task reopen; keyed by index so it self-invalidates once stepIndex moves on; its only effect is that later parks of that step do not alert",
-        "a running session takes a library change to a pending step only by an explicit Update or Update all; the server re-derives the candidate and applies an entry only if it matches what the client displayed, and never changes step count or order"
+        "a running session takes a library change to a pending step only by an explicit Update or Update all; the server re-derives the candidate and applies an entry only if it matches what the client displayed, and never changes step count or order",
+        "an implicit advance (autoAdvance, a plan approved mid-step, a goal met with onMet advance) is held while the session has live background tasks: the step parks and the notification turn settle decides again; explicit Approve and force-advance are not held"
       ],
       "architecturalRules": [
         "interrupt() stays intent-free — no caller may infer \"advance\" from \"stop\"",
@@ -3902,7 +3905,7 @@
         "a background-task-only system event (background_tasks_changed, task_notification, task_progress, task_updated) never heals a stale session status back to 'running' in handleWorkerEvent — those events outlive the turn that started them, so treating one as proof a turn is live on a session that had already settled wedged the status permanently (no second result was ever coming), which also made the session wrongly read as interruptible for recycleIdleQueries and reconcileWithWorker",
         "a settled session that still owns a live background task is never recycled by recycleIdleQueries — closing its query would kill the CLI child and the task with it, silently",
         "stopBackgroundTasks(sessionId, taskId?) stops one task, or each live task when no id is given, and then removes the stopped ids from the set itself, optimistically — the user's manual escape hatch for a task the CLI has already forgotten (previously it deliberately left the set alone; a still-alive task now just flickers back on the next background_tasks_changed, which is accepted as better than an unrecoverable wedge)",
-        "a result arriving while background tasks are still live still settles the turn normally (done/error) — the turn lifecycle is unaffected by background work outside it",
+        "a result arriving while background tasks are still live still settles the turn normally (done/error) — queue flush and spend accounting still run, but an implicit workflow advance is held while the set is live",
         "a queued prompt can still flush into a session while a background task runs — the CLI handles a new foreground turn concurrently with a background one",
         "the composer's Send action is never blocked by a live background task; only Stop's target message (interrupt vs stopBackgroundTasks) changes based on whether a turn is also live",
         "the sidebar's background-work row is not actionable and is checked after waiting-permission and the interrupted-turn state, both of which do need the user",

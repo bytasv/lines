@@ -2384,6 +2384,15 @@ export class SessionManager {
     return this.heldForAuth(meta.id);
   }
 
+  /**
+   * Whether this session's CLI process still owns live background tasks. Reads
+   * the live set, never the meta: live state is not restored on load, so a stale
+   * persisted list cannot hold anything back (see WorkflowEngine.holdForBackground).
+   */
+  hasBackgroundTasks(sessionId: string): boolean {
+    return !!this.live.get(sessionId)?.backgroundTasks?.length;
+  }
+
   /** Keep this session's query alive across an MCP OAuth handshake. */
   holdForAuth(sessionId: string) {
     this.authHolds.set(sessionId, Date.now());

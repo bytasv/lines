@@ -306,8 +306,9 @@ transcript card.
   that needs per-task timestamps driven off `task_progress` plus a timer, out of scope here (see
   Open verification).
 - A `result` arriving while background tasks are still live still settles the turn normally
-  (`done`/`error`) — the turn lifecycle (workflow advance, queue flush, spend accounting) is
-  unaffected by background work outside it.
+  (`done`/`error`), and queue flush and spend accounting run as usual. The one thing held is an
+  implicit workflow advance: the step parks instead, and the notification turn's settle decides again
+  (see [workflow-step-lifecycle](workflow-step-lifecycle.md#background-tasks-hold-implicit-advances)).
 - A queued prompt can still flush into a session while a background task runs — the CLI handles a
   new foreground turn concurrently with a background one, so this is correct, not a gap.
 - The composer's Send action is never blocked by a live background task, only Stop's target
@@ -321,7 +322,7 @@ transcript card.
   the `hello` reconcile.
 - The sidebar shows "background work" over a workflow park (`waiting-approval`, only ever set by
   a park), never over `waiting-permission`. A parked step with live tasks shows a stepper hint
-  ("Background agent still running"); Proceed/Approve stays enabled.
+  ("Waiting on N background tasks"); Approve stays enabled but confirms first, since the reports land in the next step.
 - The finish chime/notification is suppressed while `backgroundTasks` is non-empty; it fires
   normally for the eventual notification turn once the set has emptied.
 

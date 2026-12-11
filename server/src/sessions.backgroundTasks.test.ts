@@ -380,3 +380,14 @@ test('Stop clears tasks the meta still shows when there is no live set', () => {
   assert.deepEqual(stopped, [['s1', 'a'], ['s1', 'b']]);
   assert.equal(upserts.at(-1)?.backgroundTasks, undefined);
 });
+
+test('hasBackgroundTasks reads the live set, never a persisted list', () => {
+  const stale = harness('done', { backgroundTasks: [{ id: 'old', type: 'subagent', description: 'gone' }] });
+  assert.equal(stale.sessions.hasBackgroundTasks('s1'), false);
+
+  const h = harness('done');
+  h.sessions.handleWorkerEvent('s1', changed(task('a')));
+  assert.equal(h.sessions.hasBackgroundTasks('s1'), true);
+  h.sessions.handleWorkerEvent('s1', changed());
+  assert.equal(h.sessions.hasBackgroundTasks('s1'), false);
+});

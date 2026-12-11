@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.57",
+      "date": "2026-12-11",
+      "items": [
+        {
+          "text": "A workflow step that starts background agents now waits for them to report back before moving on, so their findings stay with that step instead of landing in the next one.",
+          "image": "web-0.1.57-background-hold.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.56",
       "date": "2026-12-11",
       "items": [

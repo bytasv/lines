@@ -1260,3 +1260,126 @@ test('a hand-off prefix and a goal suffix are tagged by offsets into the prompt'
   assert.equal(text.slice(step.contextEnd, step.goalStart), 'Review it.');
   assert.match(text.slice(step.goalStart), /This step has a goal\. Keep working until it holds: tests pass/);
 });
+
+// ---------------------------------------------------------------------------
+// An implicit advance (autoAdvance, a plan approved mid-step) is held while the
+// session's CLI still owns live background tasks: the step parks, their
+// notification turn reopens it, and that turn's settle decides again.
+// ---------------------------------------------------------------------------
+
+const bgChanged = (...ids: string[]) => ({
+  type: 'system',
+  subtype: 'background_tasks_changed',
+  tasks: ids.map((id) => ({ task_id: id, task_type: 'subagent', description: `task ${id}` })),
+});
+
+/** The background agents finished, and their notification turn ran on the main thread. */
+const notificationTurn = (h: ReturnType<typeof harness>) => {
+  h.sessions.handleWorkerEvent('s1', bgChanged());
+  h.sessions.handleWorkerEvent('s1', streamDelta());
+  h.sessions.handleWorkerEvent('s1', { type: 'result', subtype: 'success' });
+};
+
+test('autoAdvance parks while background tasks run, then advances on the notification turn', async () => {
+  const h = running(2, { autoAdvance: true });
+  h.sessions.handleWorkerEvent('s1', bgChanged('a'));
+  h.sessions.handleWorkerEvent('s1', { type: 'result', subtype: 'success' });
+  await settle();
+
+  assert.equal(h.s1().workflow?.stepIndex, 0);
+  assert.equal(h.s1().workflow?.stepStatuses[0], 'waiting-approval');
+  assert.equal(h.s1().workflow?.stepStatuses[1], 'pending');
+
+  notificationTurn(h);
+  await settle();
+  assert.equal(h.s1().workflow?.stepIndex, 1);
+  assert.equal(h.s1().workflow?.stepStatuses[1], 'running');
+});
+
+test('a plan approved while background tasks run parks with the flag kept, then advances as approved', async () => {
+  const h = running(2, { workflow: { advanceOnComplete: true, advanceOnCompleteStep: 0 } });
+  h.sessions.handleWorkerEvent('s1', bgChanged('a'));
+  h.sessions.handleWorkerEvent('s1', { type: 'result', subtype: 'success' });
+  await settle();
+
+  assert.equal(h.s1().workflow?.stepStatuses[0], 'waiting-approval');
+  assert.equal(h.s1().workflow?.advanceOnComplete, true);
+  assert.equal(h.s1().workflow?.advanceOnCompleteStep, 0);
+  assert.ok(!markerEvents(h).includes('approved'));
+
+  notificationTurn(h);
+  await settle();
+  assert.equal(h.s1().workflow?.stepIndex, 1);
+  assert.ok(markerEvents(h).includes('approved'));
+  assert.equal(h.s1().workflow?.advanceOnComplete, undefined);
+});
+
+test('a follow-up typed into a held plan approval drops it: the iteration parks', async () => {
+  const h = running(2, { workflow: { advanceOnComplete: true, advanceOnCompleteStep: 0 } });
+  h.sessions.handleWorkerEvent('s1', bgChanged('a'));
+  h.sessions.handleWorkerEvent('s1', { type: 'result', subtype: 'success' });
+  await settle();
+
+  assert.equal(h.workflows.iterateIfWaiting('s1', 'actually, change X'), true);
+  assert.equal(h.s1().workflow?.advanceOnComplete, undefined);
+  h.sessions.handleWorkerEvent('s1', bgChanged());
+  h.sessions.handleWorkerEvent('s1', { type: 'result', subtype: 'success' });
+  await settle();
+
+  assert.equal(h.s1().workflow?.stepIndex, 0);
+  assert.equal(h.s1().workflow?.stepStatuses[0], 'waiting-approval');
+});
+
+test('Approve on a held plan approval advances and clears the flag', async () => {
+  const h = running(2, { workflow: { advanceOnComplete: true, advanceOnCompleteStep: 0 } });
+  h.sessions.handleWorkerEvent('s1', bgChanged('a'));
+  h.sessions.handleWorkerEvent('s1', { type: 'result', subtype: 'success' });
+  await settle();
+
+  h.workflows.approve('s1', 0);
+  await settle();
+  assert.equal(h.s1().workflow?.stepIndex, 1);
+  assert.equal(h.s1().workflow?.advanceOnComplete, undefined);
+  assert.equal(h.s1().workflow?.advanceOnCompleteStep, undefined);
+});
+
+test('a force-advance is not held by background tasks', async () => {
+  const h = running(2);
+  h.sessions.handleWorkerEvent('s1', bgChanged('a'));
+  h.workflows.forceAdvance('s1', 0);
+  h.sessions.handleWorkerEvent('s1', { type: 'result', subtype: 'success' });
+  await settle();
+
+  assert.equal(h.s1().workflow?.stepIndex, 1);
+  assert.ok(markerEvents(h).includes('interrupted'));
+});
+
+test('the force-advance watchdog still advances with background tasks live', async () => {
+  const h = running(2);
+  h.workflows.forceAdvanceSettleMs = 5;
+  h.sessions.handleWorkerEvent('s1', bgChanged('a'));
+  h.workflows.forceAdvance('s1', 0);
+  await sleep(30);
+
+  assert.equal(h.s1().workflow?.stepIndex, 1);
+});
+
+test('a failed autoAdvance turn with background tasks parks as a failure', async () => {
+  const h = running(2, { autoAdvance: true });
+  h.sessions.handleWorkerEvent('s1', bgChanged('a'));
+  h.sessions.handleWorkerEvent('s1', { type: 'result', subtype: 'error_during_execution', is_error: true });
+  await settle();
+
+  assert.equal(h.s1().workflow?.stepIndex, 0);
+  assert.equal(h.s1().workflow?.stepStatuses[0], 'waiting-approval');
+  assert.equal(h.s1().workflow?.stepFailure, 'turn');
+});
+
+test('a stale persisted background-task list does not hold autoAdvance', async () => {
+  const h = running(2, { autoAdvance: true });
+  h.s1().backgroundTasks = [{ id: 'old', type: 'subagent', description: 'gone' }];
+  h.sessions.handleWorkerEvent('s1', { type: 'result', subtype: 'success' });
+  await settle();
+
+  assert.equal(h.s1().workflow?.stepIndex, 1);
+});

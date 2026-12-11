@@ -2023,6 +2023,12 @@ export class WorkflowEngine {
         this.updateStepGoal(sessionId, goal, { status: 'stopped' });
         this.goalMarker(sessionId, goal, 'stopped');
       }
+    } else if (meta.workflow.advanceOnComplete && stamped && !forced && this.holdForBackground(sessionId)) {
+      // A plan approved mid-step while background agents still run: park, keeping
+      // the flag stamped. Their notification turn reopens this step, and its
+      // settle lands back here and advances once nothing is left running.
+      this.iterateQueuedOrPark(sessionId, meta, i, step, failed);
+      return;
     } else if (meta.workflow.advanceOnComplete && stamped) {
       // A plan approved mid-step — or a force-advance of a running step — advances
       // straight to the next step.
@@ -2059,13 +2065,27 @@ export class WorkflowEngine {
     step: WorkflowDef['steps'][number],
     failed: boolean,
   ) {
-    if (!failed && this.stepContent(step)?.autoAdvance) {
-      // A failed turn produced no deliverable to hand on, so it parks below instead
-      // — an explicit force-advance above still wins, that user asked for it.
+    // A failed turn produced no deliverable to hand on, so it parks below instead
+    // — an explicit force-advance above still wins, that user asked for it. Live
+    // background tasks hold the advance too: their report would otherwise land on
+    // the next step. The park is reopened by their notification turn
+    // (reopenParkedStep), whose settle decides again.
+    if (!failed && this.stepContent(step)?.autoAdvance && !this.holdForBackground(sessionId)) {
       void this.advance(sessionId);
       return;
     }
     this.iterateQueuedOrPark(sessionId, meta, i, step, failed);
+  }
+
+  /**
+   * Whether an *implicit* advance (autoAdvance, a plan approved mid-step, a goal
+   * met with onMet 'advance') must wait: the session's CLI still owns live
+   * background tasks, so the step parks instead. Explicit Approve and
+   * force-advance are never held. Nothing advances when the set empties on its
+   * own — only the next settle of this step decides again.
+   */
+  private holdForBackground(sessionId: string): boolean {
+    return this.sessions.hasBackgroundTasks(sessionId);
   }
 
   private iterateQueuedOrPark(
@@ -2155,6 +2175,14 @@ export class WorkflowEngine {
     }
     if (!verdict) {
       this.pauseStepGoal(sessionId, goal, 'judge-failed');
+      this.iterateQueuedOrPark(sessionId, meta, i, step, false);
+      return;
+    }
+    if (verdict.met && goal.onMet === 'advance' && this.holdForBackground(sessionId)) {
+      // Met, but background agents still run and their report would land on the
+      // next step. Park with the goal left active: their notification turn reopens
+      // this step, and its settle judges the goal again.
+      this.updateStepGoal(sessionId, goal, { status: 'active', lastVerdict });
       this.iterateQueuedOrPark(sessionId, meta, i, step, false);
       return;
     }
@@ -2254,6 +2282,14 @@ export class WorkflowEngine {
     // silent. A Retry of a failed turn doesn't count — its first good park alerts.
     if (!meta.workflow.stepFailure) meta.workflow.iteratedStep = i;
     meta.workflow.stepFailure = undefined; // this attempt is judged on its own
+    // A plan approval held for background tasks (see holdForBackground) is not
+    // carried into a new prompt: the user changed course, so the approved plan is
+    // no longer the deliverable. The reopen path never comes through here, so the
+    // notification turn still consumes it. A force-advance stamp is left alone.
+    if (meta.workflow.advanceOnComplete === true) {
+      meta.workflow.advanceOnComplete = undefined;
+      meta.workflow.advanceOnCompleteStep = undefined;
+    }
     this.sessions.setStatus(sessionId, 'running');
     this.marker(sessionId, {
       stepIndex: i,
@@ -2277,6 +2313,9 @@ export class WorkflowEngine {
     // rewriting its own context, and then prompt the next step into the same query.
     if (isSessionInterruptible(meta.status)) return;
     const wf = this.resolveFor(meta.workflow);
+    // A plan approval held for background tasks is consumed by this explicit one.
+    meta.workflow.advanceOnComplete = undefined;
+    meta.workflow.advanceOnCompleteStep = undefined;
     this.marker(sessionId, {
       stepIndex: i,
       stepName: this.stepName(wf?.steps[i]),

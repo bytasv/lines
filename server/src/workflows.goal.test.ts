@@ -355,3 +355,37 @@ test('adoptSynced keeps the local step goal and planned goals', () => {
     { model: 'claude-sonnet-5-5', goal: { condition: 'local', maxTurns: 2, onMet: 'advance' } },
   ]);
 });
+
+test('a met goal with onMet advance is held while background tasks run, then re-judged', async () => {
+  const h = harness(2);
+  h.s1().workflow!.stepGoal = stepGoal();
+  h.live('workflow');
+  h.sessions.handleWorkerEvent('s1', {
+    type: 'system',
+    subtype: 'background_tasks_changed',
+    tasks: [{ task_id: 'a', task_type: 'subagent', description: 'review' }],
+  });
+  h.judge.next = { met: true, reason: 'green' };
+  h.result();
+  await settle();
+
+  assert.equal(h.judge.calls, 1);
+  assert.equal(h.s1().workflow?.stepIndex, 0);
+  assert.equal(h.s1().workflow?.stepStatuses[0], 'waiting-approval');
+  assert.equal(h.s1().workflow?.stepGoal?.status, 'active', 'left active so the notification turn re-judges');
+  assert.ok(!h.goalMarkers().includes('met'));
+
+  // The agents report back: their notification turn reopens the step and settles.
+  h.sessions.handleWorkerEvent('s1', { type: 'system', subtype: 'background_tasks_changed', tasks: [] });
+  h.sessions.handleWorkerEvent('s1', {
+    type: 'stream_event',
+    parent_tool_use_id: null,
+    event: { type: 'content_block_delta' },
+  });
+  h.result();
+  await settle();
+
+  assert.equal(h.judge.calls, 2);
+  assert.equal(h.s1().workflow?.stepIndex, 1);
+  assert.ok(h.goalMarkers().includes('met'));
+});
