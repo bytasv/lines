@@ -534,13 +534,78 @@
   min-width: 0;
 }
 
-/* A gap between tabs is their only separator. */
+/* A gap between tabs is their only separator. Past the point where every tab
+   is at its narrowest, the strip scrolls sideways (wheel or trackpad) instead of
+   squeezing further; no scrollbar is drawn. The right padding keeps the last
+   tab's curve inside the scroll area. */
 .lines-tabs {
   display: flex;
   align-items: flex-end;
   gap: 6px;
   min-width: 0;
-  overflow: hidden;
+  height: 100%;
+  padding-right: 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.lines-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+/* Holds the scrolling tabs, and the shadows that say more tabs sit past an
+   end. The shadows are drawn here, not on the scroller, so they stay at its
+   edges instead of scrolling away with the tabs. */
+.lines-tabs-scroll {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  min-width: 0;
+  height: 100%;
+}
+
+.lines-tabs-scroll::before,
+.lines-tabs-scroll::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 18px;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+
+.lines-tabs-scroll::before {
+  left: 0;
+  background: linear-gradient(90deg, var(--lines-tabs-shadow), transparent);
+}
+
+.lines-tabs-scroll::after {
+  right: 0;
+  background: linear-gradient(270deg, var(--lines-tabs-shadow), transparent);
+}
+
+.lines-tabs-scroll[data-more-left]::before,
+.lines-tabs-scroll[data-more-right]::after {
+  opacity: 1;
+}
+
+:root[data-mantine-color-scheme='dark'] {
+  --lines-tabs-shadow: rgba(0, 0, 0, 0.55);
+}
+
+:root[data-mantine-color-scheme='light'] {
+  --lines-tabs-shadow: rgba(0, 0, 0, 0.12);
+}
+
+/* The new-session "+" stays put at the strip's end while the tabs scroll. */
+.lines-tabs-add {
+  flex: 0 0 auto;
+  align-self: flex-end;
 }
 
 /* Every tab is the same paper shape, active or not: one width (shrinking
@@ -553,7 +618,8 @@
   /* Width from the basis alone (never the text), so every tab is the same. */
   flex: 0 1 200px;
   width: 200px;
-  min-width: 110px;
+  /* Shrinks with the strip down to this, then the strip scrolls. */
+  min-width: 140px;
   height: 38px;
   padding: 0 6px 0 12px;
   display: flex;

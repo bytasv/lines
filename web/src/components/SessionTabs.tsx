@@ -141,6 +141,49 @@ export function SessionTabs() {
   const activeTabId = activeFileTab ? fileTabId(activeFileTab) : selectedSessionId;
   const firstActive = tabs.length > 0 && tabs[0].id === activeTabId;
 
+  // Past the narrowest tab width the strip scrolls sideways. A plain mouse
+  // wheel only scrolls vertically, so its turn is mapped onto the strip; a
+  // trackpad's sideways swipe already scrolls it.
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  // Which ends have tabs scrolled out of sight: each one draws a shadow there.
+  const [more, setMore] = useState({ left: false, right: false });
+  const measureMore = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const left = el.scrollLeft > 1;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setMore((m) => (m.left === left && m.right === right ? m : { left, right }));
+  };
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || el.scrollWidth <= el.clientWidth) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    el.addEventListener('scroll', measureMore, { passive: true });
+    // The window resizing, or the projects panel folding, changes what fits.
+    const resize = new ResizeObserver(measureMore);
+    resize.observe(el);
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      el.removeEventListener('scroll', measureMore);
+      resize.disconnect();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Opening or closing a tab changes the content width without resizing the strip.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(measureMore, [tabs.length]);
+  // The active tab is always in view: a newly opened tab lands at the end of
+  // the strip, and one picked from the sidebar may be scrolled out of sight.
+  useEffect(() => {
+    const active = scrollRef.current?.querySelector<HTMLElement>('.lines-tab[data-active]');
+    active?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [activeTabId, tabs.length]);
+
   const onDragEnd = (result: DropResult) => {
     setDragging(false);
     if (!result.destination) return;
@@ -161,10 +204,18 @@ export function SessionTabs() {
       <Droppable droppableId="session-tabs" direction="horizontal">
         {(drop) => (
       <Box
+        className="lines-tabs-scroll"
+        data-more-left={more.left || undefined}
+        data-more-right={more.right || undefined}
+      >
+      <Box
         className="lines-tabs"
         role="tablist"
         aria-label="Open sessions"
-        ref={drop.innerRef}
+        ref={(el: HTMLDivElement | null) => {
+          drop.innerRef(el);
+          scrollRef.current = el;
+        }}
         {...drop.droppableProps}
         data-dragging={dragging || undefined}
       >
@@ -312,23 +363,25 @@ export function SessionTabs() {
           );
         })}
         {drop.placeholder}
-        <Tooltip label={`New session (${hotkey.label})`} openDelay={300}>
-          <ActionIcon
-            variant="subtle"
-            color="gray"
-            size="md"
-            mb={6}
-            aria-label="New session"
-            disabled={!canCreate}
-            onClick={requestNewSession}
-          >
-            <IconPlus size={15} />
-          </ActionIcon>
-        </Tooltip>
+      </Box>
       </Box>
         )}
       </Droppable>
       </DragDropContext>
+      <Tooltip label={`New session (${hotkey.label})`} openDelay={300}>
+        <ActionIcon
+          variant="subtle"
+          color="gray"
+          size="md"
+          mb={6}
+          className="lines-tabs-add"
+          aria-label="New session"
+          disabled={!canCreate}
+          onClick={requestNewSession}
+        >
+          <IconPlus size={15} />
+        </ActionIcon>
+      </Tooltip>
       {/* Plan usage and cloud sync live in the machine rail (MachineRail). */}
     </Box>
   );

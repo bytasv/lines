@@ -419,7 +419,10 @@ the end of the strip, and re-opening a tab never moves it. A file tab (`file:` +
 path) is opened from ⌘P, a search hit or the Files tree, and becomes the active tab: the card
 then shows that file instead of the selected session. Tabs reorder by drag (`moveSessionTab`).
 A tab whose machine is offline stays open and says so in the card; it is never closed for being
-unreachable. The phone keeps its header bar and drawer.
+unreachable. Tabs shrink evenly down to a minimum width, then the strip scrolls sideways (a
+mouse wheel's vertical turn is mapped onto it) with no scrollbar; a shadow at either end marks
+tabs scrolled out of sight there, the new-session "+" stays outside the scroll, and the active tab
+is always scrolled into view. The phone keeps its header bar and drawer.
 
 Projects carry an icon and a colour for their chip: `setProjectAppearance` sets either field
 (`null` clears it back to the folder and neutral; an absent field is left alone). The bridge
