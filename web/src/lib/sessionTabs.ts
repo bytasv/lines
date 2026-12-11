@@ -148,6 +148,33 @@ export function neighbourTab(tabs: readonly SessionTabRef[], id: string): string
 }
 
 /**
+ * The tab one step from `currentId` (⌘⇧] is +1, ⌘⇧[ is -1), wrapping at both
+ * ends. With no current tab in the strip, +1 lands on the first and -1 on the
+ * last. Null when there is nowhere to go: no tabs, or only the current one.
+ */
+export function steppedTab(
+  tabs: readonly SessionTabRef[],
+  currentId: string | null,
+  delta: 1 | -1,
+): string | null {
+  if (tabs.length === 0) return null;
+  const at = currentId === null ? -1 : tabs.findIndex((t) => t.id === currentId);
+  if (at < 0) return (delta > 0 ? tabs[0] : tabs[tabs.length - 1]).id;
+  if (tabs.length === 1) return null;
+  return tabs[(at + delta + tabs.length) % tabs.length].id;
+}
+
+/**
+ * The tab ⌘`n` jumps to: 1–8 by position, 9 always the last tab (as browsers
+ * do). Null when the strip has no tab there.
+ */
+export function nthTab(tabs: readonly SessionTabRef[], n: number): string | null {
+  if (n === 9) return tabs[tabs.length - 1]?.id ?? null;
+  if (!Number.isInteger(n) || n < 1 || n > 8) return null;
+  return tabs[n - 1]?.id ?? null;
+}
+
+/**
  * The tab-visit history with `id` moved to the front, most recent first and
  * capped at `cap`. Returns `history` itself when `id` is already first.
  */

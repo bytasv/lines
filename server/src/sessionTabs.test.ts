@@ -9,8 +9,10 @@ import {
   neighbourTab,
   normalizeSessionTabs,
   noteVisibleTab,
+  nthTab,
   pinSessionTab,
   sameSessionTabs,
+  steppedTab,
   tabAfterClose,
   tabFile,
   withLocalPreview,
@@ -207,4 +209,44 @@ describe('closing a tab', () => {
 describe('keyboard tab navigation', () => {
   const tabs = (...ids: string[]): SessionTabRef[] => ids.map((id) => ({ id }));
 
+  test('steppedTab moves one step either way from the middle', () => {
+    assert.equal(steppedTab(tabs('a', 'b', 'c'), 'b', 1), 'c');
+    assert.equal(steppedTab(tabs('a', 'b', 'c'), 'b', -1), 'a');
+  });
+
+  test('steppedTab wraps at both ends', () => {
+    assert.equal(steppedTab(tabs('a', 'b', 'c'), 'c', 1), 'a');
+    assert.equal(steppedTab(tabs('a', 'b', 'c'), 'a', -1), 'c');
+  });
+
+  test('steppedTab with no current tab in the strip starts from an end', () => {
+    assert.equal(steppedTab(tabs('a', 'b', 'c'), 'x', 1), 'a');
+    assert.equal(steppedTab(tabs('a', 'b', 'c'), 'x', -1), 'c');
+    assert.equal(steppedTab(tabs('a', 'b', 'c'), null, 1), 'a');
+    assert.equal(steppedTab(tabs('a', 'b', 'c'), null, -1), 'c');
+  });
+
+  test('steppedTab has nowhere to go with one current tab or none', () => {
+    assert.equal(steppedTab(tabs('a'), 'a', 1), null);
+    assert.equal(steppedTab(tabs('a'), 'a', -1), null);
+    assert.equal(steppedTab(tabs('a'), null, 1), 'a');
+    assert.equal(steppedTab([], null, 1), null);
+    assert.equal(steppedTab([], 'a', -1), null);
+  });
+
+  test('nthTab picks by position, 9 being the last', () => {
+    const nine = tabs('1', '2', '3', '4', '5', '6', '7', '8', '9', '10');
+    assert.equal(nthTab(nine, 1), '1');
+    assert.equal(nthTab(nine, 8), '8');
+    assert.equal(nthTab(nine, 9), '10');
+    assert.equal(nthTab(tabs('a', 'b', 'c'), 9), 'c');
+  });
+
+  test('nthTab is null out of range', () => {
+    assert.equal(nthTab(tabs('a', 'b', 'c'), 4), null);
+    assert.equal(nthTab(tabs('a', 'b'), 0), null);
+    assert.equal(nthTab(tabs('a', 'b'), 10), null);
+    assert.equal(nthTab([], 1), null);
+    assert.equal(nthTab([], 9), null);
+  });
 });

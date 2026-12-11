@@ -132,11 +132,13 @@ import {
   keptSessionTabs,
   normalizeSessionTabs,
   noteVisibleTab,
+  nthTab,
   pinSessionTab,
   sameSessionTabs,
   saveSessionTabs,
   saveSessionTabsSync,
   fileTabId,
+  steppedTab,
   tabAfterClose,
   tabFile,
   withLocalPreview,
@@ -1486,6 +1488,13 @@ interface UiState {
    * overlay first, else the active tab. False when there is nothing to close.
    */
   closeVisibleTab: () => boolean;
+  /**
+   * Activate the tab one step left (-1) or right (+1) of the visible one,
+   * wrapping at the ends (⌘⇧[ / ⌘⇧]). False when there is nothing to activate.
+   */
+  stepSessionTab: (delta: 1 | -1) => boolean;
+  /** Activate the `n`th tab, 9 being the last (⌘1–⌘9). False when there is none. */
+  activateNthSessionTab: (n: number) => boolean;
   /** Refresh the labels a tab keeps for when its machine is unreachable. */
   noteSessionTabLabels: (id: string, labels: Omit<SessionTabRef, 'id'>) => void;
   setSessionTabsSync: (on: boolean) => void;
@@ -1657,6 +1666,11 @@ function isAtOrUnder(base: string, p: string): boolean {
 function confirmDiscard(state: Pick<UiState, 'dirtyFiles'>, path: string | null | undefined): boolean {
   if (!path || !state.dirtyFiles[path]) return true;
   return window.confirm(`Discard unsaved changes to ${path.split('/').pop() ?? path}?`);
+}
+
+/** The id of the tab on screen: the active file tab, else the selected session. */
+function visibleTabId(state: Pick<UiState, 'activeFileTab' | 'selectedSessionId'>): string | null {
+  return state.activeFileTab ? fileTabId(state.activeFileTab) : state.selectedSessionId;
 }
 
 /** How long a "the user asked for a new session" intent stays live. */
@@ -2343,9 +2357,23 @@ export const useStore = create<UiState>((set, get) => {
       state.closeFilePreview();
       return true;
     }
-    const id = state.activeFileTab ? fileTabId(state.activeFileTab) : state.selectedSessionId;
+    const id = visibleTabId(state);
     if (!id || !state.sessionTabs.some((t) => t.id === id)) return false;
     state.closeSessionTab(id);
+    return true;
+  },
+  stepSessionTab: (delta) => {
+    const state = get();
+    const id = steppedTab(state.sessionTabs, visibleTabId(state), delta);
+    if (!id) return false;
+    state.activateSessionTab(id);
+    return true;
+  },
+  activateNthSessionTab: (n) => {
+    const state = get();
+    const id = nthTab(state.sessionTabs, n);
+    if (!id) return false;
+    state.activateSessionTab(id);
     return true;
   },
   noteSessionTabLabels: (id, labels) => {

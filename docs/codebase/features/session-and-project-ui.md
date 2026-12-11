@@ -430,6 +430,13 @@ history is kept in memory on each device (not synced, not persisted); when no ea
 focus falls back to the right neighbour, then the left. With no tab open, ⌘W closes
 the window as before (see [desktop-app](desktop-app.md)). The hosted web app keeps the browser's ⌘W.
 
+On the desktop app, ⌘⇧] and ⌘⇧[ step to the next and previous tab, wrapping at either end, so
+the strip cycles like a browser's. ⌘1 to ⌘8 jump to that tab by position and ⌘9 always goes to the
+last one. Each step goes through the same path as clicking the tab, so a dirty file still asks
+first and a tab on another machine switches machine. The keys are ignored while the file preview or
+any other overlay is open. In a browser tab only ⌘⇧] and ⌘⇧[ are bound, and only where the browser
+passes them to the page.
+
 A tab whose machine is offline stays open and says so in the card; it is never closed for being
 unreachable. Tabs shrink evenly down to a minimum width, then the strip scrolls sideways (a
 mouse wheel's vertical turn is mapped onto it) with no scrollbar; a shadow at either end marks

@@ -87,7 +87,7 @@ import { ProjectAppearancePopover, ProjectChip } from './ProjectAppearance';
 import { searchSessions } from '../lib/files';
 import { sessionsOnMachine, uncoveredSharedSessions } from '../lib/machines';
 import { useIsPhone } from '../lib/layout';
-import { MOD, newSessionHotkey } from '../lib/platform';
+import { MOD, newSessionHotkey, overlayOpen } from '../lib/platform';
 import { ConfirmModal } from './ConfirmModal';
 import { SingleRunModal } from './workflow/SingleRunModal';
 import { useLaunchableWorkflows } from '../lib/useLaunchableWorkflows';
@@ -176,20 +176,6 @@ const SORT_OPTIONS: { value: SessionSort; label: string }[] = [
   { value: 'created', label: 'Created' },
   { value: 'manual', label: 'Manual' },
 ];
-
-/**
- * Is a Mantine overlay that owns Esc on screen right now? Matched by Mantine's
- * own classes, and only when actually rendered: a bare `[role="dialog"]` query
- * also matched elements that are always mounted but hidden (and third-party
- * widgets), so the global Esc never fired at all.
- */
-function overlayOpen(): boolean {
-  const open = document.querySelectorAll(
-    '.mantine-Modal-content, .mantine-Drawer-content, .mantine-Menu-dropdown, ' +
-      '.mantine-Popover-dropdown, .mantine-Combobox-dropdown, .mantine-HoverCard-dropdown',
-  );
-  return [...open].some((el) => el.getClientRects().length > 0);
-}
 
 /** Find-in-sessions re-queries this long after the last keystroke. */
 const SESSION_SEARCH_DEBOUNCE_MS = 250;

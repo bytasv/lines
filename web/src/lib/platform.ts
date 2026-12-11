@@ -17,3 +17,17 @@ export const isDesktop = (): boolean => diagSource() === 'desktop-window';
 export function newSessionHotkey(): { key: string; label: string } {
   return isDesktop() ? { key: 'mod+N', label: `${MOD}N` } : { key: 'mod+shift+O', label: `${MOD}⇧O` };
 }
+
+/**
+ * Is a Mantine overlay that owns Esc on screen right now? Matched by Mantine's
+ * own classes, and only when actually rendered: a bare `[role="dialog"]` query
+ * also matched elements that are always mounted but hidden (and third-party
+ * widgets), so the global Esc never fired at all.
+ */
+export function overlayOpen(): boolean {
+  const open = document.querySelectorAll(
+    '.mantine-Modal-content, .mantine-Drawer-content, .mantine-Menu-dropdown, ' +
+      '.mantine-Popover-dropdown, .mantine-Combobox-dropdown, .mantine-HoverCard-dropdown',
+  );
+  return [...open].some((el) => el.getClientRects().length > 0);
+}
