@@ -138,13 +138,36 @@ export function withLocalPreview(
 }
 
 /**
- * The tab to land on when `id` closes while active: its right-hand neighbour,
- * else its left. Null when it was the only tab.
+ * The fallback for `tabAfterClose` when no previously visible tab is still
+ * open: `id`'s right-hand neighbour, else its left. Null when it was the only tab.
  */
 export function neighbourTab(tabs: readonly SessionTabRef[], id: string): string | null {
   const at = tabs.findIndex((t) => t.id === id);
   if (at < 0) return null;
   return tabs[at + 1]?.id ?? tabs[at - 1]?.id ?? null;
+}
+
+/**
+ * The tab-visit history with `id` moved to the front, most recent first and
+ * capped at `cap`. Returns `history` itself when `id` is already first.
+ */
+export function noteVisibleTab(history: readonly string[], id: string, cap = 50): string[] {
+  if (history[0] === id) return history as string[];
+  return [id, ...history.filter((h) => h !== id)].slice(0, cap);
+}
+
+/**
+ * The tab to land on when `id` closes while active: the most recently visible
+ * other tab that is still open, else `neighbourTab`. Stale history entries
+ * (closed tabs, a replaced preview) are skipped here rather than pruned on write.
+ */
+export function tabAfterClose(
+  tabs: readonly SessionTabRef[],
+  history: readonly string[],
+  id: string,
+): string | null {
+  const open = new Set(tabs.map((t) => t.id));
+  return history.find((h) => h !== id && open.has(h)) ?? neighbourTab(tabs, id);
 }
 
 /**

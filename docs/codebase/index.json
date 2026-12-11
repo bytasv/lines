@@ -1373,6 +1373,8 @@
         "withLocalPreview",
         "openFileLink",
         "closeVisibleTab",
+        "noteVisibleTab",
+        "tabAfterClose",
         "__linesCloseVisibleTab"
       ],
       "tests": [
@@ -1433,7 +1435,8 @@
         "a plain session selection opens a preview tab (italic): the strip holds at most one, a new one replaces it in place, and it is never a file",
         "a preview is kept by ⌘-click or Open in new tab (a kept open of a preview pins it), double-click, drag, or a prompt sent in its session",
         "the synced tab list carries kept tabs only; a synced list from another device keeps this device's preview at the end",
-        "on desktop, ⌘W closes the file preview overlay first if open, else the active tab through closeSessionTab (dirty file confirm, neighbour focus); a cancelled discard still counts as handled"
+        "on desktop, ⌘W closes the file preview overlay first if open, else the active tab through closeSessionTab (dirty file confirm, focus returns to the previously visible tab); a cancelled discard still counts as handled",
+        "the tab-visit history that closing walks back through is in memory and per device only: not synced, not persisted, and not part of UiState; it records every visible tab id (file or session, with or without a tab yet) and closing the active tab lands on the most recent other tab still open, skipping stale entries; with none left it falls back to the right neighbour, then the left"
       ],
       "architecturalRules": [
         "per-project sidebar prefs are one keyed map in settings (sessionPrefs), not per-field keys; prefsFor is the only resolver and a missing field falls back to the legacy global key",

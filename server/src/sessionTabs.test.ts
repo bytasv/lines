@@ -6,9 +6,12 @@ import {
   fileTabId,
   keptSessionTabs,
   mergeSessionTabs,
+  neighbourTab,
   normalizeSessionTabs,
+  noteVisibleTab,
   pinSessionTab,
   sameSessionTabs,
+  tabAfterClose,
   tabFile,
   withLocalPreview,
   withSessionTab,
@@ -154,4 +157,54 @@ describe('preview tabs', () => {
     // Already kept remotely: no duplicate.
     assert.deepEqual(ids(withLocalPreview([{ id: 'p' }], local)), ['p']);
   });
+});
+
+describe('closing a tab', () => {
+  const tabs = (...ids: string[]): SessionTabRef[] => ids.map((id) => ({ id }));
+
+  test('noteVisibleTab moves the id to the front, dedups and caps', () => {
+    assert.deepEqual(noteVisibleTab([], 'a'), ['a']);
+    assert.deepEqual(noteVisibleTab(['a', 'b', 'c'], 'c'), ['c', 'a', 'b']);
+    assert.deepEqual(noteVisibleTab(['a', 'b', 'c'], 'd', 3), ['d', 'a', 'b']);
+    const history = ['a', 'b'];
+    assert.equal(noteVisibleTab(history, 'a'), history);
+  });
+
+  test('tabAfterClose picks the most recent other open tab over a nearer neighbour', () => {
+    assert.equal(tabAfterClose(tabs('a', 'b', 'c'), ['c', 'a', 'b'], 'c'), 'a');
+    assert.equal(neighbourTab(tabs('a', 'b', 'c'), 'c'), 'b');
+  });
+
+  test('tabAfterClose skips history ids no longer open', () => {
+    // 'x' closed earlier, 'p' a preview since replaced.
+    assert.equal(tabAfterClose(tabs('a', 'b', 'c'), ['b', 'x', 'p', 'c', 'a'], 'b'), 'c');
+  });
+
+  test('tabAfterClose returns a file tab from the history', () => {
+    const file = fileTabId('/repo/src/a.ts');
+    assert.equal(tabAfterClose(tabs('a', file, 'b'), ['b', file, 'a'], 'b'), file);
+  });
+
+  test('tabAfterClose falls back to the right neighbour, then the left, then null', () => {
+    assert.equal(tabAfterClose(tabs('a', 'b', 'c'), [], 'b'), 'c');
+    assert.equal(tabAfterClose(tabs('a', 'b', 'c'), ['x', 'y'], 'c'), 'b');
+    assert.equal(tabAfterClose(tabs('a'), ['a'], 'a'), null);
+  });
+
+  test('closes in a row walk back through the history', () => {
+    // Visited c, then a, then b; b is active.
+    let open = tabs('a', 'b', 'c');
+    let history = ['c', 'a', 'b'].reduce<string[]>((h, id) => noteVisibleTab(h, id), []);
+    assert.deepEqual(history, ['b', 'a', 'c']);
+    const first = tabAfterClose(open, history, 'b');
+    assert.equal(first, 'a');
+    open = open.filter((t) => t.id !== 'b');
+    history = noteVisibleTab(history, first!);
+    assert.equal(tabAfterClose(open, history, 'a'), 'c');
+  });
+});
+
+describe('keyboard tab navigation', () => {
+  const tabs = (...ids: string[]): SessionTabRef[] => ids.map((id) => ({ id }));
+
 });

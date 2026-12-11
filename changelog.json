@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.59",
+      "date": "2026-12-11",
+      "items": [
+        {
+          "text": "Closing a tab now takes you back to the tab you had open before it, instead of the one next to it.",
+          "image": "web-0.1.59-tab-close-history.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.58",
       "date": "2026-12-11",
       "items": [

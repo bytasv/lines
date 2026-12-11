@@ -129,14 +129,15 @@ import {
   loadSessionTabs,
   loadSessionTabsSync,
   mergeSessionTabs,
-  neighbourTab,
   keptSessionTabs,
   normalizeSessionTabs,
+  noteVisibleTab,
   pinSessionTab,
   sameSessionTabs,
   saveSessionTabs,
   saveSessionTabsSync,
   fileTabId,
+  tabAfterClose,
   tabFile,
   withLocalPreview,
   withSessionTab,
@@ -1644,6 +1645,12 @@ const CREATE_INTENT_TTL_MS = 15_000;
 let createIntentTimer: ReturnType<typeof setTimeout> | null = null;
 
 /**
+ * Tab ids in the order they were last visible, most recent first: where closing
+ * the active tab lands. In memory and per device only; kept by a subscriber below.
+ */
+let tabRecency: string[] = [];
+
+/**
  * A clicked file reference as a path to open: a trailing `:line(:col)` split
  * off, a relative path resolved against the selected session's cwd. Absolute
  * and ~-rooted paths pass through (the server expands ~). Null when a relative
@@ -2288,7 +2295,7 @@ export const useStore = create<UiState>((set, get) => {
         set({ dirtyFiles: rest });
       }
       const wasActive = state.activeFileTab === file;
-      const next = wasActive ? neighbourTab(state.sessionTabs, id) : null;
+      const next = wasActive ? tabAfterClose(state.sessionTabs, tabRecency, id) : null;
       commitTabs(state.sessionTabs.filter((t) => t.id !== id));
       if (!wasActive) return;
       set({ activeFileTab: null });
@@ -2297,7 +2304,7 @@ export const useStore = create<UiState>((set, get) => {
     }
     // A session tab is the active one only while no file tab is.
     if (state.selectedSessionId === id && !state.activeFileTab) {
-      const next = neighbourTab(state.sessionTabs, id);
+      const next = tabAfterClose(state.sessionTabs, tabRecency, id);
       commitTabs(state.sessionTabs.filter((t) => t.id !== id));
       if (next) get().activateSessionTab(next);
       else get().selectSession(null);
@@ -3646,6 +3653,16 @@ useStore.subscribe((state, prev) => {
     writeSeenSessionStatus(next);
     useStore.setState({ seenSessionStatus: next });
   }
+});
+
+// The tab-visit history `closeSessionTab` walks back through, recorded off the
+// two fields that decide the visible tab rather than at every call site that
+// sets them. Ids without a tab count too: the session may get one later.
+useStore.subscribe((state, prev) => {
+  const visible = state.activeFileTab ? fileTabId(state.activeFileTab) : state.selectedSessionId;
+  const was = prev.activeFileTab ? fileTabId(prev.activeFileTab) : prev.selectedSessionId;
+  if (visible === was || !visible) return;
+  tabRecency = noteVisibleTab(tabRecency, visible);
 });
 
 // What `setActiveProject` returns to: recorded here, off the one field, rather
