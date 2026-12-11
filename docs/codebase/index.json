@@ -1236,7 +1236,8 @@
         "web/src/components/MachineRail.tsx",
         "web/src/components/SidebarEdge.tsx",
         "web/src/components/ProjectAppearance.tsx",
-        "web/src/lib/sessionTabs.ts"
+        "web/src/lib/sessionTabs.ts",
+        "web/src/components/MachineAppearance.tsx"
       ],
       "files": [
         "web/src/components/QueuedMessages.tsx",
@@ -1264,7 +1265,8 @@
         "web/src/components/ProjectAppearance.tsx",
         "web/src/lib/sessionTabs.ts",
         "web/src/App.tsx",
-        "web/src/index.css"
+        "web/src/index.css",
+        "web/src/components/MachineAppearance.tsx"
       ],
       "symbols": [
         "OfflineQueuedMessages",
@@ -1365,7 +1367,11 @@
         "fileTabId",
         "SessionTabs",
         "MachineRail",
-        "SidebarEdge"
+        "SidebarEdge",
+        "pinSessionTab",
+        "keptSessionTabs",
+        "withLocalPreview",
+        "openFileLink"
       ],
       "tests": [
         "server/src/statusMeta.test.ts",
@@ -1421,7 +1427,10 @@
         "archived sessions in the sidebar render 20 at a time behind a 'Show N more' button instead of the full archived list, since the Archived section starts expanded and a long-lived project can accumulate hundreds of them",
         "manual rename needs manageSessions and a non-read-only session; the bridge refuses it too",
         "a manual rename clears nameAuto and cancels a pending auto-name retry; an auto-name already in flight is dropped (manualNamed) rather than overwriting the user's name",
-        "a rename trims, collapses whitespace and caps at SESSION_NAME_MAX; empty or unchanged names are ignored"
+        "a rename trims, collapses whitespace and caps at SESSION_NAME_MAX; empty or unchanged names are ignored",
+        "a plain session selection opens a preview tab (italic): the strip holds at most one, a new one replaces it in place, and it is never a file",
+        "a preview is kept by ⌘-click or Open in new tab (a kept open of a preview pins it), double-click, drag, or a prompt sent in its session",
+        "the synced tab list carries kept tabs only; a synced list from another device keeps this device's preview at the end"
       ],
       "architecturalRules": [
         "per-project sidebar prefs are one keyed map in settings (sessionPrefs), not per-field keys; prefsFor is the only resolver and a missing field falls back to the legacy global key",
@@ -1571,7 +1580,8 @@
         "humanizeToolName",
         "mcpProvider",
         "groupTally",
-        "McpToolLabel"
+        "McpToolLabel",
+        "openFileLink"
       ],
       "tests": [
         "server/src/sessions.turns.test.ts",
@@ -1623,7 +1633,8 @@
         "a task list is a presentation source only: no event is added, and old transcripts with task calls reflow on reload",
         "an MCP tool name is never shown raw: it reads as provider and tool (Linear · Create issue) with the provider's logo; the raw mcp__<server>__<tool> name is only the tooltip",
         "a provider with no brand logo gets a neutral plug, and logos are bundled, never a network favicon fetch",
-        "a \"Match app style\" version stays in the real view for its title thread: the card derives this from the whole revision chain, and mock-file HTML comes only from the call's proposal-snapshot event"
+        "a \"Match app style\" version stays in the real view for its title thread: the card derives this from the whole revision chain, and mock-file HTML comes only from the call's proposal-snapshot event",
+        "a file path clicked in the transcript opens as a file tab on desktop with a project open, else in the full-screen file preview"
       ],
       "architecturalRules": [
         "user and agent transcript text share one markdown renderer instead of separate text-rendering paths; ColorizedText.tsx deleted as dead code",
@@ -3611,7 +3622,8 @@
         "web/src/components/Sidebar.tsx",
         "web/src/components/SessionView.tsx",
         "web/src/components/Composer.tsx",
-        "web/src/components/DevicesSection.tsx"
+        "web/src/components/DevicesSection.tsx",
+        "web/src/components/MachineAppearance.tsx"
       ],
       "files": [
         "web/src/lib/machines.ts",
@@ -3629,7 +3641,11 @@
         "web/src/components/ProjectTabs.tsx",
         "web/src/components/Composer.tsx",
         "web/src/components/SessionView.tsx",
-        "web/src/components/SkewBanner.tsx"
+        "web/src/components/SkewBanner.tsx",
+        "web/src/components/MachineAppearance.tsx",
+        "storage/src/deviceAppearance.ts",
+        "shared/types.ts",
+        "storage/prisma/schema.prisma"
       ],
       "symbols": [
         "MachineSlice",
@@ -3657,12 +3673,16 @@
         "MachineSwitcher",
         "shouldReviveIdle",
         "alertTarget",
-        "openSessionFromAlert"
+        "openSessionFromAlert",
+        "MachineGlyph",
+        "MachineAppearancePopover",
+        "isSafeMachineLogo"
       ],
       "tests": [
         "server/src/machineMerge.test.ts",
         "server/src/deviceMemory.test.ts",
-        "server/src/wakeRedial.test.ts"
+        "server/src/wakeRedial.test.ts",
+        "server/src/machineLogo.test.ts"
       ],
       "businessRules": [
         "the primary machine's connectionStatus/machineOffline/bootstrapped/protocolSkew/bridge/workerStatus/storageStatus/updateStatus are the only values the global banners read",
@@ -3678,7 +3698,9 @@
         "a wake also revives the primary link when it holds no socket, no pending retry and no connect in flight (shouldReviveIdle) — the primary is never idle-disconnected, so that state is a connect that died before creating a socket; non-primary socket-less links stay down per IDLE_DISCONNECT_MS",
         "Web Push (see web-push-notifications) follows the same not-scoped-to-primary rule as maybeAlert: each bridge keeps its own last-seen status per session and pushes for the sessions it hosts, and a device registers its subscription with every owned machine, not only the primary",
         "a double-click on the header switcher toggles to the previously active machine (recorded by rememberDeviceId when the active id changes), only while that machine is still listed and is not the active one; the control shows a count badge, not a dot, for sessions needing the user on other machines",
-        "a notification click (page-level or Web Push) routes through openSessionFromAlert, which switches the primary machine (via alertTarget) when the session isn't hosted there before selecting it"
+        "a notification click (page-level or Web Push) routes through openSessionFromAlert, which switches the primary machine (via alertTarget) when the session isn't hosted there before selecting it",
+        "a machine's rail look (icon, colour, custom SVG logo) lives on the Device record in storage and is set only by the owner; guests read it on shared rows and get no edit menu",
+        "a custom logo is drawn only through an <img> data URL and must pass isSafeMachineLogo in both storage and the browser"
       ],
       "architecturalRules": [
         "every cross-machine merge/prune/select rule, plus the MachineView projection and sessionsOnMachine, lives in web/src/lib/machines.ts as a plain function, unit-testable without a socket, a store, or React",

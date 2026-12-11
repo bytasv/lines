@@ -121,6 +121,10 @@ function sendPromptMessage(
     label,
     detail,
   }));
+  // Sending in a preview tab keeps it.
+  if (useStore.getState().sessionTabs.some((t) => t.id === sessionId && t.preview)) {
+    useStore.getState().pinSessionTab(sessionId);
+  }
   send({
     type: 'prompt',
     sessionId,

@@ -130,12 +130,15 @@ import {
   loadSessionTabsSync,
   mergeSessionTabs,
   neighbourTab,
+  keptSessionTabs,
   normalizeSessionTabs,
+  pinSessionTab,
   sameSessionTabs,
   saveSessionTabs,
   saveSessionTabsSync,
   fileTabId,
   tabFile,
+  withLocalPreview,
   withSessionTab,
 } from './lib/sessionTabs';
 
@@ -1464,9 +1467,13 @@ interface UiState {
   selectSession: (id: string | null) => void;
   /**
    * Open `id` as a tab at the end of the strip. Never selects it: a ⌘-click
-   * opens a background tab. Already open: unchanged, so it keeps its place.
+   * opens a background tab. Already open: it keeps its place (and a kept open
+   * pins a preview). `preview` opens it as the strip's one preview tab,
+   * replacing the current preview.
    */
-  openSessionTab: (id: string) => void;
+  openSessionTab: (id: string, opts?: { preview?: boolean }) => void;
+  /** Keep a preview tab: it stops being replaced by the next plain click. */
+  pinSessionTab: (id: string) => void;
   /** Move the tab at `from` to `to` (indices in the strip): drag to reorder. */
   moveSessionTab: (from: number, to: number) => void;
   /** Make a tab the active one: its machine, its project, then the session. */
@@ -1524,6 +1531,13 @@ interface UiState {
   setAlertSound: (sound: AlertSound) => void;
   testAlertSound: () => void;
   openFilePreview: (raw: string, opts?: { raw?: boolean }) => void;
+  /**
+   * A file link clicked in the transcript (`path`, `path:line`, `path:line:col`):
+   * on desktop with a project open it becomes a file tab in the strip, as a
+   * pick in the Files tree does; on a phone, or with the preview already up,
+   * it opens the full-screen preview.
+   */
+  openFileLink: (raw: string) => void;
   closeFilePreview: () => void;
   openLoginModal: () => void;
   closeLoginModal: () => void;
@@ -1624,6 +1638,30 @@ function confirmDiscard(state: Pick<UiState, 'dirtyFiles'>, path: string | null 
 const CREATE_INTENT_TTL_MS = 15_000;
 let createIntentTimer: ReturnType<typeof setTimeout> | null = null;
 
+/**
+ * A clicked file reference as a path to open: a trailing `:line(:col)` split
+ * off, a relative path resolved against the selected session's cwd. Absolute
+ * and ~-rooted paths pass through (the server expands ~). Null when a relative
+ * path has no session to resolve against.
+ */
+function resolveFileLink(
+  state: Pick<UiState, 'selectedSessionId' | 'sessions'>,
+  raw: string,
+): { resolved: string; rawPath: string; line?: number; col?: number } | null {
+  // Split off a trailing :line(:col); the path itself never ends in a digit-only segment.
+  const m = raw.match(/^(.*?)(?::(\d+)(?::(\d+))?)?$/);
+  const rawPath = m?.[1] ?? raw;
+  const line = m?.[2] ? Number(m[2]) : undefined;
+  const col = m?.[3] ? Number(m[3]) : undefined;
+  const cwd = state.selectedSessionId ? state.sessions[state.selectedSessionId]?.cwd : undefined;
+  let resolved = rawPath;
+  if (!rawPath.startsWith('/') && !rawPath.startsWith('~')) {
+    if (!cwd) return null; // no base to resolve against
+    resolved = `${cwd}/${rawPath.replace(/^\.\//, '')}`;
+  }
+  return { resolved, rawPath, line, col };
+}
+
 export const useStore = create<UiState>((set, get) => {
   // --- Session tabs: sync bookkeeping -----------------------------------------
   /** When this device last changed its tab list: an older synced list must not undo it. */
@@ -1665,7 +1703,7 @@ export const useStore = create<UiState>((set, get) => {
         // the list it last received untouched: the blob is saved whole, and
         // leaving the key out would wipe the synced list for everyone.
         ...(s.sessionTabsSync
-          ? { sessionTabs: s.sessionTabs }
+          ? { sessionTabs: keptSessionTabs(s.sessionTabs) }
           : lastRemoteTabs
             ? { sessionTabs: lastRemoteTabs }
             : {}),
@@ -1681,10 +1719,14 @@ export const useStore = create<UiState>((set, get) => {
    * blob is saved whole, so one push per burst rather than one per click.
    */
   const commitTabs = (next: SessionTabRef[]) => {
-    if (sameSessionTabs(next, get().sessionTabs)) return;
-    tabsChangedAt = Date.now();
+    const prev = get().sessionTabs;
+    if (sameSessionTabs(next, prev)) return;
     saveSessionTabs(next);
     set({ sessionTabs: next });
+    // The preview tab never syncs: a change that only moves it (every plain
+    // click) leaves the synced list as it was, so nothing goes up.
+    if (sameSessionTabs(keptSessionTabs(next), keptSessionTabs(prev))) return;
+    tabsChangedAt = Date.now();
     if (!get().sessionTabsSync || get().access) return;
     if (tabsPushTimer) clearTimeout(tabsPushTimer);
     tabsPushTimer = setTimeout(() => {
@@ -1836,7 +1878,7 @@ export const useStore = create<UiState>((set, get) => {
     // Tabs only follow the blob while this device has sync on, and never back
     // over a change made here after the blob was written.
     if (s.sessionTabs) {
-      const remote = normalizeSessionTabs(s.sessionTabs);
+      const remote = keptSessionTabs(normalizeSessionTabs(s.sessionTabs));
       lastRemoteTabs = remote;
       if (get().sessionTabsSync) {
         if (!tabsRemoteSeen) {
@@ -1844,10 +1886,16 @@ export const useStore = create<UiState>((set, get) => {
           // before it arrived (the URL's session) joins it rather than either
           // side being dropped, and the union goes back up.
           tabsRemoteSeen = true;
-          commitTabs(mergeSessionTabs(remote, get().sessionTabs));
-        } else if ((s.updatedAt ?? 0) >= tabsChangedAt && !sameSessionTabs(remote, get().sessionTabs)) {
-          saveSessionTabs(remote);
-          set({ sessionTabs: remote });
+          // The local preview stays this device's own, at the end.
+          const local = get().sessionTabs;
+          commitTabs(withLocalPreview(mergeSessionTabs(remote, keptSessionTabs(local)), local));
+        } else if (
+          (s.updatedAt ?? 0) >= tabsChangedAt &&
+          !sameSessionTabs(remote, keptSessionTabs(get().sessionTabs))
+        ) {
+          const next = withLocalPreview(remote, get().sessionTabs);
+          saveSessionTabs(next);
+          set({ sessionTabs: next });
         }
       }
     }
@@ -2165,7 +2213,7 @@ export const useStore = create<UiState>((set, get) => {
     if (file && !confirmDiscard(get(), file)) return;
     set({ selectedSessionId: id, activeFileTab: null });
   },
-  openSessionTab: (id) => {
+  openSessionTab: (id, opts) => {
     const state = get();
     const session: SessionMeta | undefined = state.sessions[id];
     let project: string | undefined;
@@ -2181,17 +2229,20 @@ export const useStore = create<UiState>((set, get) => {
           ...(session ? { name: session.name } : {}),
           ...(project ? { project: project.split('/').filter(Boolean).pop() ?? project } : {}),
           ...(state.sessionMachine[id] !== undefined ? { deviceId: state.sessionMachine[id] } : {}),
+          ...(opts?.preview ? { preview: true as const } : {}),
         },
       ),
     );
   },
+  pinSessionTab: (id) => commitTabs(pinSessionTab(get().sessionTabs, id)),
   moveSessionTab: (from, to) => {
     const tabs = get().sessionTabs;
     if (from === to || from < 0 || from >= tabs.length || to < 0 || to >= tabs.length) return;
     const next = [...tabs];
     const [moved] = next.splice(from, 1);
     next.splice(to, 0, moved);
-    commitTabs(next);
+    // Dragging a tab is choosing to keep it.
+    commitTabs(pinSessionTab(next, moved.id));
   },
   activateSessionTab: (id) => {
     const state = get();
@@ -2306,25 +2357,24 @@ export const useStore = create<UiState>((set, get) => {
   setWorktreePending: (pending) => set({ worktreePending: pending }),
 
   openFilePreview: (raw, opts) => {
-    // Split off a trailing :line(:col); the path itself never ends in a digit-only segment.
-    const m = raw.match(/^(.*?)(?::(\d+)(?::(\d+))?)?$/);
-    const rawPath = m?.[1] ?? raw;
-    const line = m?.[2] ? Number(m[2]) : undefined;
-    const col = m?.[3] ? Number(m[3]) : undefined;
     const state = get();
-    const cwd = state.selectedSessionId
-      ? state.sessions[state.selectedSessionId]?.cwd
-      : undefined;
-    // Absolute or ~-rooted paths pass through (server expands ~); relative resolves against cwd.
-    let resolved = rawPath;
-    if (!rawPath.startsWith('/') && !rawPath.startsWith('~')) {
-      if (!cwd) return; // no base to resolve against
-      resolved = `${cwd}/${rawPath.replace(/^\.\//, '')}`;
-    }
+    const link = resolveFileLink(state, raw);
+    if (!link) return;
+    const { resolved, rawPath, line, col } = link;
     // The modal's editor is keyed by path; another file replaces it.
     const open = state.filePreview?.path;
     if (open && open !== resolved && !confirmDiscard(state, open)) return;
     set({ filePreview: { path: resolved, display: rawPath, line, col, raw: opts?.raw } });
+  },
+  openFileLink: (raw) => {
+    const state = get();
+    const phone = typeof window !== 'undefined' && window.matchMedia?.('(max-width: 48em)').matches;
+    const link = resolveFileLink(state, raw);
+    if (!link || phone || !state.activeProject || state.filePreview) {
+      get().openFilePreview(raw);
+      return;
+    }
+    get().openFileTab(link.resolved, { line: link.line, col: link.col });
   },
   closeFilePreview: () => {
     if (!confirmDiscard(get(), get().filePreview?.path)) return;

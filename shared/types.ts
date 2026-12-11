@@ -3732,6 +3732,12 @@ export interface SessionTabRef {
    * the file name. Files share the strip with sessions, in one order.
    */
   file?: string;
+  /**
+   * A preview tab: opened by a plain click, replaced by the next one. At most
+   * one per strip, never a file, and never synced. Kept once pinned (⌘-click,
+   * double-click, drag, or a prompt sent in it).
+   */
+  preview?: true;
 }
 
 /**
@@ -3822,6 +3828,41 @@ export function isProjectIcon(v: unknown): v is ProjectIcon {
 
 export function isProjectColor(v: unknown): v is ProjectColor {
   return typeof v === 'string' && (PROJECT_COLORS as readonly string[]).includes(v);
+}
+
+// A machine's rail icon and colour use the same sets: PROJECT_ICONS / PROJECT_COLORS.
+
+/** Largest custom machine logo (SVG text, in characters) storage accepts. */
+export const MACHINE_LOGO_MAX = 16 * 1024;
+
+/**
+ * Whether `svg` is acceptable as a machine's custom logo. Defence in depth only:
+ * the client renders it through `<img>`, where scripts never run and nothing
+ * external loads. Rejects anything scriptable or pointing outside the file.
+ */
+export function isSafeMachineLogo(svg: unknown): svg is string {
+  if (typeof svg !== 'string') return false;
+  if (svg.length > MACHINE_LOGO_MAX) return false;
+  const text = svg.replace(/^\uFEFF/, '').trim();
+  // An XML prolog or a comment may come first; the root must still be <svg.
+  const body = text.replace(/^(<\?xml[^>]*\?>\s*)?(<!--[\s\S]*?-->\s*)*/i, '');
+  if (!/^<svg[\s>]/i.test(body)) return false;
+  if (/<script/i.test(text) || /<foreignObject/i.test(text)) return false;
+  if (/<!ENTITY/i.test(text)) return false;
+  if (/\bon[a-z]+\s*=/i.test(text)) return false;
+  if (/javascript:/i.test(text)) return false;
+  for (const m of text.matchAll(/(?:xlink:)?href\s*=\s*(["'])(.*?)\1/gis)) {
+    const ref = m[2].trim();
+    if (!ref.startsWith('#') && !/^data:/i.test(ref)) return false;
+  }
+  // An unquoted href value, or one inside a CSS url(), must be local too.
+  if (/(?:xlink:)?href\s*=\s*[^"'\s]/i.test(text)) return false;
+  for (const m of text.matchAll(/url\(\s*(["']?)(.*?)\1\s*\)/gi)) {
+    const ref = m[2].trim();
+    if (!ref.startsWith('#') && !/^data:/i.test(ref)) return false;
+  }
+  if (/@import/i.test(text)) return false;
+  return true;
 }
 
 /** Strip trailing slashes; '/' survives. The one normalizer every root path goes through. */

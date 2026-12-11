@@ -14,6 +14,7 @@ import {
   IconAlertCircle,
   IconCheck,
   IconLogout,
+  IconPalette,
   IconPencil,
   IconPlus,
   IconTrash,
@@ -43,6 +44,7 @@ import { SHARING_ENABLED, leaveShare } from '../lib/shares';
 import { disconnectMachine, switchDevice } from '../ws';
 import { ConfirmModal } from './ConfirmModal';
 import { DownloadDesktopApp } from './DownloadDesktopApp';
+import { MachineAppearancePopover } from './MachineAppearance';
 import { MachineDot } from './MachineDot';
 import { SettingsGroup, SettingsRow } from './SettingsLayout';
 import { ShareModal } from './ShareModal';
@@ -66,6 +68,8 @@ export function DevicesSection() {
   const [actionError, setActionError] = useState<string | null>(null);
   /** The machine being renamed, and the text so far. */
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  /** The machine whose "Icon & colour…" popover is open. */
+  const [styling, setStyling] = useState<string | null>(null);
   /**
    * The machine whose share dialog is open. Settings is where people look for
    * "give someone else access", and until this existed the only way in was the
@@ -296,6 +300,27 @@ export function DevicesSection() {
                   <IconPencil size={15} />
                 </ActionIcon>
               </Tooltip>
+            )}
+            {/* The look in the rail is the owner's too: guests see it, only
+                the owner sets it. */}
+            {device.shared ? null : (
+              <MachineAppearancePopover
+                device={device}
+                opened={styling === device.id}
+                onClose={() => setStyling(null)}
+                position="bottom-end"
+              >
+                <Tooltip label="Icon & colour…" withArrow disabled={styling === device.id}>
+                  <ActionIcon
+                    variant="subtle"
+                    color="gray"
+                    onClick={() => setStyling(styling === device.id ? null : device.id)}
+                    aria-label={`Icon and colour for ${device.name}`}
+                  >
+                    <IconPalette size={15} />
+                  </ActionIcon>
+                </Tooltip>
+              </MachineAppearancePopover>
             )}
             {/* The owner revokes; the guest leaves. Both end this browser's
                 access to the machine and neither touches the machine

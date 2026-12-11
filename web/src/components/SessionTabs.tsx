@@ -73,6 +73,7 @@ export function SessionTabs() {
   const activateSessionTab = useStore((s) => s.activateSessionTab);
   const closeSessionTab = useStore((s) => s.closeSessionTab);
   const moveSessionTab = useStore((s) => s.moveSessionTab);
+  const pinSessionTab = useStore((s) => s.pinSessionTab);
   const [dragging, setDragging] = useState(false);
   const noteSessionTabLabels = useStore((s) => s.noteSessionTabLabels);
   const requestNewSession = useStore((s) => s.requestNewSession);
@@ -259,7 +260,9 @@ export function SessionTabs() {
                 data-first={i === 0 || undefined}
                 data-offline={offline || undefined}
                 data-drag={snapshot.isDragging || undefined}
+                data-preview={tab.preview || undefined}
                 onClick={() => activateSessionTab(tab.id)}
+                onDoubleClick={() => pinSessionTab(tab.id)}
                 onAuxClick={onAux}
                 onMouseEnter={() => {
                   if (!dragging) openCardSoon(tab.id);

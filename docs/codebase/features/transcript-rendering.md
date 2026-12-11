@@ -211,8 +211,9 @@ Images never become `<img>` elements. `Markdown`'s `img` component renders `Mark
 asks `markdownImageTarget` what the source points at and draws a placeholder chip instead of
 fetching it. A click is a deliberate navigation, not a load: an http(s) URL opens in a new tab
 (`target="_blank"`, `rel="noopener noreferrer"`), and a file path — usually a screenshot the agent
-saved — opens the file preview, through `onLinkClick` when the host routes links itself (the
-[docs-reader](docs-reader.md)), else `openFilePreview`. A source with nothing to open (`none`), or
+saved — opens that file: on desktop with a project open, as a file tab in the strip (`openFileLink`);
+on a phone, or with no project, in the file preview. `onLinkClick` takes over when the host routes
+links itself (the [docs-reader](docs-reader.md)). A source with nothing to open (`none`), or
 an image that is itself a link's label (`MarkdownLinkContent`), renders as an inert chip. Loading
 inline on click is deliberately not offered.
 
@@ -508,7 +509,7 @@ they belong to the card and not to the compaction.
 - A markdown image is never fetched — not on render, not on click. It renders as a placeholder
   showing its alt text and where it points (a URL's host up front, so an exfiltration attempt
   reads as one); clicking opens an http(s) URL in a new tab with no opener or referrer, or a file
-  path in the file preview. No source is exempt: not this app's own origin (still a request nobody
+  path as a file tab (desktop) or in the file preview (phone, no project). No source is exempt: not this app's own origin (still a request nobody
   asked for), and `data:`/`blob:` never reach the renderer, since react-markdown's default
   `urlTransform` empties every scheme but http(s), irc(s), mailto and xmpp.
 - An image inside a link is that link's label: the link stays the one action, and the image is an

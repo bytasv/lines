@@ -194,6 +194,13 @@ model Device {
   name     String
   platform String?
 
+  /// The rail's look, set by the owner: an icon and a colour (PROJECT_ICONS /
+  /// PROJECT_COLORS names), or a custom SVG logo (checked by isSafeMachineLogo).
+  /// Null: the machine's initials.
+  icon    String?
+  color   String?
+  logoSvg String? @map("logo_svg")
+
   /// sha256 of the secret the machine presents on /agent.
   secretHash String @map("secret_hash")
 

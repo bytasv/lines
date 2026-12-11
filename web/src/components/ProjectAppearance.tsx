@@ -23,7 +23,8 @@ import {
 import { PROJECT_COLORS, PROJECT_ICONS, type Project, type ProjectColor, type ProjectIcon } from '@lines/shared';
 import { send } from '../ws';
 
-const GLYPHS: Record<ProjectIcon, Icon> = {
+/** The glyph for each icon name. Shared with the machine rail (MachineAppearance.tsx). */
+export const GLYPHS: Record<ProjectIcon, Icon> = {
   folder: IconFolder,
   terminal: IconTerminal2,
   code: IconCode,
@@ -69,6 +70,74 @@ function setAppearance(project: Project, patch: { icon?: ProjectIcon | null; col
 }
 
 /**
+ * The icon grid and colour swatches, as the "Icon & colour…" popovers show
+ * them. `onChange` gets one field per pick; null is the default (no icon, no
+ * colour). `defaultIcon` is the icon that counts as "none".
+ */
+export function AppearancePicker({
+  icon,
+  color,
+  defaultIcon = 'folder',
+  onChange,
+}: {
+  icon: ProjectIcon | null | undefined;
+  color: ProjectColor | null | undefined;
+  defaultIcon?: ProjectIcon | null;
+  onChange: (patch: { icon?: ProjectIcon | null; color?: ProjectColor | null }) => void;
+}) {
+  const current = icon ?? defaultIcon;
+  return (
+    <>
+      <Text size="xs" fw={700} c="dimmed" tt="uppercase">
+        Icon
+      </Text>
+      <SimpleGrid cols={8} spacing={4} verticalSpacing={4}>
+        {PROJECT_ICONS.map((name) => {
+          const Glyph = GLYPHS[name];
+          return (
+            <UnstyledButton
+              key={name}
+              className="lines-appearance-icon"
+              data-selected={name === current || undefined}
+              data-color={color ?? undefined}
+              aria-label={name}
+              aria-pressed={name === current}
+              onClick={() =>
+                // Without a default icon, a second click on the chosen one clears it.
+                onChange({ icon: name === defaultIcon || (defaultIcon === null && name === current) ? null : name })
+              }
+            >
+              <Glyph size={15} stroke={2} />
+            </UnstyledButton>
+          );
+        })}
+      </SimpleGrid>
+      <Text size="xs" fw={700} c="dimmed" tt="uppercase" mt={4}>
+        Colour
+      </Text>
+      <Group gap={6}>
+        {PROJECT_COLORS.map((c) => {
+          const selected = (color ?? 'gray') === c;
+          return (
+            <Tooltip key={c} label={COLOR_LABEL[c]} openDelay={300}>
+              <UnstyledButton
+                className="lines-appearance-swatch"
+                style={{ background: `var(--mantine-color-${c}-6)` }}
+                aria-label={COLOR_LABEL[c]}
+                aria-pressed={selected}
+                onClick={() => onChange({ color: c === 'gray' ? null : c })}
+              >
+                {selected && <IconCheck size={12} stroke={3} color="white" />}
+              </UnstyledButton>
+            </Tooltip>
+          );
+        })}
+      </Group>
+    </>
+  );
+}
+
+/**
  * "Icon & colour…": a grid of icons and a row of swatches, anchored to the
  * project's chip. Each pick is sent at once and saved on the machine with the
  * project, so every browser and phone shows the same chip.
@@ -84,54 +153,16 @@ export function ProjectAppearancePopover({
   onClose: () => void;
   children: ReactNode;
 }) {
-  const current = project.icon ?? 'folder';
   return (
     <Popover opened={opened} onChange={(o) => !o && onClose()} position="right-start" withArrow shadow="md" width={252}>
       <Popover.Target>{children}</Popover.Target>
       <Popover.Dropdown onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
         <Stack gap="xs">
-          <Text size="xs" fw={700} c="dimmed" tt="uppercase">
-            Icon
-          </Text>
-          <SimpleGrid cols={8} spacing={4} verticalSpacing={4}>
-            {PROJECT_ICONS.map((name) => {
-              const Glyph = GLYPHS[name];
-              return (
-                <UnstyledButton
-                  key={name}
-                  className="lines-appearance-icon"
-                  data-selected={name === current || undefined}
-                  data-color={project.color}
-                  aria-label={name}
-                  aria-pressed={name === current}
-                  onClick={() => setAppearance(project, { icon: name === 'folder' ? null : name })}
-                >
-                  <Glyph size={15} stroke={2} />
-                </UnstyledButton>
-              );
-            })}
-          </SimpleGrid>
-          <Text size="xs" fw={700} c="dimmed" tt="uppercase" mt={4}>
-            Colour
-          </Text>
-          <Group gap={6}>
-            {PROJECT_COLORS.map((color) => {
-              const selected = (project.color ?? 'gray') === color;
-              return (
-                <Tooltip key={color} label={COLOR_LABEL[color]} openDelay={300}>
-                  <UnstyledButton
-                    className="lines-appearance-swatch"
-                    style={{ background: `var(--mantine-color-${color}-6)` }}
-                    aria-label={COLOR_LABEL[color]}
-                    aria-pressed={selected}
-                    onClick={() => setAppearance(project, { color: color === 'gray' ? null : color })}
-                  >
-                    {selected && <IconCheck size={12} stroke={3} color="white" />}
-                  </UnstyledButton>
-                </Tooltip>
-              );
-            })}
-          </Group>
+          <AppearancePicker
+            icon={project.icon}
+            color={project.color}
+            onChange={(patch) => setAppearance(project, patch)}
+          />
           <Group justify="space-between" mt={4}>
             <Button
               size="compact-xs"

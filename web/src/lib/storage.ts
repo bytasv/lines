@@ -10,7 +10,7 @@
  * pairing exists, so these are never called.
  */
 
-import type { ShareProfile } from '@lines/shared';
+import type { ProjectColor, ProjectIcon, ShareProfile } from '@lines/shared';
 import { diag, diagEntries, diagSource, withTimeout, type DiagEntry } from './diag';
 import { rememberedDeviceId } from './deviceMemory';
 
@@ -80,6 +80,21 @@ export interface Device {
   /** Session-scope grants only: exactly the sessions you may see there. */
   sessionIds?: string[];
   ownerProfile?: ShareProfile | null;
+  /**
+   * The rail's look, set by the owner (absent from an older storage). An icon
+   * and colour from the project sets, or a custom SVG logo shown through
+   * `<img>` only. None: the machine's initials.
+   */
+  icon?: ProjectIcon | string | null;
+  color?: ProjectColor | string | null;
+  logoSvg?: string | null;
+}
+
+/** A change to a machine's look: absent fields stay, null clears. */
+export interface DeviceAppearancePatch {
+  icon?: ProjectIcon | null;
+  color?: ProjectColor | null;
+  logoSvg?: string | null;
 }
 
 /** Set by main.tsx from Clerk, so these helpers need no React context. */
@@ -176,6 +191,14 @@ export async function renameDevice(id: string, name: string): Promise<void> {
   await call<{ ok: true }>(`/v1/devices/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: JSON.stringify({ name }),
+  });
+}
+
+/** Set a machine's icon, colour or custom logo. Owner only; storage checks the values. */
+export async function setDeviceAppearance(id: string, patch: DeviceAppearancePatch): Promise<void> {
+  await call<{ ok: true }>(`/v1/devices/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
   });
 }
 

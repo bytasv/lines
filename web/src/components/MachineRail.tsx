@@ -16,18 +16,11 @@ import { rememberDeviceId, rememberedDeviceId, type Device } from '../lib/storag
 import { SHARING_ENABLED } from '../lib/shares';
 import { switchDevice } from '../ws';
 import { BrandMark } from './BrandMark';
+import { MachineAppearancePopover, MachineGlyph, machineColor } from './MachineAppearance';
 import { HeaderActions } from './ProjectTabs';
 import { SettingsModal } from './SettingsModal';
 import { SyncIndicator } from './SyncIndicator';
 import { UsageIndicator } from './UsageIndicator';
-
-/** Two letters for a machine's button: the initials of its first two words, else its first two letters. */
-function machineInitials(name: string): string {
-  const words = name.split(/[\s\-_.']+/).filter(Boolean);
-  if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
-  const word = words[0] ?? name;
-  return (word.slice(0, 1).toUpperCase() + word.slice(1, 2).toLowerCase()) || '?';
-}
 
 /**
  * The desktop shell's left edge: the Lines mark on top, one button per machine,
@@ -51,6 +44,8 @@ export function MachineRail() {
   const primaryDeviceId = useStore((s) => s.primaryDeviceId);
   const activeId = primaryDeviceId ?? rememberedDeviceId();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** The owned machine whose "Icon & colour…" is open (right-click on its button). */
+  const [appearanceFor, setAppearanceFor] = useState<string | null>(null);
   const connection = useStore((s) => s.connectionStatus);
   const machineOffline = useStore((s) => s.machineOffline);
   const thisLinkDown = connection !== 'connected' || (!LOCAL_SHELL && machineOffline);
@@ -151,7 +146,7 @@ export function MachineRail() {
         </Stack>
       )}
       {SHARING_ENABLED && devices && devices.length > 0 && (
-        <Stack gap={12} align="center" style={{ flex: '0 1 auto', minHeight: 56, overflowY: 'auto', overflowX: 'hidden' }}>
+        <Stack gap={12} align="center" className="lines-rail-machines">
           {devices.map((device) => {
             const active = device.id === activeId;
             const health = healthOf(device);
@@ -171,9 +166,11 @@ export function MachineRail() {
               .filter(Boolean)
               .join(' · ');
             const seen = health.state === 'offline' ? lastSeenLabel(device.lastSeenAt) : null;
-            return (
+            const editing = appearanceFor === device.id;
+            const button = (
               <Tooltip
                 key={device.id}
+                disabled={editing}
                 position="right"
                 withArrow
                 openDelay={250}
@@ -210,10 +207,20 @@ export function MachineRail() {
                   aria-current={active ? 'true' : undefined}
                   aria-label={`${device.name} — ${status}`}
                   onClick={() => pick(device.id)}
+                  onContextMenu={
+                    device.shared
+                      ? undefined
+                      : (e) => {
+                          // The owner's own machine: right-click sets its look.
+                          // A guest sees the owner's choice and cannot change it.
+                          e.preventDefault();
+                          setAppearanceFor(device.id);
+                        }
+                  }
                 >
                   <span className="lines-rail-pill" />
-                  <span className="lines-rail-button">
-                    {machineInitials(device.name)}
+                  <span className="lines-rail-button" data-color={machineColor(device)}>
+                    <MachineGlyph device={device} />
                     {problem ? (
                       <span className="lines-rail-badge" data-tone="problem">
                         !
@@ -227,6 +234,18 @@ export function MachineRail() {
                   <span className="lines-rail-name">{device.name}</span>
                 </button>
               </Tooltip>
+            );
+            return device.shared ? (
+              button
+            ) : (
+              <MachineAppearancePopover
+                key={device.id}
+                device={device}
+                opened={editing}
+                onClose={() => setAppearanceFor(null)}
+              >
+                {button}
+              </MachineAppearancePopover>
             );
           })}
           <Tooltip label="Add or manage machines" position="right" withArrow openDelay={250}>

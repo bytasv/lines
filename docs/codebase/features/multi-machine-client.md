@@ -43,6 +43,24 @@ reason.
   (`web/src/components/Sidebar.tsx`, `SessionView.tsx`, `Composer.tsx`)
 - Settings → Machines (`web/src/components/DevicesSection.tsx`) — the three-state health dot per
   machine, and the second surface `MachineSwitcher` shares its switch/health logic with
+- Machine appearance (`web/src/components/MachineAppearance.tsx`) — the rail button's icon,
+  colour or custom SVG logo, set from the rail's context menu or Settings → Machines
+
+## Machine appearance
+
+A machine's rail button shows, in order: its custom SVG logo, its icon, then its initials. The
+look is stored on the Device record in storage (`icon`, `color`, `logoSvg`), so every browser and
+every guest it is shared with sees the same button. Icon and colour use the project sets
+(`PROJECT_ICONS`, `PROJECT_COLORS`).
+
+Storage's `PATCH /v1/devices/:id` takes any subset of `name`, `icon`, `color`, `logoSvg`; `null`
+clears a field. It is owner-only: a guest's request matches no row. `GET /v1/devices` returns the
+look on shared rows too.
+
+A logo is untrusted SVG. The shared `isSafeMachineLogo` check (text starts with `<svg`, at most
+16 KB, no script, foreignObject, event handler, `javascript:`, external reference or `@import`)
+runs in both storage and the browser, and the logo is only ever drawn through an `<img>` data
+URL, never inlined.
 
 ## Files
 
@@ -324,6 +342,8 @@ out of `ws.ts` and `main.tsx`.
 
 ## Tests
 
+- `server/src/machineLogo.test.ts` — `isSafeMachineLogo` (script, handlers, foreignObject, external
+  references, size, non-SVG) and the PATCH body parser's 400 cases
 - `server/src/wakeRedial.test.ts` (`shouldReviveIdle`) — the primary with no socket is redialled
   on wake; a non-primary idle link, a pending retry and an in-flight connect are not.
 - `server/src/machineMerge.test.ts` — imports `web/src/lib/machines.ts` directly (see

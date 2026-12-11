@@ -414,15 +414,24 @@ button, and docs, theme and settings. Beside it, the projects panel lists every 
 own section (the sessions list described above, once per project). The panel folds with ⌘B or
 the edge handle and resizes by drag; the rail stays put while it is folded.
 
-The strip holds session tabs and file tabs in one order. Selecting a session opens its tab at
-the end of the strip, and re-opening a tab never moves it. A file tab (`file:` + the absolute
+The strip holds session tabs and file tabs in one order. Selecting a session opens a preview tab
+(italic): the next plain selection replaces it, so browsing the sidebar does not fill the strip.
+A kept tab is opened by ⌘-click or the row's "Open in new tab" item, pinned by double-clicking
+its tab, moved by a drag, or kept by sending a prompt in its session. Re-opening a tab never moves
+it. A file tab (`file:` + the absolute
 path) is opened from ⌘P, a search hit or the Files tree, and becomes the active tab: the card
-then shows that file instead of the selected session. Tabs reorder by drag (`moveSessionTab`).
+then shows that file instead of the selected session. Tabs reorder by drag (`moveSessionTab`). A file link clicked in the transcript opens a file tab
+the same way (`openFileLink`), except on a phone or with no project open, where it opens the
+full-screen preview.
 A tab whose machine is offline stays open and says so in the card; it is never closed for being
 unreachable. Tabs shrink evenly down to a minimum width, then the strip scrolls sideways (a
 mouse wheel's vertical turn is mapped onto it) with no scrollbar; a shadow at either end marks
 tabs scrolled out of sight there, the new-session "+" stays outside the scroll, and the active tab
 is always scrolled into view. The phone keeps its header bar and drawer.
+
+The machine rail's buttons show each machine's look (see [multi-machine-client](multi-machine-client.md)).
+The rail's machine list scrolls, and its top padding keeps the first machine's badge inside the
+scroll box so the badge is not cut off.
 
 Projects carry an icon and a colour for their chip: `setProjectAppearance` sets either field
 (`null` clears it back to the folder and neutral; an absent field is left alone). The bridge
@@ -617,6 +626,9 @@ and "auto-select needs `pendingCreate`" is the recommended follow-up.
 - Selecting a session clears the active file tab. Closing an active file tab with unsaved edits asks first.
 - A project's icon and colour are validated on load: an unknown icon or colour is dropped silently, never repaired. An older client that saves `projects.json` after a newer one wrote a look loses that look on its save.
 - Setting an appearance needs owner access (`MESSAGE_AUTHZ`).
+- A preview tab is the strip's only one, is never a file, and is never synced: the synced list carries kept tabs only, so a plain click never pushes settings. A synced list arriving from another device keeps this device's preview at the end.
+- Sending a prompt in a preview tab's session, double-clicking the tab, dragging it, or a kept open of the same session makes it a kept tab.
+- A plain selection opens a preview (the URL, Back and auto-select all land the same way); a kept tab stays kept.
 
 ## Architectural rules
 

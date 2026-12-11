@@ -2,7 +2,17 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import type { SessionMeta, SessionStatus, SessionTabRef } from '@lines/shared';
 import { formatAgo, sessionStatusDetail } from '../../web/src/lib/format.ts';
-import { fileTabId, normalizeSessionTabs, tabFile, withSessionTab } from '../../web/src/lib/sessionTabs.ts';
+import {
+  fileTabId,
+  keptSessionTabs,
+  mergeSessionTabs,
+  normalizeSessionTabs,
+  pinSessionTab,
+  sameSessionTabs,
+  tabFile,
+  withLocalPreview,
+  withSessionTab,
+} from '../../web/src/lib/sessionTabs.ts';
 
 /** The desktop tab strip's pure helpers, and the row/tab status text beside them. */
 
@@ -80,5 +90,68 @@ describe('session tabs', () => {
       withSessionTab(tabs, { id: 'a', name: 'renamed' }).map((t) => t.id),
       ['a', 'b'],
     );
+  });
+});
+
+describe('preview tabs', () => {
+  const ids = (tabs: SessionTabRef[]) => tabs.map((t) => `${t.id}${t.preview ? '*' : ''}`);
+
+  test('a new preview replaces the current preview where it stands', () => {
+    const tabs: SessionTabRef[] = [{ id: 'a' }, { id: 'b', preview: true }, { id: 'c' }];
+    assert.deepEqual(ids(withSessionTab(tabs, { id: 'd', preview: true })), ['a', 'd*', 'c']);
+  });
+
+  test('a new preview with none open goes at the end', () => {
+    assert.deepEqual(ids(withSessionTab([{ id: 'a' }], { id: 'b', preview: true })), ['a', 'b*']);
+  });
+
+  test('a new kept tab leaves the preview alone', () => {
+    const tabs: SessionTabRef[] = [{ id: 'a', preview: true }];
+    assert.deepEqual(ids(withSessionTab(tabs, { id: 'b' })), ['a*', 'b']);
+  });
+
+  test('a kept open of the preview pins it in place', () => {
+    const tabs: SessionTabRef[] = [{ id: 'a', preview: true }, { id: 'b' }];
+    assert.deepEqual(ids(withSessionTab(tabs, { id: 'a' })), ['a', 'b']);
+  });
+
+  test('a preview open of a kept tab keeps it kept', () => {
+    const tabs: SessionTabRef[] = [{ id: 'a' }, { id: 'b', preview: true }];
+    assert.deepEqual(ids(withSessionTab(tabs, { id: 'a', preview: true })), ['a', 'b*']);
+  });
+
+  test('pinSessionTab clears preview and nothing else', () => {
+    const tabs: SessionTabRef[] = [{ id: 'a', name: 'A', preview: true }, { id: 'b' }];
+    assert.deepEqual(pinSessionTab(tabs, 'a'), [{ id: 'a', name: 'A' }, { id: 'b' }]);
+    assert.deepEqual(pinSessionTab(tabs, 'zz'), tabs);
+  });
+
+  test('normalizeSessionTabs keeps one preview at most, and never a file', () => {
+    const f = fileTabId('/x/y.ts');
+    const out = normalizeSessionTabs([
+      { id: f, file: '/x/y.ts', preview: true },
+      { id: 'a', preview: true },
+      { id: 'b', preview: true },
+      { id: 'c', preview: 'yes' },
+    ]);
+    assert.deepEqual(ids(out), [f, 'a*', 'b', 'c']);
+  });
+
+  test('sameSessionTabs sees preview', () => {
+    assert.equal(sameSessionTabs([{ id: 'a' }], [{ id: 'a', preview: true }]), false);
+    assert.equal(sameSessionTabs([{ id: 'a', preview: true }], [{ id: 'a', preview: true }]), true);
+  });
+
+  test('mergeSessionTabs drops previews from theirs', () => {
+    const out = mergeSessionTabs([{ id: 'a', preview: true }], [{ id: 'b', preview: true }, { id: 'c' }]);
+    assert.deepEqual(ids(out), ['a*', 'c']);
+  });
+
+  test('synced list leaves the preview out; a remote apply keeps the local one', () => {
+    const local: SessionTabRef[] = [{ id: 'a' }, { id: 'p', preview: true }];
+    assert.deepEqual(ids(keptSessionTabs(local)), ['a']);
+    assert.deepEqual(ids(withLocalPreview([{ id: 'a' }, { id: 'b' }], local)), ['a', 'b', 'p*']);
+    // Already kept remotely: no duplicate.
+    assert.deepEqual(ids(withLocalPreview([{ id: 'p' }], local)), ['p']);
   });
 });

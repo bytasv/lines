@@ -1,6 +1,24 @@
 {
   "web": [
     {
+      "version": "0.1.58",
+      "date": "2026-12-11",
+      "items": [
+        {
+          "text": "Clicking a session now opens it in a preview tab that your next click replaces; ⌘-click, double-click the tab or send a prompt to keep it.",
+          "image": "web-0.1.58-preview-tabs.png"
+        },
+        {
+          "text": "Give each of your machines an icon, a colour or your own SVG logo by right-clicking it in the rail, and its alert badge is no longer cut off.",
+          "image": "web-0.1.58-machine-look.png"
+        },
+        {
+          "text": "File links in a conversation now open as a tab beside your sessions instead of covering the whole window.",
+          "image": "web-0.1.58-file-link-tabs.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.57",
       "date": "2026-12-11",
       "items": [

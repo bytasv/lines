@@ -31,17 +31,22 @@ export function normalizeSessionTabs(raw: unknown): SessionTabRef[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
   const out: SessionTabRef[] = [];
+  let previewKept = false;
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue;
     const r = item as Record<string, unknown>;
     if (typeof r.id !== 'string' || !r.id || seen.has(r.id)) continue;
     seen.add(r.id);
+    // One preview at most (the first), and never a file.
+    const preview = r.preview === true && !previewKept && typeof r.file !== 'string';
+    if (preview) previewKept = true;
     out.push({
       id: r.id,
       ...(typeof r.name === 'string' ? { name: r.name } : {}),
       ...(typeof r.project === 'string' ? { project: r.project } : {}),
       ...(typeof r.deviceId === 'string' ? { deviceId: r.deviceId } : {}),
       ...(typeof r.file === 'string' && r.file && r.id === fileTabId(r.file) ? { file: r.file } : {}),
+      ...(preview ? { preview: true as const } : {}),
     });
   }
   return out;
@@ -67,7 +72,7 @@ export function saveSessionTabsSync(on: boolean): void {
   localStorage.setItem(SESSION_TABS_SYNC_KEY, String(on));
 }
 
-/** Same tabs, same order, same cached labels. */
+/** Same tabs, same order, same cached labels, same preview state. */
 export function sameSessionTabs(a: readonly SessionTabRef[], b: readonly SessionTabRef[]): boolean {
   if (a.length !== b.length) return false;
   return a.every(
@@ -76,23 +81,60 @@ export function sameSessionTabs(a: readonly SessionTabRef[], b: readonly Session
       t.name === b[i].name &&
       t.project === b[i].project &&
       t.deviceId === b[i].deviceId &&
-      t.file === b[i].file,
+      t.file === b[i].file &&
+      t.preview === b[i].preview,
   );
 }
 
 /**
- * `tabs` with `id` opened right after `after` (or at the end when `after` is not
- * open). Already open: unchanged, so re-opening never reorders the strip.
+ * `tabs` with `tab` opened right after `after` (or at the end when `after` is not
+ * open). Already open: kept in place, so re-opening never reorders the strip; a
+ * kept open of a preview tab pins it. A new preview replaces the strip's current
+ * preview where it stands; a new kept tab leaves that preview alone.
  */
 export function withSessionTab(
   tabs: readonly SessionTabRef[],
   tab: SessionTabRef,
   after?: string | null,
 ): SessionTabRef[] {
-  if (tabs.some((t) => t.id === tab.id)) return [...tabs];
+  const open = tabs.findIndex((t) => t.id === tab.id);
+  if (open >= 0) return tab.preview ? [...tabs] : pinSessionTab(tabs, tab.id);
+  if (tab.preview) {
+    const prev = tabs.findIndex((t) => t.preview);
+    if (prev >= 0) return [...tabs.slice(0, prev), tab, ...tabs.slice(prev + 1)];
+  }
   const at = after ? tabs.findIndex((t) => t.id === after) : -1;
   if (at < 0) return [...tabs, tab];
   return [...tabs.slice(0, at + 1), tab, ...tabs.slice(at + 1)];
+}
+
+/** `tabs` with `id` kept rather than a preview. Not open, or already kept: unchanged. */
+export function pinSessionTab(tabs: readonly SessionTabRef[], id: string): SessionTabRef[] {
+  return tabs.map((t) => {
+    if (t.id !== id || !t.preview) return t;
+    const { preview: _preview, ...kept } = t;
+    return kept;
+  });
+}
+
+/** The tabs that go in the synced list: everything but the preview. */
+export function keptSessionTabs(tabs: readonly SessionTabRef[]): SessionTabRef[] {
+  return tabs.filter((t) => !t.preview);
+}
+
+/**
+ * A synced list as this device shows it: `remote`, plus the local preview tab
+ * at the end when the remote list does not already have it. Previews never sync,
+ * so applying a remote list must not drop the one shown here.
+ */
+export function withLocalPreview(
+  remote: readonly SessionTabRef[],
+  local: readonly SessionTabRef[],
+): SessionTabRef[] {
+  const kept = keptSessionTabs(remote);
+  const preview = local.find((t) => t.preview);
+  if (!preview || kept.some((t) => t.id === preview.id)) return kept;
+  return [...kept, preview];
 }
 
 /**
@@ -105,11 +147,14 @@ export function neighbourTab(tabs: readonly SessionTabRef[], id: string): string
   return tabs[at + 1]?.id ?? tabs[at - 1]?.id ?? null;
 }
 
-/** Union in order: `ours` first, then whatever `theirs` adds. Used when sync is switched on. */
+/**
+ * Union in order: `ours` first, then whatever `theirs` adds. Used when sync is
+ * switched on. A preview in `theirs` is dropped: previews stay on their device.
+ */
 export function mergeSessionTabs(
   ours: readonly SessionTabRef[],
   theirs: readonly SessionTabRef[],
 ): SessionTabRef[] {
   const have = new Set(ours.map((t) => t.id));
-  return [...ours, ...theirs.filter((t) => !have.has(t.id))];
+  return [...ours, ...theirs.filter((t) => !t.preview && !have.has(t.id))];
 }

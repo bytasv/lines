@@ -37,7 +37,7 @@ const CHIP: CSSProperties = {
  * tooltip.
  *
  * A click is a deliberate navigation, not a load: a URL opens in a new tab with
- * no referrer, a file path opens in the file preview (through `onLinkClick` when
+ * no referrer, a file path opens that file (through `onLinkClick` when
  * the host routes links itself, exactly as a link would). Loading it inline on
  * click is not on offer: the deployed CSP's `img-src` admits no arbitrary host,
  * which is this same channel closed one layer down.
@@ -94,11 +94,11 @@ export function MarkdownImage({
     <a
       href="#"
       style={CHIP}
-      title={`Not loaded automatically. Opens ${target.path} in the file preview.`}
+      title={`Not loaded automatically. Opens ${target.path}.`}
       onClick={(e) => {
         e.preventDefault();
         if (onLinkClick) onLinkClick(src ?? target.path);
-        else useStore.getState().openFilePreview(target.path);
+        else useStore.getState().openFileLink(target.path);
       }}
     >
       {content}

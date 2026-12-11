@@ -451,6 +451,30 @@
   opacity: 0.5;
 }
 
+/* The machine list scrolls. Its top padding (cancelled by the margin, so the
+   layout stays put) leaves room inside the scroll box for the first machine's
+   badge, which sits 6px above its button. */
+.lines-rail-machines {
+  flex: 0 1 auto;
+  min-height: 56px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-top: 8px;
+  margin-top: -8px;
+  padding-bottom: 2px;
+}
+
+/* A machine's colour (MachineAppearance.tsx): its glyph tinted on a wash. */
+.lines-rail-button[data-color] {
+  background: color-mix(in srgb, var(--chip-color) 18%, transparent);
+  color: var(--chip-color);
+}
+
+.lines-rail-machine:hover .lines-rail-button[data-color],
+.lines-rail-machine[data-active] .lines-rail-button[data-color] {
+  background: color-mix(in srgb, var(--chip-color) 28%, transparent);
+}
+
 /* One badge slot per machine, top-right: amber with a count when sessions there
    need you, red "!" when the machine itself needs attention. */
 .lines-rail-badge {
@@ -726,6 +750,11 @@
   -webkit-text-stroke: 0.35px currentColor;
 }
 
+/* A preview tab: the next plain click replaces it. Double-click keeps it. */
+.lines-tab[data-preview] .lines-tab-name {
+  font-style: italic;
+}
+
 .lines-tab-meta {
   font-size: 10px;
   color: var(--mantine-color-dimmed);
@@ -788,15 +817,24 @@
   color: var(--chip-color);
 }
 
-.lines-project-icon[data-color='gray'] { --chip-color: var(--mantine-color-gray-5); }
-.lines-project-icon[data-color='red'] { --chip-color: var(--mantine-color-red-5); }
-.lines-project-icon[data-color='orange'] { --chip-color: var(--mantine-color-orange-5); }
-.lines-project-icon[data-color='yellow'] { --chip-color: var(--mantine-color-yellow-5); }
-.lines-project-icon[data-color='green'] { --chip-color: var(--mantine-color-green-5); }
-.lines-project-icon[data-color='teal'] { --chip-color: var(--mantine-color-teal-5); }
-.lines-project-icon[data-color='blue'] { --chip-color: var(--mantine-color-blue-5); }
-.lines-project-icon[data-color='violet'] { --chip-color: var(--mantine-color-violet-5); }
-.lines-project-icon[data-color='pink'] { --chip-color: var(--mantine-color-pink-5); }
+.lines-project-icon[data-color='gray'],
+.lines-rail-button[data-color='gray'] { --chip-color: var(--mantine-color-gray-5); }
+.lines-project-icon[data-color='red'],
+.lines-rail-button[data-color='red'] { --chip-color: var(--mantine-color-red-5); }
+.lines-project-icon[data-color='orange'],
+.lines-rail-button[data-color='orange'] { --chip-color: var(--mantine-color-orange-5); }
+.lines-project-icon[data-color='yellow'],
+.lines-rail-button[data-color='yellow'] { --chip-color: var(--mantine-color-yellow-5); }
+.lines-project-icon[data-color='green'],
+.lines-rail-button[data-color='green'] { --chip-color: var(--mantine-color-green-5); }
+.lines-project-icon[data-color='teal'],
+.lines-rail-button[data-color='teal'] { --chip-color: var(--mantine-color-teal-5); }
+.lines-project-icon[data-color='blue'],
+.lines-rail-button[data-color='blue'] { --chip-color: var(--mantine-color-blue-5); }
+.lines-project-icon[data-color='violet'],
+.lines-rail-button[data-color='violet'] { --chip-color: var(--mantine-color-violet-5); }
+.lines-project-icon[data-color='pink'],
+.lines-rail-button[data-color='pink'] { --chip-color: var(--mantine-color-pink-5); }
 
 /* "Icon & colour…" picker (ProjectAppearance.tsx). */
 .lines-appearance-icon {

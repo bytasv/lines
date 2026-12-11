@@ -18,6 +18,7 @@ import {
   presetOfCaps,
   type SharePreset,
 } from '@lines/shared';
+import { parseDevicePatch } from './deviceAppearance.ts';
 import { DIAG_BODY_LIMIT, sanitizeDiagReport } from './diagnostics.ts';
 import { presenceOf } from './presence.ts';
 import {
@@ -1168,6 +1169,9 @@ app.get('/v1/devices', async (req, res) => {
     createdAt: true,
     lastSeenAt: true,
     online: true,
+    icon: true,
+    color: true,
+    logoSvg: true,
   } as const;
 
   // Machines reachable through a live grant, alongside the ones this user owns.
@@ -1225,7 +1229,7 @@ app.get('/v1/devices', async (req, res) => {
 
 /** Revoke. A tombstone rather than a delete, so the row stays as an audit trail. */
 /**
- * Rename a machine.
+ * Rename a machine, or set its look in the rail (icon, colour, custom logo).
  *
  * The name is cosmetic — nothing routes on it — but it is the only label a user
  * has for "which computer is this", and the default is `os.hostname()`, which is
@@ -1235,25 +1239,27 @@ app.get('/v1/devices', async (req, res) => {
  *
  * Ownership-scoped like every other device write: the `where` names `userId`, so
  * a request for somebody else's machine matches nothing and 404s rather than
- * renaming it.
+ * renaming it. Guests see the look (GET returns it on shared rows) but cannot
+ * change it.
+ *
+ * Any subset of `{ name, icon, color, logoSvg }`; null clears a look field.
  */
 app.patch('/v1/devices/:id', async (req, res) => {
   const userId = userIdOf(req);
-  const raw = (req.body as { name?: unknown } | null)?.name;
-  const name = typeof raw === 'string' ? raw.trim() : '';
-  if (!name || name.length > 64) {
-    res.status(400).json({ error: 'name must be 1-64 characters' });
+  const patch = parseDevicePatch(req.body);
+  if (!patch.ok) {
+    res.status(400).json({ error: patch.error });
     return;
   }
   const updated = await prisma.device.updateMany({
     where: { id: req.params.id, userId, revokedAt: null },
-    data: { name },
+    data: patch.data,
   });
   if (updated.count === 0) {
     res.status(404).json({ error: 'unknown device' });
     return;
   }
-  res.json({ ok: true, name });
+  res.json({ ok: true, ...patch.data });
 });
 
 app.delete('/v1/devices/:id', async (req, res) => {

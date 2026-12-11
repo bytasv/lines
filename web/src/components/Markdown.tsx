@@ -48,8 +48,8 @@ function hasCodeBlock(text: string): boolean {
  * `index.css` overrides the density (cell padding, font size, shrink-to-fit width).
  *
  * `onLinkClick` lets a host (the documentation reader) route links itself
- * instead of opening the source preview. Omitted — as every transcript call site
- * does — behaviour is exactly the store's `openFilePreview`. Keep it referentially
+ * instead of opening the file. Omitted — as every transcript call site does —
+ * behaviour is exactly the store's `openFileLink`. Keep it referentially
  * stable: this component is memo'd.
  *
  * Images are never loaded: each one renders as a `MarkdownImage` placeholder,
@@ -94,7 +94,7 @@ export const Markdown = memo(function Markdown({
                   onClick={(e) => {
                     e.preventDefault();
                     if (onLinkClick) onLinkClick(filepath);
-                    else useStore.getState().openFilePreview(filepath);
+                    else useStore.getState().openFileLink(filepath);
                   }}
                 >
                   {children}
@@ -115,7 +115,7 @@ export const Markdown = memo(function Markdown({
                 </a>
               );
             }
-            // A link to a file opens the preview, like a bare path does. Followed
+            // A link to a file opens that file, like a bare path does. Followed
             // as an href it would load that path off this origin and reload the app.
             const linkedFile = onLinkClick ? null : markdownLinkPath(href);
             if (linkedFile) {
@@ -125,7 +125,7 @@ export const Markdown = memo(function Markdown({
                   style={{ cursor: 'pointer' }}
                   onClick={(e) => {
                     e.preventDefault();
-                    useStore.getState().openFilePreview(linkedFile);
+                    useStore.getState().openFileLink(linkedFile);
                   }}
                 >
                   <MarkdownLinkContent>{children}</MarkdownLinkContent>

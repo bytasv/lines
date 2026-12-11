@@ -223,13 +223,14 @@ function Shell() {
   );
   const panelShown = hasWorkspace && !collapsed;
 
-  // The selected session is the active tab: selecting one opens its tab (at the
-  // end of the strip), and a URL, a Back press or an auto-select all land the
-  // same way. The tab list itself never goes in the URL.
+  // The selected session is the active tab: selecting one opens it as the
+  // strip's preview tab (replacing the last preview; a kept tab stays kept), and
+  // a URL, a Back press or an auto-select all land the same way. The tab list
+  // itself never goes in the URL.
   const openSessionTab = useStore((s) => s.openSessionTab);
   const closeSessionTab = useStore((s) => s.closeSessionTab);
   useEffect(() => {
-    if (selectedSessionId) openSessionTab(selectedSessionId);
+    if (selectedSessionId) openSessionTab(selectedSessionId, { preview: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedSessionId]);
   const firstTabActive = useStore(
