@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.60",
+      "date": "2026-12-12",
+      "items": [
+        {
+          "text": "Marking a session completed or archiving it now closes its tab too, and you land on the tab you had open before it.",
+          "image": "web-0.1.60-complete-closes-tab.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.59",
       "date": "2026-12-11",
       "items": [

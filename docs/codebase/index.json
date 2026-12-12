@@ -1448,7 +1448,8 @@
         "on desktop, ⌘⇧] / ⌘⇧[ step to the next / previous tab (physical bracket keys, so any layout works) and wrap at the ends; with no tab on screen, ] starts at the first and [ at the last; both route through activateSessionTab, so file dirty-confirm and machine/project switching apply",
         "on desktop, ⌘1–⌘8 activate the tab at that position and ⌘9 always the last tab (browser convention), even when there are more than nine tabs; a position with no tab does nothing",
         "tab keyboard navigation (⌘⇧[ / ⌘⇧] and ⌘1–⌘9) does nothing on a phone, with no tabs, while the file preview overlay is open, or while any Mantine overlay (modal, menu, popover, hover card) is on screen; the default is prevented only when a tab was activated, so an unhandled press still reaches the browser",
-        "⌘1–⌘9 are registered only in the desktop window: in a browser tab those keys belong to the browser's own tabs; ⌘⇧[ / ⌘⇧] are registered in both"
+        "⌘1–⌘9 are registered only in the desktop window: in a browser tab those keys belong to the browser's own tabs; ⌘⇧[ / ⌘⇧] are registered in both",
+        "completing (Mark completed), archiving (row menu, or dragging a row into Archived) closes the session's tab through closeSessionTab, so the view lands on the previously visible tab; the new-session fallback runs only when the session was selected and no tab is left, or it had no tab; an active file tab stays in front; delete is unchanged; the close syncs to other devices only from the device that acted, a completion or archive arriving from elsewhere closes no tab"
       ],
       "architecturalRules": [
         "per-project sidebar prefs are one keyed map in settings (sessionPrefs), not per-field keys; prefsFor is the only resolver and a missing field falls back to the legacy global key",

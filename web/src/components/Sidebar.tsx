@@ -224,12 +224,16 @@ const SessionRow = memo(function SessionRow({
   groups,
   groupKey,
   onLeave,
+  onFinish,
 }: {
   session: SessionMeta;
   selected: boolean;
-  /** Archive, complete or delete was sent for this row: if it is the open
-   *  session, move to the new-session view rather than stay on it. */
+  /** Delete was sent for this row: if it is the open session, move to the
+   *  new-session view rather than stay on it. */
   onLeave?: (sessionId: string) => void;
+  /** Complete or archive was sent for this row: close its tab, landing on the
+   *  previously visible tab (or the new-session view when none is left). */
+  onFinish?: (sessionId: string) => void;
   /** Phone only: the sidebar is a drawer there, and it covers what was picked. */
   onSelect?: () => void;
   /** The project's sidebar groups, for "Move to group". */
@@ -647,7 +651,7 @@ const SessionRow = memo(function SessionRow({
                           leftSection={<IconCircleCheck size={15} />}
                           onClick={() => {
                             send({ type: 'completeSession', sessionId: session.id });
-                            onLeave?.(session.id);
+                            onFinish?.(session.id);
                           }}
                         >
                           Mark completed
@@ -657,7 +661,7 @@ const SessionRow = memo(function SessionRow({
                           leftSection={<IconArchive size={15} />}
                           onClick={() => {
                             send({ type: 'archiveSession', sessionId: session.id });
-                            onLeave?.(session.id);
+                            onFinish?.(session.id);
                           }}
                         >
                           Archive
@@ -1036,6 +1040,7 @@ function ProjectSection({
   setCollapsedGroups,
   onNavigate,
   onLeave,
+  onFinish,
   onNewSession,
   canCreate,
 }: {
@@ -1049,6 +1054,7 @@ function ProjectSection({
   setCollapsedGroups: (update: (all: Record<string, string[]>) => Record<string, string[]>) => void;
   onNavigate?: () => void;
   onLeave: (sessionId: string) => void;
+  onFinish: (sessionId: string) => void;
   onNewSession: (project: Project, e: ReactMouseEvent) => void;
   canCreate: boolean;
 }) {
@@ -1127,6 +1133,7 @@ function ProjectSection({
               groups={groups}
               groupKey={groupKey}
               onLeave={onLeave}
+              onFinish={onFinish}
             />
           </div>
         )}
@@ -1179,7 +1186,7 @@ function ProjectSection({
     if (to.droppableId === ARCHIVED_SECTION) {
       // Archiving keeps the group, so unarchiving later returns it there.
       send({ type: 'archiveSession', sessionId: session.id });
-      onLeave(session.id);
+      onFinish(session.id);
       return;
     }
     const groupId = to.droppableId.startsWith(GROUP_DROP_PREFIX) ? to.droppableId.slice(GROUP_DROP_PREFIX.length) : null;
@@ -1646,14 +1653,11 @@ export function Sidebar({
     reopen(reuse);
   };
   /**
-   * Leaving the open session (archive, complete, delete) lands on the
-   * new-session view instead of whatever row happens to be next: an unstarted
+   * The new-session view, after the open session went away: an unstarted
    * session of this project's is reopened when there is one, else a bare one is
-   * created. Through a ref so the memoized rows get one stable callback.
+   * created.
    */
-  const leaveRef = useRef<(sessionId: string) => void>(() => {});
-  leaveRef.current = (sessionId) => {
-    if (useStore.getState().selectedSessionId !== sessionId) return;
+  const landOnNewSession = (sessionId: string) => {
     if (canCreate && activeProject && !worktreePending) openNewSession({ except: sessionId, worktree: false });
     else {
       const reuse = reusableSession(sessionId);
@@ -1661,7 +1665,35 @@ export function Sidebar({
       else selectSession(null);
     }
   };
+  /**
+   * Deleting the open session lands on the new-session view instead of
+   * whatever row happens to be next. Through a ref so the memoized rows get one
+   * stable callback.
+   */
+  const leaveRef = useRef<(sessionId: string) => void>(() => {});
+  leaveRef.current = (sessionId) => {
+    if (useStore.getState().selectedSessionId !== sessionId) return;
+    landOnNewSession(sessionId);
+  };
   const leaveSession = useCallback((sessionId: string) => leaveRef.current(sessionId), []);
+  /**
+   * Completing or archiving a session closes its tab, the same as a manual
+   * close: the view lands on the previously visible tab. Only when nothing is
+   * left (or the session had no tab) does it fall back to the new-session view.
+   * The tab closes first: the fallback may create a session asynchronously, and
+   * closing afterwards would race it.
+   */
+  const finishRef = useRef<(sessionId: string) => void>(() => {});
+  finishRef.current = (sessionId) => {
+    const before = useStore.getState();
+    const wasSelected = before.selectedSessionId === sessionId;
+    if (before.sessionTabs.some((t) => t.id === sessionId)) before.closeSessionTab(sessionId);
+    if (!wasSelected) return;
+    const after = useStore.getState();
+    if (after.activeFileTab) return;
+    if (after.selectedSessionId == null || after.selectedSessionId === sessionId) landOnNewSession(sessionId);
+  };
+  const finishSession = useCallback((sessionId: string) => finishRef.current(sessionId), []);
 
   // Projects folded shut, per browser — the panel lists every project, so each
   // folds on its own. The active one opens again when a session of it is picked.
@@ -2252,6 +2284,7 @@ export function Sidebar({
                     selected={s.id === selectedSessionId}
                     onSelect={onNavigate}
                     onLeave={leaveSession}
+                    onFinish={finishSession}
                   />
                 ))}
               </>
@@ -2271,6 +2304,7 @@ export function Sidebar({
                 setCollapsedGroups={setCollapsedGroups}
                 onNavigate={onNavigate}
                 onLeave={leaveSession}
+                onFinish={finishSession}
                 onNewSession={newSessionIn}
                 canCreate={canCreate}
               />

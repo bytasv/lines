@@ -437,6 +437,8 @@ first and a tab on another machine switches machine. The keys are ignored while 
 any other overlay is open. In a browser tab only ⌘⇧] and ⌘⇧[ are bound, and only where the browser
 passes them to the page.
 
+Completing a session (row menu "Mark completed"), archiving it (row menu "Archive", or dragging its row into Archived) closes its tab, the same as a manual close: the view lands on the previously visible tab, and only when none is left, or the session had none open while selected, does it fall back to the new-session view. An active file tab stays in front. Delete is unchanged. This is a UI action only: a completion or archive that arrives from another device or the server closes no tab locally.
+
 A tab whose machine is offline stays open and says so in the card; it is never closed for being
 unreachable. Tabs shrink evenly down to a minimum width, then the strip scrolls sideways (a
 mouse wheel's vertical turn is mapped onto it) with no scrollbar; a shadow at either end marks
@@ -643,6 +645,7 @@ and "auto-select needs `pendingCreate`" is the recommended follow-up.
 - A preview tab is the strip's only one, is never a file, and is never synced: the synced list carries kept tabs only, so a plain click never pushes settings. A synced list arriving from another device keeps this device's preview at the end.
 - Sending a prompt in a preview tab's session, double-clicking the tab, dragging it, or a kept open of the same session makes it a kept tab.
 - A plain selection opens a preview (the URL, Back and auto-select all land the same way); a kept tab stays kept.
+- Completing or archiving a session closes its tab through the same path as a manual close; delete does not.
 
 ## Architectural rules
 
