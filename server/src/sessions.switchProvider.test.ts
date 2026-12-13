@@ -147,11 +147,11 @@ const kinds = (h: ReturnType<typeof harness>) =>
 
 test('a cross-provider switch drops the conversation and seeds the new one', async () => {
   const h = harness();
-  const verdict = await h.sessions.switchProvider('s1', 'gpt-5.6-terra');
+  const verdict = await h.sessions.switchProvider('s1', 'gpt-6.1-terra');
   assert.equal(verdict.ok, true, verdict.ok === false ? verdict.reason : '');
 
   const m = h.s1();
-  assert.equal(m.model, 'gpt-5.6-terra');
+  assert.equal(m.model, 'gpt-6.1-terra');
   // Both pointers, not just the one this session had: neither conversation may
   // be resumed under the new provider.
   assert.equal(m.claudeSessionId, undefined);
@@ -165,7 +165,7 @@ test('a cross-provider switch drops the conversation and seeds the new one', asy
     .find((e) => e.kind === 'provider-switch')!.data as Record<string, unknown>;
   assert.deepEqual(marker, {
     from: 'claude-sonnet-5-5',
-    to: 'gpt-5.6-terra',
+    to: 'gpt-6.1-terra',
     summarized: true,
     // The conversation being left behind, recorded because the reset below is
     // about to make it unnameable — a rewind above this marker restores it.
@@ -175,11 +175,11 @@ test('a cross-provider switch drops the conversation and seeds the new one', asy
 
 test('a running turn is stopped, then switched', async () => {
   const h = harness({ status: 'running' });
-  const verdict = await h.sessions.switchProvider('s1', 'gpt-5.6-terra');
+  const verdict = await h.sessions.switchProvider('s1', 'gpt-6.1-terra');
 
   assert.equal(verdict.ok, true, verdict.ok === false ? verdict.reason : '');
   assert.deepEqual(h.interrupts, ['s1'], 'stopped once, not per poll');
-  assert.equal(h.s1().model, 'gpt-5.6-terra');
+  assert.equal(h.s1().model, 'gpt-6.1-terra');
   assert.equal(h.s1().claudeSessionId, undefined);
   assert.equal(h.prompts.length, 1);
 });
@@ -187,7 +187,7 @@ test('a running turn is stopped, then switched', async () => {
 test('a stop the worker never answers refuses, atomically', async () => {
   const h = harness({ status: 'running', workerStops: false });
   h.sessions.interruptSettleMs = 40;
-  const verdict = await h.sessions.switchProvider('s1', 'gpt-5.6-terra');
+  const verdict = await h.sessions.switchProvider('s1', 'gpt-6.1-terra');
 
   assert.equal(verdict.ok, false);
   assert.equal(verdict.ok === false ? verdict.code : '', 'turn-running');
@@ -206,11 +206,11 @@ test('a parked workflow step switches, and flags the next step', async () => {
       stepStatuses: ['waiting-approval', 'pending'],
     },
   });
-  const verdict = await h.sessions.switchProvider('s1', 'gpt-5.6-terra');
+  const verdict = await h.sessions.switchProvider('s1', 'gpt-6.1-terra');
 
   assert.equal(verdict.ok, true, verdict.ok === false ? verdict.reason : '');
   const m = h.s1();
-  assert.equal(m.model, 'gpt-5.6-terra');
+  assert.equal(m.model, 'gpt-6.1-terra');
   assert.equal(m.claudeSessionId, undefined);
   assert.equal(h.prompts.length, 1);
   // What stops the next inheriting step parking as a pre-run failure.
@@ -226,10 +226,10 @@ test('a finished workflow session switches like any other', async () => {
   const h = harness({
     workflow: { workflowId: 'wf1', started: true, stepIndex: 1, stepStatuses: ['done', 'done'] },
   });
-  const verdict = await h.sessions.switchProvider('s1', 'gpt-5.6-terra');
+  const verdict = await h.sessions.switchProvider('s1', 'gpt-6.1-terra');
 
   assert.equal(verdict.ok, true, verdict.ok === false ? verdict.reason : '');
-  assert.equal(h.s1().model, 'gpt-5.6-terra');
+  assert.equal(h.s1().model, 'gpt-6.1-terra');
 });
 
 test('a step still marked running after the settle refuses, atomically', async () => {
@@ -238,7 +238,7 @@ test('a step still marked running after the settle refuses, atomically', async (
   const h = harness({
     workflow: { workflowId: 'wf1', started: true, stepIndex: 0, stepStatuses: ['running'] },
   });
-  const verdict = await h.sessions.switchProvider('s1', 'gpt-5.6-terra');
+  const verdict = await h.sessions.switchProvider('s1', 'gpt-6.1-terra');
 
   assert.equal(verdict.ok, false);
   assert.equal(verdict.ok === false ? verdict.code : '', 'turn-running');
@@ -253,7 +253,7 @@ test('an advance in flight refuses the switch, atomically', async () => {
   // Set on the live meta, not in the stored file: an advance is in-flight state,
   // and SessionManager's constructor clears a persisted one by design.
   h.s1().workflow!.advancing = true;
-  const verdict = await h.sessions.switchProvider('s1', 'gpt-5.6-terra');
+  const verdict = await h.sessions.switchProvider('s1', 'gpt-6.1-terra');
 
   assert.equal(verdict.ok, false);
   assert.equal(verdict.ok === false ? verdict.code : '', 'step-advancing');
@@ -272,7 +272,7 @@ test('a pending advance refuses the switch, atomically', async () => {
       advanceOnCompleteStep: 0,
     },
   });
-  const verdict = await h.sessions.switchProvider('s1', 'gpt-5.6-terra');
+  const verdict = await h.sessions.switchProvider('s1', 'gpt-6.1-terra');
 
   assert.equal(verdict.ok, false);
   assert.equal(verdict.ok === false ? verdict.code : '', 'advance-pending');
@@ -283,7 +283,7 @@ test('a pending advance refuses the switch, atomically', async () => {
 
 test('queued prompts refuse the switch, atomically', async () => {
   const h = harness({ queued: [{ id: 'q1', ts: 1, text: 'and then deploy it' }] });
-  const verdict = await h.sessions.switchProvider('s1', 'gpt-5.6-terra');
+  const verdict = await h.sessions.switchProvider('s1', 'gpt-6.1-terra');
 
   assert.equal(verdict.ok, false);
   assert.equal(verdict.ok === false ? verdict.code : '', 'queued');
@@ -300,7 +300,7 @@ test('a missing target CLI refuses *before* the conversation is dropped', async 
   process.env.LINES_CODEX_PATH = path.join(CLI_DIR, 'not-installed');
   refreshCodexCli();
   try {
-    const verdict = await h.sessions.switchProvider('s1', 'gpt-5.6-terra');
+    const verdict = await h.sessions.switchProvider('s1', 'gpt-6.1-terra');
 
     assert.equal(verdict.ok, false);
     assert.equal(verdict.ok === false ? verdict.code : '', 'cli-missing');
@@ -320,7 +320,7 @@ test('no OpenAI account refuses *before* the conversation is dropped', async () 
   // account merely fails the first turn, which is harmless — after a reset it
   // would mean the conversation is gone and nothing ran.
   const h = harness({ openaiConnected: false });
-  const verdict = await h.sessions.switchProvider('s1', 'gpt-5.6-terra');
+  const verdict = await h.sessions.switchProvider('s1', 'gpt-6.1-terra');
 
   assert.equal(verdict.ok, false);
   assert.equal(verdict.ok === false ? verdict.code : '', 'not-connected');
@@ -332,10 +332,10 @@ test('no OpenAI account refuses *before* the conversation is dropped', async () 
 test('a summary the helper cannot produce still completes the switch', async () => {
   const h = harness();
   h.stubSummary(null);
-  const verdict = await h.sessions.switchProvider('s1', 'gpt-5.6-terra');
+  const verdict = await h.sessions.switchProvider('s1', 'gpt-6.1-terra');
 
   assert.equal(verdict.ok, true);
-  assert.equal(h.s1().model, 'gpt-5.6-terra');
+  assert.equal(h.s1().model, 'gpt-6.1-terra');
   // Seeded from lastAssistantText instead.
   assert.match(h.prompts[0]!, /the port is 8123/);
   const marker = h.store
@@ -350,10 +350,10 @@ test('a summary that hangs still completes the switch', async () => {
   // Never resolves — the timeout is the only way out.
   (h.sessions as unknown as { handoffQuery: () => Promise<string | null> }).handoffQuery = () =>
     new Promise(() => {});
-  const verdict = await h.sessions.switchProvider('s1', 'gpt-5.6-terra');
+  const verdict = await h.sessions.switchProvider('s1', 'gpt-6.1-terra');
 
   assert.equal(verdict.ok, true);
-  assert.equal(h.s1().model, 'gpt-5.6-terra');
+  assert.equal(h.s1().model, 'gpt-6.1-terra');
   assert.equal(h.prompts.length, 1);
 });
 
@@ -363,8 +363,8 @@ test('a second switch is refused by the guard, not run twice', async () => {
   (h.sessions as unknown as { handoffQuery: () => Promise<string | null> }).handoffQuery = () =>
     new Promise<string>((r) => (release = r));
 
-  const first = h.sessions.switchProvider('s1', 'gpt-5.6-terra');
-  const second = await h.sessions.switchProvider('s1', 'gpt-5.6-terra');
+  const first = h.sessions.switchProvider('s1', 'gpt-6.1-terra');
+  const second = await h.sessions.switchProvider('s1', 'gpt-6.1-terra');
   assert.equal(second.ok, false);
   assert.equal(second.ok === false ? second.code : '', 'switching');
 
@@ -381,7 +381,7 @@ test('a prompt sent while the switch runs waits for it', async () => {
   (h.sessions as unknown as { handoffQuery: () => Promise<string | null> }).handoffQuery = () =>
     new Promise<string>((r) => (release = r));
 
-  const switching = h.sessions.switchProvider('s1', 'gpt-5.6-terra');
+  const switching = h.sessions.switchProvider('s1', 'gpt-6.1-terra');
   h.sessions.userPrompt('s1', 'one more thing');
   assert.equal(h.prompts.length, 0, 'queued, not raced into the old conversation');
   assert.equal(h.s1().queued?.length, 1);
@@ -405,7 +405,7 @@ test('a same-provider switchProvider is just a setModel', async () => {
 
 test('a guest without the setModel cap is refused, atomically', async () => {
   const h = harness();
-  const verdict = await h.sessions.switchProvider('s1', 'gpt-5.6-terra', { canSetModel: false });
+  const verdict = await h.sessions.switchProvider('s1', 'gpt-6.1-terra', { canSetModel: false });
 
   assert.equal(verdict.ok, false);
   assert.equal(verdict.ok === false ? verdict.code : '', 'denied');
@@ -484,7 +484,7 @@ test('a guest whose prompts need approval cannot inject the seed turn', async ()
   // The seed goes through prompt(), which bypasses userPrompt's approval staging
   // — so the refusal has to be here rather than in the queue.
   const h = harness();
-  const verdict = await h.sessions.switchProvider('s1', 'gpt-5.6-terra', { needsApproval: true });
+  const verdict = await h.sessions.switchProvider('s1', 'gpt-6.1-terra', { needsApproval: true });
 
   assert.equal(verdict.ok, false);
   assert.equal(verdict.ok === false ? verdict.code : '', 'denied');

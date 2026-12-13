@@ -49,7 +49,7 @@ function harness(opts: HarnessOptions = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lines-codex-store-'));
   fs.writeFileSync(
     path.join(root, 'sessions.json'),
-    JSON.stringify([meta('s1', opts.model ?? 'gpt-5.6-terra')]),
+    JSON.stringify([meta('s1', opts.model ?? 'gpt-6.1-terra')]),
   );
   if (opts.connections?.length) {
     fs.writeFileSync(path.join(root, 'mcp-connections.json'), JSON.stringify(opts.connections));
@@ -139,7 +139,7 @@ test('an OpenAI model pushes with engine codex and never reads the Claude token'
   const push = h.pushes[0]!;
   assert.equal(push.engine, 'codex');
   // Thread options, not SDK query options.
-  assert.equal(push.options.model, 'gpt-5.6-terra');
+  assert.equal(push.options.model, 'gpt-6.1-terra');
   // Codex escalates rather than asking about everything, and in 'default' the
   // sandbox is read-only — so a write is what raises a card, and an observation
   // is not. Same set of things Claude prompts about.
@@ -290,9 +290,9 @@ test('a codex turn settles to done with its tokens accumulated', async () => {
   // The resume pointer, persisted the way claudeSessionId is.
   assert.equal(settled.codexThreadId, 'th_1');
   assert.equal(settled.lastTokens, 137);
-  // Codex reports no USD cost; estimateSpendUsd fills it from gpt-5.6-terra's
-  // price table instead — (100 input * $2 + (30 + 7 reasoning) output * $12) / 1e6.
-  assert.equal(settled.totalCostUsd, 0.000644);
+  // Codex reports no USD cost; estimateSpendUsd fills it from gpt-6.1-terra's
+  // price table instead — (100 input * $1 + (30 + 7 reasoning) output * $5) / 1e6.
+  assert.equal(settled.totalCostUsd, 0.000285);
 });
 
 test('codex usage is priced live and matches the settle-time estimate', async (t) => {
@@ -322,7 +322,7 @@ test('codex usage is priced live and matches the settle-time estimate', async (t
   const turnSpends = () =>
     h.broadcasts.filter((m): m is Extract<ServerMessage, { type: 'turnSpend' }> => m.type === 'turnSpend');
   const live = turnSpends().at(-1)!;
-  assert.deepEqual(live.spend, { costUsd: 0.000644, tokens: 137 });
+  assert.deepEqual(live.spend, { costUsd: 0.000285, tokens: 137 });
 
   h.sessions.handleWorkerEvent(
     's1',
@@ -572,7 +572,7 @@ test('a cross-provider setModel is refused once the session has run', async () =
   // A switch before the first turn is free — that is what makes the picker useful.
   assert.deepEqual(h.sessions.setModel('s1', 'claude-opus-5-5'), { ok: true });
 
-  const back = h.sessions.setModel('s1', 'gpt-5.6-terra');
+  const back = h.sessions.setModel('s1', 'gpt-6.1-terra');
   assert.deepEqual(back, { ok: true });
   h.sessions.get('s1')!.codexThreadId = 'th_1';
 
@@ -583,7 +583,7 @@ test('a cross-provider setModel is refused once the session has run', async () =
     /cannot move between providers/,
   );
   // Refused means unchanged, not partially applied.
-  assert.equal(h.sessions.get('s1')?.model, 'gpt-5.6-terra');
+  assert.equal(h.sessions.get('s1')?.model, 'gpt-6.1-terra');
 });
 
 test('switchProvider is the way past that refusal', async () => {
@@ -685,7 +685,7 @@ test("a plan-mode codex push selects codex's own Plan collaboration mode", async
   assert.deepEqual(h.pushes[0]!.options.collaborationMode, {
     mode: 'plan',
     settings: {
-      model: 'gpt-5.6-terra',
+      model: 'gpt-6.1-terra',
       // Left null so codex applies its own preset, which carries
       // reasoning_effort 'medium' for Plan.
       reasoning_effort: null,

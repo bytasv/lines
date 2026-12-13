@@ -366,7 +366,7 @@ const SWITCHED: TranscriptEvent[] = [
   assistant(3, 'uuid-claude-2', 'answered again'),
   ev(4, 'provider-switch', {
     from: 'claude-opus-5-5',
-    to: 'gpt-5.6-terra',
+    to: 'gpt-6.1-terra',
     summarized: true,
     fromSessionId: 'cli-claude',
   }),
@@ -379,7 +379,7 @@ const SWITCHED: TranscriptEvent[] = [
 
 test('a rewind above a switch restores the conversation and the model it left', async () => {
   const h = harness(
-    { model: 'gpt-5.6-terra', claudeSessionId: undefined, codexThreadId: 'th-codex' },
+    { model: 'gpt-6.1-terra', claudeSessionId: undefined, codexThreadId: 'th-codex' },
     SWITCHED,
   );
 
@@ -399,7 +399,7 @@ test('a rewind above a switch restores the conversation and the model it left', 
 
 test('a rewind inside the codex era forks that era, naming its thread', async () => {
   const h = harness(
-    { model: 'gpt-5.6-terra', claudeSessionId: undefined, codexThreadId: 'th-codex' },
+    { model: 'gpt-6.1-terra', claudeSessionId: undefined, codexThreadId: 'th-codex' },
     SWITCHED,
   );
   let forkedAt: { lastTurnId: string; threadId?: string } | null = null;
@@ -419,7 +419,7 @@ test('a rewind inside the codex era forks that era, naming its thread', async ()
   assert.deepEqual(forkedAt, { lastTurnId: 'turn-codex-1', threadId: 'th-codex' });
   assert.equal(h.forks.length, 0, 'the Claude conversation is not touched');
   const m = h.sessions.get('s')!;
-  assert.equal(m.model, 'gpt-5.6-terra', 'still the era it rewound inside');
+  assert.equal(m.model, 'gpt-6.1-terra', 'still the era it rewound inside');
   assert.equal(m.codexThreadId, 'th-forked');
 });
 
@@ -428,7 +428,7 @@ test('an anchor is never borrowed from across the switch', async () => {
   // Claude era's `uuid-claude-2` sits right there in the transcript and belongs to
   // a conversation this fork would not contain.
   const h = harness(
-    { model: 'gpt-5.6-terra', claudeSessionId: undefined, codexThreadId: 'th-codex' },
+    { model: 'gpt-6.1-terra', claudeSessionId: undefined, codexThreadId: 'th-codex' },
     SWITCHED,
   );
   let forked = false;
@@ -455,11 +455,11 @@ test('a switch recorded without its pointer degrades to a fresh start on the old
   // the wrong one.
   const older = SWITCHED.map((e) =>
     e.kind === 'provider-switch'
-      ? ev(e.seq, 'provider-switch', { from: 'claude-opus-5-5', to: 'gpt-5.6-terra', summarized: true })
+      ? ev(e.seq, 'provider-switch', { from: 'claude-opus-5-5', to: 'gpt-6.1-terra', summarized: true })
       : e,
   );
   const h = harness(
-    { model: 'gpt-5.6-terra', claudeSessionId: undefined, codexThreadId: 'th-codex' },
+    { model: 'gpt-6.1-terra', claudeSessionId: undefined, codexThreadId: 'th-codex' },
     older,
   );
 

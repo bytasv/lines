@@ -4763,30 +4763,36 @@ export function subagentParentId(msg: unknown): string | null {
 export const DEFAULT_MODELS: ModelOption[] = [
   // `price` is the vendor list rate per 1M tokens — see ModelOption.price for what
   // it is (and is not) used for, and for when to re-check these numbers.
-  // `cachedInput` here is 0.05x of `input`, not the 0.1x every other row uses —
-  // that is Anthropic's published cache-read rate for this model, not a typo.
+  // `cachedInput` is not a uniform ratio: Anthropic publishes 0.05x of `input`
+  // for Opus 5.5 and Sonnet 5.5, 0.025x for Fable 5.2, and 0.1x for the rest.
+  // These are the published cache-read rates, not typos.
   { id: 'claude-opus-5-5', label: 'Opus 5.5', description: 'For long-running agentic coding and knowledge work', contextWindow: 1_000_000, price: { input: 4, cachedInput: 0.2, output: 20 } },
-  { id: 'claude-fable-5-1', label: 'Fable 5.1', description: 'For demanding reasoning and long-horizon agentic work', contextWindow: 1_000_000, price: { input: 10, cachedInput: 0.25, output: 50 } },
-  { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', description: 'Balanced speed and capability', contextWindow: 1_000_000, price: { input: 2, cachedInput: 0.2, output: 10 } },
+  { id: 'claude-fable-5-2', label: 'Fable 5.2', description: 'For demanding reasoning and long-horizon agentic work', contextWindow: 1_000_000, price: { input: 8, cachedInput: 0.2, output: 40 } },
+  { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', description: 'Balanced speed and capability', contextWindow: 1_000_000, price: { input: 2, cachedInput: 0.1, output: 10 } },
   // Haiku 5.5 is priced in tiers: these are the ≤100k-token rates. Calls over
   // 100k bill 5x higher ($0.50 input / $0.05 cached / $2.50 output), which a flat
   // ModelPrice cannot express — fine while `price` is only an estimate fallback.
-  { id: 'claude-haiku-5-5', label: 'Haiku 5.5', description: 'Fastest and cheapest, for lightweight tasks', contextWindow: 200_000, price: { input: 0.1, cachedInput: 0.01, output: 0.5 } },
+  { id: 'claude-haiku-5-5', label: 'Haiku 5.5', description: 'Fastest and cheapest, for lightweight tasks', contextWindow: 1_000_000, price: { input: 0.1, cachedInput: 0.01, output: 0.5 } },
   // OpenAI models run through the `codex` CLI, not the Claude SDK. No
   // contextWindow on any of them — see ModelOption.contextWindow.
   //
   // All four need a ChatGPT sign-in, which is the only OpenAI credential Lines
   // holds. Deliberately omitted: `gpt-5.3-codex-spark` (a research preview gated
-  // to ChatGPT Pro, so it would 404 for most accounts), `gpt-5.5` (previous
-  // generation), and `gpt-5.6-sol`/`gpt-5.6-luna` — superseded on 2026-09-22 by
-  // their GPT-6 namesakes below and retired through LEGACY_MODEL_MAP. This list
+  // to ChatGPT Pro, so it would 404 for most accounts), `gpt-5.5`, `gpt-6.2-astra`,
+  // `gpt-6-astra` and `gpt-6.1-sol` (previous generation), and `gpt-6-sol` (no
+  // longer on the Codex models page, though still on API pricing). `gpt-5.6-terra`
+  // was dropped from the Codex picker on 2026-12-02 in favour of `gpt-6.1-terra`;
+  // it and the other retired ids resolve through LEGACY_MODEL_MAP. This list
   // mirrors the Claude one in showing current models only.
   //
   // These four are the only prices that are actually read today: OpenAI reports
   // no cost, so their spend is estimated from these (shared/estimateSpend.ts).
-  { id: 'gpt-6-astra', label: 'GPT-6 Astra', description: 'OpenAI — most capable, for complex reasoning and long agentic work', provider: 'openai', price: { input: 10, cachedInput: 1, output: 50 } },
-  { id: 'gpt-6-sol', label: 'GPT-6 Sol', description: 'OpenAI — for complex coding and agentic work', provider: 'openai', price: { input: 2, cachedInput: 0.2, output: 10 } },
-  { id: 'gpt-5.6-terra', label: 'GPT-5.6 Terra', description: 'OpenAI — balanced for everyday work', provider: 'openai', price: { input: 2, cachedInput: 0.2, output: 12 } },
+  // They are the short-context (≤272K) rates. Longer requests bill about 2x on
+  // input and 1.5x on output, which a flat ModelPrice cannot express — same
+  // caveat as Haiku above.
+  { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', description: 'OpenAI — most capable, for complex reasoning and long agentic work', provider: 'openai', price: { input: 8, cachedInput: 0.4, output: 40 } },
+  { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', description: 'OpenAI — for complex coding and agentic work', provider: 'openai', price: { input: 2, cachedInput: 0.1, output: 10 } },
+  { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', description: 'OpenAI — balanced for everyday work', provider: 'openai', price: { input: 1, cachedInput: 0.05, output: 5 } },
   { id: 'gpt-6-luna', label: 'GPT-6 Luna', description: 'OpenAI — fastest, for focused high-volume tasks', provider: 'openai', price: { input: 0.1, cachedInput: 0.01, output: 0.5 } },
 ];
 
@@ -4806,10 +4812,14 @@ export const LEGACY_MODEL_MAP: Record<string, string> = {
   'claude-opus-4-8': 'claude-opus-5-5',
   'claude-opus-5': 'claude-opus-5-5',
   'claude-sonnet-5': 'claude-sonnet-5-5',
-  'claude-fable-5': 'claude-fable-5-1',
+  'claude-fable-5': 'claude-fable-5-2',
+  'claude-fable-5-1': 'claude-fable-5-2',
   'claude-haiku-4-5': 'claude-haiku-5-5',
-  'gpt-5.6-sol': 'gpt-6-sol',
+  'gpt-5.6-sol': 'gpt-6.2-sol',
+  'gpt-5.6-terra': 'gpt-6.1-terra',
   'gpt-5.6-luna': 'gpt-6-luna',
+  'gpt-6-sol': 'gpt-6.2-sol',
+  'gpt-6-astra': 'gpt-6.3-astra',
 };
 
 /** True when `id` is one of the currently offered models. */

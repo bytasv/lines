@@ -39,15 +39,15 @@ export { CODEX_INSTALL_COMMAND, CODEX_INSTALL_URL };
  * version handshake, and an unknown flag (`--experimental-json`, `exec resume`,
  * `--add-dir`) surfaces only as a non-zero exit with CLI text on stderr.
  *
- * It is also the floor for the models in `DEFAULT_MODELS`: `gpt-6-astra` and the
- * GPT-5.6 family only exist on 0.153.4 and up, so an older CLI would fail every
- * turn with a model-not-found error instead of this sentence. The floor for
- * `gpt-6-sol` and `gpt-6-luna` is not measured yet — no changelog entry through
- * 0.155.1 names them, so the first live turn on one is what establishes it.
+ * It is also the floor for the models in `DEFAULT_MODELS`: `gpt-6.1-terra` only
+ * exists on 0.159.0 and up, so an older CLI would fail every turn with a
+ * model-not-found error instead of this sentence. The floor for `gpt-6.3-astra`
+ * and `gpt-6.2-sol` is not documented yet, so the first live turn on one is what
+ * establishes it.
  *
  * Bump this with the SDK dependency, not independently.
  */
-export const MIN_CODEX_VERSION = '0.155.1';
+export const MIN_CODEX_VERSION = '0.159.0';
 
 /** Injection seams, so discovery order is testable without a real filesystem.
  *  Same shape as `claudeCli.ts`'s `DiscoveryDeps`, deliberately. */

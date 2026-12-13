@@ -30,7 +30,7 @@ const claudeRule: RoutingRule = {
   models: ['claude-opus-5-5', 'claude-sonnet-5-5'],
   efforts: ['low', 'high', 'max'],
 };
-const openaiRule: RoutingRule = { rule: 'r', models: ['gpt-5.6-terra', 'gpt-6-sol'], efforts: ['low', 'high'] };
+const openaiRule: RoutingRule = { rule: 'r', models: ['gpt-6.1-terra', 'gpt-6.2-sol'], efforts: ['low', 'high'] };
 
 const meta = (over: Partial<SessionMeta> = {}): SessionMeta =>
   ({
@@ -322,12 +322,12 @@ test('a codex session is routed within its own provider', async () => {
   process.env.LINES_CODEX_PATH = FAKE_CODEX;
   const { refreshCodexCli } = await import('./codexCli.ts');
   await refreshCodexCli();
-  const h = harness({ codex: true, session: { model: 'gpt-5.6-terra' } });
-  h.setPick({ effort: { level: 'high', confidence: 0.9 }, model: { id: 'gpt-6-sol', confidence: 0.9 } });
+  const h = harness({ codex: true, session: { model: 'gpt-6.1-terra' } });
+  h.setPick({ effort: { level: 'high', confidence: 0.9 }, model: { id: 'gpt-6.2-sol', confidence: 0.9 } });
   h.sessions.prompt('s1', 'x');
   await settle();
   assert.deepEqual(h.rules[0], openaiRule);
-  assert.equal(h.s1().model, 'gpt-6-sol');
+  assert.equal(h.s1().model, 'gpt-6.2-sol');
   assert.equal(h.s1().reasoningEffort, 'high');
   assert.equal(h.pushes.length, 1);
 });

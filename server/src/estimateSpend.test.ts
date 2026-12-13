@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { estimateClaudeCallUsd, estimateSpendUsd, hasEstimatedSpend } from '@lines/shared';
+import {
+  LEGACY_MODEL_MAP,
+  estimateClaudeCallUsd,
+  estimateSpendUsd,
+  hasEstimatedSpend,
+  isKnownModel,
+} from '@lines/shared';
 
-// Rates read off DEFAULT_MODELS: gpt-5.6-terra is $2 / $0.20 / $12 per 1M.
-const TERRA = 'gpt-5.6-terra';
+// Rates read off DEFAULT_MODELS: gpt-6.2-sol is $2 / $0.10 / $10 per 1M.
+const TERRA = 'gpt-6.2-sol';
 
 test('an unpriced model estimates nothing rather than nothing-spent', () => {
   // undefined, never 0: a zero renders as "this turn was free", which is a
@@ -19,15 +25,15 @@ test('a priced model with no usage really did cost nothing', () => {
 
 test('a cached read is billed once, at the cached rate', () => {
   // input_tokens already contains the cached reads, so 100 in with 20 cached is
-  // 80 at $2 plus 20 at $0.20 — not 100 at $2 plus 20 again.
+  // 80 at $2 plus 20 at $0.10 — not 100 at $2 plus 20 again.
   assert.equal(
     estimateSpendUsd(TERRA, { input_tokens: 100, cache_read_input_tokens: 20 }),
-    (80 * 2 + 20 * 0.2) / 1_000_000,
+    (80 * 2 + 20 * 0.1) / 1_000_000,
   );
   // The naive reading, asserted as what this is NOT.
   assert.notEqual(
     estimateSpendUsd(TERRA, { input_tokens: 100, cache_read_input_tokens: 20 }),
-    (100 * 2 + 20 * 0.2) / 1_000_000,
+    (100 * 2 + 20 * 0.1) / 1_000_000,
   );
 });
 
@@ -41,7 +47,7 @@ test('a cache write has no rate of its own and bills as input', () => {
 test('reasoning is billed as output, not as a third kind of token', () => {
   assert.equal(
     estimateSpendUsd(TERRA, { output_tokens: 30, reasoning_output_tokens: 7 }),
-    (37 * 12) / 1_000_000,
+    (37 * 10) / 1_000_000,
   );
 });
 
@@ -54,7 +60,7 @@ test('the codex fixture prices out as the sum of its four parts', () => {
       cache_creation_input_tokens: 5,
       reasoning_output_tokens: 7,
     }),
-    (80 * 2 + 20 * 0.2 + 5 * 2 + 37 * 12) / 1_000_000,
+    (80 * 2 + 20 * 0.1 + 5 * 2 + 37 * 10) / 1_000_000,
   );
 });
 
@@ -78,7 +84,17 @@ test('a retired model id is priced as its replacement', () => {
   assert.equal(estimateSpendUsd('gpt-5.6-sol', { input_tokens: 1_000_000 }), 2);
   assert.equal(
     estimateSpendUsd('gpt-5.6-sol', { input_tokens: 1_000_000, output_tokens: 1_000_000 }),
-    estimateSpendUsd('gpt-6-sol', { input_tokens: 1_000_000, output_tokens: 1_000_000 }),
+    estimateSpendUsd('gpt-6.2-sol', { input_tokens: 1_000_000, output_tokens: 1_000_000 }),
+  );
+  // gpt-6-sol left the Codex picker; it is costed at GPT-6.2 Sol ($2 / $10).
+  assert.equal(estimateSpendUsd('gpt-6-sol', { input_tokens: 1_000_000, output_tokens: 1_000_000 }), 12);
+  assert.equal(estimateSpendUsd('gpt-5.6-terra', { output_tokens: 1_000_000 }), 5);
+  assert.equal(estimateSpendUsd('gpt-6-astra', { output_tokens: 1_000_000 }), 40);
+  // Fable 5.1 is still served but no longer offered: priced as Fable 5.2 ($8 in).
+  assert.equal(estimateClaudeCallUsd('claude-fable-5-1', { input_tokens: 1_000_000 }), 8);
+  assert.equal(
+    estimateClaudeCallUsd('claude-fable-5-1', { input_tokens: 1_000, output_tokens: 1_000 }),
+    estimateClaudeCallUsd('claude-fable-5-2', { input_tokens: 1_000, output_tokens: 1_000 }),
   );
   assert.equal(estimateSpendUsd('gpt-5.6-luna', { output_tokens: 1_000_000 }), 0.5);
   assert.equal(
@@ -126,7 +142,7 @@ test('a Claude call’s input is never reduced by its cache reads', () => {
   // Codex's input contains the cached share; Anthropic's sits beside it.
   assert.equal(
     estimateClaudeCallUsd('claude-sonnet-5-5', { input_tokens: 1_000, cache_read_input_tokens: 10_000 }),
-    (1_000 * 2 + 10_000 * 0.2) / 1_000_000,
+    (1_000 * 2 + 10_000 * 0.1) / 1_000_000,
   );
 });
 
@@ -156,4 +172,12 @@ test('retired Haiku 4.5, alias or dated, is priced at Haiku 5.5 rates', () => {
   assert.equal(current, (1_000 * 0.1 + 100 * 0.5) / 1_000_000);
   assert.equal(estimateClaudeCallUsd('claude-haiku-4-5', usage), current);
   assert.equal(estimateClaudeCallUsd('claude-haiku-4-5-20251001', usage), current);
+});
+
+test('every legacy model id maps to a model that is still offered', () => {
+  // resolveModelId looks up once and never follows chains, so a value that is
+  // itself retired would leave priceFor and contextWindowFor answering undefined.
+  for (const [legacy, current] of Object.entries(LEGACY_MODEL_MAP)) {
+    assert.ok(isKnownModel(current), `${legacy} maps to unknown ${current}`);
+  }
 });

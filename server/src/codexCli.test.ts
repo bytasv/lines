@@ -100,8 +100,8 @@ test('an upgraded CLI is re-probed, so its new version shows without a restart',
   const previous = process.env.LINES_CODEX_PATH;
   process.env.LINES_CODEX_PATH = binary;
   try {
-    fs.writeFileSync(binary, '#!/bin/sh\necho "codex-cli 0.156.1"\n', { mode: 0o755 });
-    assert.equal(refreshCodexCli().version, '0.156.1');
+    fs.writeFileSync(binary, '#!/bin/sh\necho "codex-cli 0.160.1"\n', { mode: 0o755 });
+    assert.equal(refreshCodexCli().version, '0.160.1');
     // Replaced, the way a package manager does: a new file at the same path.
     fs.rmSync(binary);
     fs.writeFileSync(binary, '#!/bin/sh\necho "codex-cli 0.162.1"\n', { mode: 0o755 });

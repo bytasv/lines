@@ -30,7 +30,7 @@
     "@clerk/backend": "^3.12.0",
     "@lines/shared": "*",
     "@modelcontextprotocol/sdk": "^1.29.0",
-    "@openai/codex-sdk": "^0.155.1",
+    "@openai/codex-sdk": "^0.159.3",
     "dotenv": "^17.4.2",
     "web-push": "^3.6.7",
     "ws": "^8.18.0",

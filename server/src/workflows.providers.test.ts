@@ -127,7 +127,7 @@ async function settleUntil(done: () => boolean) {
 }
 
 test('a step that changes provider without a fresh start is refused, not started', async () => {
-  const h = harness('gpt-5.6-terra', false);
+  const h = harness('gpt-6.1-terra', false);
   h.workflows.approve('s1', 0);
   await settle();
 
@@ -140,14 +140,14 @@ test('a step that changes provider without a fresh start is refused, not started
 });
 
 test('a fresh-start step may change provider, and the old conversation is dropped', async () => {
-  const h = harness('gpt-5.6-terra', true);
+  const h = harness('gpt-6.1-terra', true);
   h.workflows.approve('s1', 0);
   await settle();
 
   const m = h.s1();
   assert.notEqual(m.workflow!.stepFailure, 'pre-run');
   assert.equal(m.workflow!.stepStatuses[1], 'running');
-  assert.equal(m.model, 'gpt-5.6-terra');
+  assert.equal(m.model, 'gpt-6.1-terra');
   // Dropped before setModel, which would otherwise refuse the switch outright.
   assert.equal(m.claudeSessionId, undefined);
   await settleUntil(() => h.prompts.length > 0);
@@ -196,7 +196,7 @@ test('an inheriting step after a manual provider switch starts fresh, not parked
   const m = h.s1();
   m.claudeSessionId = undefined;
   m.codexThreadId = 'th_1';
-  m.model = 'gpt-5.6-terra';
+  m.model = 'gpt-6.1-terra';
   m.workflow!.providerSwitched = true;
   h.workflows.approve('s1', 0);
   await settle();
@@ -220,7 +220,7 @@ test('without that flag, the same step still parks', async () => {
   const m = h.s1();
   m.claudeSessionId = undefined;
   m.codexThreadId = 'th_1';
-  m.model = 'gpt-5.6-terra';
+  m.model = 'gpt-6.1-terra';
   h.workflows.approve('s1', 0);
   await settle();
 
@@ -243,9 +243,9 @@ test('a step routing rule naming another provider’s model is rejected', () => 
   const step = twoStep('claude-opus-5-5', false).steps[0] as Parameters<typeof validateStepContent>[0];
   const issues = validateStepContent({
     ...step,
-    routing: { rule: 'r', models: ['claude-sonnet-5-5', 'gpt-6-sol'], efforts: ['low'] },
+    routing: { rule: 'r', models: ['claude-sonnet-5-5', 'gpt-6.2-sol'], efforts: ['low'] },
   });
-  assert.ok(issues.some((i) => i.field === 'routing' && /gpt-6-sol/.test(i.message)));
+  assert.ok(issues.some((i) => i.field === 'routing' && /gpt-6.2-sol/.test(i.message)));
   assert.deepEqual(
     validateStepContent({ ...step, routing: { rule: 'r', models: ['claude-sonnet-5-5'], efforts: ['low'] } }),
     [],
@@ -291,7 +291,7 @@ test('an absent override field falls through to the step’s value', async () =>
 test('the sanitizer drops an OpenAI model and an unknown effort from an override', () => {
   assert.deepEqual(
     sanitizeStepOverrides(
-      [{ model: 'gpt-5.6-terra', reasoningEffort: 'high' }, { model: 'gpt-5.6-terra' }, { reasoningEffort: 'bogus' }],
+      [{ model: 'gpt-6.1-terra', reasoningEffort: 'high' }, { model: 'gpt-6.1-terra' }, { reasoningEffort: 'bogus' }],
       3,
     ),
     [{ reasoningEffort: 'high' }, null, null],
@@ -303,7 +303,7 @@ test('the sanitizer drops an OpenAI model and an unknown effort from an override
 
 test('an OpenAI override never reaches the step', async () => {
   const h = harness('claude-opus-5-5', false);
-  h.workflows.setStepOverrides('s1', [null, { model: 'gpt-5.6-terra' }]);
+  h.workflows.setStepOverrides('s1', [null, { model: 'gpt-6.1-terra' }]);
   assert.equal(h.s1().workflow!.stepOverrides, undefined);
   h.workflows.approve('s1', 0);
   await settle();
@@ -314,7 +314,7 @@ test('an OpenAI override never reaches the step', async () => {
 });
 
 test('a picker attach seeds step 0’s provider, model and effort, as at create', () => {
-  const h = harness('gpt-5.6-terra', true);
+  const h = harness('gpt-6.1-terra', true);
   h.workflows.save({
     id: 'wf-openai',
     name: 'openai first',
@@ -322,7 +322,7 @@ test('a picker attach seeds step 0’s provider, model and effort, as at create'
       {
         name: 'Step 1',
         promptTemplate: 'do step 1',
-        model: 'gpt-5.6-terra',
+        model: 'gpt-6.1-terra',
         permissionMode: 'default',
         autoAdvance: false,
         freshStart: false,
@@ -338,7 +338,7 @@ test('a picker attach seeds step 0’s provider, model and effort, as at create'
   });
   h.workflows.attachPending(fresh.id, { workflowId: 'wf-openai' });
   const m = h.sessions.get(fresh.id)!;
-  assert.equal(m.model, 'gpt-5.6-terra');
+  assert.equal(m.model, 'gpt-6.1-terra');
   assert.equal(providerForModel(m.model), 'openai');
   assert.equal(m.reasoningEffort, 'high');
   assert.equal(m.permissionMode, 'default');
