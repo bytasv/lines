@@ -528,6 +528,16 @@
   ],
   "desktop": [
     {
+      "version": "0.2.76",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "text": "⌘W now closes the tab you are looking at instead of the whole window; with no tabs left it closes the window as before.",
+          "image": "desktop-next-cmd-w-close-tab.png"
+        }
+      ]
+    },
+    {
       "version": "0.2.66",
       "date": "2026-11-18",
       "items": [
@@ -687,10 +697,5 @@
       ]
     }
   ],
-  "desktopPending": [
-    {
-      "text": "⌘W now closes the tab you are looking at instead of the whole window; with no tabs left it closes the window as before.",
-      "image": "desktop-next-cmd-w-close-tab.png"
-    }
-  ]
+  "desktopPending": []
 }
