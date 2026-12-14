@@ -174,7 +174,7 @@ None; the page is presentational.
 - `DemoVideo` plays muted, looping and inline. Under `prefers-reduced-motion: reduce` it does not
   autoplay: it shows the poster with controls. It renders nothing if the file fails to load, so a
   deployment without `demo.mp4` shows no empty frame.
-- `og:image` and `og:url` are absolute (`https://linesapp.cloud/…`), because crawlers resolve
+- `og:image` and `og:url` are absolute (`https://heylines.com/…`), because crawlers resolve
   nothing; a self-hosted deployment has to edit them.
 - Encryption copy states that end-to-end encryption is on by default: every browser enrols once
   with a code from the machine, a guest connects with the key in their invite link, and the

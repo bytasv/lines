@@ -14,6 +14,14 @@
 #   docker compose --env-file lines.env build
 #   docker compose --env-file lines.env run --rm migrate
 #   docker compose --env-file lines.env up -d
+#
+# LINES_LEGACY_DOMAIN (optional) is a second domain the product used to live
+# on. Released desktop builds hardcode its relay, storage and app hosts, so
+# those keep answering there; it defaults to LINES_DOMAIN, which makes every
+# legacy Host() term a harmless duplicate for single-domain installs. The
+# legacy apex and www redirects live in compose.legacy.yml, added with
+# `-f compose.yml -f compose.legacy.yml` only when the two domains differ (with
+# one domain they would redirect to themselves).
 
 name: lines
 
@@ -30,11 +38,12 @@ services:
       PORT: 8790
       # Origins allowed to call this server from a browser. The web app is on a
       # different host to storage, so without this every device call fails CORS.
-      # Both app hosts, during the move from app.<domain> to run.<domain>:
-      # released desktop builds still open app.<domain> until they update. The
-      # apex is not listed — it serves only the marketing page, which never
-      # calls storage.
-      WEB_ORIGINS: https://run.${LINES_DOMAIN},https://app.${LINES_DOMAIN}
+      # The app host, plus both app hosts on the legacy domain: released desktop
+      # builds still open run.<legacy> (or app.<legacy> on older ones) until
+      # they update, and that bundle calls this storage cross-origin. The apex
+      # is not listed — it serves only the marketing page, which never calls
+      # storage.
+      WEB_ORIGINS: https://run.${LINES_DOMAIN},https://run.${LINES_LEGACY_DOMAIN:-${LINES_DOMAIN}},https://app.${LINES_LEGACY_DOMAIN:-${LINES_DOMAIN}}
     # lines-db reaches the bundled `postgres`; unused with a managed database.
     networks: [lines, lines-db]
     depends_on:
@@ -68,8 +77,9 @@ services:
       # business reaching either, so the public router excludes those paths and
       # they fall through to a 404. Rule negation needs Traefik v3 (running 3.7).
       # Storage also requires a shared secret on both routes — this is the second
-      # of the two locks, not the only one.
-      traefik.http.routers.lines-storage.rule: "Host(`api.${LINES_DOMAIN}`) && !Path(`/v1/devices/verify`) && !Path(`/v1/devices/presence`)"
+      # of the two locks, not the only one. api.<legacy> stays for released
+      # desktop builds that hardcode it.
+      traefik.http.routers.lines-storage.rule: "(Host(`api.${LINES_DOMAIN}`) || Host(`api.${LINES_LEGACY_DOMAIN:-${LINES_DOMAIN}}`)) && !Path(`/v1/devices/verify`) && !Path(`/v1/devices/presence`)"
       traefik.http.routers.lines-storage.entrypoints: websecure
       traefik.http.routers.lines-storage.tls: "true"
       traefik.http.routers.lines-storage.tls.certresolver: letsencrypt
@@ -111,8 +121,10 @@ services:
       traefik.docker.network: lines
       # Longer rules already outrank shorter ones in Traefik, but pin it: if
       # this ever loses to the catch-all web router, every WebSocket 404s
-      # against the static bundle instead.
-      traefik.http.routers.lines-relay.rule: "Host(`${LINES_DOMAIN}`) && (PathPrefix(`/agent`) || PathPrefix(`/client`))"
+      # against the static bundle instead. It also has to outrank the legacy
+      # apex redirect (compose.legacy.yml): released desktop builds dial
+      # wss://<legacy>/agent, which must reach the relay, not a 301.
+      traefik.http.routers.lines-relay.rule: "(Host(`${LINES_DOMAIN}`) || Host(`${LINES_LEGACY_DOMAIN:-${LINES_DOMAIN}}`)) && (PathPrefix(`/agent`) || PathPrefix(`/client`))"
       traefik.http.routers.lines-relay.priority: "100"
       traefik.http.routers.lines-relay.entrypoints: websecure
       traefik.http.routers.lines-relay.tls: "true"
@@ -166,12 +178,12 @@ services:
       # Traefik compromise". It does not remove it — whoever controls the reverse
       # proxy can still serve anything from any of these names.
       #
-      # Two hosts, temporarily, and against the one-origin rule above: the app
-      # moved from app.<domain> to run.<domain>, and released desktop builds
-      # hardcode app.<domain> (their navigation guard trusts only that origin, so
-      # it cannot be a redirect yet). Once most installs have updated, app.<domain>
-      # becomes a 301 to run.<domain> and leaves this rule.
-      traefik.http.routers.lines-web.rule: "Host(`run.${LINES_DOMAIN}`) || Host(`app.${LINES_DOMAIN}`)"
+      # More than one host, temporarily, and against the one-origin rule above:
+      # released desktop builds hardcode run.<legacy> (app.<legacy> on older
+      # ones), and their navigation guard trusts only that origin, so neither can
+      # be a redirect yet. Once most installs have updated, the legacy hosts
+      # leave this rule.
+      traefik.http.routers.lines-web.rule: "Host(`run.${LINES_DOMAIN}`) || Host(`run.${LINES_LEGACY_DOMAIN:-${LINES_DOMAIN}}`) || Host(`app.${LINES_LEGACY_DOMAIN:-${LINES_DOMAIN}}`)"
       traefik.http.routers.lines-web.priority: "1"
       traefik.http.routers.lines-web.entrypoints: websecure
       traefik.http.routers.lines-web.tls: "true"

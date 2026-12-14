@@ -67,8 +67,8 @@ if HOSTED and WITH_RELAY:
 # Same env names and defaults as DEFAULT_CONFIG in desktop/src/config.ts, so one
 # override serves the tray and Tilt alike. Duplicated rather than read from there,
 # exactly as APP_ROOT is: keep the two in step.
-HOSTED_RELAY_URL = os.getenv('LINES_RELAY_URL', '') or 'wss://linesapp.cloud'
-HOSTED_STORAGE_URL = os.getenv('LINES_STORAGE_URL', '') or 'https://api.linesapp.cloud'
+HOSTED_RELAY_URL = os.getenv('LINES_RELAY_URL', '') or 'wss://heylines.com'
+HOSTED_STORAGE_URL = os.getenv('LINES_STORAGE_URL', '') or 'https://api.heylines.com'
 # Only meaningful with --with-relay; harmless otherwise.
 RELAY_AUTH = cfg.get('relay-auth', False)
 WITH_BUTTONS = not cfg.get('no-ui-buttons', False)

@@ -103,9 +103,9 @@ test('no workspace can be published to npm by accident', () => {
  *     `deploy/README.md` would otherwise pull images from.
  *
  * What is deliberately NOT here, because the audit decided each is legitimate:
- * `linesapp.cloud` (the shipping product's real runtime default — a desktop
- * build from genericized source would be a broken build, and the endpoints
- * resolve from any browser) and `bytasv/lines` (the repository's own public
+ * `heylines.com` and the legacy `linesapp.cloud` (the shipping product's real
+ * runtime defaults — a desktop build from genericized source would be a broken
+ * build, and the endpoints resolve from any browser) and `bytasv/lines` (the repository's own public
  * URL, which the `repository` fields and the landing page both need).
  */
 const DENIED: { pattern: RegExp; why: string }[] = [

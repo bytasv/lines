@@ -5116,7 +5116,7 @@
         "no analytics script and no third-party embed on either build: the app origin holds the end-to-end encryption keys, so measurement is server-side only (access log, /download redirect)",
         "the download button links to /download in production builds, which the serving nginx 302s to DESKTOP_DOWNLOAD_URL so every click is logged; dev builds link to the DMG directly",
         "DemoVideo plays muted, looping and inline from a same-origin file; under prefers-reduced-motion it shows the poster with controls and never autoplays; it renders nothing if the file fails to load",
-        "og:image and og:url are absolute linesapp.cloud URLs, set identically in web/index.html and web/landing/index.html",
+        "og:image and og:url are absolute heylines.com URLs, set identically in web/index.html and web/landing/index.html",
         "the header action column holds a GitHub icon link beside Sign in / Open app, a plain link with no star-count fetch, since that would be a third-party request from the origin holding the encryption keys",
         "the header Download button shows from md up only, since below that the row crowds and a phone cannot install it; the hero carries the download at every width"
       ],

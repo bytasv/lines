@@ -47,11 +47,11 @@ export interface DesktopConfig {
 
 /** Production, i.e. what a DMG built with no extra configuration points at. */
 export const DEFAULT_CONFIG: DesktopConfig = {
-  relayUrl: 'wss://linesapp.cloud',
-  storageUrl: 'https://api.linesapp.cloud',
-  webUrl: 'https://run.linesapp.cloud',
+  relayUrl: 'wss://heylines.com',
+  storageUrl: 'https://api.heylines.com',
+  webUrl: 'https://run.heylines.com',
   updateFeedUrl: '',
-  downloadUrl: 'https://linesapp.cloud',
+  downloadUrl: 'https://heylines.com',
   localFallback: false,
 };
 

@@ -35,6 +35,7 @@ host, and the images ship without `server/`'s Claude Agent SDK dependency.
   the manifests and lockfile to what `npm ci` installs, so `deps` stays cached
   across version bumps and script edits
 - `deploy/docker/compose.yml` — service definitions and Traefik labels
+- `deploy/docker/compose.legacy.yml` — legacy-domain apex, www and `/join/` redirects; added only when `LINES_LEGACY_DOMAIN` is set
 - `deploy/docker/web-nginx.conf` — the static-file server for `web` and `landing`; Traefik
   cannot serve files, so each ships one. Also the security headers: the enforcing CSP, HSTS,
   `Permissions-Policy`, `server_tokens off`; plus the one permissive route, `/html-preview.html`
@@ -177,6 +178,7 @@ are tagged with the pushed commit SHA).
   `lines-web.rule` and `WEB_ORIGINS`. Whether an old window follows that redirect in-window (it
   fires `will-redirect`, not `will-navigate`) is unverified.
 - Every origin has its own E2EE pins and key, so a browser re-enrols once on `run.`.
+- The previous product domain, `LINES_LEGACY_DOMAIN`, keeps its relay `/agent` and `/client`, `api.`, `run.` and `app.` hosts answering, because released builds hardcode them. Its apex and www 301 to `LINES_DOMAIN`, and its `/join/` links to `run.<domain>`; those redirects come from `compose.legacy.yml`, which `deploy-lines.sh` adds only when the variable is set. Unset, it defaults to `LINES_DOMAIN`, so the legacy hosts are duplicates and no redirect is added.
 - This narrows the exposure from "any server-side compromise" to "host or reverse-proxy
   compromise". It is a reduction, not a solution: whoever controls Traefik or the host can still
   serve arbitrary JavaScript from the bundle's origin. See

@@ -739,11 +739,12 @@ in `LINES_BRIDGE_DIRECT=token` mode.
 
 ## Architectural rules
 
-- The default `webUrl` is `https://run.linesapp.cloud`; `downloadUrl` stays on the apex, which now
-  serves the marketing page (see [production-deployment](production-deployment.md#origin-separation)).
-  Builds released before the move hardcode `app.linesapp.cloud`, which therefore has to keep
-  serving the app until most installs update; the window's navigation guard trusts only the app
-  origin, so those builds cannot yet follow a redirect to `run.`.
+- The default `webUrl` is `https://run.heylines.com`; `downloadUrl` stays on the apex, which serves
+  the marketing page (see [production-deployment](production-deployment.md#origin-separation)).
+  Builds released before the move hardcode the legacy `linesapp.cloud` hosts (relay, `api.`,
+  `run.` and `app.`), which therefore have to keep answering until most installs update. Their
+  navigation guard trusts only the app origin, so those builds cannot yet follow a redirect to
+  `run.`.
 
 - A GUI-launched macOS app inherits a minimal PATH (no Homebrew, often no `git` or `rg`).
   `loginShellPath()` resolves the login shell's PATH once and hands it to both children; without

@@ -1,0 +1,42 @@
+# Legacy-domain redirects, for when the product moved from LINES_LEGACY_DOMAIN
+# to LINES_DOMAIN. Add it on top of compose.yml only when the two differ:
+#
+#   docker compose --env-file lines.env -f compose.yml -f compose.legacy.yml up -d
+#
+# With one domain these routers would redirect the apex to itself, which is why
+# they are not in compose.yml. deploy-lines.sh adds this file when lines.env
+# sets LINES_LEGACY_DOMAIN.
+#
+# Only the marketing hosts redirect. The legacy relay paths (/agent, /client),
+# api.<legacy> and run./app.<legacy> keep serving from compose.yml, because
+# released desktop builds hardcode them and their navigation guard trusts only
+# their own app origin.
+
+services:
+  landing:
+    labels:
+      # Legacy apex and www: 301 to the new apex, path kept. Priority 1, the
+      # same as the landing router, so the relay (100) still wins /agent and
+      # /client on the legacy apex.
+      # $$ escapes compose interpolation — $${1} must reach Traefik intact.
+      traefik.http.routers.lines-legacy-apex.rule: "Host(`${LINES_LEGACY_DOMAIN:?LINES_LEGACY_DOMAIN is required with compose.legacy.yml}`) || Host(`www.${LINES_LEGACY_DOMAIN}`)"
+      traefik.http.routers.lines-legacy-apex.priority: "1"
+      traefik.http.routers.lines-legacy-apex.entrypoints: websecure
+      traefik.http.routers.lines-legacy-apex.tls: "true"
+      traefik.http.routers.lines-legacy-apex.tls.certresolver: letsencrypt
+      traefik.http.routers.lines-legacy-apex.middlewares: lines-legacy-apex-redirect
+      traefik.http.middlewares.lines-legacy-apex-redirect.redirectregex.regex: "^https://(?:www\\.)?${LINES_LEGACY_DOMAIN}/(.*)"
+      traefik.http.middlewares.lines-legacy-apex-redirect.redirectregex.replacement: "https://${LINES_DOMAIN}/$${1}"
+      traefik.http.middlewares.lines-legacy-apex-redirect.redirectregex.permanent: "true"
+      # Invite links minted while the app lived on the legacy apex go straight
+      # to the app host rather than through two redirects. Above the apex
+      # redirect, below the relay.
+      traefik.http.routers.lines-legacy-join.rule: "Host(`${LINES_LEGACY_DOMAIN}`) && PathPrefix(`/join/`)"
+      traefik.http.routers.lines-legacy-join.priority: "50"
+      traefik.http.routers.lines-legacy-join.entrypoints: websecure
+      traefik.http.routers.lines-legacy-join.tls: "true"
+      traefik.http.routers.lines-legacy-join.tls.certresolver: letsencrypt
+      traefik.http.routers.lines-legacy-join.middlewares: lines-legacy-join-redirect
+      traefik.http.middlewares.lines-legacy-join-redirect.redirectregex.regex: "^https://${LINES_LEGACY_DOMAIN}/join/(.*)"
+      traefik.http.middlewares.lines-legacy-join-redirect.redirectregex.replacement: "https://run.${LINES_DOMAIN}/join/$${1}"
+      traefik.http.middlewares.lines-legacy-join-redirect.redirectregex.permanent: "true"
