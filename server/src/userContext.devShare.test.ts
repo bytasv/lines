@@ -29,7 +29,10 @@ function devContext() {
     close: () => {},
   } as unknown as WorkerClient);
   const pushed: string[] = [];
-  ctx.sync.pushSession = (m: SessionMeta) => void pushed.push(m.id);
+  // Mirrors the real sync: a push made while pulled state is applied is not sent.
+  ctx.sync.pushSession = (m: SessionMeta) => {
+    if (!ctx.sync.applying) pushed.push(m.id);
+  };
   return { ctx, root, pushed };
 }
 
@@ -106,7 +109,8 @@ test('forking is refused while the installed app runs a turn in the session', as
     JSON.stringify({ seq: 0, ts: 1, kind: 'user', data: { text: 'prod turn' } }) + '\n',
   );
   // The shared-transcript watcher is fs.watch based, so the turn lands asynchronously.
-  for (let i = 0; i < 100 && ctx.presentSession(ctx.sessions.get('p2')!).status !== 'running'; i++) {
+  // Up to ~6 s: under a loaded suite (or CI's Linux watcher) the event can take well over 2 s.
+  for (let i = 0; i < 300 && ctx.presentSession(ctx.sessions.get('p2')!).status !== 'running'; i++) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   assert.equal(ctx.presentSession(ctx.sessions.get('p2')!).status, 'running');
