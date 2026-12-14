@@ -147,6 +147,7 @@ listing) so the toggle never needs a round trip.
 - Delete moves to the OS trash after a confirm. Only when the machine has no trash tool does it ask
   again about a permanent delete. Open file tabs follow a rename or move and close on delete; unsaved
   edits to any affected file ask first.
+- The active file's row in the sidebar tree scrolls into view (nearest edge) once per selection, after its ancestors are revealed. A later tree refresh does not scroll it again, so the user's own scrolling is kept.
 - Paste and duplicate never overwrite: a taken name becomes `name copy.ext`, then `name copy 2.ext`.
 - A newly created file that matches `.gitignore` disappears from the tree while `hideIgnored` is on,
   though its tab still opens.

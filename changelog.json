@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.61",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "text": "Switching tabs now scrolls the sidebar to that session or file, so its row is always in view.",
+          "image": "web-0.1.61-sidebar-follows-tab.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.60",
       "date": "2026-12-12",
       "items": [

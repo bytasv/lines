@@ -636,6 +636,8 @@ and "auto-select needs `pendingCreate`" is the recommended follow-up.
 - An empty name is ignored and the old name kept; there is no revert to auto-name.
 
 
+- The selected session's sidebar row scrolls into view (nearest edge, so a visible row does not move) when it becomes selected, or mounts selected (sidebar mode switched back, group expanded). Tab switches, ⌘1–⌘9 and close-onto-neighbour all reach it this way. Collapsed session groups are not expanded to show it, and paginated archived rows are not paged in to show it; a hidden row (closed phone drawer) is skipped.
+
 ### Desktop shell rules
 
 - A session tab and a file tab share one strip and one id space; a file tab's id is `file:` plus its path. Normalizing stored tabs drops a file whose path does not match its id.

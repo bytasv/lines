@@ -1449,7 +1449,8 @@
         "on desktop, ⌘1–⌘8 activate the tab at that position and ⌘9 always the last tab (browser convention), even when there are more than nine tabs; a position with no tab does nothing",
         "tab keyboard navigation (⌘⇧[ / ⌘⇧] and ⌘1–⌘9) does nothing on a phone, with no tabs, while the file preview overlay is open, or while any Mantine overlay (modal, menu, popover, hover card) is on screen; the default is prevented only when a tab was activated, so an unhandled press still reaches the browser",
         "⌘1–⌘9 are registered only in the desktop window: in a browser tab those keys belong to the browser's own tabs; ⌘⇧[ / ⌘⇧] are registered in both",
-        "completing (Mark completed), archiving (row menu, or dragging a row into Archived) closes the session's tab through closeSessionTab, so the view lands on the previously visible tab; the new-session fallback runs only when the session was selected and no tab is left, or it had no tab; an active file tab stays in front; delete is unchanged; the close syncs to other devices only from the device that acted, a completion or archive arriving from elsewhere closes no tab"
+        "completing (Mark completed), archiving (row menu, or dragging a row into Archived) closes the session's tab through closeSessionTab, so the view lands on the previously visible tab; the new-session fallback runs only when the session was selected and no tab is left, or it had no tab; an active file tab stays in front; delete is unchanged; the close syncs to other devices only from the device that acted, a completion or archive arriving from elsewhere closes no tab",
+        "The selected session's sidebar row scrolls into view (nearest edge) when it becomes selected or mounts selected; collapsed groups are not expanded to show it, and paginated archived rows are not paged in"
       ],
       "architecturalRules": [
         "per-project sidebar prefs are one keyed map in settings (sessionPrefs), not per-field keys; prefsFor is the only resolver and a missing field falls back to the legacy global key",
@@ -4139,7 +4140,8 @@
         "non-ignored files fill the capped candidate list before ignored ones, so a large gitignored tree cannot starve the palette or find-in-files",
         "the file tree's editing (new file or folder, rename, delete, cut/copy/paste, duplicate, drag-to-move) is owner-only: canEdit is off for guests, so no menu or keys",
         "a new file opens as a files-mode tab; delete moves to the trash after a confirm and asks about a permanent delete only without a trash; open file tabs follow a rename or move and close on delete",
-        "paste and duplicate never overwrite: a taken name becomes 'name copy.ext', then 'name copy 2.ext'"
+        "paste and duplicate never overwrite: a taken name becomes 'name copy.ext', then 'name copy 2.ext'",
+        "The active file's row in the sidebar tree scrolls into view (nearest edge) once per selection, after its ancestors are revealed; a later tree refresh does not scroll it again"
       ],
       "architecturalRules": [
         "the palette is a global overlay mounted in App.tsx alongside MonacoPreviewModal/LoginModal, not scoped under any route, so the shortcut works from the docs reader too",

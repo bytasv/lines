@@ -270,6 +270,17 @@ const SessionRow = memo(function SessionRow({
     ? identify(session.turnActor.userId, session.turnActor)
     : null;
   const { overflowing, check } = useOverflow();
+  // The selected row scrolls into view when it becomes selected (a tab switch,
+  // ⌘1–⌘9, closing onto a neighbour) or mounts selected (sidebar mode switched
+  // back, group expanded). `nearest` leaves an already visible row alone, so a
+  // click in the sidebar never jumps; a hidden row (closed drawer) is skipped.
+  const rowRef = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    if (!selected) return;
+    const el = rowRef.current;
+    if (!el || el.offsetParent === null) return;
+    el.scrollIntoView({ block: 'nearest' });
+  }, [selected]);
   // A delete that has been sent but not echoed back. No optimistic removal: the
   // `sessionDeleted` echo stays the only thing that takes a row off the list, so a
   // delete that never lands leaves the row visible rather than silently "working".
@@ -386,6 +397,7 @@ const SessionRow = memo(function SessionRow({
 
   const row = (
     <UnstyledButton
+      ref={rowRef}
       component={Link}
       to={`/session/${session.id}`}
       onClick={(e: ReactMouseEvent) => {

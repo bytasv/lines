@@ -294,6 +294,20 @@ export function FileTree({ root, onFileClick, selectedPath, canEdit, header }: F
     };
   }, [selectedPath, root, revealPath]);
 
+  // Scroll the selected file's row into view once it is rendered: the reveal
+  // above may finish later (a directory fetch), so this re-checks as the tree
+  // loads and expands. Once per selection, so a later refresh never undoes the
+  // user's own scrolling; `nearest` leaves a visible row where it is.
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const scrolledRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!selectedPath || scrolledRef.current === selectedPath) return;
+    const el = wrapperRef.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(selectedPath)}"]`);
+    if (!el || el.offsetParent === null) return;
+    el.scrollIntoView({ block: 'nearest' });
+    scrolledRef.current = selectedPath;
+  }, [selectedPath, data, expandedState]);
+
   /** Refetch one directory's listing in place (the root included). */
   const refreshDir = useCallback(
     async (dir: string) => {
@@ -634,6 +648,7 @@ export function FileTree({ root, onFileClick, selectedPath, canEdit, header }: F
 
   return (
     <Box
+      ref={wrapperRef}
       onContextMenu={canEdit ? (e) => openMenu(e, null) : undefined}
       onKeyDown={onKeyDown}
       onDragOver={rootDragOver}
@@ -701,6 +716,7 @@ export function FileTree({ root, onFileClick, selectedPath, canEdit, header }: F
                 py={2}
                 {...elementProps}
                 className={`${elementProps.className ?? ''} lines-tree-row`}
+                data-path={node.value}
                 onContextMenu={canEdit ? (e) => openMenu(e, node.value) : undefined}
                 onDragStart={(e) => {
                   dragRef.current = node.value;
