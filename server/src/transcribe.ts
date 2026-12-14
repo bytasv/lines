@@ -18,6 +18,7 @@ import path from 'node:path';
 import { isVoiceLanguage, transcribeBudgetMs, VOICE_AUDIO_MAX_BYTES } from '@lines/shared';
 import type { WhisperStatus } from '@lines/shared';
 import { pickWhisperModel, whisperRefusalMessage, whisperStatus } from './whisperCli.ts';
+import { createWhisperServer, whisperServerBinary, type WhisperServer } from './whisperServer.ts';
 
 /** Waiting behind the running one. More than this is refused rather than queued
  *  for minutes nobody will wait through. */
@@ -37,7 +38,15 @@ export interface TranscribeDeps {
   /** Overrides {@link transcribeBudgetMs}, which scales with the audio's length. */
   timeoutMs?: number;
   maxQueued?: number;
+  /**
+   * A kept-loaded `whisper-server`, tried before `whisper-cli` when one sits
+   * beside it. Absent: `whisper-cli` only (what the tests use).
+   */
+  server?: { manager: WhisperServer; binary: (cliPath: string) => string | null };
 }
+
+/** After the server fails, `whisper-cli` alone is used for this long before the server is tried again. */
+const SERVER_RETRY_MS = 60_000;
 
 const defaultExecFile: ExecFileFn = (file, args, options) =>
   new Promise((resolve, reject) => {
@@ -92,7 +101,21 @@ export interface TranscribeOptions {
    * running or waiting, so previews can never delay a commit or the final pass.
    */
   interim?: boolean;
+  /**
+   * Conversation mode's clips: greedy decoding (one candidate, not five).
+   * Deliberately not a shorter encoder window (`-ac`): it was 2x faster on
+   * synthetic speech, but on real recordings it invented words — a phrase
+   * repeated three times, "And you check" for "Can you check" — so it is not
+   * used. The speed in conversation mode comes from locking the language
+   * instead (see `onLanguage`), which spares whisper its detection pass.
+   */
+  fast?: boolean;
+  /** Told which language whisper detected, when `language` is `auto`. Asking
+   *  costs nothing extra: whisper detects anyway, this only reads its answer. */
+  onLanguage?: (language: string) => void;
 }
+
+const FAST_ARGS = ['-bs', '1', '-bo', '1'];
 
 /** An interim request refused because the transcriber was not idle. The caller
  *  skips that preview tick; it is not a failure worth showing. */
@@ -122,24 +145,71 @@ export function createTranscriber(
   let tail: Promise<unknown> = Promise.resolve();
   /** Accepted and not yet settled, the running one included. */
   let inFlight = 0;
+  let serverFailedAt = 0;
 
-  async function run(bytes: Buffer, language: string, translate: boolean): Promise<string> {
+  async function run(
+    bytes: Buffer,
+    language: string,
+    translate: boolean,
+    fast: boolean,
+    wantLanguage: boolean,
+  ): Promise<{ text: string; language?: string }> {
     const whisper = status();
     const refusal = whisperRefusalMessage(whisper);
     if (refusal || !whisper.path) throw new Error(refusal ?? 'Voice input is not available.');
     const model = pickWhisperModel(whisper.modelPaths ?? {}, language);
     if ('error' in model) throw new Error(model.error);
+    const serverBin = deps.server && Date.now() - serverFailedAt > SERVER_RETRY_MS ? deps.server.binary(whisper.path) : null;
+    if (deps.server && serverBin) {
+      try {
+        const r = await deps.server.manager.transcribe(serverBin, model.path, bytes, {
+          // The English-only model can do neither another language nor translation.
+          language: model.multilingual ? language : 'en',
+          translate: model.multilingual && translate,
+          detect: wantLanguage && model.multilingual && language === 'auto',
+          timeoutMs: deps.timeoutMs ?? transcribeBudgetMs(bytes.length),
+        });
+        return { text: cleanTranscript(r.text), ...(r.language ? { language: r.language } : {}) };
+      } catch (err) {
+        // Never a lost transcription: whisper-cli takes this one, and the next minute's.
+        serverFailedAt = Date.now();
+        console.warn('[whisper-server]', err instanceof Error ? err.message : String(err), '— using whisper-cli');
+      }
+    }
     const dir = await fs.mkdtemp(path.join(deps.tmpDir ?? os.tmpdir(), 'lines-voice-'));
     try {
       const wav = path.join(dir, 'audio.wav');
       await fs.writeFile(wav, bytes, { mode: 0o600 });
+      // Auto-detection is reported only in the JSON output (`-np` silences the log).
+      const detect = wantLanguage && model.multilingual && language === 'auto';
+      const jsonBase = path.join(dir, 'out');
       try {
         const { stdout } = await execFile(
           whisper.path,
-          ['-m', model.path, '-f', wav, '-nt', '-np', ...languageArgs(model.multilingual, language, translate)],
+          [
+            '-m',
+            model.path,
+            '-f',
+            wav,
+            '-nt',
+            '-np',
+            ...languageArgs(model.multilingual, language, translate),
+            ...(fast ? FAST_ARGS : []),
+            ...(detect ? ['-oj', '-of', jsonBase] : []),
+          ],
           { timeout: deps.timeoutMs ?? transcribeBudgetMs(bytes.length) },
         );
-        return cleanTranscript(stdout);
+        let detected: string | undefined;
+        if (detect) {
+          try {
+            const json = JSON.parse(await fs.readFile(`${jsonBase}.json`, 'utf8')) as { result?: { language?: unknown } };
+            const lang = json.result?.language;
+            if (typeof lang === 'string' && isVoiceLanguage(lang) && lang !== 'auto') detected = lang;
+          } catch {
+            // No JSON (an older whisper): the text is all that was asked for.
+          }
+        }
+        return { text: cleanTranscript(stdout), ...(detected ? { language: detected } : {}) };
       } catch (err) {
         const e = err as { killed?: boolean; signal?: string | null; stderr?: unknown };
         if (e.killed || e.signal === 'SIGTERM') throw new Error('Transcription timed out.');
@@ -166,17 +236,24 @@ export function createTranscriber(
     if (options.interim && inFlight > 0) throw new TranscriberBusyError();
     if (inFlight > maxQueued) throw new Error('This machine is busy transcribing — try again in a moment.');
     inFlight++;
-    const result = tail.then(() => run(bytes, language, options.translate === true));
+    const result = tail.then(() =>
+      run(bytes, language, options.translate === true, options.fast === true, Boolean(options.onLanguage)),
+    );
     // The chain must survive a failed transcription, or one error would refuse
     // every later one.
     tail = result.catch(() => undefined);
     try {
-      return await result;
+      const { text, language: detected } = await result;
+      if (detected) options.onLanguage?.(detected);
+      return text;
     } finally {
       inFlight--;
     }
   };
 }
 
+/** The bridge's kept-loaded whisper-server, shared by its one transcriber. */
+export const whisperServer = createWhisperServer();
+
 /** The bridge's one transcriber: one queue per machine, shared by every user context. */
-export const transcribe = createTranscriber();
+export const transcribe = createTranscriber({ server: { manager: whisperServer, binary: whisperServerBinary } });

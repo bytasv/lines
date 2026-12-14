@@ -9,7 +9,7 @@ import type { AuthManager } from './auth.ts';
 import { GuardAllowlist } from './autoGuard.ts';
 import { McpConnections } from './mcpConnections.ts';
 import type { OpenaiAuthManager } from './openaiAuth.ts';
-import { SessionManager } from './sessions.ts';
+import { SessionManager, VOICE_PROMPT } from './sessions.ts';
 import { createStore } from './store.ts';
 import type { WorkerClient } from './workerClient.ts';
 
@@ -126,6 +126,25 @@ async function refreshCodex() {
   const { refreshCodexCli } = await import('./codexCli.ts');
   return refreshCodexCli();
 }
+
+test('a spoken prompt reaches codex with the voice addendum, the same text Claude gets', async () => {
+  process.env.LINES_CODEX_PATH = FAKE_CODEX;
+  await refreshCodex();
+  const h = harness();
+  h.sessions.userPrompt('s1', 'what changed', [], [], { voice: true });
+  await settle();
+  assert.equal((h.pushes[0]!.message as { text: string }).text, `what changed\n\n${VOICE_PROMPT}`);
+
+  // And a spoken steer into the running turn carries it too.
+  h.sessions.userPrompt('s1', 'stop counting', [], [], { voice: true });
+  await settle();
+  const steer = h.sessions.get('s1')!.steering?.[0];
+  assert.deepEqual(h.pushes[1]!.message, {
+    text: `stop counting\n\n${VOICE_PROMPT}`,
+    steer: true,
+    clientId: steer?.id,
+  });
+});
 
 test('an OpenAI model pushes with engine codex and never reads the Claude token', async () => {
   process.env.LINES_CODEX_PATH = FAKE_CODEX;

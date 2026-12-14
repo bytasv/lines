@@ -4755,7 +4755,7 @@
       "id": "voice-input",
       "name": "Voice input",
       "doc": "features/voice-input.md",
-      "purpose": "Dictate into the composer via a local whisper.cpp transcriber on the bridge, with the words appearing in the prompt while you speak, so audio never leaves the machine hosting the session and the provider only ever sees text.",
+      "purpose": "Dictate into the composer via a local transcriber on the bridge (whisper.cpp, or Parakeet for English when the speech runtime is installed), with the words appearing in the prompt while you speak, so audio never leaves the machine hosting the session and the provider only ever sees text.",
       "covers": [
         "voice-input",
         "whisper-transcription",
@@ -4841,7 +4841,8 @@
         "card mics show no live preview: they receive only the final transcript",
         "only one Other… answer records at a time; the other questions' mics are disabled",
         "a model download is refused while LINES_WHISPER_MODEL pins a single external model file",
-        "an iOS home-screen app re-prompts for the mic on every recording (WebKit drops the grant once tracks stop, no per-site setting); the stream is not held open between recordings because that keeps the mic indicator lit"
+        "an iOS home-screen app re-prompts for the mic on every recording (WebKit drops the grant once tracks stop, no per-site setting); the stream is not held open between recordings because that keeps the mic indicator lit",
+        "English dictation goes to the bridge's Parakeet recognizer when the speech runtime is installed and the language is English (or auto with English remembered for this user); a result that does not read as English goes to whisper, and clips longer than two minutes always go to whisper"
       ],
       "architecturalRules": [
         "one useVoiceDictation serves every mic; the composer and the cards differ only in what onText does with the transcript",
@@ -4858,6 +4859,104 @@
         "auto-download deferred no further than the model: the binary is bundled on desktop but still a manual brew install elsewhere",
         "interim previews are refused rather than queued: a preview delayed behind the final transcription would show stale text exactly while the user waits for the result",
         "chunks are cut at the quietest frame near the end of the open tail rather than at a fixed length, so a cut is least likely to split a word"
+      ]
+    },
+    {
+      "id": "conversation-mode",
+      "name": "Conversation mode",
+      "doc": "features/conversation-mode.md",
+      "purpose": "Talk to a session instead of typing: the mic stays open, speech is transcribed on the bridge and sent as a normal prompt, and the agent's replies are read aloud by a local Kokoro voice (the browser's voices as a fallback). Saying stop and then yes interrupts a running agent and ends the conversation; speech never leaves the machine hosting the session.",
+      "covers": [
+        "conversation-mode",
+        "spoken-replies",
+        "local-speech-recognition",
+        "local-speech-synthesis",
+        "voice-runtime-install"
+      ],
+      "entryPoints": [
+        "web/src/components/ConversationButton.tsx",
+        "web/src/components/ConversationPanel.tsx",
+        "web/src/components/VoiceSection.tsx",
+        "server/src/index.ts"
+      ],
+      "files": [
+        "web/src/lib/useConversation.ts",
+        "web/src/lib/conversationMachine.ts",
+        "web/src/lib/voiceIntent.ts",
+        "web/src/lib/conversationAsk.ts",
+        "web/src/lib/speechSelector.ts",
+        "web/src/lib/ttsPlayer.ts",
+        "web/src/components/ReadAloud.tsx",
+        "web/src/components/ConversationPanel.tsx",
+        "web/src/components/ConversationButton.tsx",
+        "web/src/components/Composer.tsx",
+        "web/src/components/VoiceSection.tsx",
+        "server/src/voicePipeline.ts",
+        "server/src/tts.ts",
+        "server/src/whisperServer.ts",
+        "server/src/voiceRuntime.ts",
+        "server/src/voiceRuntimeLock.ts",
+        "server/src/voiceRuntimeMlx.ts",
+        "server/src/sessions.ts",
+        "shared/voiceTurn.ts",
+        "shared/types.ts"
+      ],
+      "symbols": [
+        "enterConversation",
+        "exitConversation",
+        "stopAgentNow",
+        "answerStopDialog",
+        "setConversationMuted",
+        "step",
+        "classifyUtterance",
+        "isEcho",
+        "selectSpeech",
+        "spokenView",
+        "createTtsPlayer",
+        "createTts",
+        "createVoicePipeline",
+        "createVoiceRuntime",
+        "turnComplete",
+        "VOICE_PROMPT",
+        "VoiceLine",
+        "readingBlock"
+      ],
+      "tests": [
+        "server/src/conversationMachine.test.ts",
+        "server/src/voiceIntent.test.ts",
+        "server/src/conversationAsk.test.ts",
+        "server/src/speechSelector.test.ts",
+        "server/src/voicePipeline.test.ts",
+        "server/src/voiceTurn.test.ts",
+        "server/src/tts.test.ts",
+        "server/src/whisperServer.test.ts",
+        "server/src/voiceRuntime.test.ts",
+        "server/src/messageAuthz.test.ts"
+      ],
+      "businessRules": [
+        "stop asks for confirmation first; yes or yes stop interrupts the agent and ends the conversation, keep going or silence carries on; the dock's Stop button skips the confirmation and does the same",
+        "End leaves conversation mode and lets the agent keep working; with nothing running, a spoken stop only silences what is being read aloud",
+        "a spoken prompt carries the voice flag, which the bridge records on the user event and which adds the spoken-reply addendum; typed turns never get it",
+        "the agent's own voice coming back through the microphone is dropped only as a would-be prompt; commands (stop, yes, no, repeat, end conversation) are never dropped as echo",
+        "speech input and output need the prompt capability; installing the speech runtime or the Kokoro model is owner-only",
+        "the speech runtime installs only from pinned npm tarballs checked against their integrity hashes and a pinned uv binary checked by SHA-256, with no install scripts, under the host's app folder",
+        "the bridge reads replies only when the dictation language is English or auto, or translate is on; otherwise the browser's voices read them",
+        "under auto, a user last heard speaking English starts the next conversation on the English path; each turn is checked and a turn that does not read as English goes to whisper; the memory lives in the bridge process and a restart forgets it",
+        "checklist progress is read only while a turn runs, and a step still waiting is dropped when the agent speaks its own words or the turn ends",
+        "a conversation shows only the replies that were read aloud (the 🔊 lines, or the first two sentences of a reply that has none); written answers and narration stay in the transcript"
+      ],
+      "architecturalRules": [
+        "the conversation engine is a module-level singleton, one conversation per tab; the turn-taking state machine stays pure so every decision is tested without a browser",
+        "the bridge keeps no conversation state beyond each user's last spoken language; a speech stream belongs to the link that opened it, and recognition and synthesis run in helper processes restarted on engine change",
+        "conversation mode replaces the composer rather than adding a session status: the session's own status still decides what Stop means"
+      ],
+      "relatedDecisions": [
+        "local speech recognition and synthesis on the bridge, not a hosted speech API: the audio stays on the machine hosting the session",
+        "turn-taking is a pure state machine rather than spread across the UI, so the stop and echo rules are tested directly"
+      ],
+      "dependencies": [
+        "voice-input",
+        "turn-interjection"
       ]
     },
     {

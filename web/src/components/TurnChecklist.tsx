@@ -6,8 +6,10 @@ import { MAIN_AGENT_META } from '../lib/agents';
 import { groupDiffTotals, groupTally, type TranscriptItem } from '../lib/transcript';
 import type { TurnEntry, TurnStep } from '../lib/turnSteps';
 import { useChangeKey } from '../lib/useChangeKey';
+import { useStore } from '../store';
 import { CrossfadeLine } from './CrossfadeLine';
 import { McpLogo } from './McpToolLabel';
+import { ReadingSlot } from './ReadAloud';
 import { Reveal } from './Reveal';
 import { ShimmerText } from './ShimmerText';
 
@@ -226,6 +228,13 @@ const StepRow = memo(function StepRow({
   );
   // A planned task nothing has happened under yet: nothing to open.
   const empty = step.items.length === 0;
+  // Conversation mode is reading this step's line aloud: matched by the tool call
+  // the line is about when it names one (see SpeechLine.tool), else by step.
+  const reading = useStore((s) => {
+    const r = s.conversation?.sessionId === sessionId ? s.conversation.reading : null;
+    if (!r) return false;
+    return r.tool ? step.tools.some((t) => t.id === r.tool) : r.step === step.key;
+  });
 
   return (
     <Reveal on={enter}>
@@ -250,11 +259,14 @@ const StepRow = memo(function StepRow({
             })}
       >
         <Group gap="xs" wrap="nowrap" style={{ minWidth: 0, flex: 1 }}>
-          {step.mcpServer ? (
-            <McpStepSlot server={step.mcpServer} status={step.status} introGlyph={intro?.glyph} />
-          ) : (
-            <IconSlot status={step.status} introGlyph={intro?.glyph} />
-          )}
+          {/* Conversation mode reading this step's line: the live speaker over its icon. */}
+          <ReadingSlot reading={reading}>
+            {step.mcpServer ? (
+              <McpStepSlot server={step.mcpServer} status={step.status} introGlyph={intro?.glyph} />
+            ) : (
+              <IconSlot status={step.status} introGlyph={intro?.glyph} />
+            )}
+          </ReadingSlot>
           {/* A new label or status crossfades: active → done fades the shimmer out. */}
           <Text size="sm" component="div" style={{ minWidth: 0, flex: 1 }}>
             <CrossfadeLine

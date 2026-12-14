@@ -54,16 +54,39 @@ export interface VoiceRecording {
   extend: () => number;
 }
 
+export interface VoiceRecordingOptions {
+  onLimit: () => void;
+  /**
+   * Conversation mode: capture without a limit, keeping only the newest this
+   * many seconds. Sample indices stay absolute; a range that has rolled out is
+   * clipped to what is left.
+   */
+  rollingSeconds?: number;
+  /** Each captured buffer's RMS (0..1, linear), its length in ms, and the
+   *  sample index its end lands on — what the voice-activity detector reads. */
+  onBuffer?: (rms: number, durationMs: number, endSample: number) => void;
+  /** Each captured buffer's samples at the capture rate ({@link VoiceRecording.sampleRate}),
+   *  for streaming them elsewhere. The array is the recorder's own: copy to keep. */
+  onSamples?: (samples: Float32Array) => void;
+  /** A mic stream already granted (conversation mode holds one for its whole
+   *  life); its tracks are then left running on stop. */
+  stream?: MediaStream;
+}
+
 /**
  * Start recording. Rejects when the mic is refused or absent. `onLimit` fires
  * once when the current limit is reached — {@link VOICE_INITIAL_SECONDS}, or
  * later after `extend()`; capture has stopped by then, and the caller is
- * expected to `stop()`.
+ * expected to `stop()`. A `rollingSeconds` recording has no limit.
  */
-export async function startVoiceRecording({ onLimit }: { onLimit: () => void }): Promise<VoiceRecording> {
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
-  });
+export async function startVoiceRecording({
+  onLimit,
+  rollingSeconds,
+  onBuffer,
+  onSamples,
+  stream: given,
+}: VoiceRecordingOptions): Promise<VoiceRecording> {
+  const stream = given ?? (await openMicStream());
   const ctx = new AudioContext();
   const source = ctx.createMediaStreamSource(stream);
   // ScriptProcessorNode is deprecated but everywhere, and needs no worklet module
@@ -71,16 +94,27 @@ export async function startVoiceRecording({ onLimit }: { onLimit: () => void }):
   const processor = ctx.createScriptProcessor(4096, 1, 1);
   const chunks: Float32Array[] = [];
   let limitSeconds = VOICE_INITIAL_SECONDS;
-  let maxSamples = limitSeconds * ctx.sampleRate;
+  let maxSamples = rollingSeconds ? Infinity : limitSeconds * ctx.sampleRate;
   let captured = 0;
+  /** Samples dropped off the front of `chunks` (rolling capture only). */
+  let dropped = 0;
+  const keepSamples = rollingSeconds ? rollingSeconds * ctx.sampleRate : Infinity;
   let limited = false;
 
   processor.onaudioprocess = (e) => {
     if (limited) return;
     const input = e.inputBuffer.getChannelData(0);
     const take = Math.min(input.length, maxSamples - captured);
-    chunks.push(input.slice(0, take));
+    const chunk = input.slice(0, take);
+    chunks.push(chunk);
     captured += take;
+    while (chunks.length > 1 && captured - dropped - chunks[0].length >= keepSamples) dropped += chunks.shift()!.length;
+    if (onSamples && take > 0) onSamples(chunk);
+    if (onBuffer && take > 0) {
+      let sum = 0;
+      for (let i = 0; i < chunk.length; i++) sum += chunk[i] * chunk[i];
+      onBuffer(Math.sqrt(sum / chunk.length), (take / ctx.sampleRate) * 1000, captured);
+    }
     if (captured >= maxSamples) {
       limited = true;
       onLimit();
@@ -102,15 +136,15 @@ export async function startVoiceRecording({ onLimit }: { onLimit: () => void }):
     source.disconnect();
     analyser.disconnect();
     processor.disconnect();
-    for (const track of stream.getTracks()) track.stop();
+    if (!given) for (const track of stream.getTracks()) track.stop();
     void ctx.close();
   };
 
   const snapshot = (fromSample: number, toSample = captured): Promise<string> => {
     const to = Math.min(toSample, captured);
-    const from = Math.max(0, Math.min(fromSample, to));
+    const from = Math.max(dropped, Math.min(fromSample, to));
     if (to - from < MIN_CLIP_SECONDS * ctx.sampleRate) return Promise.resolve('');
-    const samples = downsample(sliceChunks(chunks, from, to), ctx.sampleRate, TARGET_RATE);
+    const samples = downsample(sliceChunks(chunks, from - dropped, to - dropped), ctx.sampleRate, TARGET_RATE);
     return blobToBase64(encodeWav(samples, TARGET_RATE));
   };
 
@@ -125,18 +159,21 @@ export async function startVoiceRecording({ onLimit }: { onLimit: () => void }):
     capturedSamples: () => captured,
     snapshot,
     levels: (from, to, bars) => {
-      const start = Math.max(0, Math.floor(from));
+      const start = Math.max(dropped, Math.floor(from));
       const end = Math.min(Math.floor(to), captured);
       if (bars <= 0 || end <= start) return [];
-      return barLevels(sliceChunks(chunks, start, end), bars);
+      return barLevels(sliceChunks(chunks, start - dropped, end - dropped), bars);
     },
     quietestCut: (from, to) => {
-      const start = Math.max(0, from);
+      const start = Math.max(dropped, from);
       const end = Math.min(to, captured);
       if (end <= start) return Math.max(start, Math.min(to, captured));
       const frame = Math.round(CUT_FRAME_SECONDS * ctx.sampleRate);
       // The middle of the quietest frame: the gap, not its edge.
-      return Math.min(end, start + quietestFrame(sliceChunks(chunks, start, end), frame) + Math.floor(frame / 2));
+      return Math.min(
+        end,
+        start + quietestFrame(sliceChunks(chunks, start - dropped, end - dropped), frame) + Math.floor(frame / 2),
+      );
     },
     cancel: release,
     level: () => {
@@ -146,12 +183,20 @@ export async function startVoiceRecording({ onLimit }: { onLimit: () => void }):
       return Math.sqrt(sum / frame.length);
     },
     extend: () => {
-      if (limited) return limitSeconds;
+      if (limited || rollingSeconds) return limitSeconds;
       limitSeconds = extendVoiceLimit(limitSeconds);
       maxSamples = limitSeconds * ctx.sampleRate;
       return limitSeconds;
     },
   };
+}
+
+/** The mic as dictation asks for it: mono, with the browser's echo cancelling
+ *  (which also keeps conversation mode from hearing its own voice). */
+export function openMicStream(): Promise<MediaStream> {
+  return navigator.mediaDevices.getUserMedia({
+    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+  });
 }
 
 /** Samples `[from, to)` of the captured chunks, copied into one array. */

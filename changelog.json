@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.63",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "text": "Conversation mode: talk to the agent instead of typing. It listens as you speak, you can steer it or say “stop”, and its answers are read aloud, all on your own machine.",
+          "image": "web-0.1.63-conversation-mode.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.62",
       "date": "2026-12-14",
       "items": [

@@ -172,6 +172,34 @@
   animation: composer-drop-landed 450ms ease-out;
 }
 
+/* Read-only session (dev bridge): why Send is dead, and the way on */
+
+.readOnlyStrip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 6px 6px;
+}
+
+.readOnlyBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mantine-color-orange-6);
+  background: color-mix(in srgb, var(--mantine-color-orange-6) 14%, transparent);
+}
+
+.readOnlyText {
+  flex: 1;
+  min-width: 0;
+}
+
 /* Attachments */
 
 .attachments {

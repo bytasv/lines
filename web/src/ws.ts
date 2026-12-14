@@ -152,7 +152,7 @@ interface MachineLink {
   /** In-flight fileRequests for *this* machine, keyed by reqId. */
   pending: Map<string, { resolve: (r: { status: number; body?: unknown }) => void; reject: (e: Error) => void }>;
   /** In-flight voice transcriptions for this machine, keyed by requestId. */
-  transcriptions: Map<string, { resolve: (text: string) => void; reject: (e: Error) => void }>;
+  transcriptions: Map<string, { resolve: (r: TranscribedClip) => void; reject: (e: Error) => void }>;
   /** In-flight OpenAI reset-credit redeems for this machine, keyed by reqId. */
   resetCredits: Map<
     string,
@@ -536,6 +536,12 @@ function rejectPending(link: MachineLink) {
   link.transcriptions.clear();
   for (const [, p] of link.resetCredits) p.reject(new Error('Connection lost.'));
   link.resetCredits.clear();
+  // A bridge that restarted will never answer these: end them, or the speaker waits on them forever.
+  for (const [id, h] of speechHandlers) {
+    if (h.link !== link) continue;
+    speechHandlers.delete(id);
+    h.onChunk({ seq: 0, audio: '', sampleRate: 0, last: true, error: SPEECH_CONNECTION_LOST });
+  }
 }
 
 /** In-flight `mintGuestGrant` requests, keyed by requestId. Answered on whichever link asked. */
@@ -610,6 +616,21 @@ export function transcribeAudio(
   options: { language?: string; translate?: boolean; interim?: boolean } = {},
   deviceId?: string,
 ): Promise<string> {
+  return transcribeClip(audio, options, deviceId).then((r) => r.text);
+}
+
+/** A transcription, and the language whisper detected when asked for `auto` with `fast`. */
+export interface TranscribedClip {
+  text: string;
+  language?: string;
+}
+
+/** {@link transcribeAudio} with the whole answer, for conversation mode's short clips. */
+export function transcribeClip(
+  audio: string,
+  options: { language?: string; translate?: boolean; interim?: boolean; fast?: boolean } = {},
+  deviceId?: string,
+): Promise<TranscribedClip> {
   const link = links.get(deviceId ?? machineForSelectedSession() ?? primaryDeviceId ?? '');
   if (link?.socket?.readyState !== WebSocket.OPEN) {
     return Promise.reject(new Error('Not connected to the bridge.'));
@@ -621,9 +642,9 @@ export function transcribeAudio(
       reject(new Error('Transcription timed out.'));
     }, transcribeDeadlineMs(audio));
     link.transcriptions.set(requestId, {
-      resolve: (text) => {
+      resolve: (r) => {
         clearTimeout(timer);
-        resolve(text);
+        resolve(r);
       },
       reject: (e) => {
         clearTimeout(timer);
@@ -632,6 +653,85 @@ export function transcribeAudio(
     });
     writeToLink(link, JSON.stringify({ type: 'transcribe', requestId, audio, ...options } satisfies ClientMessage));
   });
+}
+
+/** One sentence of synthesized speech, as `speakChunk` carries it. */
+export interface SpeechChunk {
+  seq: number;
+  audio: string;
+  sampleRate: number;
+  last: boolean;
+  error?: string;
+}
+
+/** The error a `speak` request ends with when its link dropped before the answer came. */
+export const SPEECH_CONNECTION_LOST = 'Connection lost.';
+
+/** Conversation mode's open `speak` requests, by id (unique to this tab), with the link each went out on. */
+const speechHandlers = new Map<string, { link: MachineLink; onChunk: (chunk: SpeechChunk) => void }>();
+
+/**
+ * Have a machine's Kokoro helper read `text` aloud. Each sentence arrives at
+ * `onChunk`, the last with `last: true` (also on failure, with `error`). False
+ * when the machine is not connected; nothing will arrive then.
+ */
+export function speakOnMachine(
+  deviceId: string | undefined,
+  req: { id: string; text: string; voice?: string; speed?: number },
+  onChunk: (chunk: SpeechChunk) => void,
+): boolean {
+  const link = links.get(deviceId ?? primaryDeviceId ?? '');
+  if (link?.socket?.readyState !== WebSocket.OPEN) return false;
+  speechHandlers.set(req.id, { link, onChunk });
+  return writeToLink(link, JSON.stringify({ type: 'speak', ...req } satisfies ClientMessage));
+}
+
+/** Drop one `speak` (or all of this tab's), on the bridge and here. */
+export function cancelSpeech(deviceId: string | undefined, id?: string): void {
+  if (id) speechHandlers.delete(id);
+  else speechHandlers.clear();
+  const link = links.get(deviceId ?? primaryDeviceId ?? '');
+  if (link?.socket?.readyState !== WebSocket.OPEN) return;
+  writeToLink(link, JSON.stringify({ type: 'speakCancel', ...(id ? { id } : {}) } satisfies ClientMessage));
+}
+
+/** Conversation mode's open speech streams on bridges, by stream id (unique to this tab). */
+const voiceHandlers = new Map<string, (event: Extract<ServerMessage, { type: 'voiceEvent' }>) => void>();
+
+/**
+ * Open a speech stream on a machine's local pipeline; what it hears arrives at
+ * `onEvent`. False when the machine is not connected.
+ */
+export function startVoiceStream(
+  deviceId: string | undefined,
+  req: { streamId: string; language?: string; translate?: boolean; pauseMs?: number },
+  onEvent: (event: Extract<ServerMessage, { type: 'voiceEvent' }>) => void,
+): boolean {
+  const link = links.get(deviceId ?? primaryDeviceId ?? '');
+  if (link?.socket?.readyState !== WebSocket.OPEN) return false;
+  voiceHandlers.set(req.streamId, onEvent);
+  return writeToLink(link, JSON.stringify({ type: 'voiceStart', ...req } satisfies ClientMessage));
+}
+
+/** Mic audio for an open stream (raw base64 16 kHz PCM). */
+export function sendVoiceAudio(deviceId: string | undefined, streamId: string, audio: string): void {
+  const link = links.get(deviceId ?? primaryDeviceId ?? '');
+  if (link?.socket?.readyState !== WebSocket.OPEN) return;
+  writeToLink(link, JSON.stringify({ type: 'voiceAudio', streamId, audio } satisfies ClientMessage));
+}
+
+export function stopVoiceStream(deviceId: string | undefined, streamId: string): void {
+  voiceHandlers.delete(streamId);
+  const link = links.get(deviceId ?? primaryDeviceId ?? '');
+  if (link?.socket?.readyState !== WebSocket.OPEN) return;
+  writeToLink(link, JSON.stringify({ type: 'voiceStop', streamId } satisfies ClientMessage));
+}
+
+/** Ask a machine for its TTS status (answered into the store); `warm` also starts its helper. */
+export function requestTtsStatus(deviceId: string | undefined, warm = false): void {
+  const link = links.get(deviceId ?? primaryDeviceId ?? '');
+  if (link?.socket?.readyState !== WebSocket.OPEN) return;
+  writeToLink(link, JSON.stringify({ type: 'ttsStatus', ...(warm ? { warm } : {}) } satisfies ClientMessage));
 }
 
 /**
@@ -1197,12 +1297,34 @@ function handleServerMessage(link: MachineLink, msg: ServerMessage | RelayContro
     pending?.resolve({ outcome: msg.outcome, ...(msg.message ? { message: msg.message } : {}) });
     return;
   }
+  if (msg.type === 'speakChunk') {
+    const handler = speechHandlers.get(msg.id);
+    if (msg.last) speechHandlers.delete(msg.id);
+    handler?.onChunk({ seq: msg.seq, audio: msg.audio, sampleRate: msg.sampleRate, last: msg.last, ...(msg.error ? { error: msg.error } : {}) });
+    return;
+  }
+  if (msg.type === 'ttsStatus') {
+    useStore.getState().setTtsStatus(link.deviceId, msg.status);
+    return;
+  }
+  if (msg.type === 'voiceEvent') {
+    voiceHandlers.get(msg.streamId)?.(msg);
+    return;
+  }
+  if (msg.type === 'voiceStatus') {
+    useStore.getState().setVoiceStatus(link.deviceId, msg.status);
+    return;
+  }
+  if (msg.type === 'voiceRuntimeStatus') {
+    useStore.getState().setVoiceRuntime(link.deviceId, msg.status);
+    return;
+  }
   if (msg.type === 'transcription') {
     // Point-to-point, like fileResponse: settled against this link only.
     const pending = link.transcriptions.get(msg.requestId);
     link.transcriptions.delete(msg.requestId);
     if ('error' in msg) pending?.reject(new Error(msg.error));
-    else pending?.resolve(msg.text);
+    else pending?.resolve({ text: msg.text, ...(msg.language ? { language: msg.language } : {}) });
     return;
   }
   // Which project (if any) this pick adds a root to — read before the reducer

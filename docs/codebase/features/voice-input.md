@@ -11,6 +11,10 @@ headless interfaces Lines drives (`@anthropic-ai/claude-agent-sdk`, `codex app-s
 app transcribes itself with a local `whisper-cli` and writes what it hears into the prompt at the
 caret while you speak — the provider only ever sees a normal prompt.
 
+When the speech runtime is installed (see [conversation-mode](conversation-mode.md)), English dictation
+is transcribed by the bridge's Parakeet recognizer instead; whisper stays the path for every other
+language and for clips longer than two minutes.
+
 Two things must be true on the machine for the mic to appear: a `whisper-cli` binary (the desktop
 app ships its own; anyone else installs `whisper-cpp` via Homebrew) and a downloaded model. Both
 are auto-discovered and self-healing, on the same pattern as the Claude/Codex CLI probes in
@@ -69,6 +73,9 @@ are auto-discovered and self-healing, on the same pattern as the Claude/Codex CL
   recording-limit constants and helpers,
   the `transcribe` (with its `interim` flag)/`installWhisperModel`/`transcription`/`whisperModelDownload` messages,
   `MESSAGE_AUTHZ.transcribe`/`installWhisperModel`
+
+- `server/src/voicePipeline.ts` — `dictate()`: routes English dictation to Parakeet and every other
+  clip to whisper, falling back to whisper when a Parakeet result does not read as English
 
 ## Symbols
 
@@ -204,6 +211,10 @@ approval staging when they press Send.
   the tracks stop, and standalone apps have no per-site permission setting. In a Safari tab,
   aA → Website Settings → Microphone → Allow makes it stick. Holding the stream open between
   recordings would stop the prompts but keep iOS's mic indicator lit, so it is not done
+
+- English dictation goes to the bridge's Parakeet recognizer when the speech runtime is installed and
+  the language is English, or `auto` with English remembered for this user; a result that does not read
+  as English is sent to whisper instead, and clips longer than two minutes always go to whisper
 
 ## Architectural rules
 

@@ -51,8 +51,8 @@ import { Transcript } from './Transcript';
 import { transcriptHasMore } from '../lib/transcriptPage';
 import { clearTranscriptPageInFlight, requestTranscriptPage } from '../lib/transcriptBackfill';
 import { Composer } from './Composer';
+import { ConversationPanel } from './ConversationPanel';
 import { InlineSessionName } from './InlineSessionName';
-import { ReadOnlySessionNotice } from './ReadOnlySessionNotice';
 import { OfflineQueuedMessages, QueuedMessages, SendingMessages, SteeringMessages } from './QueuedMessages';
 import { WorkflowStepper } from './WorkflowStepper';
 import { NewSessionPicker } from './NewSessionPicker';
@@ -140,6 +140,8 @@ export function SessionView({ sessionId }: { sessionId: string }) {
   // this exists to prevent.
   const access = useStore((s) => s.access);
   const [sharing, setSharing] = useState(false);
+  // Conversation mode follows the selected session; its panel stands in for the composer.
+  const inConversation = useStore((s) => s.conversation !== null && s.selectedSessionId === sessionId);
   const remote = useSessionMachine(sessionId);
   // The dot in this header describes the session's *own* machine, so a shared
   // session on a dead laptop is obvious before you type into it.
@@ -483,7 +485,12 @@ export function SessionView({ sessionId }: { sessionId: string }) {
       <QueuedMessages session={session} />
       <OfflineQueuedMessages session={session} />
       <SendingMessages session={session} />
-      {session.readOnly ? <ReadOnlySessionNotice /> : <Composer session={session} />}
+      {/* A read-only session keeps its composer: it shows why and offers the dev copy. */}
+      {inConversation && !session.readOnly ? (
+        <ConversationPanel session={session} />
+      ) : (
+        <Composer session={session} />
+      )}
       {sharing && deviceId && (
         <ShareModal
           opened={sharing}

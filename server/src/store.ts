@@ -700,6 +700,27 @@ export function createStore(root: string, options: { sharedRoot?: string } = {})
       }
     },
 
+    /**
+     * Copy a session's transcript and attachments to a new id in this store's own
+     * root, reading through the shared root when the source is not ours (a dev
+     * bridge forking the installed app's session). Must run before anything is
+     * appended under `toId`: that append would create the file this writes.
+     */
+    cloneSessionFiles(fromId: string, toId: string) {
+      if (!isValidStoreId(fromId) || !isValidStoreId(toId)) throw new Error('invalid session id');
+      const lines = transcriptEntry(fromId)?.lines ?? [];
+      fs.writeFileSync(transcriptFile(toId), lines.length ? lines.join('\n') + '\n' : '', { mode: 0o600 });
+      transcriptCache.delete(toId);
+      // Attachments are keyed by session id, so the transcript's references only
+      // resolve under the new id once the files sit there too.
+      for (const root of SHARED_ATTACHMENTS ? [ATTACHMENTS, SHARED_ATTACHMENTS] : [ATTACHMENTS]) {
+        const dir = path.join(root, fromId);
+        if (!fs.existsSync(dir)) continue;
+        fs.cpSync(dir, path.join(ATTACHMENTS, toId), { recursive: true });
+        break;
+      }
+    },
+
     /** Persist an attachment's base64 to disk; returns the stored file basename. */
     saveAttachment(sessionId: string, name: string, base64: string): string {
       if (!isValidStoreId(sessionId)) throw new Error('invalid session id');

@@ -83,6 +83,7 @@ import {
   rewindBlock,
   rootsForCwd,
   SESSION_NAME_MAX,
+  SPOKEN_MARK,
   subagentParentId,
 } from '@lines/shared';
 import { LINES_MCP_SERVER } from './mcpWorkflowTools.ts';
@@ -215,6 +216,21 @@ function engineFor(meta: Pick<SessionMeta, 'model'>): ModelProvider {
   return providerForModel(meta.model);
 }
 
+/**
+ * The codex turn id on the newest settled `result` in `events[from]` down to (not
+ * including) `events[floor]` — the anchor `thread/fork` keeps up to. Durable
+ * because handleWorkerEvent records it on the result (see `_codexTurnId`).
+ */
+function lastCodexTurnId(events: TranscriptEvent[], from: number, floor = -1): string | undefined {
+  for (let i = from; i > floor; i--) {
+    const e = events[i];
+    if (e.kind !== 'sdk') continue;
+    const d = e.data as { type?: string; _codexTurnId?: string } | null;
+    if (d?.type === 'result' && typeof d._codexTurnId === 'string' && d._codexTurnId) return d._codexTurnId;
+  }
+  return undefined;
+}
+
 /** True when this session's turns run through `codex exec`. */
 export function isCodexSession(meta: Pick<SessionMeta, 'model'>): boolean {
   return engineFor(meta) === 'openai';
@@ -294,6 +310,17 @@ export function promptTextOf(message: Record<string, unknown>): string {
  * none). Absent only when discovery found nothing at all — in which case
  * `pushTurn` has already refused the turn.
  */
+/**
+ * Conversation mode's voice addendum: rides with every spoken prompt as an extra
+ * text block, the same way the MCP connection hint does, so the transcript keeps
+ * only what was said and a Codex session gets the identical text. The browser
+ * reads aloud only the `SPOKEN_MARK` lines it asks for; everything else stays
+ * on screen.
+ */
+export const VOICE_PROMPT = `(This message was spoken in Lines conversation mode; your replies are read aloud.)
+Start your final reply with a short spoken summary: a Markdown blockquote whose first line begins with "${SPOKEN_MARK} ", one to three plain sentences, no code, paths, links or lists. Then write your normal full answer below it; only the summary is read aloud.
+While you work, you may add a separate line starting with "${SPOKEN_MARK} " only for something the user must hear now: a blocker, or a decision you need from them. Use this sparingly.`;
+
 /**
  * Asks the agent to keep a task list on multi-step work. The web's Compact
  * transcript renders those tasks as the turn's checklist (web/src/lib/turnSteps.ts);
@@ -584,6 +611,7 @@ function steerToQueued(steer: PendingSteer): QueuedPrompt {
     text: steer.text,
     ...(steer.mentions?.length ? { mentions: steer.mentions } : {}),
     ...(steer.actor ? { actor: steer.actor } : {}),
+    ...(steer.voice ? { voice: true } : {}),
   };
 }
 
@@ -2141,6 +2169,53 @@ export class SessionManager {
     return meta;
   }
 
+  /**
+   * A new session continuing `sourceId` — a session another app runs (the dev
+   * bridge's read-only sessions): its transcript and attachments copied, its CLI
+   * conversation forked whole, so the copy goes on where the source left off and
+   * the source itself (row, transcript, conversation) is never written.
+   *
+   * A codex source with no settled turn to anchor on, or a source with no CLI
+   * conversation at all, gets the transcript only and starts a fresh conversation.
+   */
+  async forkFromShared(sourceId: string): Promise<SessionMeta> {
+    const src = this.sessions.get(sourceId);
+    if (!src) throw new Error('That session is gone.');
+    const id = randomUUID();
+    const conversation: Pick<SessionMeta, 'claudeSessionId' | 'codexThreadId'> = {};
+    if (providerForModel(resolveModelId(src.model)) === 'openai') {
+      const anchor = src.codexThreadId
+        ? lastCodexTurnId(this.store.loadTranscript(sourceId), Number.MAX_SAFE_INTEGER)
+        : undefined;
+      if (anchor && src.codexThreadId) {
+        const forked = await this.worker.codexFork(id, anchor, src.codexThreadId);
+        if (!forked) throw new Error('Codex could not fork this session.');
+        conversation.codexThreadId = forked;
+      }
+    } else if (src.claudeSessionId) {
+      const fork = await this.forkSession(src.claudeSessionId, { dir: src.cwd });
+      conversation.claudeSessionId = fork.sessionId;
+    }
+    // Before the upsert: the first append under the new id would otherwise create
+    // an empty own-root transcript that hides the copied history.
+    this.store.cloneSessionFiles(sourceId, id);
+    const meta: SessionMeta = {
+      id,
+      name: `${src.name} (dev)`,
+      cwd: src.cwd,
+      model: src.model,
+      ...(src.reasoningEffort ? { reasoningEffort: src.reasoningEffort } : {}),
+      permissionMode: src.permissionMode,
+      ...(src.permissionCeiling ? { permissionCeiling: src.permissionCeiling } : {}),
+      ...(src.groupId ? { groupId: src.groupId } : {}),
+      ...conversation,
+      status: 'idle',
+      createdAt: Date.now(),
+    };
+    this.upsert(meta);
+    return meta;
+  }
+
   deleteSession(id: string) {
     this.forget(id);
     this.deletedAt.set(id, Date.now());
@@ -3265,6 +3340,8 @@ export class SessionManager {
       draft?: MentionValue;
       /** "Hold until the turn settles": skip steering and always queue while busy. */
       queue?: boolean;
+      /** Spoken in conversation mode: the agent gets {@link VOICE_PROMPT} with it. */
+      voice?: boolean;
     } = {},
   ) {
     const meta = this.sessions.get(sessionId);
@@ -3327,7 +3404,7 @@ export class SessionManager {
       attachments.length === 0 &&
       this.canInterject(sessionId)
     ) {
-      this.deliverIntoLiveTurn(meta, { text, mentions, actor: opts.actor });
+      this.deliverIntoLiveTurn(meta, { text, mentions, actor: opts.actor, voice: opts.voice });
       return;
     }
 
@@ -3343,6 +3420,7 @@ export class SessionManager {
         // and `text` already *is* the draft, so storing one would duplicate the
         // prompt body on the synced session blob for nothing.
         draft: opts.draft?.ranges.length ? opts.draft : undefined,
+        ...(opts.voice ? { voice: true } : {}),
       });
       // Stamped on the queued item so a released prompt is still attributed to
       // whoever wrote it, not to the owner who let it through.
@@ -3361,7 +3439,7 @@ export class SessionManager {
       return;
     }
 
-    this.prompt(sessionId, text, 'user', attachments, mentions, opts.actor);
+    this.prompt(sessionId, text, 'user', attachments, mentions, opts.actor, undefined, opts.voice);
   }
 
   /** Send the next queued prompt if the session is settled and not paused. */
@@ -3395,7 +3473,7 @@ export class SessionManager {
 
     // item.actor, not the releasing user: the owner clicking "send" on a guest's
     // queued prompt is not the author of it.
-    this.prompt(sessionId, item.text, 'user', attachments, item.mentions ?? [], item.actor);
+    this.prompt(sessionId, item.text, 'user', attachments, item.mentions ?? [], item.actor, undefined, item.voice);
   }
 
   /**
@@ -3564,7 +3642,7 @@ export class SessionManager {
     if (meta.queued.length === 0) meta.queuePaused = undefined;
     // item.actor, not whoever pressed the button: the same attribution rule
     // maybeFlush follows when the owner releases a guest's prompt.
-    this.deliverIntoLiveTurn(meta, { text: item.text, mentions: item.mentions, actor: item.actor });
+    this.deliverIntoLiveTurn(meta, { text: item.text, mentions: item.mentions, actor: item.actor, voice: item.voice });
     return { ok: true };
   }
 
@@ -3578,7 +3656,7 @@ export class SessionManager {
    */
   private deliverIntoLiveTurn(
     meta: SessionMeta,
-    msg: { text: string; mentions?: PromptMention[]; actor?: Actor },
+    msg: { text: string; mentions?: PromptMention[]; actor?: Actor; voice?: boolean },
   ) {
     const steer: PendingSteer = {
       id: randomUUID(),
@@ -3586,11 +3664,12 @@ export class SessionManager {
       text: msg.text,
       ...(msg.mentions?.length ? { mentions: msg.mentions } : {}),
       ...(msg.actor ? { actor: msg.actor } : {}),
+      ...(msg.voice ? { voice: true } : {}),
     };
     (meta.steering ??= []).push(steer);
     this.upsert(meta);
 
-    this.pushIntoLiveTurn(meta, msg.text, steer.id);
+    this.pushIntoLiveTurn(meta, msg.text, steer.id, msg.voice);
   }
 
   /**
@@ -3610,6 +3689,7 @@ export class SessionManager {
         source: 'user',
         mentions: steer.mentions,
         actor: steer.actor,
+        voice: steer.voice,
       });
       return;
     }
@@ -3617,6 +3697,7 @@ export class SessionManager {
       text: steer.text,
       ...(steer.mentions?.length ? { mentions: steer.mentions } : {}),
       ...(steer.actor ? { actor: steer.actor } : {}),
+      ...(steer.voice ? { voice: true } : {}),
     } satisfies InterjectData);
     this.upsert(meta);
   }
@@ -3681,12 +3762,15 @@ export class SessionManager {
    * approved plan carrying comments. Both have already established that
    * `canInterject` holds — this does the push and nothing else.
    */
-  private pushIntoLiveTurn(meta: SessionMeta, text: string, id?: string) {
+  private pushIntoLiveTurn(meta: SessionMeta, text: string, id?: string, voice?: boolean) {
     this.pushTurnSafely(
       meta,
       {
         type: 'user',
-        message: { role: 'user', content: [{ type: 'text', text }] },
+        message: {
+          role: 'user',
+          content: [{ type: 'text', text }, ...(voice ? [{ type: 'text', text: VOICE_PROMPT }] : [])],
+        },
         parent_tool_use_id: null,
         // Echoed back on the CLI's replay ack, which is how ackSteer finds it.
         ...(id ? { uuid: id } : {}),
@@ -3990,18 +4074,7 @@ export class SessionManager {
     // up to and including `lastTurnId`. So the turn to fork at is the newest one
     // that settled before this prompt — its id is on that result's durable record
     // (see `_codexTurnId`), which is why it survives restarts.
-    let codexAnchor: string | undefined;
-    if (eraIsCodex) {
-      for (let i = index - 1; i > floor; i--) {
-        const e = events[i];
-        if (e.kind !== 'sdk') continue;
-        const d = e.data as { type?: string; _codexTurnId?: string } | null;
-        if (d?.type === 'result' && typeof d._codexTurnId === 'string' && d._codexTurnId) {
-          codexAnchor = d._codexTurnId;
-          break;
-        }
-      }
-    }
+    const codexAnchor = eraIsCodex ? lastCodexTurnId(events, index - 1, floor) : undefined;
 
     this.rewinding.add(sessionId);
     // The turn being re-driven is part of what is being discarded.
@@ -4158,6 +4231,7 @@ export class SessionManager {
       mentions?: PromptMention[];
       actor?: Actor;
       step?: StepPromptInfo;
+      voice?: boolean;
     },
   ) {
     const { text, source, actor, step } = turn;
@@ -4172,6 +4246,9 @@ export class SessionManager {
       // A workflow step's opening prompt: lets the transcript show only what the
       // user typed. Display-only; the model still gets the full `text`.
       ...(step ? { step } : {}),
+      // Spoken in conversation mode: while the mode is on, the transcript shows
+      // this turn's replies as they were read aloud. Display-only.
+      ...(turn.voice ? { voice: true } : {}),
     });
     // One field on the synced blob, so the sidebar can say who is running the
     // turn. Cleared when nobody in particular sent it, rather than left stale.
@@ -4215,6 +4292,8 @@ export class SessionManager {
     actor?: Actor,
     /** Set by a workflow step's opening prompt (see {@link StepPromptInfo}). */
     step?: StepPromptInfo,
+    /** Spoken in conversation mode: {@link VOICE_PROMPT} rides with the text. */
+    voice?: boolean,
   ) {
     const meta = this.sessions.get(sessionId);
     if (!meta) throw new Error(`unknown session ${sessionId}`);
@@ -4233,9 +4312,9 @@ export class SessionManager {
     // and the SDK content blocks are built from the raw attachments at push time.
     const stored = this.stageAttachments(sessionId, attachments);
 
-    this.openTurn(meta, { text, source, attachments: stored, mentions, actor, step });
+    this.openTurn(meta, { text, source, attachments: stored, mentions, actor, step, voice });
 
-    const content = this.promptContent(text, attachments);
+    const content = this.promptContent(text, attachments, voice);
     this.pushTurnSafely(
       meta,
       { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null },
@@ -4257,7 +4336,7 @@ export class SessionManager {
    * so an ordinary turn carries nothing extra (see mcpDirectory.ts for why this
    * rides the prompt and not the system prompt).
    */
-  private promptContent(text: string, attachments: PromptAttachment[]): unknown[] {
+  private promptContent(text: string, attachments: PromptAttachment[], voice?: boolean): unknown[] {
     const blocks: unknown[] = [];
     for (const att of attachments) {
       const kind = attachmentKind(att.mediaType);
@@ -4275,6 +4354,7 @@ export class SessionManager {
       ...blocks,
       ...(text ? [{ type: 'text', text }] : []),
       ...(mcpHint ? [{ type: 'text', text: mcpHint }] : []),
+      ...(voice ? [{ type: 'text', text: VOICE_PROMPT }] : []),
     ];
   }
 

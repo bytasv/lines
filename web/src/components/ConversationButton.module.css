@@ -1,0 +1,45 @@
+/* The conversation button's icon: five bars, the dock's voice indicator at rest. */
+.bars {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5px;
+}
+
+.bar {
+  width: 2px;
+  height: 100%;
+  border-radius: 1px;
+  background: currentColor;
+  transform: scaleY(var(--rest));
+  transition: background-color 150ms ease;
+}
+
+/* Hovered (or focused from the keyboard): the bars ripple in the agent's voice colour. */
+.button:hover .bar,
+.button:focus-visible .bar {
+  background: light-dark(rgb(60, 125, 215), rgb(150, 195, 250));
+  animation: voice-ripple 0.9s ease-in-out infinite;
+}
+
+.button:hover .bar:nth-child(even),
+.button:focus-visible .bar:nth-child(even) {
+  animation-duration: 0.75s;
+}
+
+@keyframes voice-ripple {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button:hover .bar,
+  .button:focus-visible .bar {
+    animation: none;
+  }
+}

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Builds the `whisper-cli` the desktop app ships, so voice input needs no
+ * Builds the `whisper-cli` (and `whisper-server`) the desktop app ships, so voice input needs no
  * Homebrew on a user's Mac.
  *
  * From a pinned whisper.cpp source release, with everything the binary needs
@@ -8,7 +8,7 @@
  * the Metal shaders embedded (no `.metallib` to locate at runtime). The only
  * dependencies left are system frameworks.
  *
- * Output: `dist/whisper/whisper-cli`, picked up by electron-builder's
+ * Output: `dist/whisper/whisper-cli` and `dist/whisper/whisper-server`, picked up by electron-builder's
  * `extraResources` and handed to the bridge as `LINES_WHISPER_BUNDLED_BIN`.
  * Cached by version, so repeated packaging does not recompile it.
  *
@@ -28,7 +28,11 @@ const WHISPER_CPP_VERSION = '1.7.6';
 const DESKTOP = path.resolve(import.meta.dirname, '..');
 const OUT_DIR = path.join(DESKTOP, 'dist', 'whisper');
 const OUT = path.join(OUT_DIR, 'whisper-cli');
+/** Kept loaded by the bridge so a clip skips the model load (server/src/whisperServer.ts). */
+const OUT_SERVER = path.join(OUT_DIR, 'whisper-server');
 const STAMP = path.join(OUT_DIR, 'VERSION');
+/** What STAMP holds once both binaries are built: a build from before the server rebuilds. */
+const STAMP_VALUE = `${WHISPER_CPP_VERSION}+server`;
 
 function have(command) {
   try {
@@ -46,8 +50,13 @@ export function buildWhisper() {
     console.warn('[whisper] not macOS — skipping the bundled whisper-cli');
     return;
   }
-  if (fs.existsSync(OUT) && fs.existsSync(STAMP) && fs.readFileSync(STAMP, 'utf8').trim() === WHISPER_CPP_VERSION) {
-    console.log(`[whisper] whisper-cli ${WHISPER_CPP_VERSION} already built`);
+  if (
+    fs.existsSync(OUT) &&
+    fs.existsSync(OUT_SERVER) &&
+    fs.existsSync(STAMP) &&
+    fs.readFileSync(STAMP, 'utf8').trim() === STAMP_VALUE
+  ) {
+    console.log(`[whisper] whisper-cli and whisper-server ${WHISPER_CPP_VERSION} already built`);
     return;
   }
   if (!have('cmake')) {
@@ -77,22 +86,27 @@ export function buildWhisper() {
         '-DGGML_METAL=ON',
         '-DGGML_METAL_EMBED_LIBRARY=ON',
         '-DWHISPER_BUILD_TESTS=OFF',
-        '-DWHISPER_BUILD_SERVER=OFF',
+        '-DWHISPER_BUILD_SERVER=ON',
         '-DWHISPER_SDL2=OFF',
       ],
       { stdio: 'inherit' },
     );
-    execFileSync('cmake', ['--build', build, '--config', 'Release', '--target', 'whisper-cli', '-j'], {
+    execFileSync('cmake', ['--build', build, '--config', 'Release', '--target', 'whisper-cli', 'whisper-server', '-j'], {
       stdio: 'inherit',
     });
-    fs.copyFileSync(path.join(build, 'bin', 'whisper-cli'), OUT);
-    fs.chmodSync(OUT, 0o755);
-    // Ad-hoc so it runs unpackaged: arm64 refuses to run an unsigned binary, and
-    // a copied linker signature is not worth trusting. electron-builder re-signs
-    // it with the Developer ID when the app is packaged.
-    execFileSync('codesign', ['--force', '--sign', '-', OUT], { stdio: 'inherit' });
-    fs.writeFileSync(STAMP, `${WHISPER_CPP_VERSION}\n`);
-    console.log(`[whisper] built ${path.relative(DESKTOP, OUT)} (${WHISPER_CPP_VERSION})`);
+    for (const [name, out] of [
+      ['whisper-cli', OUT],
+      ['whisper-server', OUT_SERVER],
+    ]) {
+      fs.copyFileSync(path.join(build, 'bin', name), out);
+      fs.chmodSync(out, 0o755);
+      // Ad-hoc so it runs unpackaged: arm64 refuses to run an unsigned binary, and
+      // a copied linker signature is not worth trusting. electron-builder re-signs
+      // it with the Developer ID when the app is packaged.
+      execFileSync('codesign', ['--force', '--sign', '-', out], { stdio: 'inherit' });
+    }
+    fs.writeFileSync(STAMP, `${STAMP_VALUE}\n`);
+    console.log(`[whisper] built whisper-cli and whisper-server in ${path.relative(DESKTOP, OUT_DIR)} (${WHISPER_CPP_VERSION})`);
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }

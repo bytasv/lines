@@ -1,0 +1,81 @@
+/* The speaker on a line being read aloud, in the agent's voice colour (the
+   conversation dock's blue). `--near` / `--far` are its waves' opacities, set
+   every frame from the voice's loudness (ReadAloud.tsx). */
+.speaker {
+  display: block;
+  color: light-dark(rgb(60, 125, 215), rgb(150, 195, 250));
+  animation: read-in 180ms ease-out both;
+}
+
+.near,
+.far {
+  transition: opacity 90ms linear;
+}
+
+.near {
+  opacity: var(--near, 1);
+}
+
+.far {
+  opacity: var(--far, 1);
+}
+
+/* A spoken line: the checklist row's geometry (16px icon column, 10px gap, so
+   the text starts where step labels do). */
+.line {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  font-size: var(--mantine-font-size-sm);
+}
+
+/* Centred on the text's first line (the prose's 1.5 line height); empty, but
+   kept, while the line is not playing. */
+.slot {
+  flex: none;
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+  margin-top: calc((1.5em - 16px) / 2);
+}
+
+.body {
+  flex: 1;
+  min-width: 0;
+}
+
+/* A step being read: the speaker over its status icon, which fades out meanwhile. */
+.stepSlot {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.stepSlot > :first-child {
+  transition: opacity 180ms ease;
+}
+
+.stepSlot[data-reading] > :first-child {
+  opacity: 0;
+}
+
+.stepSpeaker {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+@keyframes read-in {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .speaker {
+    animation: none;
+  }
+}

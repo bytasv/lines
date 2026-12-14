@@ -83,6 +83,7 @@ import { formatDuration, formatSpendUsd, formatTokens, skippableFailedStep } fro
 import { useClaudeLoginNeeded } from '../lib/can';
 import { PromptAuthor } from './PromptAuthor';
 import { Markdown } from './Markdown';
+import { readingBlock, VoiceLine } from './ReadAloud';
 import { ToolGroup } from './ToolGroup';
 import { PermissionPrompt } from './PermissionPrompt';
 import { ActivityRow } from './ActivityRow';
@@ -90,6 +91,7 @@ import { ConfirmModal } from './ConfirmModal';
 import { TurnChecklist } from './TurnChecklist';
 import { Reveal } from './Reveal';
 import { useChangeKey } from '../lib/useChangeKey';
+import { spokenView } from '../lib/speechSelector';
 import { taskCarries, turnSteps, type TaskState } from '../lib/turnSteps';
 
 /**
@@ -894,6 +896,8 @@ const Item = memo(function Item({
   const showRetry = item.key === retryKey;
   const isActiveGroup = item.key === activeGroupKey;
   const estimated = useStore((s) => hasEstimatedSpend(s.sessions[sessionId]?.costByModel));
+  // Conversation mode: the block of this reply being read aloud, or -1.
+  const readingAt = useStore((s) => readingBlock(s.conversation, sessionId, item));
   switch (item.kind) {
     case 'user':
       // The only bubble in the transcript: a bubble means "a human said this".
@@ -909,7 +913,16 @@ const Item = memo(function Item({
       return (
         <Stack gap={6} style={{ minWidth: 0 }}>
           {item.blocks.map((block, i) => {
-            if (block.type === 'text') return <Markdown key={i} text={block.text} />;
+            if (block.type === 'text') {
+              // Conversation mode: a line read aloud, with its speaker in the checklist's icon column.
+              return item.spoken ? (
+                <VoiceLine key={i} reading={i === readingAt}>
+                  <Markdown text={block.text} />
+                </VoiceLine>
+              ) : (
+                <Markdown key={i} text={block.text} />
+              );
+            }
             return (
               <Text
                 key={i}
@@ -956,7 +969,13 @@ const Item = memo(function Item({
       // the text jump left the moment it settles into an 'assistant' item.
       return (
         <Box className="tx-streaming" style={{ minWidth: 0 }}>
-          <Markdown text={item.text} />
+          {item.spoken ? (
+            <VoiceLine reading={readingAt === 0}>
+              <Markdown text={item.text} />
+            </VoiceLine>
+          ) : (
+            <Markdown text={item.text} />
+          )}
         </Box>
       );
     case 'system-init':
@@ -1421,6 +1440,18 @@ export function Transcript({
   // are redundant (their tool shows in the group card) so drop them; real prompts stay.
   // Workflow markers the stepper and the approve card already carry are dropped the
   // same way — see isNoisyWorkflowMarker.
+  // Conversation mode on this session: spoken turns show only what was read aloud.
+  const conversingSince = useStore((s) =>
+    s.conversation && s.conversation.sessionId === sessionId ? s.conversation.since : null,
+  );
+  // The ask conversation mode's dock is showing: answered there, so its card here
+  // would only repeat it. A plan keeps its card, the only place its text is.
+  const dockAskId = useStore((s) => {
+    const c = s.conversation;
+    return c && c.sessionId === sessionId && c.ask && c.ask.kind !== 'plan' && c.phase !== 'confirm-stop'
+      ? c.ask.requestId
+      : null;
+  });
   const { built, live } = useMemo(() => {
     const { items, live } = buildTranscript(events, compactionLevel !== 'full');
     const kept = items.filter(
@@ -1429,11 +1460,15 @@ export function Transcript({
         // "session started · <model>" right under the prompt says nothing the session
         // header doesn't; only a model change is news.
         !(it.kind === 'system-init' && !it.changed) &&
-        !(it.kind === 'workflow' && isNoisyWorkflowMarker(it.data)),
+        !(it.kind === 'workflow' && isNoisyWorkflowMarker(it.data)) &&
+        !(dockAskId !== null && it.kind === 'permission' && !it.resolution && it.data.requestId === dockAskId),
     );
-    builtRef.current = reconcileItems(builtRef.current, kept);
+    builtRef.current = reconcileItems(
+      builtRef.current,
+      conversingSince !== null ? spokenView(kept, conversingSince) : kept,
+    );
     return { built: builtRef.current, live };
-  }, [events, compactionLevel]);
+  }, [events, compactionLevel, conversingSince, dockAskId]);
   // Compact level additionally folds each agent turn into a collapsible super-group.
   // The fold allocates fresh agent-turn wrappers around already-reused children, so
   // it needs its own reconcile pass.

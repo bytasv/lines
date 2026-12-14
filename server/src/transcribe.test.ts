@@ -63,6 +63,39 @@ test('the language and translation reach whisper, and English picks the English 
   assert.deepEqual(calls[1].slice(-2), ['-l', 'en']);
 });
 
+test('fast mode decodes greedily and never shortens the encoder window', async () => {
+  const calls: string[][] = [];
+  const execFile: ExecFileFn = async (_file, args) => {
+    calls.push(args);
+    return { stdout: 'ok', stderr: '' };
+  };
+  const run = createTranscriber({ status: () => READY, execFile, tmpDir: scratch() });
+  await run(wav(), { language: 'en', fast: true });
+  assert.deepEqual(calls[0].slice(-4), ['-bs', '1', '-bo', '1']);
+  // `-ac` invented words on real recordings; it must not come back.
+  assert.ok(!calls[0].includes('-ac'));
+  await run(wav(), { language: 'en' });
+  assert.ok(!calls[1].includes('-bs'));
+});
+
+test('auto reports the language whisper detected, read from its JSON output', async () => {
+  const calls: string[][] = [];
+  const execFile: ExecFileFn = async (_file, args) => {
+    calls.push(args);
+    const at = args.indexOf('-of');
+    if (at >= 0) fs.writeFileSync(`${args[at + 1]}.json`, JSON.stringify({ result: { language: 'lt' }, transcription: [] }));
+    return { stdout: 'labas', stderr: '' };
+  };
+  const run = createTranscriber({ status: () => READY, execFile, tmpDir: scratch() });
+  let detected: string | undefined;
+  assert.equal(await run(wav(), { onLanguage: (l) => (detected = l) }), 'labas');
+  assert.equal(detected, 'lt');
+  assert.ok(calls[0].includes('-oj'));
+  // A named language asks for no detection.
+  await run(wav(), { language: 'en', onLanguage: () => assert.fail('nothing was detected') });
+  assert.ok(!calls[1].includes('-oj'));
+});
+
 test('a language code that is not one is refused before anything runs', async () => {
   const run = createTranscriber({ status: () => READY, execFile: async () => assert.fail('must not spawn'), tmpDir: scratch() });
   await assert.rejects(run(wav(), { language: '--model=/etc/passwd' }), /not a language/);
@@ -252,6 +285,24 @@ test('an interim refusal does not break the chain', async () => {
   assert.deepEqual(await Promise.all([first, second]), ['clip 1', 'clip 2']);
   // Idle again: previews run.
   assert.equal(await run(wav(), { interim: true }), 'clip 3');
+});
+
+test('back-to-back finals (conversation utterances) queue in order; a preview between them is refused', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let n = 0;
+  const execFile: ExecFileFn = async () => {
+    const mine = ++n;
+    if (mine === 1) await gate;
+    return { stdout: `utterance ${mine}`, stderr: '' };
+  };
+  const run = createTranscriber({ status: () => READY, execFile, tmpDir: scratch() });
+  const first = run(wav());
+  const second = run(wav());
+  await assert.rejects(run(wav(), { interim: true }), TranscriberBusyError);
+  const third = run(wav());
+  release();
+  assert.deepEqual(await Promise.all([first, second, third]), ['utterance 1', 'utterance 2', 'utterance 3']);
 });
 
 test('cleanTranscript drops silence entirely', () => {

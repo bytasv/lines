@@ -39,6 +39,9 @@ import type {
   ClaudeCliStatus,
   CodexCliStatus,
   WhisperModelDownload,
+  TtsStatus,
+  VoicePipelineStatus,
+  VoiceRuntimeStatus,
   WhisperStatus,
   UpdateStatus,
   SpendHistoryBlob,
@@ -99,6 +102,9 @@ export interface GuestAccess {
   deviceId: string | null;
 }
 import type { AlertSound } from './lib/alerts';
+import type { ConversationPhase } from './lib/conversationMachine';
+import type { ChecklistMode } from './lib/speechSelector';
+import type { ConversationAsk } from './lib/conversationAsk';
 import {
   countAttention,
   countRunning,
@@ -172,11 +178,84 @@ const LEGACY_NEW_SESSION_CHOICE_KEY = 'lines.lastNewSessionChoice';
 const LEGACY_NEW_SESSION_WORKTREE_KEY = 'lines.newSessionWorktree';
 const VOICE_LANGUAGE_KEY = 'lines.voiceLanguage';
 const VOICE_TRANSLATE_KEY = 'lines.voiceTranslate';
+const CONVERSATION_SETTINGS_KEY = 'lines.conversation';
 const DRAFTS_KEY = 'lines.drafts';
 const PLAN_COMMENTS_KEY = 'lines.planComments';
 const PLAN_CHAT_DRAFTS_KEY = 'lines.planChatDrafts';
 
 export type SidebarMode = 'sessions' | 'files';
+
+/**
+ * Conversation mode's own settings. Per device, not synced: the pause that suits
+ * a quiet desk does not suit a phone on the street, and the voice is a matter
+ * of the speaker in hand.
+ */
+export interface ConversationSettings {
+  /** Seconds of quiet that end what you are saying (one of CONVERSATION_PAUSES). */
+  pauseSeconds: number;
+  /** How much checklist progress is read aloud: nothing, the agent's own plan, or every step. */
+  checklistMode: ChecklistMode;
+  /** Kokoro voice id; the bridge's default when unset. */
+  voice?: string;
+  /** Playback speed (one of TTS_SPEEDS). */
+  speed: number;
+  /** Say a short "On it." the moment a spoken message is sent, before the agent answers. */
+  acknowledge: boolean;
+}
+
+const DEFAULT_CONVERSATION_SETTINGS: ConversationSettings = {
+  pauseSeconds: 0.9,
+  checklistMode: 'all',
+  speed: 1,
+  acknowledge: true,
+};
+
+function loadConversationSettings(): ConversationSettings {
+  try {
+    const raw = JSON.parse(localStorage.getItem(CONVERSATION_SETTINGS_KEY) ?? 'null') as
+      | (Partial<ConversationSettings> & { checklist?: boolean })
+      | null;
+    if (!raw || typeof raw !== 'object') return DEFAULT_CONVERSATION_SETTINGS;
+    // The earlier on/off switch: off stays off; on now reads every step.
+    const { checklist, ...rest } = raw;
+    return { ...DEFAULT_CONVERSATION_SETTINGS, ...(checklist === false ? { checklistMode: 'off' as const } : {}), ...rest };
+  } catch {
+    return DEFAULT_CONVERSATION_SETTINGS;
+  }
+}
+
+/** What the conversation panel shows; written by the conversation engine only. */
+/** What conversation mode is reading aloud, as it is on screen: a reply block's text, or a checklist step. */
+export interface ConversationReading {
+  piece?: string;
+  step?: string;
+  /** The tool call a checklist line reads about: the row holding it is the one marked. */
+  tool?: string;
+}
+
+export interface ConversationUi {
+  /** The session the mode is bound to (follows the selected session). */
+  sessionId: string | null;
+  /** When the mode was entered (ms epoch): turns from then on are spoken ones. */
+  since: number;
+  phase: ConversationPhase;
+  /** Two lines at most: what you said, or what is being read out. */
+  caption: string;
+  /** Whose voice the orb follows. */
+  source: 'user' | 'agent' | null;
+  muted: boolean;
+  /** Spoken answers fall back to the browser's own voices. */
+  browserVoice: boolean;
+  /** What is being read aloud right now, marked in the transcript; null when nothing is. */
+  reading: ConversationReading | null;
+  /** What the agent is waiting on, shown as the answer card; null when nothing. */
+  ask: ConversationAsk | null;
+  /** Which of a multi-question ask is being answered. */
+  askIndex: number;
+  /** The user may answer it (a guest needs the approve capability). */
+  canAnswer: boolean;
+  error: string | null;
+}
 
 /** What the sidebar search looks through: every session of the project, the
  *  selected session only, or the project's files. */
@@ -1401,6 +1480,15 @@ interface UiState {
   voiceLanguage: string;
   /** Turn dictation in any language into English text. */
   voiceTranslate: boolean;
+  /** Each machine's Kokoro TTS status, by device id, as last answered. */
+  ttsStatus: Record<string, TtsStatus>;
+  /** Each machine's local speech pipeline status, by device id. */
+  voiceStatus: Record<string, VoicePipelineStatus>;
+  /** Each machine's local voice runtime install, by device id (owners only are told). */
+  voiceRuntime: Record<string, VoiceRuntimeStatus>;
+  /** Conversation mode, while it is on; null when off. */
+  conversation: ConversationUi | null;
+  conversationSettings: ConversationSettings;
   /** Effort every session's plan-mode turns run at. Global, like codex's own
    *  `plan_mode_reasoning_effort`. Undefined = the session's own effort. */
   planReasoningEffort?: ReasoningEffort;
@@ -1625,6 +1713,11 @@ interface UiState {
   setClaudeCodeMode: (on: boolean) => void;
   setVoiceLanguage: (code: string) => void;
   setVoiceTranslate: (on: boolean) => void;
+  setTtsStatus: (deviceId: string, status: TtsStatus) => void;
+  setVoiceStatus: (deviceId: string, status: VoicePipelineStatus) => void;
+  setVoiceRuntime: (deviceId: string, status: VoiceRuntimeStatus) => void;
+  setConversation: (ui: ConversationUi | null) => void;
+  setConversationSettings: (patch: Partial<ConversationSettings>) => void;
   /** `null` clears it back to per-session effort. */
   setPlanReasoningEffort: (effort: ReasoningEffort | null) => void;
   setSmartRouting: (routing: UserUiSettings['smartRouting']) => void;
@@ -2101,6 +2194,11 @@ export const useStore = create<UiState>((set, get) => {
   claudeCodeMode: loadClaudeCodeMode(),
   voiceLanguage: loadVoiceLanguage(),
   voiceTranslate: localStorage.getItem(VOICE_TRANSLATE_KEY) === 'true',
+  ttsStatus: {},
+  voiceStatus: {},
+  voiceRuntime: {},
+  conversation: null,
+  conversationSettings: loadConversationSettings(),
   planReasoningEffort: loadPlanReasoningEffort(),
   smartRouting: loadSmartRouting(),
   openFiles: loadOpenFiles(),
@@ -2666,6 +2764,20 @@ export const useStore = create<UiState>((set, get) => {
     pushSettings();
   },
 
+  setTtsStatus: (deviceId, status) => set((s) => ({ ttsStatus: { ...s.ttsStatus, [deviceId]: status } })),
+
+  setVoiceStatus: (deviceId, status) => set((s) => ({ voiceStatus: { ...s.voiceStatus, [deviceId]: status } })),
+
+  setVoiceRuntime: (deviceId, status) => set((s) => ({ voiceRuntime: { ...s.voiceRuntime, [deviceId]: status } })),
+
+  setConversation: (ui) => set({ conversation: ui }),
+
+  setConversationSettings: (patch) => {
+    const next = { ...get().conversationSettings, ...patch };
+    localStorage.setItem(CONVERSATION_SETTINGS_KEY, JSON.stringify(next));
+    set({ conversationSettings: next });
+  },
+
   setCompressResponses: (on) => {
     localStorage.setItem(COMPRESS_RESPONSES_KEY, String(on));
     set({ compressResponses: on });
@@ -3097,6 +3209,10 @@ export const useStore = create<UiState>((set, get) => {
           codexCli: fromPrimary ? msg.codexCli ?? null : state.codexCli,
           whisper: fromPrimary ? msg.whisper ?? null : state.whisper,
           whisperModelDownload: fromPrimary ? msg.whisperModelDownload ?? null : state.whisperModelDownload,
+          // Per machine, like the slice: the session's host is the one that speaks.
+          ttsStatus: msg.tts ? { ...state.ttsStatus, [from]: msg.tts } : state.ttsStatus,
+          voiceStatus: msg.voice ? { ...state.voiceStatus, [from]: msg.voice } : state.voiceStatus,
+          voiceRuntime: msg.voiceRuntime ? { ...state.voiceRuntime, [from]: msg.voiceRuntime } : state.voiceRuntime,
           // Gated like `update`: it describes the machine in front of the user —
           // its key, and whom its account trusts — and a guest hello has none.
           syncSigning: fromPrimary ? msg.syncSigning ?? null : state.syncSigning,

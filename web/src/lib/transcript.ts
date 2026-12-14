@@ -146,6 +146,8 @@ export type TranscriptItem =
       /** Set on a workflow step's opening prompt: the bubble shows only
        *  `step.userText` and folds the step's instructions away. */
       step?: StepPromptInfo;
+      /** Spoken in conversation mode (see `spokenView`). */
+      voice?: boolean;
       /** ms epoch, for the hover detail on an authored bubble. */
       ts: number;
     }
@@ -157,12 +159,21 @@ export type TranscriptItem =
       text: string;
       mentions?: PromptMention[];
       actor?: Actor;
+      /** Spoken in conversation mode. */
+      voice?: boolean;
       ts: number;
     }
-  | { kind: 'assistant'; key: string; blocks: AssistantBlock[]; isAnswer?: boolean }
+  | {
+      kind: 'assistant';
+      key: string;
+      blocks: AssistantBlock[];
+      isAnswer?: boolean;
+      /** Conversation mode: what is left of a reply in a spoken turn, the lines read aloud (see spokenView). */
+      spoken?: boolean;
+    }
   | ToolGroupItem
   | AgentTurnItem
-  | { kind: 'streaming'; key: string; text: string }
+  | { kind: 'streaming'; key: string; text: string; spoken?: boolean }
   /** Only pushed when the model differs from the previous init (see buildTranscript):
    *  the CLI restarts per turn, so an undeduped row would repeat every turn.
    *  `changed` marks a later one — a mid-session model switch, not a session start —
@@ -505,6 +516,7 @@ export function buildTranscript(
           mentions?: PromptMention[];
           actor?: Actor;
           step?: StepPromptInfo;
+          voice?: boolean;
         };
         items.push({
           kind: 'user',
@@ -515,6 +527,7 @@ export function buildTranscript(
           mentions: data.mentions,
           actor: data.actor,
           ...(data.step ? { step: data.step } : {}),
+          ...(data.voice ? { voice: true } : {}),
           ts: event.ts,
         });
         break;
@@ -533,6 +546,7 @@ export function buildTranscript(
           text: string;
           mentions?: PromptMention[];
           actor?: Actor;
+          voice?: boolean;
         };
         items.push({
           kind: 'interject',
@@ -540,6 +554,7 @@ export function buildTranscript(
           text: data.text,
           mentions: data.mentions,
           actor: data.actor,
+          ...(data.voice ? { voice: true } : {}),
           ts: event.ts,
         });
         break;

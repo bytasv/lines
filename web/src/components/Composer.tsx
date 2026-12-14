@@ -27,6 +27,7 @@ import {
   IconChevronDown,
   IconClock,
   IconFile,
+  IconLock,
   IconMicrophone,
   IconPaperclip,
   IconSend,
@@ -52,6 +53,7 @@ import {
   rootsForCwd,
 } from '@lines/shared';
 import { formatSpendUsd, isWorkflowFinished, stepAfterProviderSwitch, withLiveSpend } from '../lib/format';
+import { useExitDelay } from '../lib/useExitDelay';
 import { useStepResolver } from '../lib/useStepResolver';
 import { agentLabel, sessionCaps } from '../lib/capabilities';
 import {
@@ -89,6 +91,7 @@ import { VoiceWaveform } from './VoiceWaveform';
 import { send } from '../ws';
 import { formatElapsed, useVoiceDictation } from '../lib/useVoiceDictation';
 import { DictateButton, VoiceLimitNotice } from './DictateButton';
+import { ConversationButton } from './ConversationButton';
 import { useIsPhone } from '../lib/layout';
 import { prepareAttachment } from '../lib/imageDownscale';
 import { useWindowFileDrop } from '../lib/useWindowFileDrop';
@@ -266,24 +269,6 @@ function AttachmentChip({
   );
 }
 
-/**
- * Keeps an element mounted for `ms` after `show` turns off, so its exit
- * animation can play: `exiting` is the state to style it leaving.
- */
-function useExitDelay(show: boolean, ms: number): 'hidden' | 'shown' | 'exiting' {
-  const [state, setState] = useState<'hidden' | 'shown' | 'exiting'>(show ? 'shown' : 'hidden');
-  useEffect(() => {
-    if (show) {
-      setState('shown');
-      return;
-    }
-    setState((s) => (s === 'hidden' ? s : 'exiting'));
-    const timer = setTimeout(() => setState('hidden'), ms);
-    return () => clearTimeout(timer);
-  }, [show, ms]);
-  return state;
-}
-
 /** Menus rise into place from 6px below. */
 const MENU_TRANSITION: MantineTransition = {
   in: { opacity: 1, transform: 'translateY(0)' },
@@ -295,6 +280,9 @@ const SPRING_EASE = 'cubic-bezier(0.22, 1.15, 0.36, 1)';
 
 /** How long the pointer rests on a composer control before its tooltip shows. */
 const TOOLTIP_OPEN_DELAY = 900;
+
+/** Why a dev bridge's read-only session's controls are disabled. */
+const READ_ONLY_REASON = 'This session runs in the installed Lines app. Continue here to work on a dev copy.';
 
 /**
  * Mantine's Tooltip, except that pressing the control hides it: once you have
@@ -366,7 +354,10 @@ export function Composer({ session }: { session: SessionMeta }) {
   const connectionStatus = useStore((s) => s.connectionStatus);
   // A guest's grant decides which of these controls exist. All true on your own
   // machine; the bridge refuses anything that slips through regardless.
-  const canPrompt = useCan('prompt');
+  // A session the installed app runs (dev bridge): typing stays allowed, but
+  // nothing session-scoped goes out from here — the strip offers a dev copy.
+  const readOnly = session.readOnly === true;
+  const canPrompt = useCan('prompt') && !readOnly;
   // On a workflow session the goal is the current step's (the bridge routes it).
   const workflowRunning = !!session.workflow && !isWorkflowFinished(session);
   const stepGoal =
@@ -374,7 +365,11 @@ export function Composer({ session }: { session: SessionMeta }) {
       ? session.workflow!.stepGoal
       : undefined;
   const shownGoal = workflowRunning ? stepGoal : session.goal;
-  const goalDisabledReason = !canPrompt ? 'Your access does not allow prompting this session.' : null;
+  const goalDisabledReason = readOnly
+    ? READ_ONLY_REASON
+    : !canPrompt
+      ? 'Your access does not allow prompting this session.'
+      : null;
   const goalTooltip =
     goalDisabledReason ??
     (shownGoal
@@ -403,9 +398,9 @@ export function Composer({ session }: { session: SessionMeta }) {
   // This session's own machine, not the one the UI is on: a shared session may be
   // hosted on a laptop that is asleep while the machine in front of you is fine.
   const health = useSessionMachineHealth(session.id);
-  const canInterrupt = useCan('interrupt');
-  const canSetModel = useCan('setModel');
-  const canSetMode = useCan('setPermissionMode');
+  const canInterrupt = useCan('interrupt') && !readOnly;
+  const canSetModel = useCan('setModel') && !readOnly;
+  const canSetMode = useCan('setPermissionMode') && !readOnly;
   const openaiConnected = useStore((s) => s.openaiAuth?.loggedIn === true);
   const claudeCli = useStore((s) => s.claudeCli);
   const codexCli = useStore((s) => s.codexCli);
@@ -727,6 +722,53 @@ export function Composer({ session }: { session: SessionMeta }) {
     return () => window.removeEventListener('lines:draft-sent', sent);
   }, [session.id]);
 
+  /** "Continue here" was pressed and the dev copy has not landed yet. */
+  const [forking, setForking] = useState(false);
+  /**
+   * Copy this read-only session into one the dev bridge owns. The bridge answers
+   * with the copy's `sessionUpsert`, which claims the selection through the
+   * pending create intent; the draft typed here moves to it at that moment.
+   */
+  const continueHere = () => {
+    if (forking) return;
+    setForking(true);
+    const sourceId = session.id;
+    const draft = prompt;
+    const draftAttachments = attachments;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = () => {
+      unsubscribe();
+      clearTimeout(timer);
+    };
+    const unsubscribe = useStore.subscribe((state, prev) => {
+      if (state.actionError && state.actionError !== prev.actionError) {
+        // Refused: drop the intent so the next unrelated session does not claim it.
+        finish();
+        useStore.setState({ pendingCreate: false });
+        setForking(false);
+        return;
+      }
+      const next = state.selectedSessionId;
+      if (!next || next === prev.selectedSessionId) return;
+      finish();
+      // Only the claim itself carries the draft: a brand-new session selected
+      // while the intent was pending, not the user navigating elsewhere.
+      if (!prev.pendingCreate || state.pendingCreate || prev.sessions[next]) return;
+      writeDraft(next, draft);
+      void writeDraftAttachments(next, draftAttachments);
+      writeDraft(sourceId, { text: '', ranges: [] });
+      void writeDraftAttachments(sourceId, []);
+    });
+    // A CLI fork of a long conversation can take a while; past this, give the
+    // button back rather than spin forever.
+    timer = setTimeout(() => {
+      unsubscribe();
+      setForking(false);
+    }, 120_000);
+    useStore.getState().markSessionCreatePending(null);
+    send({ type: 'forkLockedSession', sessionId: sourceId });
+  };
+
   const addFiles = async (files: FileList | File[]) => {
     const list = Array.from(files);
     if (!list.length) return;
@@ -746,7 +788,6 @@ export function Composer({ session }: { session: SessionMeta }) {
       }
     }
   };
-
   const drop = useWindowFileDrop({
     targetRef: dropRef,
     canAttach: canPrompt,
@@ -1225,6 +1266,20 @@ export function Composer({ session }: { session: SessionMeta }) {
   const body = (
     <MantineTooltip.Group openDelay={TOOLTIP_OPEN_DELAY} closeDelay={100}>
       <FileDropPanel zone={drop.zone} files={drop.files} />
+      {readOnly && (
+        <div className={styles.readOnlyStrip}>
+          <span className={styles.readOnlyBadge}>
+            <IconLock size={12} />
+            Runs in installed app
+          </span>
+          <Text size="xs" c="dimmed" className={styles.readOnlyText}>
+            Read-only here. Continue in a dev copy to keep going.
+          </Text>
+          <Button size="compact-xs" variant="light" color="orange" loading={forking} onClick={continueHere}>
+            Continue here
+          </Button>
+        </div>
+      )}
       {shownGoal && (
         <GoalChip
           goal={shownGoal}
@@ -1328,7 +1383,7 @@ export function Composer({ session }: { session: SessionMeta }) {
           Reconnecting — messages are queued and sent once connected
         </Text>
       )}
-      {!canPrompt && (
+      {!canPrompt && !readOnly && (
         <Text size="xs" c="dimmed" px={6} pb={6}>
           You have view-only access to this session.
         </Text>
@@ -1421,6 +1476,7 @@ export function Composer({ session }: { session: SessionMeta }) {
             <ActionIcon
               variant="subtle"
               aria-label="Attach files"
+              disabled={!canPrompt}
               onClick={() => fileInputRef.current?.click()}
             >
               <IconPaperclip size={18} />
@@ -1435,8 +1491,10 @@ export function Composer({ session }: { session: SessionMeta }) {
             {goalButton(undefined, 18)}
           </Group>
           <Group gap={4} wrap="nowrap">
-            {/* Beside Send, where a mic is expected to be: dictating is the
-                other way of writing the message that button sends. */}
+            {/* Conversation mode, then the mic beside Send, where a mic is expected
+                to be: dictating is the other way of writing the message that
+                button sends. */}
+            {canPrompt && voice === 'idle' && <ConversationButton sessionId={session.id} iconSize={18} phone />}
             {canPrompt && (
               <DictateButton dictation={dictation} iconSize={18} onBlockedClick={() => setSettingsSection('voice')} />
             )}
@@ -1476,6 +1534,7 @@ export function Composer({ session }: { session: SessionMeta }) {
                 <UnstyledButton
                   className={styles.iconButton}
                   aria-label="Attach files"
+                  disabled={!canPrompt}
                   onClick={() => fileInputRef.current?.click()}
                 >
                   <IconPaperclip size={14} />
@@ -1521,6 +1580,12 @@ export function Composer({ session }: { session: SessionMeta }) {
             <ContextWindowIndicator session={session} />
             {showCost && (
               <span className={styles.cost}>{formatSpendUsd(sessionCost.usd!, sessionCost.estimated)}</span>
+            )}
+            {/* Conversation mode just before the mic: both are the voice way in. */}
+            {canPrompt && voice === 'idle' && (
+              <div className={styles.anchor}>
+                <ConversationButton sessionId={session.id} className={styles.iconButton} />
+              </div>
             )}
             {canPrompt && dictateControl}
             {/* Running, Send gives way to Stop; it comes back beside Stop once

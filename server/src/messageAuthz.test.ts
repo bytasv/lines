@@ -179,6 +179,24 @@ describe('MESSAGE_AUTHZ', () => {
     assert.equal(authorizeMessage(msg('setWorkflowStepOverrides'), prompter).ok, false);
   });
 
+  test('spoken answers and speech streams need the prompt capability, guests included; model downloads are owner-only', () => {
+    for (const type of ['speak', 'speakCancel', 'ttsStatus', 'voiceStart', 'voiceAudio', 'voiceStop'] as const) {
+      assert.deepEqual(MESSAGE_AUTHZ[type], { needs: 'cap', cap: 'prompt' }, type);
+      assert.equal(authorizeMessage(msg(type), access({ prompt: true })).ok, true, `${type} with prompt`);
+      assert.equal(authorizeMessage(msg(type), access({})).ok, false, `${type} without prompt`);
+      // A session-scoped guest too: nothing in the message names a session.
+      assert.equal(
+        authorizeMessage(msg(type), access({ prompt: true }, { scope: 'session', sessionIds: ['other'] } as never)).ok,
+        true,
+        `${type} on a session grant`,
+      );
+    }
+    assert.equal(MESSAGE_AUTHZ.installTtsModel.needs, 'owner');
+    assert.equal(authorizeMessage(msg('installTtsModel'), guest('collaborator')).ok, false);
+    assert.equal(MESSAGE_AUTHZ.installVoiceModels.needs, 'owner');
+    assert.equal(authorizeMessage(msg('installVoiceModels'), guest('collaborator')).ok, false);
+  });
+
   test('setWorkflowStepOverrides is session-scoped on the setModel cap', () => {
     assert.deepEqual(MESSAGE_AUTHZ.setWorkflowStepOverrides, { needs: 'session', cap: 'setModel' });
     const scoped = guest('collaborator', { scope: 'session', sessionIds: ['s1'] });
@@ -219,6 +237,11 @@ describe('MESSAGE_AUTHZ', () => {
     // asserted in sessions.queue.test.ts, not here.
     assert.equal(authorizeMessage(msg('interjectQueued'), guest('view')).ok, false);
     assert.equal(authorizeMessage(msg('interjectQueued'), guest('prompt')).ok, true);
+  });
+
+  test('forkLockedSession needs the prompt cap: the copy exists to be prompted', () => {
+    assert.equal(authorizeMessage(msg('forkLockedSession'), guest('view')).ok, false);
+    assert.equal(authorizeMessage(msg('forkLockedSession'), guest('prompt')).ok, true);
   });
 
   test('a collaborator may drive a turn but still not delete the session', () => {

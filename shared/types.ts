@@ -403,6 +403,88 @@ export function transcribeBudgetMs(audioBytes: number): number {
 }
 
 /**
+ * Conversation mode: the line in an agent's reply that is meant to be read
+ * aloud starts with this marker (inside a Markdown blockquote for the final
+ * summary). The bridge asks for it in the voice addendum; the browser looks for
+ * it when choosing what to speak.
+ */
+export const SPOKEN_MARK = '🔊';
+
+/**
+ * The bridge's Kokoro text-to-speech helper, for conversation mode. Sent to
+ * guests too, on the same terms as {@link WhisperStatus}: a guest's spoken
+ * answers are synthesized on the host.
+ *
+ * `ready` means a `speak` will be answered with audio. When it is false the
+ * browser falls back to its own `speechSynthesis` voices; `reason` says why:
+ * `missing-runtime` (no Kokoro helper on this machine), `missing-model` (the
+ * helper is there but the model was never downloaded), `error` (it failed to
+ * start; `message` has the first line of what it said).
+ */
+export interface TtsStatus {
+  ready: boolean;
+  /** Voice ids the helper offers, e.g. `af_heart`. Empty when not ready. */
+  voices: string[];
+  /** A model download is running. */
+  downloading: boolean;
+  /** Download progress 0..1; absent when the size is unknown or nothing downloads. */
+  progress?: number;
+  reason?: 'missing-runtime' | 'missing-model' | 'error';
+  message?: string;
+}
+
+/**
+ * The bridge's local speech pipeline for conversation mode: Silero finds speech
+ * and pauses, Parakeet (English) or whisper (other languages) transcribes, and
+ * Smart Turn judges when the speaker is done (see shared/voiceTurn.ts). The
+ * browser only streams the mic. Sent to guests too, on the same terms as
+ * {@link WhisperStatus}: their speech is processed on the host.
+ *
+ * Not ready: the browser keeps using its own endpointing and `transcribe`.
+ * `missing-runtime`: the Node packages it runs on are not installed;
+ * `missing-model`: they are, but the models were never downloaded.
+ */
+export interface VoicePipelineStatus {
+  ready: boolean;
+  downloading: boolean;
+  /** Download progress 0..1, when the total size is known. */
+  progress?: number;
+  reason?: 'missing-runtime' | 'missing-model' | 'error';
+  message?: string;
+}
+
+/**
+ * The local voice's runtime (server/src/voiceRuntime.ts), installed from
+ * Settings by the owner: the packages the speech pipeline and Kokoro run on.
+ * `outdated`: one is installed, but this build expects newer versions.
+ */
+export interface VoiceRuntimeStatus {
+  state: 'missing' | 'installing' | 'ready' | 'error';
+  /** This machine gets the Apple-GPU voice (Kokoro on MLX). */
+  gpu: boolean;
+  /** What the install is doing now, in words. */
+  phase?: string;
+  /** 0..1, when known. */
+  progress?: number;
+  message?: string;
+  outdated?: boolean;
+}
+
+/** Audio a conversation stream carries: raw base64 of 16 kHz mono 16-bit LE PCM. */
+export const VOICE_STREAM_RATE = 16_000;
+/** The most audio one `voiceAudio` may carry (2 s), so a stalled tab cannot flood the bridge. */
+export const VOICE_STREAM_MAX_CHUNK_BYTES = 2 * VOICE_STREAM_RATE * 2;
+
+/** The Kokoro voice used when none is picked. */
+export const TTS_DEFAULT_VOICE = 'af_heart';
+/** Characters the bridge accepts in one `speak`: a few sentences, never a whole answer. */
+export const TTS_TEXT_MAX_CHARS = 2_000;
+/** Playback speeds conversation mode offers; 1 = Kokoro's natural pace. */
+export const TTS_SPEEDS = [0.9, 1, 1.15, 1.3] as const;
+/** Conversation mode: how long a pause ends what you are saying, in seconds. */
+export const CONVERSATION_PAUSES = [0.6, 0.9, 1.4] as const;
+
+/**
  * 'auto' is UI-level: the SDK runs in acceptEdits underneath while the bridge
  * server auto-approves tool calls its guard considers safe and prompts only
  * for dangerous ones (a local replica of the CLI's auto mode).
@@ -754,6 +836,8 @@ export interface QueuedPrompt {
    * and `queued` rides the synced session blob.
    */
   draft?: MentionValue;
+  /** Spoken in conversation mode: delivered with the voice addendum. */
+  voice?: boolean;
   /** When the item was last rewritten in place. Absent = never edited. */
   editedAt?: number;
   /**
@@ -1356,7 +1440,9 @@ export interface SessionMeta {
   cwd: string;
   /**
    * Set by a dev bridge on sessions the installed app runs: shown, never driven
-   * from here. Added on the way to the browser only, never stored or synced.
+   * from here — continuing one means forking it (`forkLockedSession`) into a
+   * session this bridge owns. Added on the way to the browser only, never stored
+   * or synced.
    */
   readOnly?: boolean;
   model: string;
@@ -1644,6 +1730,8 @@ export interface PendingSteer {
   text: string;
   mentions?: PromptMention[];
   actor?: Actor;
+  /** Spoken in conversation mode (see {@link QueuedPrompt.voice}). */
+  voice?: boolean;
   /**
    * The turn it was steered into settled before the ack. Claude then runs it as
    * a turn of its own, so the ack opens a real turn instead of an interjection.
@@ -1677,6 +1765,8 @@ export interface InterjectData {
   mentions?: PromptMention[];
   /** The item's author, not whoever pressed Send now (see maybeFlush's rule). */
   actor?: Actor;
+  /** Spoken in conversation mode (see the `'user'` event's `voice`). */
+  voice?: boolean;
 }
 
 export interface TurnSummaryData {
@@ -2677,6 +2767,9 @@ export const MESSAGE_AUTHZ: Record<ClientMessage['type'], MessageAuthz> = {
   // compactContext and interrupt rather than with prompt. Deliberately not `prompt`
   // (which editQueued uses): rewinding discards turns somebody else may have run.
   rewindSession: { needs: 'session', cap: 'interrupt' },
+  // `prompt`: the copy exists to be prompted. It creates a session rather than
+  // changing the source, which stays as it was.
+  forkLockedSession: { needs: 'session', cap: 'prompt' },
   permissionResponse: { needs: 'session', cap: 'approvePermissions' },
   // `prompt`: asking the agent a question is the authority to write to it. The
   // handler adds the plan-comment gate this table cannot express —
@@ -2772,6 +2865,25 @@ export const MESSAGE_AUTHZ: Record<ClientMessage['type'], MessageAuthz> = {
   transcribe: { needs: 'cap', cap: 'prompt' },
   // Writes a 148 MB file into the host's app folder. Owner only, permanently.
   installWhisperModel: { needs: 'owner' },
+  // Conversation mode reads answers aloud on the host's Kokoro helper. Nothing is
+  // written and no session is named, but it spends the host's CPU, so it takes
+  // the same capability as dictating: whoever may prompt may hear the answers.
+  speak: { needs: 'cap', cap: 'prompt' },
+  speakCancel: { needs: 'cap', cap: 'prompt' },
+  ttsStatus: { needs: 'cap', cap: 'prompt' },
+  // Writes the Kokoro model into the host's app folder, like installWhisperModel.
+  installTtsModel: { needs: 'owner' },
+  // Conversation mode's speech stream: the same privilege as dictating — the
+  // audio only becomes text, and the text is sent (or staged) as a prompt by the
+  // browser through the usual gate. The CPU is the host's, bounded per link.
+  voiceStart: { needs: 'cap', cap: 'prompt' },
+  voiceAudio: { needs: 'cap', cap: 'prompt' },
+  voiceStop: { needs: 'cap', cap: 'prompt' },
+  // Writes ~650 MB of models into the host's app folder. Owner only.
+  installVoiceModels: { needs: 'owner' },
+  // Downloads and unpacks packages (and on Apple Silicon a Python environment)
+  // into the host's app folder. Owner only, permanently.
+  installVoiceRuntime: { needs: 'owner' },
   // Every connection may subscribe; the handler branches on access. An owner
   // row covers every session on the machine. A guest row is stored apart,
   // carries the socket's reach and is pushed only for sessions inside it, and is
@@ -2940,6 +3052,12 @@ export type ClientMessage =
        * steer when the bridge can deliver into the live turn, else queue.
        */
       queue?: boolean;
+      /**
+       * Spoken in conversation mode. The bridge adds the voice addendum (the
+       * spoken-summary format) to what the agent receives with this message; the
+       * transcript keeps only `text`. Absent = a typed prompt.
+       */
+      voice?: boolean;
     }
   | { type: 'interrupt'; sessionId: string }
   /** Stop one background task (`taskId`) or, without it, every one the session's
@@ -3122,10 +3240,37 @@ export type ClientMessage =
       /** A live-preview pass: the bridge refuses it (as a `transcription`
        *  error) instead of queueing it whenever another one is running. */
       interim?: boolean;
+      /** Conversation mode's clips: greedy decoding (see server/src/transcribe.ts). */
+      fast?: boolean;
     }
   /** Have the bridge download one of WHISPER_MODELS. Progress arrives as
    *  `whisperModelDownload`; completion as a `cliStatus` listing the model. */
   | { type: 'installWhisperModel'; file: WhisperModelFile }
+  /** Conversation mode: synthesize `text` on the bridge's Kokoro helper.
+   *  Answered with `speakChunk`s (one per sentence) on the asking link only. */
+  | { type: 'speak'; id: string; text: string; voice?: string; speed?: number }
+  /** Drop one pending/running `speak` (`id`), or every one this link asked for. */
+  | { type: 'speakCancel'; id?: string }
+  /** Ask for the bridge's TTS status, answered with `ttsStatus`. `warm` also
+   *  starts the helper process so the first `speak` does not pay for it. */
+  | { type: 'ttsStatus'; warm?: boolean }
+  /** Have the bridge download the Kokoro model. Progress arrives as `ttsStatus`. */
+  | { type: 'installTtsModel' }
+  /**
+   * Conversation mode: open a speech stream on the bridge's local pipeline.
+   * Audio follows as `voiceAudio`; what is heard comes back as `voiceEvent`s on
+   * this link only. `language` and `translate` as for `transcribe`; `pauseMs` is
+   * how long a finished-sounding turn may pause before it is sent (Settings).
+   */
+  | { type: 'voiceStart'; streamId: string; language?: string; translate?: boolean; pauseMs?: number }
+  /** Mic audio for an open stream: raw base64 of 16 kHz mono 16-bit LE PCM, in order. */
+  | { type: 'voiceAudio'; streamId: string; audio: string }
+  | { type: 'voiceStop'; streamId: string }
+  /** Download the pipeline's models (owner only). Progress arrives as `voiceStatus`. */
+  | { type: 'installVoiceModels' }
+  /** Install (or update) the local voice runtime, then its models (owner only).
+   *  Progress arrives as `voiceRuntimeStatus`, then `voiceStatus`/`ttsStatus`. */
+  | { type: 'installVoiceRuntime' }
   /** Have this bridge Web Push this device's session alerts. Idempotent — an
    *  upsert by `subscription.endpoint` — so the client resends it on every hello. */
   | { type: 'registerPush'; subscription: PushSubscriptionJson; vapid: VapidKeyPair }
@@ -3196,6 +3341,13 @@ export type ClientMessage =
    * (the default) discards it with the rest of the tail. Neither ever re-submits.
    */
   | { type: 'rewindSession'; sessionId: string; seq: number; edit?: boolean }
+  /**
+   * Dev bridge only: copy a read-only session (one the installed app runs) into a
+   * new session this bridge owns — transcript, attachments and a fork of the CLI
+   * conversation — so work can continue here. The source is left untouched.
+   * Answered by the new session's `sessionUpsert`, or an `error` on refusal.
+   */
+  | { type: 'forkLockedSession'; sessionId: string }
   /**
    * `page` absent = the whole transcript in one frame (what older clients send).
    * `page: {}` = the recent tail; `before: S` = the page of events with seq < S;
@@ -4485,6 +4637,15 @@ export type ServerMessage =
       /** Voice input's whisper.cpp, `path`s stripped. Sent to guests too — see
        *  WhisperStatus. Absent from a bridge older than this field. */
       whisper?: WhisperStatus;
+      /** Conversation mode's Kokoro helper, on the same terms as `whisper`:
+       *  sent to guests too, since their answers are spoken on this machine.
+       *  Absent from a bridge older than this field. */
+      tts?: TtsStatus;
+      /** Conversation mode's local speech pipeline, on the same terms as `tts`.
+       *  Absent from a bridge older than this field. */
+      voice?: VoicePipelineStatus;
+      /** The runtime both run on. Owner only: a guest has no button that installs it. */
+      voiceRuntime?: VoiceRuntimeStatus;
       /** A model download in progress (or failed), so a reopened pane picks it
        *  up. Owner only, like `update`. */
       whisperModelDownload?: WhisperModelDownload;
@@ -4691,9 +4852,38 @@ export type ServerMessage =
   | { type: 'recipeStats'; stats: Record<string, number> }
   | { type: 'recipeImageUploaded'; uploadId: string; url: string }
   /** Answer to one `transcribe`, on the asking link only. */
-  | { type: 'transcription'; requestId: string; text: string }
+  /** `language`: what whisper detected, when asked for `auto` on a multilingual model. */
+  | { type: 'transcription'; requestId: string; text: string; language?: string }
   | { type: 'transcription'; requestId: string; error: string }
   | { type: 'whisperModelDownload'; status: WhisperModelDownload }
+  /**
+   * One sentence of a `speak`, on the asking link only: raw base64 of 16-bit
+   * little-endian mono PCM at `sampleRate`. `last` marks the final chunk; a
+   * failure or a cancel ends the request with `last: true` and `error`/no audio.
+   */
+  | { type: 'speakChunk'; id: string; seq: number; audio: string; sampleRate: number; last: boolean; error?: string }
+  /** Answer to `ttsStatus`, and broadcast while the model downloads. */
+  | { type: 'ttsStatus'; status: TtsStatus }
+  /**
+   * What the bridge's speech pipeline heard on a stream, to the asking link only:
+   * `speech` when speech starts (talk-over hushes playback), `partial` a caption
+   * of the utterance so far, `utterance` the finished turn's text (the turn is
+   * over), `discard` an utterance that was only noise, `error` the stream failed
+   * (the browser falls back to its own path).
+   */
+  | {
+      type: 'voiceEvent';
+      streamId: string;
+      event: 'speech' | 'partial' | 'utterance' | 'discard' | 'error';
+      text?: string;
+      /** The language the utterance was transcribed in, once known. */
+      language?: string;
+      message?: string;
+    }
+  /** The speech pipeline's status changed (a download's progress, a failure). */
+  | { type: 'voiceStatus'; status: VoicePipelineStatus }
+  /** The local voice runtime's install progressed or finished. */
+  | { type: 'voiceRuntimeStatus'; status: VoiceRuntimeStatus }
   /** Answer to `runRecipe`, so the client can select the new session deterministically. */
   | { type: 'recipeRun'; runId: string; sessionId: string }
   /** `breakdown: null` = no live query or the control request failed — a state, not an error. */
@@ -5216,6 +5406,7 @@ export * from './changelog.ts';
  * cycle-sensitive block below: `./stepUpdates.ts` imports only types from here.
  */
 export * from './stepUpdates.ts';
+export * from './voiceTurn.ts';
 
 /**
  * The estimator that stands in for a provider-reported cost, re-exported beside

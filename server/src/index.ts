@@ -69,7 +69,7 @@ import {
 } from './connectionPolicy.ts';
 import { APP_ROOT, isValidStoreId, userStoreRoot } from './store.ts';
 import { UserRegistry } from './userRegistry.ts';
-import { READ_ONLY_SESSION, guestSessionLayout, guestUsage, type BrowserLink, type UserContext } from './userContext.ts';
+import { READ_ONLY_MESSAGES, READ_ONLY_SESSION, guestSessionLayout, guestUsage, type BrowserLink, type UserContext } from './userContext.ts';
 import { handleFileRequest } from './fileRoutes.ts';
 import {
   clampPermissionMode,
@@ -101,7 +101,10 @@ import { publicClaudeCliStatus } from './claudeCli.ts';
 import { publicCodexCliStatus } from './codexCli.ts';
 import { publicWhisperStatus, refreshWhisperStatus } from './whisperCli.ts';
 import { onWhisperModelDownload, startWhisperModelDownload, whisperModelDownloadState } from './whisperModel.ts';
-import { transcribe } from './transcribe.ts';
+import { transcribe, whisperServer } from './transcribe.ts';
+import { createTts } from './tts.ts';
+import { createVoicePipeline } from './voicePipeline.ts';
+import { createVoiceRuntime } from './voiceRuntime.ts';
 import { pageTranscript } from './transcriptPage.ts';
 
 /** Explicit pin for local dev (Tilt sets it so its readiness probe has a fixed
@@ -1132,6 +1135,9 @@ async function handleConnection(
 
   ws.on('close', () => {
     ctx.sockets.delete(ws);
+    // Nobody is left to hear what this link asked to have spoken, or to say more.
+    tts.cancel(ws);
+    voice.closeAll(ws);
     console.log(`[ws] link ${connId.slice(0, 8)} closed after ${Date.now() - helloAt}ms`);
     // Announce the departure before the socket is forgotten, or the avatar of
     // someone who closed their tab sits in everyone else's header forever.
@@ -1239,6 +1245,10 @@ function buildHello(
       // Unlike `claudeCli`, a guest is told: their dictation is transcribed on
       // this machine, so whether they get a mic button is this machine's answer.
       whisper: publicWhisperStatus(),
+      // Same reasoning: their answers are spoken on this machine.
+      tts: tts.status(),
+      // And their speech is turned into text on it.
+      voice: voice.status(),
       // A guest may subscribe too; their pushes are scoped to this same reach
       // (see registerPush).
       pushAvailable: true,
@@ -1303,6 +1313,13 @@ function buildHello(
     codexCli: publicCodexCliStatus(),
     // Voice input's transcriber, `path`s stripped the same way.
     whisper: publicWhisperStatus(),
+    // Conversation mode's Kokoro helper, so the panel and Settings know at
+    // connect whether answers can be spoken here, with no request of their own.
+    tts: tts.status(),
+    // Its local speech pipeline, on the same terms.
+    voice: voice.status(),
+    // Owner-only like `whisperModelDownload`: a guest has no button that installs it.
+    voiceRuntime: voiceRuntime.status(),
     // Owner-only like `update`: a guest has no button that starts one.
     whisperModelDownload: whisperModelDownloadState(),
     settings: ctx.store.loadSettings(),
@@ -1462,8 +1479,6 @@ function sendMcpError(ws: BrowserLink, reason: string): void {
 }
 
 /** What a read-only session (see `UserContext.lockReason`) still answers: reads only. */
-const READ_ONLY_MESSAGES = new Set<ClientMessage['type']>(['loadTranscript', 'presence', 'contextBreakdown', 'fileRequest']);
-
 async function handleMessage(ctx: UserContext, ws: BrowserLink, msg: ClientMessage): Promise<void> {
   const target = 'sessionId' in msg ? (msg as { sessionId?: unknown }).sessionId : undefined;
   const locked = typeof target === 'string' ? ctx.lockReason(target) : null;
@@ -1695,6 +1710,7 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
         actor,
         draft: msg.draft,
         queue: msg.queue,
+        voice: msg.voice === true,
       });
       break;
     }
@@ -2047,20 +2063,82 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
       // onWhisperModelDownload below), so a second tab watches the same bar.
       startWhisperModelDownload(msg.file);
       break;
+    case 'speak':
+      // Conversation mode's spoken answers. Chunks go to the asking link only,
+      // like a transcription; one closed mid-answer just stops receiving them.
+      tts.speak(ws, msg, (chunk) => {
+        if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'speakChunk', ...chunk } satisfies ServerMessage));
+      });
+      break;
+    case 'speakCancel':
+      tts.cancel(ws, msg.id);
+      break;
+    case 'ttsStatus':
+      if (msg.warm) tts.warm();
+      ws.send(JSON.stringify({ type: 'ttsStatus', status: tts.status() } satisfies ServerMessage));
+      break;
+    case 'installTtsModel':
+      // Progress and the outcome are broadcast through onStatus below.
+      tts.download();
+      break;
+    case 'voiceStart': {
+      // Conversation mode's speech stream. Events go to this link only; a stream
+      // that cannot open says so at once, and the browser keeps its own path.
+      const opened = voice.open(ws, msg.streamId, { ...msg, user: actor.userId }, (e) => {
+        if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'voiceEvent', streamId: msg.streamId, ...e } satisfies ServerMessage));
+      });
+      if (!opened) {
+        ws.send(
+          JSON.stringify({
+            type: 'voiceEvent',
+            streamId: msg.streamId,
+            event: 'error',
+            message: 'Local speech is not available on this machine.',
+          } satisfies ServerMessage),
+        );
+      }
+      break;
+    }
+    case 'voiceAudio':
+      voice.audio(ws, msg.streamId, msg.audio);
+      break;
+    case 'voiceStop':
+      voice.close(ws, msg.streamId);
+      break;
+    case 'installVoiceModels':
+      voice.download();
+      break;
+    case 'installVoiceRuntime':
+      // Progress and the outcome are broadcast; the models follow on success.
+      voiceRuntime.install();
+      break;
     case 'transcribe': {
       // Answered on the asking link only, and always answered: a failure is a
       // `transcription` with an error rather than a thrown `error`, which carries
       // no requestId and would leave the composer waiting on its timeout.
       let reply: ServerMessage;
       try {
+        // English on Parakeet when the local pipeline is installed (~0.1–0.3 s a clip
+        // against whisper's 1–2 s): named English, or `auto` once this user was
+        // heard speaking English. Anything else, or a failure, goes to whisper.
+        const { text, language: detected } = await voice.dictate(
+          actor.userId,
+          msg.audio,
+          { language: msg.language, translate: msg.translate },
+          (onLanguage) =>
+            transcribe(msg.audio, {
+              language: msg.language,
+              translate: msg.translate,
+              interim: msg.interim === true,
+              fast: msg.fast === true,
+              ...(onLanguage ? { onLanguage } : {}),
+            }),
+        );
         reply = {
           type: 'transcription',
           requestId: msg.requestId,
-          text: await transcribe(msg.audio, {
-            language: msg.language,
-            translate: msg.translate,
-            interim: msg.interim === true,
-          }),
+          text,
+          ...(detected ? { language: detected } : {}),
         };
       } catch (err) {
         reply = {
@@ -2602,6 +2680,20 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
       }
       break;
     }
+    case 'forkLockedSession': {
+      try {
+        await ctx.forkLockedSession(msg.sessionId);
+      } catch (err) {
+        ws.send(
+          JSON.stringify({
+            type: 'error',
+            sessionId: msg.sessionId,
+            message: err instanceof Error ? err.message : String(err),
+          } satisfies ServerMessage),
+        );
+      }
+      break;
+    }
     case 'loadTranscript': {
       // Only a session this context knows. The id names a file on disk, and a
       // made-up one must not read whatever happens to sit at that name. Answered
@@ -2730,6 +2822,9 @@ server.on('error', (err: NodeJS.ErrnoException) => {
 // Release the port promptly when tsx watch restarts us (SIGTERM) or on Ctrl-C.
 function shutdown() {
   clearRuntimeInfo('bridge');
+  tts.shutdown();
+  voice.shutdown();
+  whisperServer.shutdown();
   releaseBridgeLock();
   for (const ctx of registry.all()) {
     // persist() is debounced — land any pending session state before we exit.
@@ -2775,6 +2870,67 @@ function publishCliStatus(): void {
   }
 }
 setInterval(publishCliStatus, 15_000).unref();
+
+// Conversation mode's Kokoro helper, one per bridge. Its status changes (a
+// download's progress, a load failure) go to every link, so a second tab and the
+// Settings pane follow the same bar.
+const tts = createTts({
+  onStatus: (status) => {
+    for (const ctx of registry.all()) ctx.broadcast({ type: 'ttsStatus', status });
+  },
+});
+
+// Conversation mode's local speech pipeline (Silero, Parakeet, Smart Turn), one
+// per bridge. Languages other than English go through the bridge's whisper queue.
+const voice = createVoicePipeline({
+  transcribe: (wav, opts) =>
+    transcribe(wav, { language: opts.language, translate: opts.translate, fast: true, onLanguage: opts.onLanguage }),
+  onStatus: (status) => {
+    for (const ctx of registry.all()) ctx.broadcast({ type: 'voiceStatus', status });
+  },
+  // A quarter second of silence: enough to start whisper-server and load its model.
+  warmWhisper: () => {
+    void transcribe(silentWav(0.25), { language: 'en', interim: true }).catch(() => {});
+  },
+});
+
+// The runtime both run on, installed from Settings. Once in, the helpers start
+// over on it (on Apple Silicon Kokoro moves to the GPU) and the models download.
+const voiceRuntime = createVoiceRuntime({
+  onStatus: (status) => {
+    for (const ctx of registry.all()) ctx.broadcast({ type: 'voiceRuntimeStatus', status });
+  },
+  onInstalled: () => {
+    tts.shutdown();
+    voice.shutdown();
+    for (const ctx of registry.all()) {
+      ctx.broadcast({ type: 'ttsStatus', status: tts.status() });
+      ctx.broadcast({ type: 'voiceStatus', status: voice.status() });
+    }
+    voice.download();
+    tts.download();
+  },
+});
+
+/** A WAV of `seconds` of silence (16 kHz mono 16-bit), base64. */
+function silentWav(seconds: number): string {
+  const n = Math.round(seconds * 16_000);
+  const b = Buffer.alloc(44 + n * 2);
+  b.write('RIFF', 0);
+  b.writeUInt32LE(36 + n * 2, 4);
+  b.write('WAVE', 8);
+  b.write('fmt ', 12);
+  b.writeUInt32LE(16, 16);
+  b.writeUInt16LE(1, 20);
+  b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(16_000, 24);
+  b.writeUInt32LE(32_000, 28);
+  b.writeUInt16LE(2, 32);
+  b.writeUInt16LE(16, 34);
+  b.write('data', 36);
+  b.writeUInt32LE(n * 2, 40);
+  return b.toString('base64');
+}
 
 // The bridge's own model download: progress to every link, and on success a
 // re-probe so the mic lights up now rather than on the next 15s tick.

@@ -1,5 +1,5 @@
 import { devRuntime } from './devRuntime.ts';
-import type { ServerMessage, SessionLayout, SessionMeta, SocketAccess, UsageSnapshot, UserUiSettings } from '@lines/shared';
+import type { ClientMessage, ServerMessage, SessionLayout, SessionMeta, SocketAccess, UsageSnapshot, UserUiSettings } from '@lines/shared';
 import { allSessionGroups, findWorktree, isSessionMuted, projectRoots, sanitizeSessionLayout } from '@lines/shared';
 import { createStore, type Store } from './store.ts';
 import { AuthManager } from './auth.ts';
@@ -35,6 +35,19 @@ const STORAGE_URL = process.env.STORAGE_URL ?? 'http://localhost:8790';
 const SHARED_ROOT = process.env.LINES_SHARED_ROOT || null;
 
 export const READ_ONLY_SESSION = 'This session runs in the installed Lines app, so it is read-only here.';
+
+/**
+ * What a browser may still send for a locked session (see `lockReason`): reads,
+ * plus forkLockedSession, which reads the session to create a new one and never
+ * writes the source.
+ */
+export const READ_ONLY_MESSAGES: ReadonlySet<ClientMessage['type']> = new Set<ClientMessage['type']>([
+  'loadTranscript',
+  'presence',
+  'contextBreakdown',
+  'fileRequest',
+  'forkLockedSession',
+]);
 
 function loadIdSet(file: string): Set<string> {
   try {
@@ -291,6 +304,12 @@ export interface UserContext {
   presentSession: (session: SessionMeta) => SessionMeta;
   /** Why this session may not be driven from here, or null when it may. */
   lockReason: (sessionId: string) => string | null;
+  /**
+   * Continue a locked session in a new one this bridge owns (see
+   * SessionManager.forkFromShared). Rejects with a human-readable reason for a
+   * session that is not locked, or while the installed app runs a turn in it.
+   */
+  forkLockedSession: (sessionId: string) => Promise<SessionMeta>;
 }
 
 /**
@@ -370,6 +389,15 @@ export function buildUserContext(
     return startedAt !== undefined && session.status === 'idle'
       ? { ...session, readOnly: true, status: 'running', turnStartedAt: startedAt }
       : { ...session, readOnly: true };
+  };
+  const forkLockedSession = async (id: string): Promise<SessionMeta> => {
+    if (!lockReason(id)) throw new Error('This session is not read-only here, so there is nothing to fork.');
+    // Mid-turn the transcript and the CLI conversation are both still growing; a
+    // copy now would freeze half a turn.
+    if (remoteTurns.has(id)) throw new Error("Wait for the installed app's turn to finish");
+    // The new id is classified dev-owned by its own upsert (outside sync.applying),
+    // which also keeps it out of storage.
+    return sessions.forkFromShared(id);
   };
   const withRemoteTurn = (msg: ServerMessage): ServerMessage =>
     msg.type === 'sessionUpsert' ? { ...msg, session: presentSession(msg.session) } : msg;
@@ -743,6 +771,7 @@ export function buildUserContext(
     touchedAt: Date.now(),
     presentSession,
     lockReason,
+    forkLockedSession,
   };
   // Wired after ctx exists, since the command layer takes the whole context. A
   // work tree cut for a session starts detached on purpose — this is where it gets

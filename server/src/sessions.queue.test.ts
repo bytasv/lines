@@ -13,7 +13,7 @@ import type {
 } from '@lines/shared';
 import { createStore } from './store.ts';
 import { GuardAllowlist } from './autoGuard.ts';
-import { SessionManager } from './sessions.ts';
+import { SessionManager, VOICE_PROMPT } from './sessions.ts';
 import type { WorkerClient } from './workerClient.ts';
 
 /**
@@ -575,6 +575,68 @@ describe('userPrompt steering', () => {
     h.sessions.userPrompt(SID, 'hello');
     assert.equal(h.queue().length, 0);
     assert.ok(h.events().slice(before).some((e) => e.kind === 'user'));
+  });
+});
+
+describe('spoken prompts (conversation mode)', () => {
+  const texts = (push: Record<string, unknown> | undefined) =>
+    ((push?.message as { content: { type: string; text?: string }[] }).content ?? []).map((b) => b.text);
+
+  test('a spoken steer carries the voice addendum; the transcript keeps only what was said', () => {
+    const h = harness();
+    const before = h.live();
+    h.sessions.userPrompt(SID, 'also check the tests', [], [], { voice: true });
+    assert.equal(h.queue().length, 0);
+    assert.deepEqual(texts(h.pushes[0]), ['also check the tests', VOICE_PROMPT]);
+    ack(h);
+    const added = h.events().slice(before);
+    assert.deepEqual(
+      added.map((e) => e.kind),
+      ['interject'],
+    );
+    assert.equal((added[0].data as { text: string }).text, 'also check the tests');
+    // Recorded as spoken, so conversation mode can show the turn as it sounded.
+    assert.equal((added[0].data as { voice?: boolean }).voice, true);
+  });
+
+  test('a typed steer carries no addendum and is not marked spoken', () => {
+    const h = harness();
+    const before = h.live();
+    h.sessions.userPrompt(SID, 'typed');
+    assert.deepEqual(texts(h.pushes[0]), ['typed']);
+    ack(h);
+    assert.equal((h.events().slice(before)[0].data as { voice?: boolean }).voice, undefined);
+  });
+
+  test('a spoken prompt that queues keeps the flag and gets the addendum when it flushes', () => {
+    const h = harness();
+    h.live();
+    h.sessions.userPrompt(SID, 'after this', [], [], { voice: true, queue: true });
+    assert.equal(h.queue()[0]?.voice, true);
+    assert.equal(h.pushes.length, 0);
+    h.sessions.handleWorkerEvent(SID, { type: 'result', subtype: 'success' });
+    const pushed = h.pushes.at(-1);
+    assert.deepEqual(texts(pushed), ['after this', VOICE_PROMPT]);
+    const user = h.events().filter((e) => e.kind === 'user').at(-1);
+    assert.equal((user?.data as { text: string }).text, 'after this');
+    assert.equal((user?.data as { voice?: boolean }).voice, true);
+  });
+
+  test('a guest whose prompts need approval is queued, flag kept, never steered', () => {
+    const h = harness();
+    h.live();
+    h.sessions.userPrompt(SID, 'please', [], [], { voice: true, needsApproval: true });
+    assert.equal(h.queue()[0]?.voice, true);
+    assert.equal(h.sessions.get(SID)!.queuePaused, true);
+    assert.equal(h.pushes.length, 0);
+  });
+
+  test('a spoken prompt to an idle session starts a turn with the addendum', () => {
+    const h = harness({ status: 'idle' });
+    h.sessions.userPrompt(SID, 'hello', [], [], { voice: true });
+    assert.deepEqual(texts(h.pushes.at(-1)), ['hello', VOICE_PROMPT]);
+    const user = h.events().filter((e) => e.kind === 'user').at(-1);
+    assert.equal((user?.data as { voice?: boolean }).voice, true);
   });
 });
 
