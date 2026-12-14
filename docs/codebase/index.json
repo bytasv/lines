@@ -5353,7 +5353,8 @@
       "entryPoints": [
         "web/src/components/Composer.tsx",
         "web/src/ws.ts",
-        "web/src/components/QueuedMessages.tsx"
+        "web/src/components/QueuedMessages.tsx",
+        "web/src/lib/useWindowFileDrop.ts"
       ],
       "files": [
         "web/src/lib/imageDownscale.ts",
@@ -5365,7 +5366,10 @@
         "web/src/components/Composer.tsx",
         "web/src/components/QueuedMessages.tsx",
         "web/src/components/SessionView.tsx",
-        "shared/types.ts"
+        "shared/types.ts",
+        "web/src/lib/fileDrag.ts",
+        "web/src/lib/useWindowFileDrop.ts",
+        "web/src/components/FileDrop.tsx"
       ],
       "symbols": [
         "prepareAttachment",
@@ -5381,10 +5385,15 @@
         "writeToLink",
         "trackPromptSend",
         "restorePrompt",
-        "SendingMessages"
+        "SendingMessages",
+        "isFileDrag",
+        "nextDragDepth",
+        "shouldTakeDrop",
+        "useWindowFileDrop"
       ],
       "tests": [
-        "server/src/imageDownscale.test.ts"
+        "server/src/imageDownscale.test.ts",
+        "server/src/fileDrag.test.ts"
       ],
       "businessRules": [
         "only JPEG, PNG, WebP, HEIC and HEIF are re-encoded; GIF, SVG and non-images are sent as they are",
@@ -5393,7 +5402,9 @@
         "an image that cannot be decoded or encoded, or would grow, is sent as its original bytes; attaching never fails because of resizing",
         "Send and Cmd/Enter stay disabled while any picked file is still being prepared",
         "a Sent row means the bytes left the browser, not that the bridge received them",
-        "a connection that closes mid-send restores the prompt and its attachments to the draft"
+        "a connection that closes mid-send restores the prompt and its attachments to the draft",
+        "a file dropped anywhere in the app window attaches to the mounted session's composer, and the composer highlights while an OS file is dragged over the window",
+        "drops inside an open dialog, or ones another dropzone already handled, are not taken; without the prompt capability nothing attaches"
       ],
       "architecturalRules": [
         "resize policy lives in the DOM-free imageDownscalePolicy.ts so server tests can import it; canvas and FileReader code stays in imageDownscale.ts",

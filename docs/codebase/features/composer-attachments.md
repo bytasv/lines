@@ -9,6 +9,7 @@ Make picking and sending an image from the composer feel immediate, especially o
 - `web/src/components/Composer.tsx`
 - `web/src/ws.ts`
 - `web/src/components/QueuedMessages.tsx`
+- `web/src/lib/useWindowFileDrop.ts`
 
 ## Files
 
@@ -18,13 +19,18 @@ Make picking and sending an image from the composer feel immediate, especially o
 - `web/src/lib/sendingPrompts.ts` (pure lifecycle of the per-session sending rows)
 - `web/src/store.ts` (`sendingPrompts` slice, `restorePrompt`, row clearing on bridge events and queue changes)
 - `web/src/ws.ts` (write progress through `bufferedAmount`, sending rows for outgoing prompts, restore on close)
-- `web/src/components/Composer.tsx` (pending tiles, Send gating)
+- `web/src/components/Composer.tsx` (pending tiles, Send gating, drop target ref)
+- `web/src/lib/fileDrag.ts` (DOM-free drag rules: file drags, depth counter, drop acceptance, zone)
+- `web/src/lib/useWindowFileDrop.ts` (window-level drag and drop listeners for the mounted composer)
+- `web/src/components/FileDrop.tsx` (drop panel over the composer and the dimmed backdrop)
 - `web/src/components/QueuedMessages.tsx` (`SendingMessages` row list)
 - `web/src/components/SessionView.tsx` (mounts `SendingMessages` under the queued rows)
 - `shared/types.ts` (`PromptAttachment`, `QueuedPrompt`)
 
 ## Symbols
 
+- `isFileDrag`, `nextDragDepth`, `shouldTakeDrop` (`fileDrag.ts`)
+- `useWindowFileDrop` (`useWindowFileDrop.ts`)
 - `prepareAttachment`, `downscaleImage`, `loadImage`, `blobToBase64` (`imageDownscale.ts`)
 - `shouldDownscale`, `targetSize`, `withExtension`, `isDownscalableType` (`imageDownscalePolicy.ts`)
 - `fileToAttachment` (`Composer.tsx`, kept as a wrapper because `QueuedMessages.tsx` imports it)
@@ -35,7 +41,7 @@ Make picking and sending an image from the composer feel immediate, especially o
 
 ## Data flow
 
-1. Picking files (button, drop, or paste) puts one spinner tile per file into the tile row straight away. Files are then prepared one after another, so a phone never decodes several large photos at once. Each tile is replaced by its finished attachment as soon as that file is ready.
+1. Picking files (button, paste, or a drop anywhere in the app window) puts one spinner tile per file into the tile row straight away. While an OS file is dragged over the window, the composer shows its drop panel, and it stands out more once the pointer is over it. Other drags (tabs, sidebar rows, file-tree rows) get no highlight. Files are then prepared one after another, so a phone never decodes several large photos at once. Each tile is replaced by its finished attachment as soon as that file is ready.
 2. While any file is still pending, Send and ⌘/Enter are disabled.
 3. On Send, the prompt goes through `send()`. A prompt with attachments, or one over 256 KB, that is written straight to an open socket gets a sending row before the write. Prompts held back for the handshake or sent to the durable queue get no row.
 4. `writeToLink` seals the frame (the row shows "Encrypting…"), writes it, then polls `socket.bufferedAmount` every 250 ms. The row shows the share of bytes that has left the browser.
@@ -44,6 +50,7 @@ Make picking and sending an image from the composer feel immediate, especially o
 
 ## Tests
 
+- `server/src/fileDrag.test.ts` — which drags count as files, the nested enter/leave depth, drop acceptance, and the drag zone.
 - `server/src/imageDownscale.test.ts` — the resize decision (skip, resize, GIF/SVG untouched), target-size maths, extension swap, and the sending-row lifecycle (start, progress, sent, cleared by a bridge answer, failed, late updates ignored).
 - The canvas path and the socket progress path have no automated test. They are verified by hand.
 
@@ -57,6 +64,7 @@ Make picking and sending an image from the composer feel immediate, especially o
 - Send stays disabled while any picked file is still being prepared. Otherwise a keyboard send would go out without the image.
 - A "Sent" row means the bytes left this browser. It does not mean the bridge has them, and the UI says "Sent" rather than "Delivered" for that reason.
 - If the connection closes mid-send, the prompt and its attachments return to the draft. The bridge may already have received the frame, so a resend is possible; losing the prompt is treated as the worse outcome.
+- A file dropped anywhere in the window attaches to the mounted session's composer. Drops inside an open dialog are not taken, and neither are drops another dropzone already handled (such as recipe screenshots). Without the prompt capability, nothing attaches, but the browser still does not open the file.
 - Recipe screenshots use the same downscale helper, with their own 2000 px edge and WebP output (see [recipes](recipes.md)).
 
 ## Architectural rules

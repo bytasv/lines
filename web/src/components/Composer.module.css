@@ -45,6 +45,36 @@
   display: flex;
   flex-direction: column;
   border-radius: 10px;
+  /* During a file drag the composer rises over the drop scrim (z-index 190,
+     FileDrop.module.css) and drops back only once the scrim has faded. At rest
+     z-index stays auto, so the composer opens no stacking context. It does not
+     move: the drop panel's edge stays the card's edge throughout. */
+  transition: z-index 0s linear 200ms;
+  transition-behavior: allow-discrete;
+}
+
+.wrap[data-drop] {
+  z-index: 191;
+  transition-delay: 0s;
+}
+
+/* A running session's halo and ring glow past the card's edge; during a file
+   drag nothing should show outside the box. */
+.wrap[data-drop] > .halo,
+.wrap[data-drop] > .ring {
+  visibility: hidden;
+}
+
+/* The phone strip: same rise over the scrim. Auto at rest matters here: its
+   model pickers render unportalled. */
+.phoneSheet {
+  transition: z-index 0s linear 200ms;
+  transition-behavior: allow-discrete;
+}
+
+.phoneSheet[data-drop] {
+  z-index: 191;
+  transition-delay: 0s;
 }
 
 /* Running: a blurred, pulsing halo behind the card and a thin ring just
@@ -108,8 +138,8 @@
   );
 }
 
-/* A sunken card. The transparent border only shows when dragging files in or
-   for a remote session (its colour comes inline). */
+/* A sunken card. The transparent border only shows for a remote session (its
+   colour comes inline). */
 .card {
   position: relative;
   display: flex;
@@ -122,7 +152,24 @@
   box-shadow:
     inset 0 0 2px 1px var(--composer-card-inset),
     inset 0 1px 0 var(--composer-card-top);
-  transition: border-color 300ms ease;
+  transition:
+    border-color 300ms ease,
+    box-shadow 220ms ease;
+}
+
+/* File drag: nothing spills past the card's edge. The frosted fill and the
+   visible edge are the drop panel's (FileDrop.module.css), which covers the
+   card exactly. The sunken inset shadows fade out, or they would frame the
+   panel in dark. */
+.card[data-drop] {
+  box-shadow:
+    inset 0 0 2px 1px transparent,
+    inset 0 1px 0 transparent;
+}
+
+/* Dropped: the edge flashes once and fades as the attachment tiles pop in. */
+.card[data-landed] {
+  animation: composer-drop-landed 450ms ease-out;
 }
 
 /* Attachments */
@@ -599,6 +646,8 @@
   border-top-left-radius: 0;
   border-top-right-radius: 0;
   box-shadow: none;
+  /* The helmet's shadow takes over at once; no fade. */
+  transition: border-color 300ms ease;
 }
 
 .wrap[data-dictating]::after {
@@ -1114,6 +1163,21 @@
   line-height: 13px;
 }
 
+@keyframes composer-drop-landed {
+  from {
+    box-shadow:
+      inset 0 0 2px 1px var(--composer-card-inset),
+      inset 0 1px 0 var(--composer-card-top),
+      0 0 0 1px color-mix(in srgb, var(--mantine-primary-color-filled) 55%, transparent);
+  }
+  to {
+    box-shadow:
+      inset 0 0 2px 1px var(--composer-card-inset),
+      inset 0 1px 0 var(--composer-card-top),
+      0 0 0 1px color-mix(in srgb, var(--mantine-primary-color-filled) 0%, transparent);
+  }
+}
+
 @keyframes composer-fade-in {
   from {
     opacity: 0;
@@ -1204,7 +1268,9 @@
   .ring,
   .file,
   .stop,
-  .dictationBar > * {
+  .dictationBar > *,
+  .card[data-landed] {
     animation-duration: 1ms;
   }
+
 }

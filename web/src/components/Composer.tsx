@@ -31,7 +31,6 @@ import {
   IconPaperclip,
   IconSend,
   IconTarget,
-  IconUpload,
   IconPlayerStopFilled,
   IconTrash,
   IconX,
@@ -92,6 +91,8 @@ import { formatElapsed, useVoiceDictation } from '../lib/useVoiceDictation';
 import { DictateButton, VoiceLimitNotice } from './DictateButton';
 import { useIsPhone } from '../lib/layout';
 import { prepareAttachment } from '../lib/imageDownscale';
+import { useWindowFileDrop } from '../lib/useWindowFileDrop';
+import { FileDropPanel, FileDropScrim } from './FileDrop';
 import styles from './Composer.module.css';
 
 /**
@@ -538,9 +539,9 @@ export function Composer({ session }: { session: SessionMeta }) {
   // wiping the stored attachment draft before the load resolves.
   const attachmentsLoaded = useRef(false);
   const [lightbox, setLightbox] = useState<string | null>(null);
-  const [dragging, setDragging] = useState(false);
   const [composerFocused, setComposerFocused] = useState(false);
-  const dragDepth = useRef(0);
+  /** The card (desktop) or sheet (phone): the window-wide file drop's target. */
+  const dropRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const mentionRef = useRef<MentionInputHandle>(null);
@@ -746,6 +747,13 @@ export function Composer({ session }: { session: SessionMeta }) {
     }
   };
 
+  const drop = useWindowFileDrop({
+    targetRef: dropRef,
+    canAttach: canPrompt,
+    onFiles: (files) => void addFiles(files),
+    resetKey: session.id,
+  });
+
   const submit = (opts?: { queue?: boolean }) => {
     // Guards ⌘/Enter too, not just the buttons — the keyboard path is the one
     // that would otherwise send into a machine that cannot run it.
@@ -939,29 +947,7 @@ export function Composer({ session }: { session: SessionMeta }) {
         : { type: 'stopBackgroundTasks', sessionId: session.id },
     );
 
-  const borderColor = dragging
-    ? 'var(--mantine-primary-color-filled)'
-    : remote.isRemote
-      ? 'var(--mantine-color-grape-5)'
-      : undefined;
-  const dropHandlers = {
-    onDragEnter: (e: React.DragEvent) => {
-      if (!e.dataTransfer.types.includes('Files')) return;
-      dragDepth.current += 1;
-      setDragging(true);
-    },
-    onDragOver: (e: React.DragEvent) => e.preventDefault(),
-    onDragLeave: () => {
-      dragDepth.current = Math.max(0, dragDepth.current - 1);
-      if (dragDepth.current === 0) setDragging(false);
-    },
-    onDrop: (e: React.DragEvent) => {
-      e.preventDefault();
-      dragDepth.current = 0;
-      setDragging(false);
-      if (e.dataTransfer.files.length) void addFiles(e.dataTransfer.files);
-    },
-  };
+  const borderColor = remote.isRemote ? 'var(--mantine-color-grape-5)' : undefined;
 
   // Desktop toolbar pieces.
   const modelData = modelSelectData(models, session.model, {
@@ -1165,7 +1151,7 @@ export function Composer({ session }: { session: SessionMeta }) {
   // field. It stays through the final transcription with every action disabled:
   // by then the recording is over and the text is on its way.
   const dictationBar = voice !== 'idle' && (
-    // Shares the card's outline colour (a remote session's, a file drag's).
+    // Shares the card's outline colour (a remote session's).
     <div className={styles.dictationBar} style={{ borderColor }}>
       <div className={styles.dictationStatus} aria-live="polite">
         {/* One dot throughout, red while listening and grey while transcribing: a
@@ -1238,28 +1224,7 @@ export function Composer({ session }: { session: SessionMeta }) {
   // is open shows the next straight away.
   const body = (
     <MantineTooltip.Group openDelay={TOOLTIP_OPEN_DELAY} closeDelay={100}>
-      {dragging && (
-        <Stack
-          align="center"
-          justify="center"
-          gap={4}
-          style={{
-            position: 'absolute',
-            inset: 4,
-            zIndex: 3,
-            borderRadius: 'var(--mantine-radius-md)',
-            border: '2px dashed var(--mantine-primary-color-filled)',
-            background: 'var(--mantine-color-body)',
-            opacity: 0.97,
-            pointerEvents: 'none',
-          }}
-        >
-          <IconUpload size={26} opacity={0.7} />
-          <Text size="sm" c="dimmed">
-            Drop files to attach
-          </Text>
-        </Stack>
-      )}
+      <FileDropPanel zone={drop.zone} files={drop.files} />
       {shownGoal && (
         <GoalChip
           goal={shownGoal}
@@ -1728,6 +1693,9 @@ export function Composer({ session }: { session: SessionMeta }) {
       // no corners, no side or bottom border, no margin. The footer row's
       // `lines-safe-bottom` still keeps Send above the home indicator.
       <Paper
+        ref={dropRef}
+        className={styles.phoneSheet}
+        data-drop={drop.zone !== 'off' ? drop.zone : undefined}
         withBorder
         radius={0}
         p="xs"
@@ -1742,16 +1710,20 @@ export function Composer({ session }: { session: SessionMeta }) {
           borderBottom: 'none',
           borderColor,
         }}
-        {...dropHandlers}
       >
         {body}
+        <FileDropScrim active={drop.zone !== 'off'} />
       </Paper>
     );
   }
 
   return (
     <div className={`${styles.palette} ${styles.root}`}>
-      <div className={styles.wrap} data-dictating={voice !== 'idle' || undefined}>
+      <div
+        className={styles.wrap}
+        data-dictating={voice !== 'idle' || undefined}
+        data-drop={drop.zone !== 'off' ? drop.zone : undefined}
+      >
         {runningFx !== 'hidden' && (
           <>
             <div className={styles.halo} data-exiting={runningFx === 'exiting' || undefined} aria-hidden>
@@ -1764,16 +1736,19 @@ export function Composer({ session }: { session: SessionMeta }) {
         )}
         {dictationBar}
         <div
+          ref={dropRef}
           className={styles.card}
           data-mode={session.permissionMode}
           data-running={session.status === 'running' || undefined}
           data-dictating={voice !== 'idle' || undefined}
+          data-drop={drop.zone !== 'off' ? drop.zone : undefined}
+          data-landed={drop.landed || undefined}
           style={{ borderColor }}
-          {...dropHandlers}
         >
           {body}
         </div>
       </div>
+      <FileDropScrim active={drop.zone !== 'off'} />
     </div>
   );
 }
