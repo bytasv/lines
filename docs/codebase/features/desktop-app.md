@@ -525,7 +525,7 @@ and push first. Stamping moves items verbatim, so an item's card image carries o
 ## Local fallback window
 
 Behind `config.localFallback` (env `LINES_LOCAL_FALLBACK=1`, off by default), a hosted install keeps
-working when linesapp.cloud is down. The shell serves the `web/dist-local` bundle (built with
+working when heylines.com is down. The shell serves the `web/dist-local` bundle (built with
 `VITE_LINES_LOCAL_SHELL=1`, no Clerk and no storage URL) from its loopback server, and the bridge runs
 in `LINES_BRIDGE_DIRECT=token` mode.
 

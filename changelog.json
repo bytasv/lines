@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.62",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "text": "Lines now lives at heylines.com. Old linesapp.cloud links still work and bring you here; sign in once more on the new address.",
+          "image": "web-0.1.62-heylines-domain.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.61",
       "date": "2026-12-14",
       "items": [

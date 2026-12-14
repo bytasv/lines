@@ -309,7 +309,7 @@ rather than sourcing `lines.env` (its unquoted `&` would background the shell).
 ## Self-hosting
 
 A self-hosted deployment runs the relay, storage and both web servers on your
-own server, so none of it touches linesapp.cloud. The database is wherever
+own server, so none of it touches heylines.com. The database is wherever
 `DATABASE_URL` points: a Supabase project of your own, as `env.example`
 assumes, or a standalone Postgres. [PRIVACY.md](../PRIVACY.md) lists what each
 piece holds.
@@ -317,9 +317,9 @@ piece holds.
 **Requirements:**
 
 - Docker and a Traefik stack (see [Prerequisites](#prerequisites)), with DNS for
-  `<domain>`, `run.<domain>` and `api.<domain>`. `app.<domain>` is only a
-  transitional alias for older linesapp.cloud desktop builds and can be left out
-  of a fresh deployment's DNS.
+  `<domain>`, `run.<domain>` and `api.<domain>`. `app.<domain>` and
+  `LINES_LEGACY_DOMAIN` exist only for desktop builds released before the move
+  to heylines.com, and can be left out of a fresh deployment.
 - **Postgres.** Supabase, as in production, or any standalone Postgres you run
   or rent — including the bundled `postgres` service: uncomment
   `COMPOSE_PROFILES=db`, `POSTGRES_PASSWORD` and its two URLs in `lines.env`.
@@ -336,7 +336,7 @@ piece holds.
   public-read bucket); unset, recipes still work and the upload route answers
   503. The release bucket is needed only if you publish your own desktop builds.
 - **A desktop build pointed at your domains.** Released DMGs talk to
-  linesapp.cloud. Build your own with `desktop/config.json` (or the
+  heylines.com (older ones to linesapp.cloud). Build your own with `desktop/config.json` (or the
   `LINES_RELAY_URL`, `LINES_STORAGE_URL` and `LINES_WEB_URL` variables) naming
   your hosts — see `docs/codebase/features/desktop-app.md` — or run the bridge
   from source on each machine.

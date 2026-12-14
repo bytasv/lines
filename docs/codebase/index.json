@@ -3360,6 +3360,7 @@
       "purpose": "Runs the server side of a hosted install (relay, storage, static web bundle, static marketing page) as containers behind Traefik, with per-hostname TLS. Excludes the bridge and worker entirely - the agent runs on each user's own machine.",
       "entryPoints": [
         "deploy/docker/compose.yml",
+        "deploy/docker/compose.legacy.yml",
         "deploy/docker/Dockerfile",
         ".github/workflows/deploy.yml",
         "deploy/scripts/deploy-lines.sh",
@@ -3369,6 +3370,7 @@
         "deploy/docker/Dockerfile",
         "deploy/docker/normalize-manifests.mjs",
         "deploy/docker/compose.yml",
+        "deploy/docker/compose.legacy.yml",
         "deploy/docker/web-nginx.conf",
         "deploy/docker/env.example",
         ".github/workflows/deploy.yml",

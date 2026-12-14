@@ -1,7 +1,7 @@
 /**
  * The desktop app's local fallback window: the bundle built into `dist-local`
  * with `VITE_LINES_LOCAL_SHELL=1`, served on loopback by the shell when
- * linesapp.cloud is unreachable. It talks to this machine's bridge directly,
+ * heylines.com is unreachable. It talks to this machine's bridge directly,
  * with no Clerk session and no storage URL.
  *
  * The bridge only takes that socket with this boot's runtime token (see

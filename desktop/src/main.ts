@@ -1502,7 +1502,7 @@ const APP_HOST = hostLabel(config.webUrl);
 
 /**
  * The domain the Clerk instance is bound to: APP_HOST less its first label
- * (`run.linesapp.cloud` → `linesapp.cloud`). Clerk's `clerk.` and `accounts.`
+ * (`run.heylines.com` → `heylines.com`). Clerk's `clerk.` and `accounts.`
  * hosts hang off that, not off the app's own subdomain. A host with no
  * subdomain to drop — an IP, `localhost`, a bare domain — is left as is.
  */

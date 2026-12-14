@@ -58,7 +58,7 @@ export function markdownImageTarget(src: string | undefined, base: string): Mark
  *
  * Agents link files as `[name](/abs/path.html)` or `[name](src/x.ts#L12)`. Left
  * as a plain `<a>`, that href resolves against the page — the desktop window
- * navigated to `https://run.linesapp.cloud/Users/…/file.html` and reloaded the
+ * navigated to `https://run.heylines.com/Users/…/file.html` and reloaded the
  * whole app on the click. These open the file preview instead, with a GitHub
  * style `#L12` / `#L12C3` fragment carried over as the preview's `:line:col`.
  */

@@ -2,9 +2,9 @@
 
 Lines is a web GUI for coding agents (Claude Code and Codex). The agent runs on
 your machine, with your files, git and CLI login. Nothing is executed in the
-cloud. The hosted service at linesapp.cloud relays live traffic between your
-browser and that machine, and keeps a synced copy of some metadata so every
-device you sign in from sees the same sessions.
+cloud. The hosted service at heylines.com (formerly linesapp.cloud) relays live
+traffic between your browser and that machine, and keeps a synced copy of some
+metadata so every device you sign in from sees the same sessions.
 
 This page lists what goes where. It covers the hosted service. If you run Lines
 entirely locally (`npm run dev`), none of the hosted rows apply. If you
@@ -78,7 +78,7 @@ current one.
 |---|---|
 | Clerk (sign-in) | Your account identity (user id, email, profile) and sign-in sessions. Required by the hosted service, and still required when you self-host storage. The web app turns Clerk's telemetry off. |
 | Supabase (database hosting) | Hosts the Lines storage database, so it holds everything listed under "Stored on Lines storage". |
-| The VPS provider hosting linesapp.cloud | Runs the relay, the storage server and the web servers, and holds their logs. Like any host, it has access to the machine. |
+| The VPS provider hosting heylines.com (and the legacy linesapp.cloud) | Runs the relay, the storage server and the web servers, and holds their logs. Like any host, it has access to the machine. |
 | Your browser's push service (Apple, Google, Mozilla or Microsoft) | Only if you turn on push alerts. Each alert carries the session name and a short status ("Task complete", "Needs approval"). The payload is encrypted to your browser; the push service sees when alerts are sent. |
 | TypeSafe (smart routing) | Only if you turn on smart routing in Settings (off by default) and enter your own TypeSafe key. Before each turn, your machine sends that turn's prompt, cut short if it is long, and your routing rule to TypeSafe's API, which picks the model and reasoning effort for the turn. |
 | Cloudflare R2 | As above. |

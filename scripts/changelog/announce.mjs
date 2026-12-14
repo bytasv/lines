@@ -9,7 +9,7 @@
  *   SOCIAL_DRIVER_WEBHOOK_URL    the webhook; unset means a notice and exit 0 (forks, self-hosters)
  *   SOCIAL_DRIVER_WEBHOOK_TOKEN  sent as the bearer token and used as the HMAC-SHA256 key of
  *                                `X-Lines-Signature`, so a leaked URL alone cannot create drafts
- *   LINES_PUBLIC_URL             defaults to https://run.linesapp.cloud, the web app's origin; image
+ *   LINES_PUBLIC_URL             defaults to https://run.heylines.com, the web app's origin; image
  *                                URLs are made against it (web/public/changelog-media ships there)
  *
  * One payload per added release, keyed `lines-<track>@<version>`: web and desktop versions are
@@ -39,7 +39,7 @@ if (ZERO_SHA.test(from)) {
   process.exit(0);
 }
 
-const PUBLIC_URL = (process.env.LINES_PUBLIC_URL || 'https://run.linesapp.cloud').replace(/\/$/, '');
+const PUBLIC_URL = (process.env.LINES_PUBLIC_URL || 'https://run.heylines.com').replace(/\/$/, '');
 const url = process.env.SOCIAL_DRIVER_WEBHOOK_URL;
 const token = process.env.SOCIAL_DRIVER_WEBHOOK_TOKEN;
 
