@@ -50,6 +50,7 @@ import { ConnectMachine, ConnectMachineError } from './components/ConnectMachine
 import { ChooseMachine } from './components/ChooseMachine';
 import { ConnectingMachine } from './components/ConnectingMachine';
 import { GateShell } from './components/GateShell';
+import { IncomingInvites } from './components/IncomingInvites';
 import { JoinPage } from './components/JoinPage';
 import { LandingPage } from './components/LandingPage';
 import { WhatsNew } from './components/WhatsNew';
@@ -282,6 +283,9 @@ function AuthedConnect() {
   return (
     <DeviceGate>
       <AppWhenReady />
+      {/* Inside the gate: with no machine at all, the connect screen lists
+          pending invitations itself. */}
+      <IncomingInvites />
     </DeviceGate>
   );
 }

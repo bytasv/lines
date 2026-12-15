@@ -40,6 +40,7 @@ import {
 import { autoUpdater } from 'electron-updater';
 import QRCode from 'qrcode';
 import type { UpdateStatus } from '@lines/shared';
+import { deepLinkFromArgv, joinDeepLinkTarget } from './joinDeepLink.ts';
 
 /**
  * Device identity and CLI discovery live in the server workspace, shared with
@@ -118,6 +119,13 @@ const LOG_FILE = path.join(APP_ROOT, 'logs', `${INSTANCE}.log`);
  * `app.getPath('userData')` would only double where you have to look.
  */
 const PREFS_FILE = path.join(APP_ROOT, 'desktop.json');
+
+/**
+ * The URL scheme invite links open this app with (`lines://join/<code>#…`). A
+ * dev checkout registers its own, so running one never takes the installed
+ * app's links.
+ */
+const DEEP_LINK_SCHEME = DEV_INSTANCE ? 'lines-dev' : 'lines';
 
 const LOCAL_MODE = isLocalMode() || DEV_INSTANCE;
 const RELAY_MODE = !LOCAL_MODE;
@@ -1634,6 +1642,12 @@ function attachNavigationGuards(w: BrowserWindow, role: WindowRole) {
   // A real child window in the same session, so cookies are shared — what a Clerk
   // OAuth popup needs. Anything else goes to the real browser.
   contents.setWindowOpenHandler(({ url }) => {
+    // Our own invite link, clicked inside a Lines window: take it up here rather
+    // than bouncing it through the OS back to this same app.
+    if (isDeepLink(url)) {
+      handleDeepLink(url);
+      return { action: 'deny' };
+    }
     const verdict = navigationVerdict(url, contents.getURL(), role);
     if (verdict.action === 'in-app') {
       if (verdict.rule) shellLog(`[window] in-app (${verdict.rule}) ${url}`);
@@ -1656,6 +1670,11 @@ function attachNavigationGuards(w: BrowserWindow, role: WindowRole) {
   // will be incomplete for some provider, and the log turns "sign-in is broken"
   // into a one-line fix.
   contents.on('will-navigate', (event, url) => {
+    if (isDeepLink(url)) {
+      event.preventDefault();
+      handleDeepLink(url);
+      return;
+    }
     const verdict = navigationVerdict(url, contents.getURL(), role);
     if (verdict.action === 'in-app') {
       if (verdict.rule) shellLog(`[window] in-app (${verdict.rule}) ${url}`);
@@ -1805,11 +1824,12 @@ async function injectBackToLines(contents: Electron.WebContents) {
  * not get in Safari. The hosted bundle takes its bridge URL from
  * `VITE_BRIDGE_WS_URL` and never probes `/__bridge`, so it needs nothing from us.
  */
-function openWindow() {
+function openWindow(url?: string) {
   if (win && !win.isDestroyed()) {
     // "Open Lines" always comes home: a window abandoned mid-sign-in is parked
     // off-app with no address bar, and showing it as-is leaves it stuck.
-    if (isOffApp(win.webContents.getURL())) void win.loadURL(appUrlForOwnWindow());
+    if (url) void win.loadURL(url);
+    else if (isOffApp(win.webContents.getURL())) void win.loadURL(appUrlForOwnWindow());
     win.show();
     win.focus();
     return;
@@ -1836,10 +1856,11 @@ function openWindow() {
         surface = 'local';
         shellLog('[window] hosted app unreachable at launch — opening the local page');
       }
-      void w.loadURL(appUrlForOwnWindow());
+      // The local page has no `/join`: an invite link waits for the hosted app.
+      void w.loadURL(up && url ? url : appUrlForOwnWindow());
     });
   } else {
-    void w.loadURL(appUrlForOwnWindow());
+    void w.loadURL(url ?? appUrlForOwnWindow());
   }
   attachNavigationGuards(w, 'app');
   interceptCloseShortcut(w);
@@ -2105,6 +2126,54 @@ function syncDock() {
   } else {
     app.dock?.hide();
   }
+}
+
+/** A deep link that arrived before the window could take it: macOS sends `open-url` before `ready` on a cold launch. */
+let pendingDeepLink: string | null = null;
+/** Set once `start()` has opened Lines; deep links before then are queued. */
+let deepLinksReady = false;
+
+function isDeepLink(url: string): boolean {
+  return url.toLowerCase().startsWith(`${DEEP_LINK_SCHEME}:`);
+}
+
+/**
+ * Open a `lines://join/<code>#…` invite link in the app window: translated to
+ * the app's own `/join/<code>#…` page, which stashes the grant (surviving a
+ * sign-in) and claims the invite exactly as a browser would. No IPC: the page
+ * does all of it.
+ *
+ * Always the app window, whatever `openIn` says — the browser's storage is not
+ * the window's, so a grant taken up there never reaches this app.
+ *
+ * The link carries a bearer secret in its fragment, so it is never logged —
+ * only the verdict is.
+ */
+function handleDeepLink(raw: string) {
+  if (!deepLinksReady) {
+    pendingDeepLink = raw;
+    return;
+  }
+  // The hosted app (or a dev checkout's web) is what has `/join`; the local
+  // fallback page has no storage to claim the invite with.
+  if (!(RELAY_MODE || DEV_INSTANCE) || surface === 'local') {
+    shellLog(`[deeplink] ignored: ${surface === 'local' ? 'local fallback page is showing' : 'local mode has no sharing'}`);
+    openLinesDefault();
+    return;
+  }
+  const target = joinDeepLinkTarget(raw, appOrigin(), DEEP_LINK_SCHEME);
+  if (!target.ok) {
+    shellLog(`[deeplink] refused: ${target.reason}`);
+    openWindow();
+    return;
+  }
+  // The window's own handover (enrollment code, host id) rides along, so a first
+  // launch opened by an invite link still enrols this window with its machine.
+  const own = appUrlForOwnWindow();
+  const hash = own.indexOf('#');
+  const url = hash === -1 ? target.url : `${target.url}&${own.slice(hash + 1)}`;
+  shellLog('[deeplink] opening an invite in the app window');
+  openWindow(url);
 }
 
 /** "Open Lines", per the user's choice. Local mode has only the one route. */
@@ -2579,7 +2648,7 @@ function updateTray() {
     ...(RELAY_MODE
       ? [
           openIn === 'browser'
-            ? { label: 'Open Desktop Window', click: openWindow }
+            ? { label: 'Open Desktop Window', click: () => openWindow() }
             : { label: 'Open in Browser', click: () => void shell.openExternal(config.webUrl) },
         ]
       : []),
@@ -2796,7 +2865,27 @@ app.setName(DEV_INSTANCE ? 'Lines (dev)' : 'Lines');
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
+  // Invite links (`lines://join/…`). In the dev checkout the scheme is
+  // `lines-dev` and the app is unpackaged, so the OS has to be told how to
+  // launch it.
+  const registered =
+    app.isPackaged || !process.argv[1]
+      ? app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME)
+      : app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME, process.execPath, [path.resolve(process.argv[1])]);
+  if (!registered) console.warn(`[deeplink] could not register ${DEEP_LINK_SCHEME}://`);
+  // macOS hands links over here, before `ready` on a cold launch — which is why
+  // this is registered at load and queues until the window can take one.
+  app.on('open-url', (event, url) => {
+    event.preventDefault();
+    handleDeepLink(url);
+  });
+  app.on('second-instance', (_event, argv) => {
+    // Windows and Linux pass a link to an already-running app as an argument.
+    const link = deepLinkFromArgv(argv, DEEP_LINK_SCHEME);
+    if (link) {
+      handleDeepLink(link);
+      return;
+    }
     // Relaunching from Finder or Spotlight used to do nothing at all in hosted
     // mode, which reads as a broken app.
     if (pairingCode) openLinesForPairing(pairingCode);
@@ -2940,7 +3029,12 @@ async function start() {
   // relaunch from Finder: a login item or an update restart that comes back as a
   // bare tray icon reads as an app that failed to open. While unpaired it is
   // Lines with the code handed over for the user to confirm.
-  if (pairingCode) openLinesForPairing(pairingCode);
+  deepLinksReady = true;
+  // A cold launch by an invite link opens that instead.
+  const queued = pendingDeepLink ?? deepLinkFromArgv(process.argv, DEEP_LINK_SCHEME);
+  pendingDeepLink = null;
+  if (queued) handleDeepLink(queued);
+  else if (pairingCode) openLinesForPairing(pairingCode);
   else openLinesDefault();
 }
 

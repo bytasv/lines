@@ -7,6 +7,7 @@
  */
 import type { SharePreset, ShareProfile } from '@lines/shared';
 import { STORAGE_URL, storageCall } from './storage';
+import { grantFragment } from './joinLink';
 
 /** Sharing needs a storage server to hold the grants; a local install has none. */
 export const SHARING_ENABLED = Boolean(STORAGE_URL);
@@ -184,8 +185,7 @@ export const joinUrlWithGrant = (
   code: string,
   deviceId: string,
   grant: { token: string; bridgeKey: string },
-): string =>
-  `${joinUrl(code)}#${new URLSearchParams({ grant: grant.token, key: grant.bridgeKey, device: deviceId }).toString()}`;
+): string => `${joinUrl(code)}#${grantFragment(deviceId, grant)}`;
 
 /** invite code -> the machine grant minted for it, so cancelling the invite can end the grant too. */
 const INVITE_GRANTS_KEY = 'lines.inviteGrants';

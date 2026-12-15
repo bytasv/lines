@@ -36,6 +36,7 @@ import {
   type ShareGrant,
   type ShareInvite,
 } from '../lib/shares';
+import { desktopJoinUrl } from '../lib/joinLink';
 import { mintGuestGrant, sendToMachine } from '../ws';
 import type { DescribedItem } from '../lib/modelSelect';
 
@@ -99,6 +100,8 @@ export function ShareModal({
   // independent of grant state — that is the point of it.
   const [contacts, setContacts] = useState<ShareContact[]>([]);
   const [link, setLink] = useState<string | null>(null);
+  /** The same invite as a `lines://` link, which opens the invitee's desktop app straight into the join. */
+  const [desktopLink, setDesktopLink] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Set when a change reached storage but not the machine itself — which is the
@@ -109,6 +112,7 @@ export function ShareModal({
     if (!sendToMachine(deviceId, msg)) setMachineBehind(true);
   };
   const clipboard = useClipboard({ timeout: 1500 });
+  const desktopClipboard = useClipboard({ timeout: 1500 });
 
   const sessionId = scope === 'session' ? session?.id : undefined;
 
@@ -154,7 +158,10 @@ export function ShareModal({
   // A fresh link belongs to the scope and preset that were set when it was
   // minted, so changing either retires it rather than leaving a stale one on
   // screen under new copy.
-  useEffect(() => setLink(null), [scope, preset]);
+  useEffect(() => {
+    setLink(null);
+    setDesktopLink(null);
+  }, [scope, preset]);
 
   const mint = async (withEmail: boolean) => {
     setBusy(true);
@@ -186,6 +193,7 @@ export function ShareModal({
       // "sent" would be a lie. And it is the only way the grant travels: it rides
       // in the fragment, which no server ever sees.
       setLink(joinUrlWithGrant(code, deviceId, grant));
+      setDesktopLink(desktopJoinUrl({ code, device: deviceId, token: grant.token, bridgeKey: grant.bridgeKey }));
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -333,6 +341,18 @@ export function ShareModal({
                 {clipboard.copied ? 'Copied' : 'Copy'}
               </Button>
             </Group>
+          )}
+          {desktopLink && (
+            // For an invitee who uses the desktop app: a web link clicked in chat
+            // opens their browser, whose storage is not the app's.
+            <Button
+              size="xs"
+              variant="subtle"
+              style={{ alignSelf: 'flex-start' }}
+              onClick={() => desktopClipboard.copy(desktopLink)}
+            >
+              {desktopClipboard.copied ? 'Copied' : 'Copy desktop app link'}
+            </Button>
           )}
           <Text size="xs" c="dimmed">
             Single use · expires in 7 days

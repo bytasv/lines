@@ -3078,7 +3078,8 @@
         ".github/workflows/release-desktop.yml",
         "desktop/package.json",
         "desktop/scripts/stamp-changelog.mjs",
-        "web/src/lib/localShell.ts"
+        "web/src/lib/localShell.ts",
+        "desktop/src/joinDeepLink.ts"
       ],
       "files": [
         "desktop/src/main.ts",
@@ -3092,7 +3093,9 @@
         "desktop/scripts/check-unreleased.mjs",
         ".github/workflows/release-desktop.yml",
         "deploy/README.md",
-        "desktop/scripts/stamp-changelog.mjs"
+        "desktop/scripts/stamp-changelog.mjs",
+        "desktop/src/joinDeepLink.ts",
+        "desktop/package.json"
       ],
       "symbols": [
         "spawnChild",
@@ -3159,13 +3162,18 @@
         "ForeignBridge",
         "loadErrorHtml",
         "closeVisibleTab",
-        "__linesCloseVisibleTab"
+        "__linesCloseVisibleTab",
+        "joinDeepLinkTarget",
+        "deepLinkFromArgv",
+        "handleDeepLink",
+        "DEEP_LINK_SCHEME"
       ],
       "tests": [
         "server/src/updates.test.ts",
         "server/src/claudeCli.test.ts",
         "server/src/sessions.claudeCli.test.ts",
-        "desktop/scripts/stamp-changelog.test.mjs"
+        "desktop/scripts/stamp-changelog.test.mjs",
+        "server/src/joinLink.test.ts"
       ],
       "businessRules": [
         "right-click shows a native context menu in every shell window; link actions copy or open externally, never in-window",
@@ -3212,7 +3220,9 @@
         "every launch (manual start, login item, update restart, relaunch) opens Lines per openIn: the app window, or the system browser when openIn=browser; while unpaired it carries the pairing code in the URL fragment (pair=<code>, or #pair= in the browser); the data-URL pairing window stays in the tray and opens if the app window fails to load",
         "the local fallback window is off unless LINES_LOCAL_FALLBACK=1, and its shell never shows an error page for a cloud outage",
         "the offline 'Can't reach Lines' page retries the app URL by itself on network online, every 10s while online, and on wake or unlock while still showing; it never retries from the data page itself",
-        "on the main window ⌘W (Ctrl+W off macOS) is intercepted and asks the page to close the visible tab; with no hook or nothing to close, the window closes instead, and a held key closes one tab only"
+        "on the main window ⌘W (Ctrl+W off macOS) is intercepted and asks the page to close the visible tab; with no hook or nothing to close, the window closes instead, and a held key closes one tab only",
+        "invite links open only in the app window, whatever openIn says; a refused lines:// link logs only the reason, never the URL or its fragment",
+        "lines:// deep links are ignored, with a log line, in local mode and on the local fallback page; a dev checkout registers lines-dev so it never takes the installed app's scheme"
       ],
       "architecturalRules": [
         "context menu hooked inside attachNavigationGuards so every window, including popups, gets it without a preload",
@@ -3459,7 +3469,9 @@
         "relay/src/index.ts",
         "server/src/index.ts",
         "web/src/components/CollaboratorsSection.tsx",
-        "web/src/components/DevicesSection.tsx"
+        "web/src/components/DevicesSection.tsx",
+        "web/src/components/IncomingInvites.tsx",
+        "web/src/components/JoinWithLink.tsx"
       ],
       "files": [
         "shared/types.ts",
@@ -3499,7 +3511,11 @@
         "server/src/sync.ts",
         "web/src/lib/e2ee.ts",
         "web/src/lib/plaintextFrames.ts",
-        "storage/prisma/migrations/20261006020000_share_grant_ids/migration.sql"
+        "storage/prisma/migrations/20261006020000_share_grant_ids/migration.sql",
+        "web/src/lib/join.ts",
+        "web/src/lib/joinLink.ts",
+        "web/src/components/JoinWithLink.tsx",
+        "web/src/components/IncomingInvites.tsx"
       ],
       "symbols": [
         "ShareCaps",
@@ -3557,7 +3573,14 @@
         "useIsGuestOnSession",
         "reauthorizeGuests",
         "ClientAuthorization",
-        "COLLAB_MIN_PROTOCOL"
+        "COLLAB_MIN_PROTOCOL",
+        "acceptInvite",
+        "joinFromLink",
+        "parseJoinLinkAt",
+        "desktopJoinUrl",
+        "peekJoinGrant",
+        "invitesToAnnounce",
+        "pruneDismissed"
       ],
       "tests": [
         "storage/src/shares.test.ts",
@@ -3579,7 +3602,8 @@
         "server/src/fileRoutes.test.ts",
         "relay/src/mux.test.ts",
         "relay/src/redaction.test.ts",
-        "server/src/plaintextFrames.test.ts"
+        "server/src/plaintextFrames.test.ts",
+        "server/src/joinLink.test.ts"
       ],
       "businessRules": [
         "four presets (view, prompt, collaborator, full); only full grants setPermissionMode, manageSessions (archive/unarchive/complete) and deleteSessions; without setPermissionMode a guest's requested session and workflow-step permission modes are clamped to the host's new-session default",
@@ -3612,7 +3636,9 @@
         "the relay gate refuses a guest on storage's no and on no answer ('unreachable', logged storage-unreachable); the sweep closes a channel only on an answer, and runs one sweep at a time",
         "COLLAB_MIN_PROTOCOL is 6: a bridge older than that admits guests on the relay's word, so the relay puts no guest through to it; a share made before host-issued grants has no token and is refused by a protocol-6 bridge until the owner sends a new invite link",
         "a prompt sent while a turn runs steers into it by default; the queue is the explicit opt-in (queue: true) and the fallback when steering is unsafe",
-        "a guest may register a device for Web Push, pushed only for sessions their grant reaches (every session on a machine share, its own list on a session share); the guest's rows are dropped by dropGuestGrants when the grant is revoked, changed or reconciled away, via closeGuestSockets; see web-push-notifications"
+        "a guest may register a device for Web Push, pushed only for sessions their grant reaches (every session on a machine share, its own list on a session share); the guest's rows are dropped by dropGuestGrants when the grant is revoked, changed or reconciled away, via closeGuestSockets; see web-push-notifications",
+        "the invite popup and the pairing card only claim; the grant lives in the link fragment and never reaches storage or the relay, so without a grant held in this browser the machine refuses and the copy asks for the link",
+        "a pasted, popup-accepted or lines:// join all go through acceptInvite; adoptJoinGrant's refusal (different machine or pinned key) is an error the user sees, never ignored"
       ],
       "architecturalRules": [
         "MESSAGE_AUTHZ is an exhaustive Record keyed on ClientMessage['type'] so an unclassified message is a compile error, not a review gap",
@@ -3656,7 +3682,9 @@
         "web/src/components/SessionView.tsx",
         "web/src/components/Composer.tsx",
         "web/src/components/DevicesSection.tsx",
-        "web/src/components/MachineAppearance.tsx"
+        "web/src/components/MachineAppearance.tsx",
+        "web/src/lib/join.ts",
+        "web/src/components/JoinWithLink.tsx"
       ],
       "files": [
         "web/src/lib/machines.ts",
@@ -3678,7 +3706,9 @@
         "web/src/components/MachineAppearance.tsx",
         "storage/src/deviceAppearance.ts",
         "shared/types.ts",
-        "storage/prisma/schema.prisma"
+        "storage/prisma/schema.prisma",
+        "web/src/lib/join.ts",
+        "web/src/components/JoinWithLink.tsx"
       ],
       "symbols": [
         "MachineSlice",
@@ -3733,7 +3763,8 @@
         "a double-click on the header switcher toggles to the previously active machine (recorded by rememberDeviceId when the active id changes), only while that machine is still listed and is not the active one; the control shows a count badge, not a dot, for sessions needing the user on other machines",
         "a notification click (page-level or Web Push) routes through openSessionFromAlert, which switches the primary machine (via alertTarget) when the session isn't hosted there before selecting it",
         "a machine's rail look (icon, colour, custom SVG logo) lives on the Device record in storage and is set only by the owner; guests read it on shared rows and get no edit menu",
-        "a custom logo is drawn only through an <img> data URL and must pass isSafeMachineLogo in both storage and the browser"
+        "a custom logo is drawn only through an <img> data URL and must pass isSafeMachineLogo in both storage and the browser",
+        "joining a shared machine makes it the active one, leaves the previous machine's link open and records it as the previous machine; joining never tears down the user's own machine link"
       ],
       "architecturalRules": [
         "every cross-machine merge/prune/select rule, plus the MachineView projection and sessionsOnMachine, lives in web/src/lib/machines.ts as a plain function, unit-testable without a socket, a store, or React",

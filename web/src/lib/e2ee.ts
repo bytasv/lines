@@ -17,6 +17,7 @@
 import { generateIdentity, type CryptoKeyLike, type Identity, type PublicKeyB64 } from '@lines/shared';
 import { forgetRequiresEnrollment } from './connectRefusal';
 import { stashPairCode } from './deviceMemory';
+import { parseJoinLinkAt, readGrantFragment, type PendingJoinGrant } from './joinLink';
 
 /**
  * Why this browser cannot do cryptography at all, or null when it can.
@@ -318,14 +319,7 @@ function readGuestGrants(): GuestGrants {
   }
 }
 
-export interface PendingJoinGrant {
-  /** The invite it came with, so a stash from one link is never spent on another. */
-  code: string;
-  /** The machine it is for, as the owner's link named it. */
-  device: string;
-  token: string;
-  bridgeKey: string;
-}
+export type { PendingJoinGrant };
 
 function readPendingJoinGrant(): PendingJoinGrant | null {
   try {
@@ -368,38 +362,15 @@ export function takeJoinGrantFromUrl(code: string): void {
   );
 }
 
-/** The grant half of an invite link's fragment, or null unless all of it is there. */
-function readGrantFragment(hash: URLSearchParams): Omit<PendingJoinGrant, 'code'> | null {
-  const token = hash.get('grant');
-  const bridgeKey = hash.get('key');
-  const device = hash.get('device');
-  return token && bridgeKey && device ? { device, token, bridgeKey } : null;
-}
-
 /**
  * An invite link the user pasted rather than opened — the only way in from an
- * installed PWA, which cannot open a URL into its own context. Takes a full URL
- * or a bare `/join/<code>#…`; null unless it carries the code and the whole
- * grant. Never logs the input: the fragment is a bearer secret.
+ * installed PWA, which cannot open a URL into its own context. Takes a full URL,
+ * a bare `/join/<code>#…`, or the desktop form `lines://join/<code>#…`; null
+ * unless it carries the code and the whole grant (see `parseJoinLinkAt`).
+ * Never logs the input: the fragment is a bearer secret.
  */
 export function parseJoinLink(input: string): PendingJoinGrant | null {
-  let url: URL;
-  try {
-    url = new URL(input.trim(), window.location.origin);
-  } catch {
-    return null;
-  }
-  const match = /^\/join\/([^/]+)\/?$/.exec(url.pathname);
-  if (!match) return null;
-  const grant = readGrantFragment(new URLSearchParams(url.hash.replace(/^#/, '')));
-  if (!grant) return null;
-  let code: string;
-  try {
-    code = decodeURIComponent(match[1]);
-  } catch {
-    return null;
-  }
-  return { code, ...grant };
+  return parseJoinLinkAt(input, window.location.origin);
 }
 
 /**
@@ -408,6 +379,14 @@ export function parseJoinLink(input: string): PendingJoinGrant | null {
  */
 export function stashJoinGrant(grant: PendingJoinGrant): void {
   sessionStorage.setItem(PENDING_JOIN_GRANT_KEY, JSON.stringify(grant));
+}
+
+/**
+ * The stashed invite grant, left in place — for handing the same invite on to
+ * the desktop app. A bearer secret: never log it.
+ */
+export function peekJoinGrant(): PendingJoinGrant | null {
+  return readPendingJoinGrant();
 }
 
 /** The machine a stashed invite grant is for, or null when there is none. */

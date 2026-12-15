@@ -38,6 +38,14 @@
   "build": {
     "appId": "cloud.linesapp.desktop",
     "productName": "Lines",
+    "protocols": [
+      {
+        "name": "Lines invite link",
+        "schemes": [
+          "lines"
+        ]
+      }
+    ],
     "directories": {
       "output": "release",
       "buildResources": "assets"

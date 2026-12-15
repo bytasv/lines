@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.65",
+      "date": "2026-12-15",
+      "items": [
+        {
+          "text": "You can now join a machine someone shared with you from the desktop app: open their invite in the app, paste the link in Settings → Machines, or accept the invitation when it pops up.",
+          "image": "web-0.1.65-desktop-join-invite.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.64",
       "date": "2026-12-14",
       "items": [

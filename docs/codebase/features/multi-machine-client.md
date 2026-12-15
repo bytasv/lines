@@ -43,6 +43,10 @@ reason.
   (`web/src/components/Sidebar.tsx`, `SessionView.tsx`, `Composer.tsx`)
 - Settings → Machines (`web/src/components/DevicesSection.tsx`) — the three-state health dot per
   machine, and the second surface `MachineSwitcher` shares its switch/health logic with
+- Joining a shared machine: Settings → Machines' "Join with invite link" panel and the switcher's
+  "Join a shared machine…" item (both `web/src/components/DevicesSection.tsx` and
+  `MachineSwitcher.tsx`, which passes `joinShare` through `SettingsModal`); the claim itself is
+  `acceptInvite` in `web/src/lib/join.ts`
 - Machine appearance (`web/src/components/MachineAppearance.tsx`) — the rail button's icon,
   colour or custom SVG logo, set from the rail's context menu or Settings → Machines
 
@@ -427,6 +431,11 @@ out of `ws.ts` and `main.tsx`.
 - A resumed tab probes every link it holds a socket for and redials only one that fails the
   probe; an idle-disconnected link (`socket === null`) stays down — a tab switch must not defeat
   `IDLE_DISCONNECT_MS`.
+
+- Joining a shared machine while another machine is active makes the joined one active: the
+  join points the app at it. The machine it leaves keeps its link, and `rememberDeviceId` records it
+  as the previous machine, so the switcher's double-click returns to it. Joining never tears down
+  the user's own machine's link.
 
 ## Architectural rules
 

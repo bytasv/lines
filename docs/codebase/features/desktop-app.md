@@ -28,6 +28,8 @@ point a user at.
 
 - `desktop/src/main.ts` — the Electron main process
 - `desktop/src/config.ts` — resolved URLs and local-mode switch
+- `desktop/src/joinDeepLink.ts` — pure validation of a `lines://join/<code>#…` link and its
+  translation to the app's own `/join` page; kept free of Electron so it is unit tested
 - `server/src/updates.ts` — the bridge-side half of update state
 - `desktop/scripts/build.mjs` — the three esbuild bundles, the pruned SDK tree, `config.json`,
   the bundled `whisper-cli` (see `build-whisper.mjs`)
@@ -283,6 +285,19 @@ The tray also shows this machine's `Claude Code` status (from `claudeCliStatus()
 login-item toggle (`app.setLoginItemSettings`), and enforces a single instance
 (`requestSingleInstanceLock`) so a second launch cannot double-register this machine's device
 identity.
+
+### Invite links (`lines://`)
+
+The app registers the `lines` URL scheme (`lines-dev` for a dev checkout, `DEV_INSTANCE`, so a
+dev build never takes the installed app's links) and the mac bundle declares it through the
+electron-builder `protocols` entry. A link reaches the shell three ways: macOS `open-url` (which
+can arrive before `ready`, so it is queued until `start()` has opened a window), `second-instance`
+argv on Windows and Linux, and the cold-launch argv. `joinDeepLinkTarget` checks the path is
+`/join/<code>`, the fragment carries `grant`, `key` and `device`, and the origin is the app's own;
+it then loads `<appOrigin>/join/<code>#grant=…&key=…&device=…` into the app window, with only those
+three parameters carried over, and appends the window's own handover fragment. No IPC: the join page
+does the rest, including stashing the grant across sign-in. A link clicked inside a Lines window
+takes the same route rather than leaving through the OS.
 
 ### Standing down
 
@@ -607,6 +622,16 @@ in `LINES_BRIDGE_DIRECT=token` mode.
 - Start-at-login is defaulted **once**, recorded by a `loginItemDefaulted` pref. Without that
   record a user who deliberately turned it off would have it turned back on at every boot — the
   same bug as a setting that does not persist.
+
+### Invite links
+
+- An invite link's grant is a bearer secret. The shell never logs the URL or the fragment; a
+  refused link logs only the reason. Loading the page strips the fragment from the address bar.
+- A deep link is always opened in the app window, whatever `openIn` says: a grant taken up in the
+  browser's storage would never reach this app.
+- Local mode and the local fallback page ignore deep links and log why: there is no hosted `/join`
+  to claim the invite on.
+- A dev checkout registers `lines-dev`, so it never takes the installed app's `lines` links.
 
 ### Encryption
 

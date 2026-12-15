@@ -1,6 +1,6 @@
 import { useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { Badge, Group, Menu, Text, Tooltip, UnstyledButton } from '@mantine/core';
-import { IconChevronDown, IconDeviceLaptop, IconSettings } from '@tabler/icons-react';
+import { IconChevronDown, IconDeviceLaptop, IconLink, IconSettings } from '@tabler/icons-react';
 import { knownSessionGroups, useStore } from '../store';
 import { useDevices } from '../lib/devices';
 import { machineActivity } from '../lib/format';
@@ -43,6 +43,8 @@ export function MachineSwitcher() {
   const primaryDeviceId = useStore((s) => s.primaryDeviceId);
   const activeId = primaryDeviceId ?? rememberedDeviceId();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** Settings was opened to join a shared machine, so its join panel starts expanded. */
+  const [joinShare, setJoinShare] = useState(false);
   // Controlled, so a double-click can close the menu its first click opened.
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -208,7 +210,24 @@ export function MachineSwitcher() {
           </Menu.Item>
         )}
         <Menu.Divider />
-        <Menu.Item leftSection={<IconSettings size={14} />} onClick={() => setSettingsOpen(true)}>
+        {SHARING_ENABLED && (
+          <Menu.Item
+            leftSection={<IconLink size={14} />}
+            onClick={() => {
+              setJoinShare(true);
+              setSettingsOpen(true);
+            }}
+          >
+            Join a shared machine…
+          </Menu.Item>
+        )}
+        <Menu.Item
+          leftSection={<IconSettings size={14} />}
+          onClick={() => {
+            setJoinShare(false);
+            setSettingsOpen(true);
+          }}
+        >
           Manage machines…
         </Menu.Item>
       </Menu.Dropdown>
@@ -224,6 +243,7 @@ export function MachineSwitcher() {
         opened={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         initialSection="devices"
+        joinShare={joinShare}
       />
     </>
   );

@@ -2,11 +2,14 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { SignedIn, SignedOut, SignIn, useAuth } from '@clerk/clerk-react';
 import { Alert, Avatar, Button, Group, Loader, Stack, Text, Title } from '@mantine/core';
-import { PRESET_COPY, claimInvite, invitePreview, type InvitePreview } from '../lib/shares';
-import { useDevices } from '../lib/devices';
-import { rememberDeviceId, setStorageTokenProvider } from '../lib/storage';
-import { adoptJoinGrant, pendingJoinGrantDevice, takeJoinGrantFromUrl } from '../lib/e2ee';
-import { setTokenProvider, switchDevice } from '../ws';
+import { PRESET_COPY, invitePreview, type InvitePreview } from '../lib/shares';
+import { setStorageTokenProvider } from '../lib/storage';
+import { peekJoinGrant, takeJoinGrantFromUrl } from '../lib/e2ee';
+import { acceptInvite } from '../lib/join';
+import { desktopJoinUrl } from '../lib/joinLink';
+import { isDesktop } from '../lib/platform';
+import { LOCAL_SHELL } from '../lib/localShell';
+import { setTokenProvider } from '../ws';
 import { GateHint, GateShell } from './GateShell';
 
 /**
@@ -94,35 +97,13 @@ function JoinPreview({ code }: { code: string }) {
     setBusy(true);
     setError(null);
     try {
-      const { deviceId } = await claimInvite(code);
+      // Claims the invite, takes up the link's grant (stashed on arrival) and
+      // points this browser at the machine — or, for an invite this account
+      // already claimed elsewhere, takes up just the grant.
+      await acceptInvite(code);
       sessionStorage.removeItem('lines.joinCode');
-      // Now that the claim has named the machine: the token to present there and
-      // the key to hold the channel to. Without them that machine admits nobody.
-      adoptJoinGrant(deviceId, code);
-      // Point this browser at the machine we were just given, then let the device
-      // gate do the connecting — the same path "Use this" in Settings takes.
-      // Awaited, so the gate sees the new machine in the list before we select it.
-      await useDevices.getState().refresh();
-      rememberDeviceId(deviceId);
-      switchDevice(deviceId);
       navigate('/');
     } catch (err) {
-      // Already claimed — by this account, from another browser, or before site
-      // data was cleared — is a share this account already holds, and what this
-      // browser lacks is only the link's grant. Taken up here rather than leaving
-      // the guest with a machine that refuses them and an invite that is spent.
-      const device = pendingJoinGrantDevice();
-      if (device) {
-        await useDevices.getState().refresh();
-        const held = (useDevices.getState().devices ?? []).some((d) => d.id === device && d.shared);
-        if (held && adoptJoinGrant(device, code)) {
-          sessionStorage.removeItem('lines.joinCode');
-          rememberDeviceId(device);
-          switchDevice(device);
-          navigate('/');
-          return;
-        }
-      }
       // Includes the email-mismatch case, which storage answers with the invited
       // address named — the likeliest real failure, and unexplainable as a bare
       // "unauthorized".
@@ -207,7 +188,32 @@ function JoinPreview({ code }: { code: string }) {
             Not now
           </Button>
         </Group>
+        <OpenInDesktopApp />
       </Stack>
     </GateShell>
+  );
+}
+
+/**
+ * Hand this invite to the Lines desktop app instead. A link clicked in chat
+ * opens here, in the browser, whose storage is not the app window's — so the
+ * grant taken up here would never reach the app. The `lines://` link carries
+ * the same grant, in its fragment, straight to the app, which opens `/join`
+ * with it. Secondary to joining here, and only offered in a browser tab
+ * holding the grant.
+ */
+function OpenInDesktopApp() {
+  const [grant] = useState(() => (isDesktop() || LOCAL_SHELL ? null : peekJoinGrant()));
+  if (!grant) return null;
+  return (
+    <Button
+      variant="subtle"
+      size="xs"
+      onClick={() => {
+        window.location.href = desktopJoinUrl(grant);
+      }}
+    >
+      Open in the desktop app
+    </Button>
   );
 }

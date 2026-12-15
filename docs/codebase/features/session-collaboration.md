@@ -55,6 +55,17 @@ Delivery is proposed, not built — see
   discovers a pending invite by the caller's verified email, for someone who signs in without
   the link; it can claim the invite, but the machine admits them only if this tab opened the
   link first
+- `web/src/components/IncomingInvites.tsx` — the invite popup, mounted once in the signed-in app
+  shell (inside the device gate). Polls `GET /v1/shares/pending` on mount, on focus and every
+  minute; shows one invite at a time with Accept and Not now. Dismissals are kept in localStorage
+  and pruned to the invites still pending
+- `web/src/components/JoinWithLink.tsx` — paste an invite link. Used by Settings → Machines'
+  "Join with invite link" panel, the switcher's "Join a shared machine…" item, and the pairing
+  screen. A pasted link is the only grant route from an installed PWA and from a machine the
+  user is already connected to
+- The desktop app's `lines://join/…` link opens `/join/:code` in the app window (see
+  [desktop-app](desktop-app.md)); `JoinPage` offers "Open in the desktop app" in a browser tab
+  that holds the grant
 - `mintGuestGrant` / `updateGuestGrant` / `revokeGuestGrant` — owner-only client messages, handled
   in `server/src/index.ts`
 - `{ type: 'guestGrant', tokens }` — a guest channel's first sealed frame, consumed by the channel
@@ -142,7 +153,11 @@ Delivery is proposed, not built — see
   `rememberInviteGrant`/`takeInviteGrant` (invite code → grant id, so cancelling an invite can end
   its grant)
 - `web/src/lib/e2ee.ts` — the guest half of an invite link: `takeJoinGrantFromUrl`,
-  `pendingJoinGrantDevice`, `adoptJoinGrant`, `guestGrantTokens`
+  `pendingJoinGrantDevice`, `peekJoinGrant`, `adoptJoinGrant`, `guestGrantTokens`
+- `web/src/lib/join.ts` — `acceptInvite(code)` and `joinFromLink(grant)`: the one sequence every
+  entry point uses (claim, bind the stashed grant to the machine, remember and switch, refresh)
+- `web/src/lib/joinLink.ts` — pure link handling: `parseJoinLinkAt` (https, bare `/join` paths,
+  `lines://`), `desktopJoinUrl`, and the popup's invite dedup and dismissal pruning
 - `web/src/ws.ts` — `mintGuestGrant` (request and point-to-point answer), the grant sent as the
   first sealed frame after `e2eeConfirm`, `MachineLink.guest` (no auth relay on a guest link)
 - `web/src/lib/plaintextFrames.ts` — drops a plaintext app frame on a pinned link, which a guest
@@ -669,7 +684,13 @@ resolves a person through — so they can never disagree about who somebody is.
   well as storage, and when the machine's link is down the modal says the change has not reached
   it yet.
 - `adoptJoinGrant` binds a grant only to the machine the link named and only for that invite's
-  code, and never replaces a different key already pinned for that machine.
+  code, and never replaces a different key already pinned for that machine. A refusal is an error
+  shown to the user, not a silent no-op.
+- The invite popup and the pairing screen's invitation card only claim the invite. The grant
+  exists only in the link's fragment, never in storage or the relay, so the popup adds no way to
+  get it: without a grant held in this browser the machine refuses, and the copy says to ask for
+  the link or click it on this computer. Opening the link on the same computer (or via the desktop
+  app's `lines://` link) is what makes the popup connect at once.
 - Reconciliation only ever removes grants, and a bound grant survives while its guest holds a live
   share of matching scope: storage tracks one grant id per membership row, so a re-claim moves that
   id away from the token the guest still holds. It acts only on a storage answer carrying

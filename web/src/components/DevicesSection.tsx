@@ -13,6 +13,7 @@ import {
 import {
   IconAlertCircle,
   IconCheck,
+  IconLink,
   IconLogout,
   IconPalette,
   IconPencil,
@@ -48,6 +49,7 @@ import { MachineAppearancePopover } from './MachineAppearance';
 import { MachineDot } from './MachineDot';
 import { SettingsGroup, SettingsRow } from './SettingsLayout';
 import { ShareModal } from './ShareModal';
+import { JoinWithLink } from './JoinWithLink';
 
 /**
  * The machines this account can run agent turns on.
@@ -56,13 +58,27 @@ import { ShareModal } from './ShareModal';
  * computers the hosted app can reach. Exactly one is active at a time — sessions
  * belong to a machine's filesystem, so there is no meaningful "all of them".
  */
-export function DevicesSection() {
+export function DevicesSection({
+  joinOpen = false,
+  onJoined,
+}: {
+  /** Start with the "Join with invite link" panel expanded (the machine switcher's "Join a shared machine…"). */
+  joinOpen?: boolean;
+  /** After joining a shared machine from the panel; Settings closes so the user lands on it. */
+  onJoined?: () => void;
+} = {}) {
   // The same store the device gate reads: revoking the machine in use here has to
   // put that gate back up, which a fetch local to this pane could not do.
   const devices = useDevices((s) => s.devices);
   const storeError = useDevices((s) => s.error);
   const load = useDevices((s) => s.refresh);
   const [pairing, setPairing] = useState(false);
+  /**
+   * The paste-an-invite-link panel. Here as well as on the connect screen,
+   * because that screen only shows to an account with no machine at all — and
+   * a desktop user always has their own.
+   */
+  const [joining, setJoining] = useState(joinOpen && SHARING_ENABLED);
   const [code, setCode] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -446,15 +462,47 @@ export function DevicesSection() {
             </Text>
           </SettingsRow>
         </SettingsGroup>
-      ) : (
-        <Button
-          variant="light"
-          leftSection={<IconPlus size={16} />}
-          onClick={() => setPairing(true)}
-          style={{ alignSelf: 'flex-start' }}
-        >
-          Pair a machine
-        </Button>
+      ) : null}
+
+      {joining && (
+        <SettingsGroup title="Join with invite link">
+          <SettingsRow
+            label="Invite link"
+            description="Paste the link someone sent you to use their machine. Your own machines stay paired."
+          >
+            <JoinWithLink
+              hint=""
+              onJoined={() => {
+                setJoining(false);
+                onJoined?.();
+              }}
+            />
+            <Button
+              variant="subtle"
+              color="gray"
+              size="xs"
+              onClick={() => setJoining(false)}
+              style={{ alignSelf: 'flex-start' }}
+            >
+              Cancel
+            </Button>
+          </SettingsRow>
+        </SettingsGroup>
+      )}
+
+      {!(pairing && joining) && (
+        <Group gap="xs">
+          {!pairing && (
+            <Button variant="light" leftSection={<IconPlus size={16} />} onClick={() => setPairing(true)}>
+              Pair a machine
+            </Button>
+          )}
+          {SHARING_ENABLED && !joining && (
+            <Button variant="light" leftSection={<IconLink size={16} />} onClick={() => setJoining(true)}>
+              Join with invite link
+            </Button>
+          )}
+        </Group>
       )}
 
       <ConfirmModal

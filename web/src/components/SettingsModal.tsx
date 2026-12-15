@@ -227,16 +227,19 @@ const GUEST_SECTIONS = SETTINGS_SECTIONS.filter((s) => s.value === 'devices');
 
 /**
  * `initialSection` opens straight on that pane. Without one, a phone opens on
- * the section list and a desktop on Account.
+ * the section list and a desktop on Account. `joinShare` opens the Machines
+ * pane's "Join with invite link" panel already expanded.
  */
 export function SettingsModal({
   opened,
   onClose,
   initialSection,
+  joinShare = false,
 }: {
   opened: boolean;
   onClose: () => void;
   initialSection?: SettingsSection;
+  joinShare?: boolean;
 }) {
   const openGuardReview = useStore((s) => s.openGuardReview);
   const openMcpReview = useStore((s) => s.openMcpReview);
@@ -361,7 +364,7 @@ export function SettingsModal({
               )}
               <PaneHeader section={current} />
               {current.value === 'account' && <AccountSection onClose={onClose} />}
-              {current.value === 'devices' && <DevicesSection />}
+              {current.value === 'devices' && <DevicesSection joinOpen={joinShare} onJoined={onClose} />}
               {current.value === 'encryption' && <EncryptionSection />}
               {current.value === 'collaborators' && <CollaboratorsSection />}
               {current.value === 'sessions' && <SessionsSection onOpenUpdates={() => goTo('updates')} />}
