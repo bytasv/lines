@@ -548,6 +548,13 @@
   ],
   "desktop": [
     {
+      "version": "0.2.79",
+      "date": "2026-12-15",
+      "items": [
+        "Fixes the “This tab is running an older version of Lines” warning that appeared after updating to 0.2.78."
+      ]
+    },
+    {
       "version": "0.2.78",
       "date": "2026-12-15",
       "items": [
@@ -724,7 +731,5 @@
       ]
     }
   ],
-  "desktopPending": [
-    "Fixes the “This tab is running an older version of Lines” warning that appeared after updating to 0.2.78."
-  ]
+  "desktopPending": []
 }
