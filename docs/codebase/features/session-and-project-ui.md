@@ -646,7 +646,7 @@ and "auto-select needs `pendingCreate`" is the recommended follow-up.
 - Setting an appearance needs owner access (`MESSAGE_AUTHZ`).
 - A preview tab is the strip's only one, is never a file, and is never synced: the synced list carries kept tabs only, so a plain click never pushes settings. A synced list arriving from another device keeps this device's preview at the end.
 - Sending a prompt in a preview tab's session, double-clicking the tab, dragging it, or a kept open of the same session makes it a kept tab.
-- A plain selection opens a preview (the URL, Back and auto-select all land the same way); a kept tab stays kept.
+- A plain selection opens a preview (the URL, Back and auto-select all land the same way); a kept tab stays kept. A session this browser just created opens as a kept tab, so it never replaces the preview (another machine's session viewed earlier stays open).
 - Completing or archiving a session closes its tab through the same path as a manual close; delete does not.
 
 ## Architectural rules

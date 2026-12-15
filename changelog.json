@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.64",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "text": "Starting a new session no longer closes the tab you were just looking at, such as a session from another machine.",
+          "image": "web-0.1.64-new-session-keeps-tab.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.63",
       "date": "2026-12-14",
       "items": [

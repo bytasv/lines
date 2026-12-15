@@ -125,6 +125,16 @@ describe('preview tabs', () => {
     assert.deepEqual(ids(withSessionTab(tabs, { id: 'a', preview: true })), ['a', 'b*']);
   });
 
+  test("a created session opens kept and leaves another machine's preview open", () => {
+    const tabs: SessionTabRef[] = [{ id: 'a' }, { id: 'b', deviceId: 'machine-b', preview: true }];
+    // The store's claim opens the new session kept; the selection effect's
+    // preview open that follows must leave it as is.
+    const created = withSessionTab(tabs, { id: 'new' });
+    const out = withSessionTab(created, { id: 'new', preview: true });
+    assert.deepEqual(ids(out), ['a', 'b*', 'new']);
+    assert.equal(out[1].deviceId, 'machine-b');
+  });
+
   test('pinSessionTab clears preview and nothing else', () => {
     const tabs: SessionTabRef[] = [{ id: 'a', name: 'A', preview: true }, { id: 'b' }];
     assert.deepEqual(pinSessionTab(tabs, 'a'), [{ id: 'a', name: 'A' }, { id: 'b' }]);

@@ -3463,19 +3463,19 @@ export const useStore = create<UiState>((set, get) => {
       case 'sessionUpsert': {
         const prev = get().sessions[msg.session.id];
         const replacing = get().pendingCreate ? get().replaceOnCreate : null;
+        // Auto-select on explicit intent, not on a clock. `createdAt` is stamped on
+        // the bridge machine: hosted, that is a different computer, and a bridge
+        // clock even slightly ahead made every upsert look "just created" — so any
+        // session re-entering the map stole the selection. `seenSessionIds` is the
+        // other half: a session this browser already knows is never new again.
+        // Plus the machine: a session created on a machine the user is not
+        // looking at must never pull their view across to it.
+        const claim = shouldClaimSelection({
+          fromPrimary,
+          pendingCreate: get().pendingCreate,
+          alreadySeen: get().seenSessionIds.has(msg.session.id),
+        });
         set((state) => {
-          // Auto-select on explicit intent, not on a clock. `createdAt` is stamped on
-          // the bridge machine: hosted, that is a different computer, and a bridge
-          // clock even slightly ahead made every upsert look "just created" — so any
-          // session re-entering the map stole the selection. `seenSessionIds` is the
-          // other half: a session this browser already knows is never new again.
-          // Plus the machine: a session created on a machine the user is not
-          // looking at must never pull their view across to it.
-          const claim = shouldClaimSelection({
-            fromPrimary,
-            pendingCreate: state.pendingCreate,
-            alreadySeen: state.seenSessionIds.has(msg.session.id),
-          });
           // Safety net for a dropped `turnSpend: null`: a session no longer
           // running has no in-flight estimate.
           let turnSpend = state.turnSpend;
@@ -3502,6 +3502,10 @@ export const useStore = create<UiState>((set, get) => {
             focusComposerFor: claim ? msg.session.id : state.focusComposerFor,
           };
         });
+        // Creating a session is a deliberate open: its tab is kept, so it never
+        // overwrites the preview tab (say, another machine's session just viewed).
+        // The selection effect's later preview open leaves an open tab as is.
+        if (claim) get().openSessionTab(msg.session.id);
         // The session the claim stood in for goes once its replacement is on
         // screen, so the view never falls back to "nothing selected" meanwhile.
         if (replacing && get().selectedSessionId === msg.session.id && replacing.sessionId !== msg.session.id) {

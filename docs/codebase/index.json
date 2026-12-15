@@ -195,8 +195,8 @@
         "server/src/planSideChat.ts"
       ],
       "files": [
-    "web/src/App.tsx",
-    "web/src/index.css",
+        "web/src/App.tsx",
+        "web/src/index.css",
         "shared/types.ts",
         "web/src/lib/permissionModes.tsx",
         "web/src/lib/modelSelect.tsx",
@@ -333,7 +333,7 @@
         "server/src/autoGuard.judge.test.ts"
       ],
       "businessRules": [
-    "desktop plan focus mode fills only the session card (rail, projects panel and tab strip stay usable); phone plan focus stays full screen; a plan whose focus mode the user closed stays closed across tab switches and window refocus until focus is reopened by the user",
+        "desktop plan focus mode fills only the session card (rail, projects panel and tab strip stay usable); phone plan focus stays full screen; a plan whose focus mode the user closed stays closed across tab switches and window refocus until focus is reopened by the user",
         "every picker (composer/settings pills, workflow step Select, recipe run modal, MCP save_step) offers only Plan, Assist and Full Auto; all five PermissionMode values stay valid and in PERMISSION_MODES for labels, and a step holding legacy default/acceptEdits shows it as an extra Select option via permissionModeSelectData; new steps and presets default to auto",
         "'default' displays as Manual; the stored value is unchanged (used for the workflow step badge and any session outside the three pill values)",
         "the shipped new-session default is 'auto' (Assist), and a session lands on the mode picked while the plan card was pending, else 'auto' rather than 'default', after a plan is approved on every path that used to reset it, all routed through setPermissionMode so the worker is told rather than only the stored meta changing; where 'auto' would be the target, a session carrying permissionCeiling (it runs someone else's recipe) resumes in 'default' instead",
@@ -1440,7 +1440,7 @@
         "manual rename needs manageSessions and a non-read-only session; the bridge refuses it too",
         "a manual rename clears nameAuto and cancels a pending auto-name retry; an auto-name already in flight is dropped (manualNamed) rather than overwriting the user's name",
         "a rename trims, collapses whitespace and caps at SESSION_NAME_MAX; empty or unchanged names are ignored",
-        "a plain session selection opens a preview tab (italic): the strip holds at most one, a new one replaces it in place, and it is never a file",
+        "a plain session selection opens a preview tab (italic): the strip holds at most one, a new one replaces it in place, and it is never a file; a session this browser just created opens as a kept tab and never replaces the preview",
         "a preview is kept by ⌘-click or Open in new tab (a kept open of a preview pins it), double-click, drag, or a prompt sent in its session",
         "the synced tab list carries kept tabs only; a synced list from another device keeps this device's preview at the end",
         "on desktop, ⌘W closes the file preview overlay first if open, else the active tab through closeSessionTab (dirty file confirm, focus returns to the previously visible tab); a cancelled discard still counts as handled",
