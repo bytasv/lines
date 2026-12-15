@@ -7,6 +7,15 @@
 # Skip once with `git push --no-verify`, or LINES_SKIP_HOOKS=1.
 [ -n "$LINES_SKIP_HOOKS" ] && exit 0
 
+# Git exports GIT_DIR (and, from a linked worktree, GIT_INDEX_FILE) to hooks. The
+# test suites below spawn git in temp directories, and an inherited GIT_DIR points
+# those commands at this repository instead: a push from a worktree once ran a
+# fixture's `git init --bare` and `git add` against the real repo, leaving
+# `core.bare = true` and breaking git for every checkout. Resolve the repo once
+# here, by absolute path, then drop the variables before anything runs.
+cd "$(git rev-parse --show-toplevel)" || exit 1
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
+
 zero=0000000000000000000000000000000000000000
 ranges=""
 while read -r _local_ref local_sha remote_ref remote_sha; do
