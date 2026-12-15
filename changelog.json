@@ -717,5 +717,7 @@
       ]
     }
   ],
-  "desktopPending": []
+  "desktopPending": [
+    "Open an invite link in the Lines desktop app and it joins the shared machine straight away, with no pasting. Settings → Machines also has a \"Join with invite link\" panel."
+  ]
 }
