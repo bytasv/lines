@@ -136,6 +136,8 @@ relay pipes frames between them, and the UI that gates all of it.
 - `web/src/components/ConnectingMachine.tsx` — shown between "device chosen" and the bridge's
   first `hello`; holds the boot splash with a caption and, once that takes too long or the relay
   says the machine is offline, portals the escalating way out into the splash
+  A held enrollment (a machine that needs an enrolled browser, silent until one enrols) never
+  waits on the splash: the enroll gate shows once the slow timer fires
 - `web/src/lib/splash.ts` — the boot splash controller; see [brand-logo](brand-logo.md)
 - `web/src/components/DownloadDesktopApp.tsx` — the DMG link, platform note and CLI
   requirement (the build is notarized, so no Gatekeeper steps)

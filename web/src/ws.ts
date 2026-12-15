@@ -15,7 +15,13 @@ import { refreshDevices } from './lib/devices';
 import { cryptoUnavailable, deviceIdentity, guestGrantTokens, pinKey, pinnedKey } from './lib/e2ee';
 import { WAKE_PROBE_TIMEOUT_MS, probeExpired, shouldReviveIdle, wakeAction, wakeDebounced } from './lib/wake';
 import { plaintextFrameAllowed } from './lib/plaintextFrames';
-import { refusedReconnectDelay } from './lib/connectRefusal';
+import {
+  ENROLL_REQUIRED_REASON,
+  forgetRequiresEnrollment,
+  refusedReconnectDelay,
+  rememberRequiresEnrollment,
+  requiresEnrollment,
+} from './lib/connectRefusal';
 import { bridgeTokenProtocols } from './lib/localShell';
 import {
   diag,
@@ -227,6 +233,11 @@ interface MachineLink {
    * backoff; cleared by a `hello` and by {@link reconnectMachine}.
    */
   refusals: number;
+  /**
+   * The last enrollable refusal this link received, re-asserted while the link
+   * is held for enrollment so a clear in between cannot leave the hold invisible.
+   */
+  lastRefusalReason: string | null;
   /** When the current socket was created, for open/close/hello timings. */
   dialedAt: number;
   openedAt: number | null;
@@ -236,16 +247,31 @@ interface MachineLink {
 const links = new Map<string, MachineLink>();
 let connectivityWired = false;
 
-/**
- * Machines that have refused this browser for want of an enrolled key.
- *
- * Remembered because the recovery needs a *quiet* socket: the bridge refuses the
+/*
+ * Machines that have refused this browser for want of an enrolled key are
+ * remembered (requiresEnrollment in lib/connectRefusal, persisted across
+ * reloads) because the recovery needs a *quiet* socket: the bridge refuses the
  * first plaintext app frame it sees, and the heartbeat is a plaintext app frame
  * one second in. So for a machine known to require a key, the link opens and
  * says nothing at all, leaving the channel alive long enough for the user to
  * type the code from that machine's screen.
  */
-const needsEnrollment = new Set<string>();
+
+/**
+ * True while `deviceId`'s socket is open and held silent for enrollment: no
+ * pinned key, and the machine is known to require one. No hello will ever
+ * arrive on such a socket, so the connecting screen shows the enroll gate.
+ */
+export function isAwaitingEnrollment(deviceId: string): boolean {
+  const link = links.get(deviceId);
+  return (
+    !!link &&
+    link.socket?.readyState === WebSocket.OPEN &&
+    !link.greeted &&
+    !pinnedKey(deviceId) &&
+    requiresEnrollment(deviceId)
+  );
+}
 
 /**
  * The machine the UI is "on": the one whose account-wide state (settings,
@@ -377,6 +403,7 @@ function linkFor(deviceId: string): MachineLink {
       connectingSince: null,
       attempts: 0,
       refusals: 0,
+      lastRefusalReason: null,
       dialedAt: 0,
       openedAt: null,
       lastClose: null,
@@ -1040,8 +1067,9 @@ async function runEnrollment(deviceId: string, code: string): Promise<{ error?: 
         // in flight. Pinning anyway would pin the attacker's key, permanently.
         return resolve({ error: 'That machine answered with a key the code does not vouch for.' });
       }
+      // Also forgets the persisted enrollment requirement.
       pinKey(deviceId, msg.bridgeKey);
-      needsEnrollment.delete(deviceId);
+      link.lastRefusalReason = null;
       useStore.getState().clearE2eeRefusal(deviceId);
       resolve({});
       // This link, by name — not the primary. See reconnectMachine.
@@ -1138,7 +1166,7 @@ async function openSocket(link: MachineLink) {
     const bridgeKey = pinnedKey(link.deviceId);
     link.expectsSecure = !!bridgeKey;
     link.pinned = !!bridgeKey;
-    if (!bridgeKey && needsEnrollment.has(link.deviceId)) {
+    if (!bridgeKey && requiresEnrollment(link.deviceId)) {
       // Deliberately silent: no heartbeat, no auth relay, no app traffic. This
       // machine refuses the first plaintext frame it sees, and the heartbeat is
       // one a second in — so the socket is held open saying nothing, which is
@@ -1146,6 +1174,9 @@ async function openSocket(link: MachineLink) {
       console.warn(
         `[e2ee] ${link.deviceId || 'bridge'} requires an enrolled browser — holding the socket for enrollment`,
       );
+      // The hold never sends a frame, so no hello and no refusal will arrive on
+      // it: the enroll gate is what the user sees, or the splash waits forever.
+      useStore.getState().setE2eeRefusal(link.deviceId, link.lastRefusalReason ?? ENROLL_REQUIRED_REASON);
       return;
     }
     if (bridgeKey) {
@@ -1345,6 +1376,11 @@ function handleServerMessage(link: MachineLink, msg: ServerMessage | RelayContro
     link.attempts = 0;
     link.refusals = 0;
     link.greeted = true;
+    // A hello means this browser is admitted: over an enrolled channel the pin
+    // already cleared it, and a plaintext one means the machine no longer
+    // requires a key — a remembered requirement would only hold the next dial.
+    forgetRequiresEnrollment(link.deviceId);
+    link.lastRefusalReason = null;
     // A refusal that later succeeds (revoked, then re-enrolled elsewhere) must
     // not keep its refusal on screen.
     useStore.getState().clearE2eeRefusal(link.deviceId);
@@ -1465,7 +1501,10 @@ async function handleE2eeFrame(
         // gate — every other refusal is not, so only this one arms the quiet
         // reconnect that makes enrollment possible.
         const enrollable = /end-to-end encrypted channel/.test(msg.reason);
-        if (enrollable) needsEnrollment.add(link.deviceId);
+        if (enrollable) {
+          rememberRequiresEnrollment(link.deviceId);
+          link.lastRefusalReason = msg.reason;
+        }
         // A secondary link refused for a reason waiting cannot fix backs off
         // instead of re-dialling every 1.5s forever. The primary sits on the
         // refusal screen, where the user acts, so it keeps its pace.

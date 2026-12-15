@@ -66,7 +66,7 @@ import {
   worktreePaths,
 } from '@lines/shared';
 import { send, sendToMachine, switchDevice } from './ws';
-import { clearRefusalFor, type ConnectRefusal } from './lib/connectRefusal';
+import { clearRefusalFor, setRefusalFor, type ConnectRefusals } from './lib/connectRefusal';
 import {
   clearSent,
   failSending,
@@ -1407,10 +1407,11 @@ interface UiState {
    * which never loads, because the channel was refused. Without this a new
    * browser spins forever with no way forward.
    *
-   * Keyed to the machine that refused: the window links to several machines,
-   * and only the one that refused may show its refusal (see refusalFor).
+   * One slot per machine that refused: the window links to several machines,
+   * only the one that refused may show its refusal (see refusalFor), and one
+   * machine's refusal never replaces another's.
    */
-  e2eeRefusal: ConnectRefusal | null;
+  e2eeRefusals: ConnectRefusals;
   /**
    * User-managed MCP servers. Server-authoritative and never cached in
    * localStorage, for the same two reasons as the guard allowlist — and one more:
@@ -2157,7 +2158,7 @@ export const useStore = create<UiState>((set, get) => {
   memoryReview: null,
   memoryReviewOpen: false,
   memoryReviewDismissedAt: null,
-  e2eeRefusal: null,
+  e2eeRefusals: {},
   mcpConnections: [],
   mcpReview: null,
   mcpReviewOpen: false,
@@ -2595,11 +2596,15 @@ export const useStore = create<UiState>((set, get) => {
       memoryReviewOpen: false,
       memoryReviewDismissedAt: state.memoryReview?.detectedAt ?? state.memoryReviewDismissedAt,
     })),
-  setE2eeRefusal: (deviceId, reason) => set({ e2eeRefusal: { deviceId, reason } }),
+  setE2eeRefusal: (deviceId, reason) =>
+    set((s) => {
+      const next = setRefusalFor(s.e2eeRefusals, deviceId, reason);
+      return next === s.e2eeRefusals ? {} : { e2eeRefusals: next };
+    }),
   clearE2eeRefusal: (deviceId) =>
     set((s) => {
-      const next = clearRefusalFor(s.e2eeRefusal, deviceId);
-      return next === s.e2eeRefusal ? {} : { e2eeRefusal: next };
+      const next = clearRefusalFor(s.e2eeRefusals, deviceId);
+      return next === s.e2eeRefusals ? {} : { e2eeRefusals: next };
     }),
 
   // Intent messages, not a list save, for the same reason the guard's are — and

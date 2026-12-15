@@ -4598,7 +4598,10 @@
         "refusalFor",
         "clearRefusalFor",
         "refusedReconnectDelay",
-        "clearE2eeRefusal"
+        "clearE2eeRefusal",
+        "setRefusalFor",
+        "isAwaitingEnrollment",
+        "requiresEnrollment"
       ],
       "tests": [
         "server/src/e2ee.test.ts",
@@ -4633,7 +4636,8 @@
         "an enrollment code handed to a page travels in the URL fragment, never a query string, and is consumed and stripped on read — a query string reaches the server, which is the party the code exists to exclude; the query form is still accepted on read only because an older desktop build's QR emitted it",
         "a machine's own desktop window is handed a live code (appUrlForOwnWindow) rather than asked to type one: the shell and the bridge are already the same trust domain, so hand-enrolling the machine against itself was a step with no security value",
         "the connect-time EnrollGate states the exchange as numbered steps, because step one happens on a different device from the one the user is looking at, and it is not a dead end — it also lists the account's other machines and offers pairing a new one",
-        "a connect refusal belongs to the machine that sent it: one machine's refusal never shows on another machine's connecting screen, and is cleared only for its own machine (enroll, join link, its hello); a secondary link refused for a reason waiting cannot fix backs off exponentially instead of re-dialling every 1.5s"
+        "a connect refusal belongs to the machine that sent it: one machine's refusal never shows on another machine's connecting screen, and is cleared only for its own machine (enroll, join link, its hello); a secondary link refused for a reason waiting cannot fix backs off exponentially instead of re-dialling every 1.5s",
+        "a browser that refused for want of an enrolled key remembers that per device across reloads (the requirement is persisted, cleared by a pin or a hello), so a held enrollment shows the enroll gate on first dial, not only after a refused plaintext frame; a held enrollment never waits on the splash: once the slow timer fires, the enroll gate shows even if the stored refusal is missing"
       ],
       "architecturalRules": [
         "attested.userId is a routing hint, not an authorization decision — this replaces the former rule that the relay is the auth edge",

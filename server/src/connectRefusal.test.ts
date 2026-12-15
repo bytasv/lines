@@ -3,9 +3,11 @@ import { describe, test } from 'node:test';
 import {
   REFUSED_RETRY_BASE_MS,
   REFUSED_RETRY_CAP_MS,
+  ENROLL_REQUIRED_REASON,
   clearRefusalFor,
   refusalFor,
   refusedReconnectDelay,
+  setRefusalFor,
 } from '../../web/src/lib/connectRefusal.ts';
 
 /**
@@ -15,30 +17,58 @@ import {
  * Tested from the server's runner because that is the only test runner this repo has.
  */
 describe('refusalFor', () => {
-  const refusal = { deviceId: 'machine-b', reason: 'admits a guest only through the invite link' };
+  const refusals = { 'machine-b': 'admits a guest only through the invite link' };
 
   test("another machine's refusal is invisible", () => {
-    assert.equal(refusalFor(refusal, 'machine-a'), null);
+    assert.equal(refusalFor(refusals, 'machine-a'), null);
   });
 
   test("a machine sees its own refusal", () => {
-    assert.equal(refusalFor(refusal, 'machine-b'), refusal.reason);
+    assert.equal(refusalFor(refusals, 'machine-b'), refusals['machine-b']);
   });
 
   test('no refusal reads as none', () => {
-    assert.equal(refusalFor(null, 'machine-a'), null);
+    assert.equal(refusalFor({}, 'machine-a'), null);
+  });
+
+  test('an inherited property name is not a refusal', () => {
+    assert.equal(refusalFor({}, 'toString'), null);
+  });
+});
+
+describe('setRefusalFor', () => {
+  test("another machine's refusal does not replace the primary's", () => {
+    // The stuck-splash bug: a guest machine refused seconds after the primary,
+    // and its refusal overwrote the primary's enrollable one.
+    let refusals = setRefusalFor({}, 'primary', ENROLL_REQUIRED_REASON);
+    refusals = setRefusalFor(refusals, 'guest', 'admits a guest only through the invite link');
+    assert.equal(refusalFor(refusals, 'primary'), ENROLL_REQUIRED_REASON);
+    assert.equal(refusalFor(refusals, 'guest'), 'admits a guest only through the invite link');
+  });
+
+  test('setting the same reason again returns the same object', () => {
+    const refusals = { 'machine-a': 'refused' };
+    assert.equal(setRefusalFor(refusals, 'machine-a', 'refused'), refusals);
+  });
+
+  test('does not mutate its input', () => {
+    const refusals = {};
+    setRefusalFor(refusals, 'machine-a', 'refused');
+    assert.deepEqual(refusals, {});
   });
 });
 
 describe('clearRefusalFor', () => {
-  const refusal = { deviceId: 'machine-b', reason: 'refused' };
+  const refusals = { 'machine-a': 'enrol me', 'machine-b': 'refused' };
 
   test("clearing one machine leaves another machine's refusal in place", () => {
-    assert.equal(clearRefusalFor(refusal, 'machine-a'), refusal);
+    const next = clearRefusalFor(refusals, 'machine-b');
+    assert.deepEqual(next, { 'machine-a': 'enrol me' });
+    assert.equal(refusalFor(refusals, 'machine-b'), 'refused', 'input untouched');
   });
 
-  test('clearing the refusing machine clears it', () => {
-    assert.equal(clearRefusalFor(refusal, 'machine-b'), null);
+  test('clearing a machine with no refusal returns the same object', () => {
+    assert.equal(clearRefusalFor(refusals, 'machine-c'), refusals);
   });
 });
 

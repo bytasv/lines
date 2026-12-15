@@ -75,7 +75,10 @@ cryptography cannot close that.
   pasted rather than opened, `adoptJoinGrant` — which pins the machine key the invite link
   carries — and `guestGrantTokens`)
 - `web/src/ws.ts` — `beginHandshake`, `writeToLink`, `handleE2eeFrame`, `enrollWithCode`,
-  `reconnectMachine`, `needsEnrollment`; `MachineLink.pinned`, and the `guestGrant` frame
+  `reconnectMachine`, `isAwaitingEnrollment`; `MachineLink.pinned`, and the `guestGrant` frame
+- `web/src/lib/connectRefusal.ts` — per-machine refusals (`refusalFor`, `setRefusalFor`,
+  `clearRefusalFor`) and the persisted "requires e2ee" set (`requiresEnrollment`,
+  `rememberRequiresEnrollment`, `forgetRequiresEnrollment`)
 - `web/src/lib/plaintextFrames.ts` — `plaintextFrameAllowed`: which frames arriving in the clear
   a link may apply
 - `web/src/components/SyncSection.tsx` — the Signing group (`SigningGroup`)

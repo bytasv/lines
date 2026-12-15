@@ -33,10 +33,10 @@ import {
   stashJoinGrant,
   takeEnrollCodeFromUrl,
 } from '../lib/e2ee';
-import { enrollWithCode, linkDiagnostics, reconnectMachine, type LinkDiagnostics } from '../ws';
+import { enrollWithCode, isAwaitingEnrollment, linkDiagnostics, reconnectMachine, type LinkDiagnostics } from '../ws';
 import { diag, diagReport, markDiagSent } from '../lib/diag';
 import { unlinkedMachineHealth } from '../lib/machineHealth';
-import { refusalFor } from '../lib/connectRefusal';
+import { ENROLL_REQUIRED_REASON, refusalFor } from '../lib/connectRefusal';
 import { useSplash } from '../lib/splash';
 import { useStore } from '../store';
 import { MachineDot } from './MachineDot';
@@ -96,9 +96,13 @@ export function ConnectingMachine({
   // state on this screen: nothing is asleep, nothing is slow, and waiting will
   // never resolve it — only enrolling a key will.
   // Only this machine's: another link's refusal is about another machine.
-  const refusal = useStore((s) => refusalFor(s.e2eeRefusal, deviceId));
+  const storedRefusal = useStore((s) => refusalFor(s.e2eeRefusals, deviceId));
   const [slow, setSlow] = useState(false);
   const [busy, setBusy] = useState(false);
+  // A socket held silent for enrollment never gets a hello, so once the wait
+  // turns slow the enroll gate shows even if the refusal went missing from the
+  // store: the splash must never wait on that hold.
+  const refusal = storedRefusal ?? (slow && isAwaitingEnrollment(deviceId) ? ENROLL_REQUIRED_REASON : null);
 
   useEffect(() => {
     const timer = setTimeout(() => setSlow(true), SLOW_MS);
@@ -434,7 +438,7 @@ function DiagnosticsFooter({
  * Encryption, the only other place to enrol, lives behind the app. Without this,
  * connecting any browser but the desktop app's own window would need a terminal.
  *
- * The socket behind this is deliberately silent (see `needsEnrollment` in
+ * The socket behind this is deliberately silent (see the enrollment hold in
  * ws.ts): the enrollment frame is the only thing it may carry.
  */
 function EnrollGate({

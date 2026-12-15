@@ -15,6 +15,7 @@
  * See docs — origin separation narrows that, nothing in the browser closes it.
  */
 import { generateIdentity, type CryptoKeyLike, type Identity, type PublicKeyB64 } from '@lines/shared';
+import { forgetRequiresEnrollment } from './connectRefusal';
 import { stashPairCode } from './deviceMemory';
 
 /**
@@ -128,6 +129,8 @@ export function pinnedKey(deviceId: string): PublicKeyB64 | null {
 
 export function pinKey(deviceId: string, key: PublicKeyB64): void {
   localStorage.setItem(PINS_KEY, JSON.stringify({ ...readPins(), [deviceId]: key }));
+  // Enrolled: the requirement is met, and the pin now drives the handshake.
+  forgetRequiresEnrollment(deviceId);
 }
 
 /** Forget a machine — after an unpair, or a re-enrollment against a fresh key. */
