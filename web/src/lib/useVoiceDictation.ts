@@ -13,6 +13,7 @@ import {
 import { useStore } from '../store';
 import { transcribeAudio } from '../ws';
 import { useSessionMachine } from './can';
+import { commitOutcome, joinTranscript } from './dictationCommit';
 import { speechBursts, startVoiceRecording, voiceInputSupported, type VoiceRecording } from './voiceRecorder';
 
 /** What went wrong asking for the mic, in words — the DOMException names are not. */
@@ -29,15 +30,7 @@ export function formatElapsed(ms: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-/** A field's text with a transcript appended, a space between when it has some. */
-export function appendTranscript(current: string, text: string): string {
-  return current.trim() ? `${current.trimEnd()} ${text}` : text;
-}
-
-/** Two transcript pieces in order, either possibly empty. */
-function joinTranscript(first: string, second: string): string {
-  return first && second ? appendTranscript(first, second) : first || second;
-}
+export { appendTranscript } from './dictationCommit';
 
 /** How often the live loop looks at the recording; the transcription work is
  *  paced by the audio thresholds, this mostly paces the pending waves. */
@@ -165,6 +158,12 @@ export function useVoiceDictation(sessionId: string, onText: (text: string) => v
   const interimEndRef = useRef(0);
   /** Where the audio the shown text covers ends; after it are the pending waves. */
   const shownEndRef = useRef(0);
+  /** The last preview shown and the tail start it covered: an empty commit over
+   *  words the preview showed must not erase them. */
+  const lastInterimRef = useRef({ base: 0, text: '' });
+  /** After a failed or held-back commit, the next waits until the capture reaches
+   *  this sample, rather than retrying on every tick. */
+  const commitRetryAtRef = useRef(0);
   const recordingRef = useRef<VoiceRecording | null>(null);
   /** Bumped by `cancel`, so a transcription already in flight is dropped. */
   const generationRef = useRef(0);
@@ -237,6 +236,8 @@ export function useVoiceDictation(sessionId: string, onText: (text: string) => v
     interimBusyRef.current = false;
     interimEndRef.current = 0;
     shownEndRef.current = 0;
+    lastInterimRef.current = { base: 0, text: '' };
+    commitRetryAtRef.current = 0;
     setLiveText(NO_LIVE_TEXT);
   };
 
@@ -328,21 +329,34 @@ export function useVoiceDictation(sessionId: string, onText: (text: string) => v
     // Speech no text covers yet shows as waves.
     const pending = pendingWaves(recording, shownEndRef.current, now);
     setLiveText((live) => ({ ...live, pending }));
-    if (!commitRef.current && now - base > VOICE_COMMIT_SECONDS * rate) {
+    if (!commitRef.current && now - base > VOICE_COMMIT_SECONDS * rate && now >= commitRetryAtRef.current) {
       const cut = recording.quietestCut(now - VOICE_CUT_SEARCH_SECONDS * rate, now);
+      // Left uncommitted: the range folds into the next chunk, or Finish's tail,
+      // and the next try waits for new audio.
+      const holdBack = () => {
+        commitRetryAtRef.current = recording.capturedSamples() + VOICE_INTERIM_TICK_SECONDS * rate;
+      };
       commitRef.current = (async () => {
         try {
           const audio = await recording.snapshot(base, cut);
           const text = audio ? await transcribeAudio(audio, options, deviceId) : '';
           if (generation !== generationRef.current) return;
+          const preview = lastInterimRef.current;
+          const previewText = preview.base === base ? preview.text : '';
+          if (commitOutcome({ text, previewText }) === 'retry') {
+            // An empty commit over words the preview showed: advancing would erase them.
+            holdBack();
+            return;
+          }
           committedRef.current = joinTranscript(committedRef.current, text);
           commitStartRef.current = cut;
+          commitRetryAtRef.current = 0;
           // The preview covered the committed part too; the next one starts at the
           // cut, and until it lands the audio past the cut shows as bars.
           shownEndRef.current = cut;
           setLiveText((live) => ({ ...live, committed: committedRef.current, interim: '' }));
         } catch {
-          // Left uncommitted: the range folds into the next chunk, or Finish's tail.
+          if (generation === generationRef.current) holdBack();
         } finally {
           if (generation === generationRef.current) commitRef.current = null;
         }
@@ -367,6 +381,7 @@ export function useVoiceDictation(sessionId: string, onText: (text: string) => v
           return;
         }
         shownEndRef.current = now;
+        lastInterimRef.current = { base, text };
         setLiveText({
           committed: committedRef.current,
           interim: text,

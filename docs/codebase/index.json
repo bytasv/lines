@@ -4776,6 +4776,7 @@
         "web/src/components/VoiceWaveform.tsx",
         "web/src/components/Composer.tsx",
         "web/src/lib/useVoiceDictation.ts",
+        "web/src/lib/dictationCommit.ts",
         "web/src/components/DictateButton.tsx",
         "web/src/components/QuestionPrompt.tsx",
         "web/src/components/PermissionPrompt.tsx",
@@ -4806,6 +4807,7 @@
         "insertAtCaret",
         "spliceTranscript",
         "useVoiceDictation",
+        "commitOutcome",
         "DictateButton",
         "extendVoiceLimit",
         "voiceLimitWarning",
@@ -4819,7 +4821,8 @@
         "server/src/whisperCli.test.ts",
         "server/src/transcribe.test.ts",
         "server/src/whisperModel.test.ts",
-        "server/src/voiceLimit.test.ts"
+        "server/src/voiceLimit.test.ts",
+        "server/src/dictationCommit.test.ts"
       ],
       "businessRules": [
         "transcribe needs the prompt capability, not a session grant — dictating is exactly as privileged as typing",
@@ -4835,7 +4838,7 @@
         "once Stop or Send is pressed, Discard, Stop and Send are disabled until the final text lands, so a slow final transcription cannot be thrown away",
         "Esc while recording discards the dictation as Discard does, dropping the audio and any transcript still in flight; an open @-mention menu takes the first Esc instead",
         "interim previews are never queued: the bridge answers one busy while any transcription is running and the client skips that tick silently; commits and the final transcription queue as normal",
-        "audio is committed in chunks: once the open tail passes VOICE_COMMIT_SECONDS (15 s) it is cut at the quietest frame in its last VOICE_CUT_SEARCH_SECONDS (3 s) and transcribed once; at most one commit is in flight, and a failed commit's audio is folded into the next chunk or the final pass",
+        "audio is committed in chunks: once the open tail passes VOICE_COMMIT_SECONDS (15 s) it is cut at the quietest frame in its last VOICE_CUT_SEARCH_SECONDS (3 s) and transcribed once; at most one commit is in flight, and a failed commit's audio is folded into the next chunk or the final pass; an empty commit over audio the preview showed words for counts as failed and its retry waits for new audio, while an empty commit over silence advances",
         "Stop and Send transcribe only the audio after the last commit, and insert the committed text and that tail as one splice",
         "during recording the prompt belongs to dictation: a change made to it from outside, such as a rewind prefill or a draft sent from another tab, is overwritten by the next preview update",
         "a dictation's draft is not saved while it runs, so a reload mid-recording keeps none of the preview text",

@@ -190,7 +190,9 @@ approval staging when they press Send.
   and the client skips that tick silently. Commits and the final transcription queue as normal.
 - audio is committed in chunks: once the open tail passes `VOICE_COMMIT_SECONDS` (15 s) it is cut at
   the quietest frame in its last `VOICE_CUT_SEARCH_SECONDS` (3 s) and transcribed once. At most one
-  commit is in flight; a failed commit's audio is folded into the next chunk or the final pass.
+  commit is in flight; a failed commit's audio is folded into the next chunk or the final pass. An
+  empty commit over audio the preview showed words for counts as failed, so those words stay on
+  screen; a retry waits for new audio. An empty commit over silence advances as normal.
 - Stop and Send transcribe only the audio after the last commit, and insert the committed text and
   that tail as one splice.
 - during recording the prompt belongs to dictation: a change made to it from outside, such as a rewind
