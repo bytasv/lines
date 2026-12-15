@@ -4,6 +4,14 @@ import type { TranscriptEvent } from '@lines/shared';
 const TRANSCRIPT_NAME = /^([A-Za-z0-9_-]+)\.jsonl$/;
 
 /**
+ * Backstop rescan of the folder. `fs.watch` on macOS is FSEvents, which delays
+ * and coalesces events under load and can drop one outright; a missed append
+ * would leave the installed app's turn invisible until the next write. A rescan
+ * only stats each file and reads what grew, so it is cheap.
+ */
+export const SHARED_TRANSCRIPT_POLL_MS = 1000;
+
+/**
  * Streams lines another install appends to its transcripts folder (a dev bridge
  * watching the installed app's, which it reads but never writes). `lastSeq` is
  * the high-water mark per session already shown, so nothing is sent twice.
@@ -75,5 +83,18 @@ export function watchSharedTranscripts(
     if (name) drain(name.toString());
   });
   watcher.unref();
+
+  const rescan = () => {
+    let names: string[];
+    try {
+      names = fs.readdirSync(real);
+    } catch {
+      return; // the folder is gone; the watcher reports nothing either
+    }
+    for (const name of names) if (TRANSCRIPT_NAME.test(name)) drain(name);
+  };
+  const poll = setInterval(rescan, SHARED_TRANSCRIPT_POLL_MS);
+  poll.unref();
+  watcher.on('close', () => clearInterval(poll));
   return watcher;
 }
