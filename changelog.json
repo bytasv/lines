@@ -724,5 +724,7 @@
       ]
     }
   ],
-  "desktopPending": []
+  "desktopPending": [
+    "Fixes the “This tab is running an older version of Lines” warning that appeared after updating to 0.2.78."
+  ]
 }

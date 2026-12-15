@@ -5,6 +5,7 @@
  *   npm run ship -w desktop               # offers to bump the version if needed
  *   npm run ship -w desktop -- --dry-run  # build and sign, publish nothing
  *   npm run ship -w desktop -- --force    # re-publish a version on purpose
+ *   npm run ship -w desktop -- --allow-dirty  # publish with uncommitted build inputs (never do this)
  *
  * `npm run release -w desktop` is an alias of `ship`: the command people reach
  * for first has to be the full release, bump offer included.
@@ -37,6 +38,7 @@ import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { CHANGELOG, stampFile } from './stamp-changelog.mjs';
 import { LOCK, onlyVersionLines, syncLockFile } from './lock-version.mjs';
+import { dirtyBuildInputs } from './clean-tree.mjs';
 
 const require = createRequire(import.meta.url);
 const DESKTOP = path.resolve(import.meta.dirname, '..');
@@ -48,15 +50,38 @@ const MANIFEST = 'desktop/package.json';
 const PREFIX = 'desktop';
 const ALIAS = 'Lines-latest.dmg';
 
-const flags = new Set(['--dry-run', '--force']);
+const flags = new Set(['--dry-run', '--force', '--allow-dirty']);
 const unknown = process.argv.slice(2).filter((arg) => !flags.has(arg));
 if (unknown.length) {
   console.error(`Unrecognised argument: ${unknown.join(' ')}`);
-  console.error('Usage: npm run ship|release -w desktop [-- --dry-run --force]');
+  console.error('Usage: npm run ship|release -w desktop [-- --dry-run --force --allow-dirty]');
   process.exit(1);
 }
 const dryRun = process.argv.includes('--dry-run');
 const force = process.argv.includes('--force');
+const allowDirty = process.argv.includes('--allow-dirty');
+
+/**
+ * The build bundles the working tree, not a commit. 0.2.78 shipped another
+ * session's uncommitted work this way, including a wire-protocol bump the hosted
+ * app did not have. So a real publish refuses while any build input differs from
+ * HEAD. Release from a clean checkout (a `git worktree` of the pushed commit)
+ * instead. A dry run publishes nothing and may build whatever is checked out.
+ */
+if (!dryRun && !allowDirty) {
+  const porcelain = execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], {
+    cwd: REPO,
+    encoding: 'utf8',
+  });
+  const dirty = dirtyBuildInputs(porcelain);
+  if (dirty.length) {
+    console.error('Refusing to publish: these build inputs have uncommitted changes and would ship in the app:');
+    for (const file of dirty.slice(0, 20)) console.error(`  ${file}`);
+    if (dirty.length > 20) console.error(`  …and ${dirty.length - 20} more`);
+    console.error('Release from a clean checkout of the pushed commit, e.g. `git worktree add ../lines-release origin/main`.');
+    process.exit(1);
+  }
+}
 
 const { config } = require('dotenv');
 config({ path: path.join(REPO, '.env') });
