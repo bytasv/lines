@@ -548,6 +548,13 @@
   ],
   "desktop": [
     {
+      "version": "0.2.78",
+      "date": "2026-12-15",
+      "items": [
+        "Open an invite link in the Lines desktop app and it joins the shared machine straight away, with no pasting. Settings → Machines also has a \"Join with invite link\" panel."
+      ]
+    },
+    {
       "version": "0.2.76",
       "date": "2026-12-14",
       "items": [
@@ -717,7 +724,5 @@
       ]
     }
   ],
-  "desktopPending": [
-    "Open an invite link in the Lines desktop app and it joins the shared machine straight away, with no pasting. Settings → Machines also has a \"Join with invite link\" panel."
-  ]
+  "desktopPending": []
 }
