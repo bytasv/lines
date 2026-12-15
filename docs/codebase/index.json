@@ -3810,6 +3810,7 @@
         "server/src/transcriptPage.ts",
         "web/src/lib/transcriptPage.ts",
         "web/src/lib/transcriptBackfill.ts",
+        "web/src/lib/transcriptWindow.ts",
         "web/src/main.tsx"
       ],
       "symbols": [
@@ -3833,12 +3834,14 @@
       ],
       "tests": [
         "server/src/transcriptPage.test.ts",
-        "server/src/transcriptMerge.test.ts"
+        "server/src/transcriptMerge.test.ts",
+        "server/src/transcriptWindow.test.ts"
       ],
       "businessRules": [
         "a live turn's transcript renders at most once per animation frame, not once per WebSocket event",
         "a hidden tab accumulates its transcript backlog without rendering at all (no animation frames fire while hidden) and commits it as a single render on refocus, rather than replaying the whole backlog as N sequential renders",
-        "a long session's initial mount renders only its last ~40 top-level items; the rest backfill on idle, or immediately on scrolling near the top, with a 'Show earlier messages' button as the always-available affordance",
+        "a long session's initial mount renders only its last ~40 top-level items; on desktop the rest backfill on idle, but only once scrolling has settled, and on a phone nothing backfills on its own: older rows mount on scroll toward the top or through the 'Show earlier messages' button",
+        "every insert above the viewport (window growth, backfill page, rest fetch) is anchored to the first visible row, so the reader's view does not move; following the stream takes precedence",
         "windowing applies to workflow sessions too; the progress bar and stepper jump-to-step both stay correct against a clipped list (see transcript-rendering.md and workflow-step-lifecycle.md)",
         "loadTranscript is re-sent on every reconnect (gated on health.connected, not merely !loaded), since a send while the link is down is dropped rather than queued",
         "the loading placeholder only replaces the transcript when nothing is cached to show (!loaded && !events?.length); a reconnect reload with cached events keeps the transcript on screen",

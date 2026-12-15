@@ -58,7 +58,7 @@ import type {
 import { buildMatcher, hasEstimatedSpend, PROPOSE_UI_TOOL, rewindBlock } from '@lines/shared';
 import { agentLabel, sessionCaps } from '../lib/capabilities';
 import { useStore } from '../store';
-import { useReveal } from '../lib/layout';
+import { useIsPhone, useReveal } from '../lib/layout';
 import { send } from '../ws';
 import {
   buildTranscript,
@@ -77,6 +77,14 @@ import { StepPromptHeader } from './StepPromptHeader';
 import { modelLabel } from './workflow/StepSettings';
 import { requestRest } from '../lib/transcriptBackfill';
 import { TranscriptAnchorContext, type KeepInView } from '../lib/transcriptAnchor';
+import {
+  anchorDelta,
+  firstVisibleRow,
+  idleGrowth,
+  type RowAnchor,
+  SCROLL_SETTLE_MS,
+  settleDelay,
+} from '../lib/transcriptWindow';
 import { useAttachmentUrl } from '../lib/files';
 import { mentionKindMeta } from '../lib/mentions';
 import { formatDuration, formatSpendUsd, formatTokens, skippableFailedStep } from '../lib/format';
@@ -1649,14 +1657,41 @@ export function Transcript({
     for (let i = 0; i <= highest; i++) set.add(i);
     return set;
   }, [items]);
-  // Set just before the window grows: the rows that appear above the viewport
+  const isPhone = useIsPhone();
+  // The first row on screen and where it sat, refreshed on every scroll and
+  // commit. Rows that appear above it, from a window growth or a backfill page,
   // would otherwise push the content down and jump the view.
-  const anchorRef = useRef<{ scrollHeight: number; scrollTop: number } | null>(null);
+  const anchorRef = useRef<RowAnchor | null>(null);
+  // While > now, the viewport is still moving (a gesture, or momentum after
+  // one). Growth waits for it: the anchor correction is a scrollTop write, and
+  // on iOS that write kills momentum.
+  const scrollingUntilRef = useRef(0);
+  // One pending near-top reveal, fired once scrolling settles.
+  const nearTopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (nearTopTimerRef.current) clearTimeout(nearTopTimerRef.current);
+    },
+    [],
+  );
 
-  const showEarlier = () => {
-    const el = viewportRef.current;
-    if (el) anchorRef.current = { scrollHeight: el.scrollHeight, scrollTop: el.scrollTop };
-    setWindowSize((n) => n + INITIAL_WINDOW);
+  const showEarlier = () => setWindowSize((n) => n + INITIAL_WINDOW);
+
+  /** Rect of a row's rendered box: the keyed wrapper is `display: contents`. */
+  const rowBox = (row: Element) => row.firstElementChild?.getBoundingClientRect() ?? null;
+
+  const recordAnchor = () => {
+    const viewport = viewportRef.current;
+    const content = contentRef.current;
+    if (!viewport || !content) return;
+    const rows = content.querySelectorAll<HTMLElement>(':scope > [data-item-key]');
+    const viewportTop = viewport.getBoundingClientRect().top;
+    const i = firstVisibleRow(rows.length, (j) => rowBox(rows[j])?.bottom ?? null, viewportTop);
+    const box = i >= 0 ? rowBox(rows[i]) : null;
+    anchorRef.current =
+      box && rows[i].dataset.itemKey
+        ? { key: rows[i].dataset.itemKey!, top: box.top - viewportTop, scrollHeight: viewport.scrollHeight }
+        : null;
   };
 
   // The stepper asked for a step whose start marker is still outside the window.
@@ -1853,32 +1888,77 @@ export function Transcript({
       // honor the unpin outside the brief window after such a reflow.
       pinnedRef.current = false;
     }
-    // Reaching the top of a clipped list is a request for more of it.
-    if (hidden > 0 && el.scrollTop < 200) showEarlier();
+    // Only the reader's own scrolling counts as movement: following the stream
+    // scrolls on nearly every frame of a turn and would stall growth forever.
+    if (!following()) {
+      scrollingUntilRef.current = Math.max(scrollingUntilRef.current, Date.now() + SCROLL_SETTLE_MS);
+    }
+    recordAnchor();
+    // Reaching the top of a clipped list is a request for more of it. User
+    // driven, but deferred until the scroller settles, so the anchor write
+    // never lands mid-momentum.
+    if (hidden > 0 && el.scrollTop < 200 && !nearTopTimerRef.current) {
+      const attempt = () => {
+        const wait = settleDelay(Date.now(), scrollingUntilRef.current);
+        if (wait > 0) {
+          nearTopTimerRef.current = setTimeout(attempt, wait);
+          return;
+        }
+        nearTopTimerRef.current = null;
+        const vp = viewportRef.current;
+        if (vp && vp.scrollTop < 200) showEarlier();
+      };
+      nearTopTimerRef.current = setTimeout(attempt, SCROLL_SETTLE_MS);
+    }
     updateProgress();
   };
 
   // Backfill the window after first paint, one step per idle slot, so find-in-page
-  // and the progress bar converge to the complete list.
+  // and the progress bar converge to the complete list. Desktop only, and never
+  // while the scroller moves; a phone mounts older rows on demand.
   useEffect(() => {
-    if (hidden === 0) return;
+    if (idleGrowth({ hidden, isPhone, now: 0, scrollingUntil: 0 }) === 'stop') return;
     const idle = typeof requestIdleCallback === 'function';
-    const handle = idle ? requestIdleCallback(showEarlier) : setTimeout(showEarlier, 200);
+    let idleHandle: number | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const attempt = () => {
+      idleHandle = null;
+      timer = null;
+      const now = Date.now();
+      const decision = idleGrowth({ hidden, isPhone, now, scrollingUntil: scrollingUntilRef.current });
+      if (decision === 'grow') showEarlier();
+      else if (decision === 'wait') timer = setTimeout(schedule, settleDelay(now, scrollingUntilRef.current));
+    };
+    const schedule = () => {
+      timer = null;
+      if (idle) idleHandle = requestIdleCallback(attempt);
+      else timer = setTimeout(attempt, 200);
+    };
+    schedule();
     return () => {
-      if (idle) cancelIdleCallback(handle as number);
-      else clearTimeout(handle as ReturnType<typeof setTimeout>);
+      if (idleHandle != null) cancelIdleCallback(idleHandle);
+      if (timer != null) clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hidden]);
+  }, [hidden, isPhone]);
 
-  // Hold the viewport still across a window growth. Must run before the [items]
-  // effect's pin check, hence layout: the rows are already laid out, not painted.
+  // Hold the reader's row still across anything that inserts rows above it: a
+  // window growth, a backfill page, the rest of the history. Must run before the
+  // [items] effect's pin check, hence layout: the rows are already laid out, not
+  // painted. Following the stream needs no anchor; the pin check takes the view
+  // to the bottom anyway.
   useLayoutEffect(() => {
-    const el = viewportRef.current;
+    const viewport = viewportRef.current;
     const anchor = anchorRef.current;
-    if (!el || !anchor) return;
-    anchorRef.current = null;
-    el.scrollTop = anchor.scrollTop + (el.scrollHeight - anchor.scrollHeight);
+    if (viewport && anchor && !following()) {
+      const row = contentRef.current?.querySelector(`:scope > [data-item-key="${CSS.escape(anchor.key)}"]`);
+      const box = row ? rowBox(row) : null;
+      const top = box ? box.top - viewport.getBoundingClientRect().top : null;
+      const moved = anchorDelta(anchor, top, viewport.scrollHeight);
+      if (moved) viewport.scrollTop += moved;
+    }
+    recordAnchor();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visibleItems]);
 
   useEffect(() => {
@@ -1904,6 +1984,10 @@ export function Transcript({
         // and hold off the scroll-driven unpin it would otherwise trigger.
         suppressUnpinUntilRef.current = Date.now() + 200;
         scrollToBottom();
+      } else {
+        // A row resizing on its own (a Collapse, keepInView) moves the anchor
+        // without a commit; refresh it so the next commit doesn't undo that.
+        recordAnchor();
       }
       updateProgress();
     });
@@ -1928,6 +2012,7 @@ export function Transcript({
     const hold = () => {
       suppressUnpinUntilRef.current = 0;
       gestureUntilRef.current = Date.now() + GESTURE_HOLD_MS;
+      scrollingUntilRef.current = Math.max(scrollingUntilRef.current, Date.now() + SCROLL_SETTLE_MS);
     };
     // Upward only: a wheel-down is either a no-op at the bottom or a move
     // toward it, and holding follow off for it would stall the stream for
@@ -1960,7 +2045,7 @@ export function Transcript({
   }, []);
 
   return (
-    <Box ref={scrollShellRef} style={{ flex: 1, position: 'relative', minHeight: 0 }}>
+    <Box ref={scrollShellRef} style={{ flex: 1, position: 'relative', minHeight: 0 }} data-testid="transcript">
       {stepCount == null && (
         <Box
           ref={progressTrackRef}

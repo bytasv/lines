@@ -196,6 +196,9 @@ an iPad in landscape is neither.
 - `PermissionPrompt`'s phone branch is **presentation only**. One component, one approval path.
   Two answers to "may this run?" would be a security bug, not a layout one.
 - `Transcript.tsx` takes layout props only. No change to batching, windowing or item identity.
+- A phone does not grow the transcript window on its own. Older rows mount only on the reader's
+  request (near-top scroll, "Show earlier", a step reveal or a search jump), so opening a long
+  session stays quiet on the main thread.
 - `lib/layout.ts` and `lib/pointer.ts` are separate modules on purpose: a server-side `node:test`
   imports `pointer.ts`, so it must stay free of `matchMedia` and of any package that reaches for
   it. `lib/machines.ts` is kept browser-free for the same reason.

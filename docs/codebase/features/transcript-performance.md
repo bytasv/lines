@@ -63,8 +63,10 @@ that silently never arrived (below).
    `case 'transcript'`, `case 'hello'`, and the session-delete path always see a settled
    `transcripts` array.
 5. On the render side, `Transcript.tsx` keeps a tail window over the folded item list (last ~40
-   top-level items on mount) and grows it on idle or on scrolling near the top, with a "Show
-   earlier messages" button as the explicit affordance. `reconcileItems` (see
+   top-level items on mount). On desktop it grows on idle, but only once scrolling has settled; on
+   a phone it grows only when the reader asks (near-top scroll, "Show earlier messages", a step
+   reveal or a search jump). Every insert above the viewport is anchored to the first visible row,
+   so growth and backfill pages never move what the reader is looking at. `reconcileItems` (see
    [transcript-rendering](transcript-rendering.md)) gives an unchanged rebuilt item back its
    previous object identity, which is what lets the row-level `memo`s and the `toolDiffCache`
    WeakMap actually skip work across a rebuild instead of recomputing everything from scratch.
@@ -136,9 +138,12 @@ now paged: the recent tail first, then older history in the background.
 - A live turn's transcript renders at most once per animation frame, not once per WebSocket event.
 - A hidden tab accumulates its transcript backlog without rendering at all, and commits it as a
   single render on refocus rather than replaying the whole backlog as sequential renders.
-- A long session's initial mount renders only its last ~40 top-level items; the rest backfill on
-  idle, or immediately on scrolling near the top, with a "Show earlier messages" button as the
-  always-available affordance.
+- A long session's initial mount renders only its last ~40 top-level items. On desktop the rest
+  backfill on idle, but never while the scroller is moving; on a phone nothing backfills on its own,
+  and older rows mount on scroll toward the top or through the "Show earlier messages" button.
+- Every insert above the viewport keeps the first visible row where it was: a window growth, a
+  backfill page or a search-driven rest fetch does not move the reader's view. Following the stream
+  takes precedence, so a pinned view stays at the bottom.
 - Windowing applies to workflow sessions too, not just plain ones; the progress bar and the
   stepper's jump-to-step both stay correct against a clipped list — see
   [transcript-rendering](transcript-rendering.md) and
@@ -161,6 +166,9 @@ now paged: the recent tail first, then older history in the background.
 
 ## Architectural rules
 
+- The growth and anchor rules are pure (`web/src/lib/transcriptWindow.ts`, no DOM), so the
+  decisions can be tested under the server's `node:test` runner. The anchor is a row key, not a
+  `scrollHeight` delta, and falls back to the height delta only when that row no longer exists.
 - **Contract:** nothing outside `applyServerMessage` may read `transcripts`/`lastEventAt` and
   assume it is settled. Every non-`'event'` message flushes the pending buffer first
   (`flushPendingEvents()` at the top of `applyServerMessage`'s switch). A new message handler added
