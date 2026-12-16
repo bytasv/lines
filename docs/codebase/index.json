@@ -4811,6 +4811,8 @@
         "web/src/components/Composer.tsx",
         "web/src/lib/useVoiceDictation.ts",
         "web/src/lib/dictationCommit.ts",
+        "web/src/lib/fastEnglishOffer.ts",
+        "web/src/components/FastEnglishOffer.tsx",
         "web/src/components/DictateButton.tsx",
         "web/src/components/QuestionPrompt.tsx",
         "web/src/components/PermissionPrompt.tsx",
@@ -4842,6 +4844,7 @@
         "spliceTranscript",
         "useVoiceDictation",
         "commitOutcome",
+        "fastEnglishOffer",
         "DictateButton",
         "extendVoiceLimit",
         "voiceLimitWarning",
@@ -4856,7 +4859,8 @@
         "server/src/transcribe.test.ts",
         "server/src/whisperModel.test.ts",
         "server/src/voiceLimit.test.ts",
-        "server/src/dictationCommit.test.ts"
+        "server/src/dictationCommit.test.ts",
+        "server/src/fastEnglishOffer.test.ts"
       ],
       "businessRules": [
         "transcribe needs the prompt capability, not a session grant — dictating is exactly as privileged as typing",
@@ -4883,7 +4887,9 @@
         "only one Other… answer records at a time; the other questions' mics are disabled",
         "a model download is refused while LINES_WHISPER_MODEL pins a single external model file",
         "an iOS home-screen app re-prompts for the mic on every recording (WebKit drops the grant once tracks stop, no per-site setting); the stream is not held open between recordings because that keeps the mic indicator lit",
-        "English dictation goes to the bridge's Parakeet recognizer when the speech runtime is installed and the language is English (or auto with English remembered for this user); a result that does not read as English goes to whisper, and clips longer than two minutes always go to whisper"
+        "English dictation goes to the bridge's Parakeet recognizer when the speech runtime is installed and the language is English (or auto with English remembered for this user); a result that does not read as English goes to whisper, and clips longer than two minutes always go to whisper",
+        "on the user's own machine, after their first English or auto dictation, the composer offers once to download the local speech (runtime and Parakeet models) for faster English dictation; the answer is kept per machine in this browser, and after a yes the row shows the install's progress or a retry",
+        "the kept-loaded whisper-server runs with no carried-over context (-nc): otherwise one request's text became the next one's prompt and a dictation commit dropped the words its preview had already shown"
       ],
       "architecturalRules": [
         "one useVoiceDictation serves every mic; the composer and the cards differ only in what onText does with the transcript",

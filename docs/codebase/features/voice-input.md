@@ -193,6 +193,11 @@ approval staging when they press Send.
   commit is in flight; a failed commit's audio is folded into the next chunk or the final pass. An
   empty commit over audio the preview showed words for counts as failed, so those words stay on
   screen; a retry waits for new audio. An empty commit over silence advances as normal.
+- on the user's own machine, after their first English or auto dictation, the composer offers once
+  to download the local speech for faster English dictation (`fastEnglishOffer`); the answer is kept
+  per machine in this browser, and after a yes the row shows the install's progress or a retry.
+- the kept-loaded whisper-server runs with no carried-over context (`-nc`): otherwise one request's
+  text became the next one's prompt, and a dictation commit dropped the words its preview had shown.
 - Stop and Send transcribe only the audio after the last commit, and insert the committed text and
   that tail as one splice.
 - during recording the prompt belongs to dictation: a change made to it from outside, such as a rewind

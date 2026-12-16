@@ -56,7 +56,14 @@ const MAX_STREAMS = 8;
 const MODEL_MARKER = '.lines-complete';
 const PROGRESS_EVERY_MS = 500;
 
-const PARAKEET = 'https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/main';
+/**
+ * Hugging Face files are fetched at a pinned revision, not `main`: the sizes below are
+ * checked on download, and an upstream re-upload (the Parakeet encoder grew on
+ * 2026-12-14) otherwise failed every install as "arrived incomplete".
+ */
+const PARAKEET =
+  'https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/ed5d745623472f97cfc2e6c2916ee248798fc5a8';
+const SMART_TURN = 'https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/f766f81d3cfdf7737ac64aad813d91bbfd56bf93';
 /** What the pipeline downloads, from their one known URL each, with the sizes they are known to have. */
 export const VOICE_MODEL_FILES = [
   { file: 'parakeet/encoder.int8.onnx', url: `${PARAKEET}/encoder.int8.onnx`, bytes: 652_282_294 },
@@ -70,7 +77,7 @@ export const VOICE_MODEL_FILES = [
   },
   {
     file: 'smart-turn-v3.2-cpu.onnx',
-    url: 'https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/main/smart-turn-v3.2-cpu.onnx',
+    url: `${SMART_TURN}/smart-turn-v3.2-cpu.onnx`,
     bytes: 8_679_182,
   },
 ] as const;

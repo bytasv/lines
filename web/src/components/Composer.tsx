@@ -92,6 +92,7 @@ import { send } from '../ws';
 import { formatElapsed, useVoiceDictation } from '../lib/useVoiceDictation';
 import { DictateButton, VoiceLimitNotice } from './DictateButton';
 import { ConversationButton } from './ConversationButton';
+import { FastEnglishOffer } from './FastEnglishOffer';
 import { useIsPhone } from '../lib/layout';
 import { prepareAttachment } from '../lib/imageDownscale';
 import { useWindowFileDrop } from '../lib/useWindowFileDrop';
@@ -1412,6 +1413,7 @@ export function Composer({ session }: { session: SessionMeta }) {
           {voiceError}
         </Text>
       )}
+      {!isPhone && <FastEnglishOffer sessionId={session.id} voice={voice} />}
       <input
         ref={fileInputRef}
         type="file"
