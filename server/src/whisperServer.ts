@@ -102,7 +102,11 @@ export function createWhisperServer(deps: WhisperServerDeps = {}): WhisperServer
     const port = await freePort();
     const base = `http://127.0.0.1:${port}`;
     // Greedy decoding: on real recordings it gave the same text as beam search, a little sooner.
-    const child = spawn(bin, ['-m', model, '--host', '127.0.0.1', '--port', String(port), '-nt', '-bs', '1', '-bo', '1']);
+    // `-nc`: the server keeps one whisper state across requests, and without it the
+    // last request's text becomes the next one's prompt. Dictation sends overlapping
+    // clips (a preview, then the commit over the same audio), so whisper took the
+    // overlap as already said and dropped it from the commit.
+    const child = spawn(bin, ['-m', model, '--host', '127.0.0.1', '--port', String(port), '-nt', '-nc', '-bs', '1', '-bo', '1']);
     const entry = { bin, model, base, child, ready: Promise.resolve() };
     child.onExit(() => {
       if (current === entry) current = null;

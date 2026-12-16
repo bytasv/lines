@@ -36,6 +36,9 @@ test('one server per model, kept loaded across requests', async () => {
   await f.server.transcribe('/bin/ws', '/m/a.bin', wav, opts);
   assert.equal(f.spawns.length, 1);
   assert.deepEqual(f.spawns[0].slice(0, 3), ['/bin/ws', '-m', '/m/a.bin']);
+  // One whisper state serves every request: without -nc a request's text becomes the
+  // next one's prompt, and a dictation commit drops what its preview already heard.
+  assert.ok(f.spawns[0].includes('-nc'));
   // Another model replaces it.
   await f.server.transcribe('/bin/ws', '/m/b.bin', wav, opts);
   assert.equal(f.spawns.length, 2);
