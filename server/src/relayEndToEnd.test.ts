@@ -105,9 +105,11 @@ before(async () => {
       RELAY_URL: `ws://127.0.0.1:${relayPort}`,
       LINES_DEVICE_ID: DEVICE,
       LINES_DEVICE_SECRET: 'dev-secret',
-      // Compressed watchdog: the relay pings every 400ms above, so a healthy link
-      // never trips this, and a relay that stops answering trips it in ~2s.
-      LINES_RELAY_IDLE_MS: '2000',
+      // Compressed watchdog: the relay pings every 400ms above. The idle limit is
+      // 15 ping intervals, so a healthy link stays clear of it even when the
+      // machine is starved (a 2s limit, 5 intervals, tripped on a loaded runner and
+      // dropped the channel mid-test). A relay that stops answering trips it in ~6s.
+      LINES_RELAY_IDLE_MS: '6000',
     },
     // Piped, because the watchdog test's only direct evidence is what the bridge
     // says when it gives up on a socket the OS still calls open.
@@ -292,7 +294,7 @@ test('the bridge gives up on a silent relay and re-dials', async () => {
   await until(
     () => bridgeLog.includes('no frame for') || null,
     'the bridge to notice the silence',
-    15_000,
+    20_000,
   );
 
   relay.kill('SIGCONT');
