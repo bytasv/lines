@@ -1719,13 +1719,19 @@
         "slugForPath",
         "StorageSyncClient.pushMemory"
       ],
-      "tests": [],
+      "tests": [
+        "server/src/memory.review.test.ts"
+      ],
       "businessRules": [
         "only ~/.claude/CLAUDE.md and ~/.claude/projects/<slug>/memory/** are synced; cwd-local CLAUDE.md/.claude, settings.json, and credentials are never touched",
         "per-file entry cap 256 KB; full-snapshot push additionally caps total payload at ~1.5 MB, dropping largest files first",
         "server prunes tombstones older than ~30 days",
         "conflict resolution is per-file last-write-wins by file mtime; the losing side's edit is silently dropped",
-        "a memory change is recorded as synced only after storage accepts it; while the cloud is unreachable it waits in the sync outbox"
+        "a memory change is recorded as synced only after storage accepts it; while the cloud is unreachable it waits in the sync outbox",
+        "a local edit is mirrored without review into the other existing checkouts of the same project on this machine; only content read off this disk is mirrored",
+        "a pulled entry whose content a local checkout already holds is not staged for review",
+        "accept writes only to checkouts whose folder exists on this machine",
+        "a tombstone is pushed only when no local checkout still holds the key and the file's own checkout exists"
       ],
       "architecturalRules": [
         "reuses the existing StorageSyncClient debounce-and-push pattern and syncNow pull-then-push cycle instead of a new sync mechanism",

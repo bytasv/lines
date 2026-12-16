@@ -741,5 +741,10 @@
       ]
     }
   ],
-  "desktopPending": []
+  "desktopPending": [
+    {
+      "text": "The “Agent memory changed on another machine” prompt no longer keeps coming back: your own memory edits don't ask you, and the other machine asks only once.",
+      "image": "desktop-next-memory-prompt-once.png"
+    }
+  ]
 }

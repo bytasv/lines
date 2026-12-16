@@ -115,14 +115,32 @@ export class MemorySyncer {
     return out;
   }
 
-  /** Local abs path(s) a synced key maps to on this machine (project keys can hit several checkouts). */
+  /**
+   * Whether the checkout behind a memory slug dir is gone from this machine.
+   * False when the slug maps to no known cwd (a `slug/...` key): there is no
+   * checkout to ask about, so it is treated as present.
+   */
+  private checkoutGone(abs: string): boolean {
+    const rel = path.relative(this.projectsDir, abs);
+    if (rel.startsWith('..') || path.isAbsolute(rel)) return false;
+    const slug = rel.split(path.sep)[0];
+    const cwds = Object.keys(this.projectKeys.all()).filter((cwd) => slugForPath(cwd) === slug);
+    return cwds.length > 0 && !cwds.some((cwd) => fs.existsSync(cwd));
+  }
+
+  /**
+   * Local abs path(s) a synced key maps to on this machine (project keys can hit
+   * several checkouts). Only checkouts that exist here: the registry is synced,
+   * so it also lists other machines' paths and worktrees that were removed, and
+   * neither should get memory written into it.
+   */
   private targetsForKey(key: string): string[] {
     if (key === 'user/CLAUDE.md') return [this.userMemory];
     const proj = /^project\/(.+?)\/memory\/(.+)$/.exec(key);
     if (proj) {
       const [, projectKey, rel] = proj;
       return Object.entries(this.projectKeys.all())
-        .filter(([, k]) => k === projectKey)
+        .filter(([cwd, k]) => k === projectKey && fs.existsSync(cwd))
         .map(([cwd]) => path.join(this.projectsDir, slugForPath(cwd), 'memory', rel));
     }
     const slug = /^slug\/(.+?)\/memory\/(.+)$/.exec(key);
@@ -133,18 +151,22 @@ export class MemorySyncer {
   /** Full snapshot for a fresh push (syncNow). Applies per-file and total-size caps. */
   collectAll(): MemoryFileMap {
     const map: MemoryFileMap = {};
-    const sizes: { key: string; size: number }[] = [];
-    let total = 0;
+    const sizeOf: Record<string, number> = {};
     for (const { abs, key } of this.listFiles()) {
       const stat = statSafe(abs);
       if (!stat) continue;
       if (stat.size > ENTRY_MAX_BYTES) continue;
+      const mtimeMs = Math.round(stat.mtimeMs);
+      // One key can sit in several checkouts: the newest copy is the one to push.
+      const prev = map[key];
+      if (prev && prev.updatedAt >= mtimeMs) continue;
       const content = readSafe(abs);
       if (content == null) continue;
-      map[key] = { content, updatedAt: Math.round(stat.mtimeMs) };
-      sizes.push({ key, size: stat.size });
-      total += stat.size;
+      map[key] = { content, updatedAt: mtimeMs };
+      sizeOf[key] = stat.size;
     }
+    const sizes = Object.entries(sizeOf).map(([key, size]) => ({ key, size }));
+    let total = sizes.reduce((sum, s) => sum + s.size, 0);
     // Total-size guard: drop largest until under the cap (never ship > express limit).
     if (total > TOTAL_MAX_BYTES) {
       sizes.sort((a, b) => b.size - a.size);
@@ -160,7 +182,17 @@ export class MemorySyncer {
 
   /**
    * Files changed since the last sync (mtime/size diff vs the manifest), plus
-   * tombstones for files that vanished. Returns null when nothing changed.
+   * tombstones for keys that vanished. Returns null when nothing changed.
+   *
+   * A project key can map to several checkouts on this machine. When one of
+   * them changed, its newest copy is mirrored into the key's other checkouts
+   * here, without a review: the content was read off this disk, so there is no
+   * one else to ask. The mirrored copies match the source exactly, so the next
+   * pull sees them as converged instead of staging them as remote updates.
+   *
+   * A tombstone is pushed only when the key is gone from every checkout here
+   * and the checkout itself still exists: a removed worktree, or one sibling
+   * losing its copy, is not a deletion of shared memory.
    *
    * The manifest is *not* rewritten here: `commit` does that, and the caller runs
    * it only once storage has accepted `files`. Advancing it up front marked a
@@ -171,24 +203,36 @@ export class MemorySyncer {
     const manifest = this.store.loadMemoryManifest();
     const next: MemoryManifest = {};
     const changed: MemoryFileMap = {};
+    const sourceOf: Record<string, string> = {};
     const seen = new Set<string>();
+    const liveKeys = new Set<string>();
 
     for (const { abs, key } of this.listFiles()) {
       const stat = statSafe(abs);
       if (!stat || stat.size > ENTRY_MAX_BYTES) continue;
       seen.add(abs);
+      if (!this.checkoutGone(abs)) liveKeys.add(key);
       const mtimeMs = Math.round(stat.mtimeMs);
       next[abs] = { key, mtimeMs, size: stat.size };
       const prev = manifest[abs];
       if (prev && prev.mtimeMs === mtimeMs && prev.size === stat.size) continue;
+      // Several changed copies of one key: the newest is the local version.
+      const have = changed[key];
+      if (have && have.updatedAt >= mtimeMs) continue;
       const content = readSafe(abs);
       if (content == null) continue;
       changed[key] = { content, updatedAt: mtimeMs };
+      sourceOf[key] = abs;
     }
 
-    // Files the manifest knew but that are gone now -> tombstones.
+    this.mirrorLocal(changed, sourceOf, next);
+
+    // Files the manifest knew but that are gone now -> tombstones, but only for
+    // a key no checkout here still holds, in a checkout that still exists.
     for (const [abs, entry] of Object.entries(manifest)) {
       if (seen.has(abs) || fs.existsSync(abs)) continue;
+      if (liveKeys.has(entry.key) || changed[entry.key]) continue;
+      if (this.checkoutGone(abs)) continue;
       changed[entry.key] = { content: '', updatedAt: Date.now(), deleted: true };
     }
 
@@ -198,6 +242,28 @@ export class MemorySyncer {
       return null;
     }
     return { files: changed, commit: () => this.store.saveMemoryManifest(next) };
+  }
+
+  /**
+   * Copy each changed key's newest local copy into the key's other checkouts
+   * on this machine. Only ever fed content read off this disk; pulled content
+   * goes through `reviewRemote` and `acceptReview` alone. A sibling that is
+   * already as new as the source, or already holds the content, is left alone.
+   */
+  private mirrorLocal(changed: MemoryFileMap, sourceOf: Record<string, string>, manifest: MemoryManifest): void {
+    for (const [key, source] of Object.entries(sourceOf)) {
+      const entry = changed[key];
+      if (!entry || entry.deleted) continue;
+      const targets = this.targetsForKey(key);
+      if (targets.length < 2 || !targets.includes(source)) continue;
+      for (const abs of targets) {
+        if (abs === source) continue;
+        const stat = statSafe(abs);
+        if (stat && Math.round(stat.mtimeMs) >= entry.updatedAt) continue;
+        if (stat && readSafe(abs) === entry.content) continue;
+        this.writeLocal(abs, key, entry.content, entry.updatedAt, manifest);
+      }
+    }
   }
 
   /**
@@ -212,6 +278,10 @@ export class MemorySyncer {
    *
    * Never mutates disk, so it is safe to call inside the syncer's `applying`
    * window.
+   *
+   * The one exception is mirroring between checkouts of the same project on
+   * this machine (`collectChanged`), and that only ever copies content read off
+   * this disk, never anything pulled.
    */
   reviewRemote(remote: MemoryFileMap): void {
     const entries = remote ? this.plan(remote) : [];
@@ -291,8 +361,14 @@ export class MemorySyncer {
       const deleteTargets: string[] = [];
       const writeTargets: string[] = [];
       let localBefore: string | null = null;
+      const targets = this.targetsForKey(key);
 
-      for (const abs of this.targetsForKey(key)) {
+      // A checkout here already holds this content: this machine wrote it (the
+      // pull is its own push coming back) or already has it. Siblings that lag
+      // are brought along by the local mirror, not by a question.
+      if (!entry.deleted && targets.some((abs) => readSafe(abs) === entry.content)) continue;
+
+      for (const abs of targets) {
         const stat = statSafe(abs);
         const localMtime = stat ? Math.round(stat.mtimeMs) : 0;
         if (entry.deleted) {
@@ -358,25 +434,34 @@ export class MemorySyncer {
           }
           continue;
         }
-        try {
-          fs.mkdirSync(path.dirname(abs), { recursive: true });
-          fs.writeFileSync(abs, entry.content);
-          const t = stamp / 1000;
-          fs.utimesSync(abs, t, t);
-          const ns = statSafe(abs);
-          manifest[abs] = {
-            key: entry.key,
-            mtimeMs: ns ? Math.round(ns.mtimeMs) : stamp,
-            size: ns?.size ?? Buffer.byteLength(entry.content, 'utf8'),
-          };
-          dirty = true;
-        } catch (err) {
-          this.warnOnce(`memory write failed: ${err instanceof Error ? err.message : String(err)}`);
-        }
+        if (this.writeLocal(abs, entry.key, entry.content, stamp, manifest)) dirty = true;
       }
     }
 
     if (dirty) this.store.saveMemoryManifest(manifest);
+  }
+
+  /**
+   * Write one memory file, stamp its mtime to `stampMs` and record it in
+   * `manifest`, so the write is not picked up again as a fresh local change.
+   */
+  private writeLocal(abs: string, key: string, content: string, stampMs: number, manifest: MemoryManifest): boolean {
+    try {
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      fs.writeFileSync(abs, content);
+      const t = stampMs / 1000;
+      fs.utimesSync(abs, t, t);
+      const ns = statSafe(abs);
+      manifest[abs] = {
+        key,
+        mtimeMs: ns ? Math.round(ns.mtimeMs) : stampMs,
+        size: ns?.size ?? Buffer.byteLength(content, 'utf8'),
+      };
+      return true;
+    } catch (err) {
+      this.warnOnce(`memory write failed: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
+    }
   }
 
   private warnOnce(msg: string): void {

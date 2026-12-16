@@ -47,7 +47,10 @@ Project-scoped files are keyed by a machine-independent project key (`project/<p
 
 - `server/src/memory.review.test.ts` — a remote blob with a far-future `updatedAt` stages a
   review and touches no file; accept writes it with the timestamp clamped; reject keeps disk and
-  is not re-asked for the same content; identical content is not a divergence
+  is not re-asked for the same content; identical content is not a divergence; a local edit is
+  mirrored to sibling checkouts and pushed once; this machine's own content is not a review;
+  checkouts missing from this machine are never targets; tombstones only when the key is gone;
+  `collectAll` keeps the newest copy of a shared key
 
 ## Business rules
 
@@ -59,7 +62,11 @@ Project-scoped files are keyed by a machine-independent project key (`project/<p
 - Conflict resolution is per-file last-write-wins by mtime; a losing side's edit is silently dropped (same trade-off already accepted for settings/project-keys sync).
 - **A pulled change is never written without review.** These files are read into the prompt of every session on the machine — `~/.claude/CLAUDE.md` into all of them — so applying a remote blob silently makes whoever can write that Postgres row (or whoever holds the Clerk token the bridge forwards to storage) an author of every future turn here. The pull stages a diff; `acceptReview` is the only thing that touches disk. Modelled on the guard allowlist's `reviewRemote`/`acceptReview` pair, which is an established and tested mechanism in this codebase rather than a new one.
 - On accept, each entry's `updatedAt` is clamped to `now` before it is stamped onto the file. The remote timestamp is attacker-controlled, and a far-future one would otherwise win every later newer-than-local comparison — permanently.
-- Identical content is not a divergence, whatever the timestamps say: a re-push from another machine must not raise a question.
+- Identical content is not a divergence, whatever the timestamps say: a re-push from another machine must not raise a question. Likewise a pulled entry that a checkout on this machine already holds is not a question, since it is this machine's own push coming back.
+- One project key can map to several checkouts on this machine (main checkout, worktrees). A local edit in one checkout is mirrored, without review, into the key's other checkouts that exist here. This copies only content read off this disk; pulled content still needs review. Mirrored copies match the source's content and mtime, so they are not pushed as changes and do not raise a review on the edit's own machine.
+- Only checkouts whose folder exists on this machine are write targets for a project key. A deleted worktree or another machine's path is never written by an accept.
+- A tombstone is pushed for a deleted file only when no checkout on this machine still holds that key and the file's own checkout still exists. Deleting one copy, or removing a worktree, does not delete shared memory.
+- When several checkouts hold one key, the newest copy is the one pushed.
 - A rejection is remembered by a hash of the staged content, so "keep mine" is not re-asked on every 30-second pull — but genuinely new content asks again.
 - A project's extra roots (see [multi-root-projects](multi-root-projects.md)) need
   no change here: each is just another keyed cwd with its own project-key
