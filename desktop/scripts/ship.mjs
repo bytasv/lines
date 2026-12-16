@@ -83,6 +83,13 @@ if (!dryRun && !allowDirty) {
   }
 }
 
+/**
+ * The environment before `.env` is loaded, for the test suites. `.env` holds the
+ * release's relay URL and secret, the database and storage URLs: tests that
+ * inherited them dialled the real relay (the relay end-to-end tests timed out
+ * there and nowhere else) and could reach shared services.
+ */
+const testEnv = { ...process.env };
 const { config } = require('dotenv');
 config({ path: path.join(REPO, '.env') });
 
@@ -232,9 +239,9 @@ fs.rmSync(RELEASE_DIR, { recursive: true, force: true });
 if (process.env.LINES_SHIP_TESTED === '1') {
   console.log('\nLINES_SHIP_TESTED=1: the guard job already ran typecheck and tests.');
 } else {
-  run('npm', ['run', 'typecheck']);
-  run('npm', ['run', 'test', '-w', 'server']);
-  run('npm', ['run', 'test', '-w', 'relay']);
+  run('npm', ['run', 'typecheck'], { env: testEnv });
+  run('npm', ['run', 'test', '-w', 'server'], { env: testEnv });
+  run('npm', ['run', 'test', '-w', 'relay'], { env: testEnv });
 }
 
 // Without forceCodeSigning, electron-builder only warns when the Developer ID is
