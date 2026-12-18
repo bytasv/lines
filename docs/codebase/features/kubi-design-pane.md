@@ -109,6 +109,9 @@ runner comes from a Kubi checkout talking to a local API. Production values are 
   relayed call, the agent's design pass, a document being created), then for
   `KUBI_HOST_IDLE_MS` (10 minutes). Closing the pane with the Design toggle drops it once its
   work is done.
+- When the agent needs the linked document and the frame does not open it within a minute, the pane
+  reloads the frame once and waits again; a second failure names where the frame stopped (page,
+  Kubi's handshake, sign-in).
 - `list_components` waits for the live components as long as kubi-connect needs to build them: the pane
   waits out its relay budget, answering `KUBI_STILL_CONNECTING` if they are not up yet, and the bridge
   asks again on its own for up to `KUBI_CONNECT_WAIT_MS` (12 minutes). Only a real failure (kubi-connect

@@ -171,6 +171,7 @@ const CHROME_SHORTCUT = IS_MAC ? '⌘.' : 'Ctrl+.';
 
 /** How long a linked document may take to open before a relayed call gives up. */
 const OPEN_TIMEOUT_MS = 60_000;
+const OPEN_TIMEOUT_TEXT = 'Kubi did not open the linked document within a minute.';
 /** How long Kubi's empty editor may take to load when creating a document. */
 const NEW_TIMEOUT_MS = 30_000;
 /** One Kubi request (create, read); a render gets {@link RENDER_TIMEOUT_MS}. */
@@ -338,6 +339,12 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
   const [frameKey, setFrameKey] = useState(0);
   const [ready, setReady] = useState(false);
   const [frameLoaded, setFrameLoaded] = useState(false);
+  // For the "did not open" error: what the frame got to, so a failure says where it stopped.
+  const srcRef = useRef(src);
+  srcRef.current = src;
+  const frameLoadedRef = useRef(frameLoaded);
+  frameLoadedRef.current = frameLoaded;
+  const authTrail = useRef('not asked');
   const [projectName, setProjectName] = useState<string | null>(session.design?.name ?? null);
   const [pages, setPages] = useState<KubiPage[]>([]);
   const [pageId, setPageId] = useState<string | null>(null);
@@ -515,6 +522,7 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
   useEffect(() => {
     frameState.current = { ...frameState.current, ready: false, loadedProjectId: null, needsProject: false, problem: null };
     usedFor.current = null;
+    authTrail.current = 'not asked';
     setKubiSelection(sessionId, null);
     setReady(false);
     setFrameLoaded(false);
@@ -557,13 +565,16 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
         case 'needsAuth':
           // Kubi signs in with a token from Lines' `kubi` template, minted fresh for each ask and sent
           // only to Kubi's exact origin (`post`). Its API trades it for Kubi's own session.
-          void mintKubiToken().then((minted) =>
+          authTrail.current = 'asked for a token';
+          void mintKubiToken().then((minted) => {
+            authTrail.current =
+              'token' in minted ? 'token sent' : `no token${'error' in minted ? `: ${minted.error}` : ''}`;
             post(
               'token' in minted
                 ? { type: 'auth', token: minted.token }
                 : { type: 'auth', token: null, ...('error' in minted ? { error: minted.error } : {}) },
-            ),
-          );
+            );
+          });
           break;
         case 'components':
           setLiveComponents({ hash: msg.hash, count: msg.count, failed: msg.failed });
@@ -677,6 +688,18 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
    * one created in this frame (Kubi's empty editor, then `createProject`) and
    * linked when Kubi opens it.
    */
+  /** Where the frame got to, for an error: loaded or not, what Kubi said, and the sign-in. */
+  const describeFrame = () => {
+    const f = frameState.current;
+    const parts = [
+      !srcRef.current ? 'no frame' : frameLoadedRef.current ? 'page loaded' : 'page not loaded',
+      f.ready ? `ready on ${f.loadedProjectId ?? 'no document'}` : 'Kubi not ready',
+    ];
+    if (f.needsProject) parts.push('Kubi asked for a document');
+    if (f.problem) parts.push(`problem: ${f.problem}`);
+    parts.push(`sign-in: ${authTrail.current}`);
+    return parts.join(', ');
+  };
   // A creation under way, which every caller shares: the pane's own (on open) and the agent's first call.
   const creation = useRef<Promise<{ projectId: string; created: boolean }> | null>(null);
   const ensureProject = useCallback(
@@ -684,7 +707,28 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
       const open = () => frameState.current.ready && frameState.current.loadedProjectId !== null;
       if (open()) return { projectId: frameState.current.loadedProjectId!, created: false };
       if (linked.current) {
-        await waitFor(open, OPEN_TIMEOUT_MS, 'Kubi did not open the linked document within a minute.');
+        const target = linked.current;
+        // No frame at all (the link came back after a reconnect dropped it): load the document.
+        if (!srcRef.current) setSrc(kubiEmbedSrc(origin, target, parent, schemeRef.current, chromePref.current));
+        try {
+          await waitFor(open, OPEN_TIMEOUT_MS, OPEN_TIMEOUT_TEXT);
+        } catch (err) {
+          if (!(err instanceof Error) || err.message !== OPEN_TIMEOUT_TEXT) throw err;
+          // Once more on a fresh frame: one that lost its document or its sign-in (after a long time
+          // in the background, a deploy, a dropped connection) comes back on a reload.
+          const before = describeFrame();
+          if (!srcRef.current) setSrc(kubiEmbedSrc(origin, target, parent, schemeRef.current, chromePref.current));
+          setFrameKey((k) => k + 1);
+          try {
+            await waitFor(open, OPEN_TIMEOUT_MS, OPEN_TIMEOUT_TEXT);
+          } catch (again) {
+            if (!(again instanceof Error) || again.message !== OPEN_TIMEOUT_TEXT) throw again;
+            throw new Error(
+              `Kubi did not open the linked document, even after Lines reloaded the Design pane (before: ${before}; ` +
+                `after: ${describeFrame()}). Tell the user what the Design pane shows.`,
+            );
+          }
+        }
         return { projectId: frameState.current.loadedProjectId!, created: false };
       }
       if (creation.current) return creation.current;
