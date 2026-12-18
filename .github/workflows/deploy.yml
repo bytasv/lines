@@ -156,7 +156,17 @@ jobs:
       - name: Add VPS to known_hosts
         run: |
           mkdir -p ~/.ssh
-          ssh-keyscan -H "${{ secrets.DEPLOY_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null
+          # The runner's route to the VPS drops connections now and then: retry before failing the deploy.
+          for attempt in 1 2 3 4 5 6; do
+            if keys=$(ssh-keyscan -T 15 -H "${{ secrets.DEPLOY_HOST }}" 2>/dev/null) && [ -n "$keys" ]; then
+              echo "$keys" >> ~/.ssh/known_hosts
+              exit 0
+            fi
+            echo "ssh-keyscan attempt $attempt failed; retrying in $((attempt * 10))s"
+            sleep $((attempt * 10))
+          done
+          echo "Could not reach the VPS over SSH." >&2
+          exit 1
 
       - name: Run deploy over SSH
         env:
