@@ -9,6 +9,7 @@ import {
   narrowCanvasResult,
   narrowComponentsResult,
   narrowRenderResult,
+  KUBI_STILL_CONNECTING,
 } from '@lines/shared';
 import {
   LINES_READ_ONLY_MANIFEST,
@@ -505,5 +506,27 @@ describe('islands', () => {
       { op: 'copyIsland', nodeId: 'isl', name: 'Proposal — card' },
       { op: 'setIslandProps', nodeId: 'n1', story: 'Answered' },
     ]);
+  });
+
+  test('list_components keeps asking while the live components are still connecting', async () => {
+    let n = 0;
+    const s: McpToolSession = {
+      sessionId: 's1',
+      authorize: async () => ({ error: 'unused' }),
+      kubiDesign: async () =>
+        ++n < 3
+          ? { ok: false, error: `${KUBI_STILL_CONNECTING} kubi-connect is building.` }
+          : { ok: true, data: { hash: 'h3', components: [], scenarios: [] } },
+    };
+    const d = createMcpDispatcher({} as UserContext, s, { allowWrites: true });
+    assert.equal((await d('list_components', {})).isError, undefined);
+    assert.equal(n, 3);
+
+    // Any other failure goes straight back to the agent.
+    let m = 0;
+    s.kubiDesign = async () => (m++, { ok: false, error: 'kubi-connect stopped.' });
+    const failed = await d('list_components', {});
+    assert.equal(failed.isError, true);
+    assert.equal(m, 1);
   });
 });

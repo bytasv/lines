@@ -1,6 +1,13 @@
 {
   "web": [
     {
+      "version": "0.1.69",
+      "date": "2026-12-18",
+      "items": [
+        "Designing no longer stops with “live components did not connect” while a large repo's components are still building the first time: Lines waits until they are ready."
+      ]
+    },
+    {
       "version": "0.1.68",
       "date": "2026-12-18",
       "items": [

@@ -389,6 +389,16 @@ function codeOf(d: Record<string, unknown>): Pick<KubiCanvasResult, 'code' | 'co
   return out;
 }
 
+/**
+ * How a `list_components` failure that only means "still connecting" starts:
+ * the repo's kubi-connect is up but its first build is not done. The bridge
+ * asks the pane again on its own (up to {@link KUBI_CONNECT_WAIT_MS}) instead
+ * of handing the agent a failure to retry.
+ */
+export const KUBI_STILL_CONNECTING = 'Still connecting:';
+/** How long `list_components` keeps waiting, over repeated relayed calls, for the live components to connect. */
+export const KUBI_CONNECT_WAIT_MS = 12 * 60_000;
+
 /** A failure message from an untrusted hop, capped; never empty. */
 export function kubiErrorText(v: unknown): string {
   return text(v, ERROR_MAX) || 'Kubi did not say what went wrong.';

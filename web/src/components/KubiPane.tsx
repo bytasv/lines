@@ -65,6 +65,7 @@ import {
   type MediaChunkBody,
   type SessionMeta,
   isSessionInterruptible,
+  KUBI_STILL_CONNECTING,
 } from '@lines/shared';
 import { readAppTokens } from '../lib/appTokens';
 import { mintKubiToken } from '../lib/clerk';
@@ -179,10 +180,12 @@ const RENDER_TIMEOUT_MS = 120_000;
 const IMPORT_TIMEOUT_MS = 180_000;
 const CAPTURE_CHUNK_BYTES = 1024 * 1024;
 /**
- * How long list_components waits for Lines to connect the repo's live components
- * (start kubi-connect, approve it in Kubi, link it): a first start builds the runner.
+ * What one list_components call keeps back from its relay budget for the
+ * catalogue after waiting for the live components to connect. The wait itself
+ * takes the rest: a cold kubi-connect builds the repo's components for minutes,
+ * and the bridge asks again while the answer starts with KUBI_STILL_CONNECTING.
  */
-const LIVE_CONNECT_TIMEOUT_MS = 120_000;
+const LIVE_CONNECT_MARGIN_MS = 15_000;
 /** All a relayed call may take before the bridge gives up on it (KUBI_DONE_MS, 4 min), less a margin. */
 const RELAY_BUDGET_MS = 225_000;
 
@@ -874,10 +877,11 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
         setActivity('Connecting the repo’s live components…');
         await waitFor(
           () => liveConnected() || liveBlocked() !== null,
-          LIVE_CONNECT_TIMEOUT_MS,
-          `The repo's live components did not connect within ${LIVE_CONNECT_TIMEOUT_MS / 60_000} minutes ` +
-            `(kubi-connect: ${runnerRef.current?.state ?? 'not started'}). The Design pane shows the progress; call ` +
-            'list_components again to keep waiting. Do not ask the user to connect anything: Lines does that itself.',
+          Math.max(5_000, RELAY_BUDGET_MS - (Date.now() - started) - LIVE_CONNECT_MARGIN_MS),
+          `${KUBI_STILL_CONNECTING} the repo's live components are not connected yet ` +
+            `(kubi-connect: ${runnerRef.current?.state ?? 'not started'}; a first start builds the components). ` +
+            'The Design pane shows the progress; call list_components again to keep waiting. Do not ask the user to ' +
+            'connect anything: Lines does that itself.',
         );
         const blocked = liveConnected() ? null : liveBlocked();
         if (blocked) {
@@ -892,7 +896,9 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
       if (q.wait) {
         const budget = RELAY_BUDGET_MS - (Date.now() - started) - 10_000;
         if (budget < 5_000) {
-          throw new Error('Connecting the live components used up this call’s time: call list_components with wait: true again.');
+          throw new Error(
+            `${KUBI_STILL_CONNECTING} connecting the live components used up this call’s time: call list_components with wait: true again.`,
+          );
         }
         const timeoutMs = Math.min(q.wait.timeoutMs ?? 90_000, 120_000, budget);
         const reply = await ask({ type: 'waitForComponents', requestId: newRequestId(), ...q.wait, timeoutMs }, timeoutMs + 10_000);

@@ -32,6 +32,8 @@ import {
   checkReadInput,
   checkRenderInput,
   narrowComponentsResult,
+  KUBI_CONNECT_WAIT_MS,
+  KUBI_STILL_CONNECTING,
   narrowIslandPropsResult,
   KUBI_DELETE_MAX,
   narrowDeleteResult,
@@ -1522,7 +1524,17 @@ export function createMcpDispatcher(
         const checked = checkComponentsInput(args);
         if ('error' in checked) return fail(checked.error);
         if (!session?.kubiDesign) return fail(KUBI_UNAVAILABLE);
-        const outcome = await session.kubiDesign({ op: 'components', ...checked });
+        // A cold kubi-connect builds the repo's components for minutes: keep asking the
+        // pane while it says only "still connecting", so the agent gets the catalogue.
+        const started = Date.now();
+        let outcome = await session.kubiDesign({ op: 'components', ...checked });
+        while (
+          !outcome.ok &&
+          outcome.error.startsWith(KUBI_STILL_CONNECTING) &&
+          Date.now() - started < KUBI_CONNECT_WAIT_MS
+        ) {
+          outcome = await session.kubiDesign({ op: 'components', ...checked });
+        }
         if (!outcome.ok) return fail(outcome.error);
         const result = narrowComponentsResult(outcome.data);
         if (!result) return fail(KUBI_UNREADABLE);
