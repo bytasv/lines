@@ -166,4 +166,9 @@ describe('productionRunner', () => {
     assert.equal(o.api, 'https://api.k.test');
     assert.deepEqual(o.command?.args, ['--yes', 'kubi-connect@0.2.0']);
   });
+
+  test("serves the Kubi the pane shows", () => {
+    assert.equal(productionRunner({}, 'https://kubi.design').web, 'https://kubi.design');
+    assert.equal(productionRunner({}, 'https://staging.kubi.test').web, 'https://staging.kubi.test');
+  });
 });

@@ -458,7 +458,7 @@ export function useKubiDesign(session: SessionMeta, origin: string): KubiDesign 
   }, [runGuard]);
   // Which repo this session is in, and whether its runner is up (kubiRunner.ts).
   useEffect(() => {
-    send({ type: 'kubiRunner', sessionId, action: 'ensure' });
+    send({ type: 'kubiRunner', sessionId, action: 'ensure', web: origin });
   }, [sessionId]);
   const recheck = useCallback(() => runGuard(false), [runGuard]);
   // Each save settles into a re-check, once things go quiet.
@@ -1022,7 +1022,7 @@ export function useKubiDesign(session: SessionMeta, origin: string): KubiDesign 
     approvedCode.current = null;
     usedFor.current = null;
     setConnectError(null);
-    send({ type: 'kubiRunner', sessionId, action: 'ensure' });
+    send({ type: 'kubiRunner', sessionId, action: 'ensure', web: origin });
     setConnectTry((n) => n + 1);
   }, [sessionId]);
 
@@ -1916,7 +1916,7 @@ function LiveComponentsControl({ design }: { design: KubiDesign }) {
     state === 'running' && inUse
       ? { label: `Live · ${count}${design.liveComponents?.failed ? ` · ${design.liveComponents.failed} failed` : ''}`, color: design.liveComponents?.failed ? 'yellow' : 'green' }
       : RUNNER_LABEL[state];
-  const act = (action: 'start' | 'stop') => send({ type: 'kubiRunner', sessionId: design.sessionId, action });
+  const act = (action: 'start' | 'stop') => send({ type: 'kubiRunner', sessionId: design.sessionId, action, web: design.origin });
   const agents = status?.agents ? Object.entries(status.agents) : [];
   return (
     <Popover position="bottom-end" width={380} withArrow shadow="md" withinPortal>

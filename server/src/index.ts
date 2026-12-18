@@ -86,7 +86,7 @@ import {
 } from './mcpWorkflowTools.ts';
 import { KubiDesignRelay, kubiDesignEnabled, type KubiRelayOp } from './kubiDesignRelay.ts';
 import { captureForAgent, kubiRepo, kubiWebOrigin } from './kubiCapture.ts';
-import { gitToplevel, KubiRunnerManager, kubiSetupMissingText, productionRunner } from './kubiRunner.ts';
+import { gitToplevel, KubiRunnerManager, kubiSetupMissingText, productionRunner, type KubiRunnerOptions } from './kubiRunner.ts';
 import { AGENT_AUTH_WAIT_MS, McpAuthPending, type McpAuthSettled } from './mcpAuth.ts';
 import * as workflowCommands from './workflowCommands.ts';
 import { hasUnfinishedWorkflow } from './goals.ts';
@@ -1471,7 +1471,28 @@ function kubiRunnerFor(ctx: UserContext): KubiRunnerManager {
  * `.kubi/`); the Design pane sends it on open, and the agent's list_components
  * does too, so a fresh repo's runner comes up right after its first definitions.
  */
-function kubiRunnerAction(ctx: UserContext, sessionId: string, action: 'start' | 'stop' | 'status' | 'ensure'): void {
+/** The Kubi origin each session's pane last said it shows (`kubiRunner.web`), for the agent's own ensures. */
+const kubiPaneWeb = new Map<string, string>();
+
+/** An http(s) origin, or null. */
+function originOf(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > 300) return null;
+  try {
+    const u = new URL(value);
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+function kubiRunnerAction(
+  ctx: UserContext,
+  sessionId: string,
+  action: 'start' | 'stop' | 'status' | 'ensure',
+  paneWeb?: unknown,
+): void {
+  const given = originOf(paneWeb);
+  if (given) kubiPaneWeb.set(sessionId, given);
   const meta = ctx.sessions.get(sessionId);
   if (!meta) return;
   const root = gitToplevel(meta.cwd);
@@ -1496,11 +1517,30 @@ function kubiRunnerAction(ctx: UserContext, sessionId: string, action: 'start' |
     // published kubi-connect runs against Kubi production (kubiRunner.ts › productionRunner).
     const kubi = kubiRepo();
     const web = kubiWebOrigin();
-    runners.start(root, kubi && web ? { kubiRepo: kubi, web } : productionRunner());
+    runners.start(root, kubiRunnerTarget(sessionId, kubi, web));
+  } else if (action === 'ensure' && configured) {
+    // A runner already up for another Kubi than the pane shows (the local dev one while the pane is on
+    // kubi.design) is invisible to it: swap it for the right one.
+    const want = kubiRunnerTarget(sessionId, kubiRepo(), kubiWebOrigin());
+    const serving = runners.servesWeb(root);
+    if (serving && serving !== want.web) {
+      runners.stop(root);
+      setTimeout(() => runners.start(root, want), 1500);
+    }
   } else if (action === 'stop') {
     runners.stop(root);
   }
   ctx.broadcast({ type: 'kubiRunnerStatus', forSession: sessionId, configured, status: runners.status(root) });
+}
+
+/**
+ * Which runner serves the session: Kubi's dev checkout for a pane on the local dev Kubi, the published
+ * kubi-connect for any other (kubi.design). With no word from the pane, a dev stack on this machine wins.
+ */
+function kubiRunnerTarget(sessionId: string, kubi: string | null, devWeb: string | null): KubiRunnerOptions {
+  const pane = kubiPaneWeb.get(sessionId);
+  if (kubi && devWeb && (!pane || pane === originOf(devWeb))) return { kubiRepo: kubi, web: devWeb };
+  return productionRunner(process.env, pane);
 }
 
 /** What the agent must set up first when the session's repo has no `.kubi/`, else null. */
@@ -1908,7 +1948,7 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
       break;
     // Owner only (MESSAGE_AUTHZ): it starts a process that runs the owner's Kubi jobs.
     case 'kubiRunner':
-      kubiRunnerAction(ctx, msg.sessionId, msg.action);
+      kubiRunnerAction(ctx, msg.sessionId, msg.action, msg.web);
       break;
     case 'saveSessionLayout': {
       // Owner or a machine guest with manageSessions (MESSAGE_AUTHZ). Only the two

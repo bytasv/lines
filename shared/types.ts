@@ -3117,7 +3117,8 @@ export type ClientMessage =
   /** Link the session's design pane to a Kubi document, or unlink it (null). */
   | { type: 'setSessionDesign'; sessionId: string; design: SessionDesignLink | null }
   /** Start, stop or ask after Kubi's runner (kubi-connect) for the session's repo. */
-  | { type: 'kubiRunner'; sessionId: string; action: 'start' | 'stop' | 'status' | 'ensure' }
+  /** `web`: the Kubi origin the pane shows, so the bridge starts the runner that Kubi can see. */
+  | { type: 'kubiRunner'; sessionId: string; action: 'start' | 'stop' | 'status' | 'ensure'; web?: string }
   /** This tab can run a relayed design request (its Design pane is up for the session). */
   | { type: 'kubiDesignClaim'; sessionId: string; requestId: string; tabId: string }
   /** What Kubi answered for a request this tab was granted. `data` is checked again on the bridge. */

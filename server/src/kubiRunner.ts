@@ -128,6 +128,8 @@ interface Running {
   child: ChildProcess;
   status: KubiRunnerStatus;
   stopping: boolean;
+  /** The Kubi web origin it serves. */
+  web: string;
 }
 
 /** Where pids of running runners are kept, so a bridge after a crash can stop leftovers. */
@@ -180,10 +182,12 @@ export const KUBI_PRODUCTION = { web: 'https://kubi.design', api: 'https://api.k
  * against Kubi production. `LINES_KUBI_WEB` / `LINES_KUBI_API` point it elsewhere; `LINES_KUBI_CONNECT`
  * pins the package spec (default `kubi-connect@latest`).
  */
-export function productionRunner(env: NodeJS.ProcessEnv = process.env): KubiRunnerOptions {
+export function productionRunner(env: NodeJS.ProcessEnv = process.env, web?: string): KubiRunnerOptions {
+  const target = web || env.LINES_KUBI_WEB || KUBI_PRODUCTION.web;
   return {
     kubiRepo: '',
-    web: env.LINES_KUBI_WEB || KUBI_PRODUCTION.web,
+    web: target,
+    // kubi.design's API; another Kubi names its own with LINES_KUBI_API.
     api: env.LINES_KUBI_API || KUBI_PRODUCTION.api,
     command: {
       cmd: process.platform === 'win32' ? 'npx.cmd' : 'npx',
@@ -217,6 +221,12 @@ export class KubiRunnerManager {
     this.onChange(status);
   }
 
+  /** The Kubi web origin the runner for `root` serves, while one runs. */
+  servesWeb(root: string): string | null {
+    const live = this.running.get(root);
+    return live && !live.stopping ? live.web : null;
+  }
+
   /** Start the runner for `root` (a git toplevel); a no-op while one runs. */
   start(root: string, opts: KubiRunnerOptions): KubiRunnerStatus {
     const live = this.running.get(root);
@@ -236,7 +246,7 @@ export class KubiRunnerManager {
       env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' },
     });
     const status: KubiRunnerStatus = { ...initialRunnerStatus(root), state: 'starting', pid: child.pid, startedAt: Date.now() };
-    this.running.set(root, { child, status, stopping: false });
+    this.running.set(root, { child, status, stopping: false, web: opts.web });
     if (child.pid) writePids(this.pidFile, { ...readPids(this.pidFile), [root]: child.pid });
     this.set(root, status);
 
