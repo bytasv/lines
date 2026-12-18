@@ -5,8 +5,8 @@
       "date": "2026-12-21",
       "items": [
         {
-          "text": "Make a cut-paper film with Video Studio in New session. Pick one of three concepts, refine the preview in chat, then approve it to download the MP4 and editable source.",
-          "image": "web-0.1.69-video-studio.png"
+          "text": "Open New session to draft or edit workflows, reusable steps and recipes with an agent. In the workflow editor, import a package to run your own code as a step.",
+          "image": "web-0.1.69-workflow-builder.png"
         }
       ]
     },
