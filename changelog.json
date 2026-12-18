@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.73",
+      "date": "2026-12-21",
+      "items": [
+        {
+          "text": "Make a cut-paper film with Video Studio in New session. Pick one of three concepts, refine the preview in chat, then approve it to download the MP4 and editable source.",
+          "image": "web-0.1.69-video-studio.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.72",
       "date": "2026-12-21",
       "items": [
