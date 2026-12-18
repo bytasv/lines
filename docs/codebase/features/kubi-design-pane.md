@@ -20,6 +20,9 @@ work stays in Kubi; code changes only when the user asks to sync. The pane is de
 - **Panels.** Kubi's side panels start hidden. The pane header toggles them, and Cmd/Ctrl+`.`
   works from Lines too. The choice is remembered per browser.
 - **Pane state.** Open or closed is remembered per session in this browser.
+- **Switching sessions keeps working.** Leaving a session (another session, a file tab) does not
+  stop the pane: the agent's design calls keep running in it, and coming back shows the same canvas
+  without a reload.
 
 ## Entry points
 
@@ -33,7 +36,10 @@ work stays in Kubi; code changes only when the user asks to sync. The pane is de
 ## Important files
 
 - `web/src/components/KubiPane.tsx` — pane hook (`useKubiDesign`), header controls, live status
-  banner, splash (`KubiSplash`), frame and empty pane.
+  banner, splash (`KubiSplash`), frame and empty pane, and the app-level hosts (`KubiHosts`) that
+  run each session's editor over the pane's slot.
+- `web/src/lib/kubiHosts.ts` — which sessions keep a live editor, where each is shown, and the
+  design state each publishes for the pane header.
 - `web/src/components/KubiPane.module.css` — splash art by stage, panel and banner styles.
 - `web/src/lib/kubiEmbed.ts` — `kubi-embed/1` message types, parsing, frame URL builders, the
   panels preference and the Cmd/Ctrl+`.` check.
@@ -53,7 +59,7 @@ work stays in Kubi; code changes only when the user asks to sync. The pane is de
 ## Important symbols
 
 `KubiDesignRelay`, `kubiDesignEnabled`, `KubiRunnerManager`, `kubiSetupMissingText`,
-`kubiRunnerAction`, `useKubiDesign`, `KubiSplash`, `KubiFrame`, `kubiPrep`, `KUBI_EMBED_PROTOCOL`,
+`kubiRunnerAction`, `useKubiDesign`, `KubiHosts`, `KUBI_HOST_IDLE_MS`, `KubiSplash`, `KubiFrame`, `kubiPrep`, `KUBI_EMBED_PROTOCOL`,
 `kubiEmbedSrc`, `kubiNewDocumentSrc`, `KUBI_CLAIM_MS`, `KUBI_DONE_MS`.
 
 ## Data flow
@@ -99,6 +105,12 @@ runner comes from a Kubi checkout talking to a local API. Production values are 
 - Captures run only when the user explicitly asks for one.
 - Open or closed is remembered per session in this browser; a session that has never been opened
   starts closed.
+- A pane left behind by switching sessions stays loaded, hidden, while anything is in flight (a
+  relayed call, the agent's design pass, a document being created), then for
+  `KUBI_HOST_IDLE_MS` (10 minutes). Closing the pane with the Design toggle drops it once its
+  work is done.
+- The runner counts as connected once kubi-connect prints `Connected as …`, before its preview
+  build finishes, so the pane links it to the document without waiting for the build.
 - The splash lifts when the agent hands the design over, or on "Show canvas", or when Kubi reports
   a problem (for example, signed out). A document designed in an earlier turn opens straight to its
   canvas.
@@ -114,6 +126,9 @@ runner comes from a Kubi checkout talking to a local API. Production values are 
 - Kubi is a separate app inside an iframe. Lines talks to it only over `postMessage` with the exact
   Kubi origin, and the frame is sandboxed without top-level navigation.
 - The bridge owns the runner process. The web app never starts one; it asks the bridge.
+- The Kubi iframe never moves in the DOM (moving an iframe reloads it). It lives in a fixed layer
+  at the app root and is positioned over the session view's slot. Hidden, it stays in the viewport,
+  transparent and behind the app, because browsers throttle off-screen and `display: none` frames.
 - Relay messages carry the session id, so they are never sent to guests.
 - Tool names, descriptions and schemas live in `mcpWorkflowTools.ts`, and the Design-pane behaviour
   they depend on lives in the pane hook.

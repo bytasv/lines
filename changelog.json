@@ -1,6 +1,13 @@
 {
   "web": [
     {
+      "version": "0.1.68",
+      "date": "2026-12-18",
+      "items": [
+        "Design keeps going when you switch sessions: the agent finishes drawing in the background, and coming back shows the same canvas without reloading. The live components also connect as soon as your machine is approved."
+      ]
+    },
+    {
       "version": "0.1.67",
       "date": "2026-12-18",
       "items": [

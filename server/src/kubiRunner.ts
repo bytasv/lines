@@ -91,7 +91,10 @@ export function parseRunnerLine(prev: KubiRunnerStatus, raw: string): KubiRunner
   } else if ((m = /^and check the code shows (\S+?)\.?$/.exec(body))) {
     s.loginCode = m[1];
   } else if ((m = /^Connected as "(.+?)"/.exec(body))) {
+    // Signed in and registered: Kubi can link it now. The preview builds before
+    // "Waiting for jobs" is printed, which takes a while on a first start.
     s.runnerName = m[1];
+    if (s.state === 'login' || s.state === 'starting') s.state = 'running';
     s.loginUrl = undefined;
     s.loginCode = undefined;
     s.message = undefined;

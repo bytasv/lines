@@ -14,7 +14,7 @@
  * than Lines' own, and only on `localhost`-to-`localhost` does Kubi's sign-in
  * work inside the frame.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   ActionIcon,
   Anchor,
@@ -91,6 +91,15 @@ import {
 import { dropKubiRequest, markKubiClaimed, TAB_ID, useKubiRequests } from '../lib/kubiRequests';
 import { dismissKubiSelection, kubiSelectionMention, setKubiSelection, useKubiSelection } from '../lib/kubiSelection';
 import { isKubiConfigured, useKubiRunner } from '../lib/kubiRunner';
+import {
+  attachKubiSlot,
+  closeKubiHost,
+  dropKubiHost,
+  publishKubiDesign,
+  useKubiHost,
+  useKubiHostDesign,
+  useKubiHostIds,
+} from '../lib/kubiHosts';
 import { kubiDesignedAt, kubiPrep, markKubiDesigned, NOT_PREPARING, type KubiPrep } from '../lib/kubiPrep';
 import { buildTranscript } from '../lib/transcript';
 import { useStore } from '../store';
@@ -291,16 +300,21 @@ export interface KubiDesign {
 }
 
 /**
- * Everything the header controls and the frame share. Mounted only while the
- * pane is open, so the guard baseline is taken on every open.
+ * Everything the header controls and the frame share. Runs in the session's
+ * host (KubiHosts), which outlives the session view: it is mounted when the pane
+ * opens and goes when the pane is closed (or left alone) with nothing in flight,
+ * so the guard baseline is taken on every fresh open.
  *
  * Also where the session's agent draws: relayed `render_design` / `read_design`
  * calls (lib/kubiRequests.ts) are claimed here, run against the frame one at a
  * time, and answered to the bridge. A call with no document linked creates one
  * first, in this same frame, and links it.
  */
-export function useKubiDesign(session: SessionMeta, origin: string): KubiDesign {
+export function useKubiDesign(session: SessionMeta, origin: string, visible = true): KubiDesign {
   const sessionId = session.id;
+  // Kept alive off screen (KubiHosts): it still runs the agent's calls, but the keyboard is another session's.
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
   const cwd = session.cwd;
   const projectId = session.design?.projectId ?? null;
   const parent = window.location.origin;
@@ -1072,7 +1086,7 @@ export function useKubiDesign(session: SessionMeta, origin: string): KubiDesign 
   // Cmd/Ctrl + `.` with the focus in Lines. Inside the frame Kubi handles it itself (and says `chrome`).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!isKubiChromeShortcut(e, IS_MAC) || !frameState.current.ready) return;
+      if (!visibleRef.current || !isKubiChromeShortcut(e, IS_MAC) || !frameState.current.ready) return;
       e.preventDefault();
       toggleChrome();
     };
@@ -1735,7 +1749,14 @@ export function KubiSplit({
   conversation: React.ReactNode;
   onClose: () => void;
 }) {
-  const design = useKubiDesign(session, origin);
+  // The editor itself lives in the session's host (KubiHosts), drawn over `slot`.
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const sessionId = session.id;
+  useLayoutEffect(() => {
+    attachKubiSlot(sessionId, origin, slot);
+    return () => attachKubiSlot(sessionId, origin, null);
+  }, [sessionId, origin, slot]);
+  const design = useKubiHostDesign(sessionId) as KubiDesign | undefined;
   const [width, setWidth] = useState(CONVERSATION_DEFAULT_PX);
   const [folded, setFolded] = useState(false);
   const [closing, setClosing] = useState(false);
@@ -1745,8 +1766,9 @@ export function KubiSplit({
 
   const close = async () => {
     if (closing) return;
-    if (closeAnyway || !design.ready) {
-      design.recheck();
+    if (closeAnyway || !design?.ready) {
+      design?.recheck();
+      closeKubiHost(sessionId);
       onClose();
       return;
     }
@@ -1754,8 +1776,10 @@ export function KubiSplit({
     const saved = await design.flush();
     setClosing(false);
     design.recheck();
-    if (saved) onClose();
-    else setCloseAnyway(true);
+    if (saved) {
+      closeKubiHost(sessionId);
+      onClose();
+    } else setCloseAnyway(true);
   };
 
   return (
@@ -1767,7 +1791,7 @@ export function KubiSplit({
           </Group>
         )}
         <div className={classes.headerDivider} />
-        <KubiHeaderControls design={design} />
+        {design ? <KubiHeaderControls design={design} /> : <div style={{ flex: 1 }} />}
         <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }} ml="xs">
           <Tooltip
             label={closeAnyway ? 'Kubi did not confirm the save. Click to close anyway.' : 'Close Design'}
@@ -1794,9 +1818,122 @@ export function KubiSplit({
           onToggleFold={() => setFolded((f) => !f)}
           containerRef={bodyRef}
         />
-        <KubiFrame design={design} />
+        <div ref={setSlot} className={classes.pane} data-testid="kubi-slot" />
       </div>
     </Stack>
+  );
+}
+
+/** A host with no pane on screen and nothing in flight stays loaded this long, so coming back is instant. */
+export const KUBI_HOST_IDLE_MS = 10 * 60_000;
+
+/**
+ * The Design panes kept alive (lib/kubiHosts.ts), mounted once at the app's root.
+ * Each runs its session's editor and draws it over the session view's slot, or
+ * keeps it loaded behind the app while the session is not on screen, so leaving
+ * a session never interrupts the agent's design work in it.
+ */
+export function KubiHosts() {
+  const ids = useKubiHostIds();
+  return (
+    <>
+      {ids.map((id) => (
+        <KubiHost key={id} sessionId={id} />
+      ))}
+    </>
+  );
+}
+
+function KubiHost({ sessionId }: { sessionId: string }) {
+  const entry = useKubiHost(sessionId);
+  const session = useStore((s) => s.sessions[sessionId]);
+  useEffect(() => {
+    if (!session) dropKubiHost(sessionId);
+  }, [session, sessionId]);
+  if (!entry || !session) return null;
+  // Keyed by origin: another Kubi is another editor.
+  return <KubiHostFrame key={entry.origin} session={session} origin={entry.origin} slot={entry.slot} closed={entry.closed} />;
+}
+
+type HostRect = { top: number; left: number; width: number; height: number };
+
+function KubiHostFrame({
+  session,
+  origin,
+  slot,
+  closed,
+}: {
+  session: SessionMeta;
+  origin: string;
+  slot: HTMLElement | null;
+  closed: boolean;
+}) {
+  const sessionId = session.id;
+  const visible = !!slot;
+  const design = useKubiDesign(session, origin, visible);
+  useLayoutEffect(() => publishKubiDesign(sessionId, design));
+
+  // Work in flight: a relayed call queued or running, the agent's design pass, a document being made.
+  const requests = useKubiRequests(sessionId);
+  const prep = useKubiPrep(sessionId);
+  const busy = requests.length > 0 || prep.preparing || design.creating;
+  useEffect(() => {
+    if (visible || busy) return;
+    const timer = setTimeout(() => dropKubiHost(sessionId), closed ? 0 : KUBI_HOST_IDLE_MS);
+    return () => clearTimeout(timer);
+  }, [visible, busy, closed, sessionId]);
+
+  // Over the slot while it is on screen; the last place it had while it is not.
+  const [rect, setRect] = useState<HostRect | null>(null);
+  useLayoutEffect(() => {
+    if (!slot) return;
+    const measure = () => {
+      const r = slot.getBoundingClientRect();
+      setRect((prev) =>
+        prev && prev.top === r.top && prev.left === r.left && prev.width === r.width && prev.height === r.height
+          ? prev
+          : { top: r.top, left: r.left, width: r.width, height: r.height },
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(slot);
+    observer.observe(document.body);
+    if (slot.parentElement) observer.observe(slot.parentElement);
+    // A sidebar sliding in moves the slot without resizing it.
+    window.addEventListener('resize', measure);
+    window.addEventListener('transitionend', measure, true);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('transitionend', measure, true);
+    };
+  }, [slot]);
+  const place = rect ?? { top: 0, left: 0, width: window.innerWidth, height: window.innerHeight };
+
+  return (
+    <div
+      data-testid="kubi-host"
+      data-session-id={sessionId}
+      // Hidden, it stays laid out and in the viewport (behind the app, see-through), so the
+      // browser keeps running it at full speed: an off-screen or display:none frame is throttled.
+      aria-hidden={!visible}
+      inert={!visible}
+      style={{
+        position: 'fixed',
+        top: place.top,
+        left: place.left,
+        width: place.width,
+        height: place.height,
+        display: 'flex',
+        flexDirection: 'column',
+        zIndex: visible ? 1 : -1,
+        opacity: visible ? 1 : 0,
+        pointerEvents: visible ? undefined : 'none',
+      }}
+    >
+      <KubiFrame design={design} />
+    </div>
   );
 }
 

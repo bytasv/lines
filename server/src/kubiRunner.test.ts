@@ -31,6 +31,11 @@ describe('parseRunnerLine', () => {
     assert.equal(login.loginUrl, 'http://localhost:3002/connect?code=ABCD-EFGH');
     assert.equal(login.loginCode, 'ABCD-EFGH');
 
+    // Approved: linkable at once, while the preview still builds (no "Waiting for jobs" yet).
+    const connected = feed(['Connected as "MacBook · onboarding" for me@example.com, serving 0 project(s).'], login);
+    assert.equal(connected.state, 'running');
+    assert.equal(connected.loginCode, undefined);
+
     const running = feed(
       [
         'Connected as "MacBook · onboarding" for me@example.com, serving 0 project(s).',

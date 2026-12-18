@@ -7,6 +7,7 @@ import { selectSidebarMode, useStore } from './store';
 import { inProject } from './lib/machines';
 import { Sidebar } from './components/Sidebar';
 import { SessionView } from './components/SessionView';
+import { KubiHosts } from './components/KubiPane';
 import { ProjectTabs } from './components/ProjectTabs';
 import { MachineRail } from './components/MachineRail';
 import { SessionTabs } from './components/SessionTabs';
@@ -515,6 +516,8 @@ function Shell() {
           </Box>
         </Box>
       </AppShell.Main>
+      {/* Design panes outlive the session view, so switching sessions never interrupts them. */}
+      <KubiHosts />
       <WorkflowEditor
         opened={workflowEditorOpen}
         initialView={workflowEditorView}
