@@ -86,6 +86,7 @@ import {
   settleDelay,
 } from '../lib/transcriptWindow';
 import { useAttachmentUrl } from '../lib/files';
+import { useStepResolver } from '../lib/useStepResolver';
 import { mentionKindMeta } from '../lib/mentions';
 import { formatDuration, formatSpendUsd, formatTokens, skippableFailedStep } from '../lib/format';
 import { useClaudeLoginNeeded } from '../lib/can';
@@ -420,12 +421,13 @@ function UserText({ text }: { text: string }) {
  * `retryKey` upstream is still the only gate on whether this renders at all.
  */
 function FailedTurnActions({ sessionId }: { sessionId: string }) {
+  const { resolveStepContent } = useStepResolver();
   const needsSignIn = useStore((s) => s.sessions[sessionId]?.errorKind === 'auth');
   const loggedOut = useClaudeLoginNeeded();
   const openLoginModal = useStore((s) => s.openLoginModal);
   const skipStep = useStore((s) => {
     const session = s.sessions[sessionId];
-    return session ? skippableFailedStep(session) : null;
+    return session ? skippableFailedStep(session, resolveStepContent) : null;
   });
   const connected = useStore((s) => s.connectionStatus === 'connected');
   return (
@@ -1432,9 +1434,12 @@ export function Transcript({
   sessionId,
   events,
   stepCount,
+  renderWorkflowQuestion,
 }: {
   sessionId: string;
   events: TranscriptEvent[];
+  /** Show a pending workflow choice using the main conversation before turns are folded. */
+  renderWorkflowQuestion?: (items: TranscriptItem[]) => ReactNode;
   /** Workflow step count — segments the scroll progress bar per step. */
   stepCount?: number;
 }) {
@@ -2081,8 +2086,8 @@ export function Transcript({
         onScrollPositionChange={onScroll}
       >
         <TranscriptAnchorContext.Provider value={keepInView}>
-          <Stack gap="sm" py="md" maw={920} mx="auto" ref={contentRef}>
-            {items.length === 0 && (
+          <Stack gap="sm" py="md" maw="var(--lines-transcript-width)" mx="auto" ref={contentRef}>
+            {items.length === 0 && !renderWorkflowQuestion && (
               <Text size="sm" c="dimmed" ta="center" pt="xl">
                 Send a prompt to start.
               </Text>
@@ -2112,6 +2117,7 @@ export function Transcript({
                 />
               </div>
             ))}
+            {renderWorkflowQuestion?.(built)}
             {activitySettled && (
               <ActivityRow
                 step

@@ -218,6 +218,7 @@ function Shell() {
   const hasWorkspace = hasProjects || (guest && sessionCount > 0);
 
   const openWorkflowEditor = (view: WorkflowEditorView) => {
+    if (isPhone) closeNav();
     setWorkflowEditorView(view);
     setWorkflowEditorOpen(true);
   };
@@ -477,7 +478,7 @@ function Shell() {
             </Suspense>
           ) : selectedSessionId && selectedSession ? (
             <ErrorBoundary key={selectedSessionId}>
-              <SessionView sessionId={selectedSessionId} />
+              <SessionView sessionId={selectedSessionId} onEditWorkflows={() => openWorkflowEditor('workflows')} />
             </ErrorBoundary>
           ) : unreachableTab ? (
             // A tab is never closed for being unreachable; it says so instead.

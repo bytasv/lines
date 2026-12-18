@@ -1,4 +1,37 @@
 import { randomUUID } from 'node:crypto';
+import {
+  DEFAULT_MODEL,
+  STUDIO_AUTO_DURATION,
+  STUDIO_DURATION_INPUT,
+  STUDIO_ID,
+  STUDIO_PITCH_PROMPT,
+  STUDIO_PREVIEW_PROMPT,
+  isStudio,
+  packagePins,
+  privateVideoStudio,
+  resolveInputs,
+  videoStudioPreset,
+  type ClientMessage,
+  type PackageRun,
+} from '@lines/shared';
+import {
+  checkTool,
+  priorScene,
+  recentStudioFilms,
+  runPackage,
+  studioDraft,
+  studioPitchTemplate,
+  studioPreviewTemplate,
+} from './workflowPackages.ts';
+import {
+  recurringMotifs,
+  requestedDuration,
+  revisionNeeds,
+  stageGuide,
+  studioOutline,
+  type Film,
+} from './studioTimeline.ts';
+import type { StorageSyncClient } from './sync.ts';
 import type {
   Actor,
   PermissionMode,
@@ -22,6 +55,7 @@ import type {
   StepGoal,
   StepGoalSpec,
   StepPromptInfo,
+  StudioOutline,
 } from '@lines/shared';
 import {
   isSessionActive,
@@ -29,6 +63,7 @@ import {
   isStepRef,
   isStepUpdatable,
   matchLiveStep,
+  packageStepReady,
   providerForModel,
   providerSwitchNeedsFreshStart,
   resolveModelId,
@@ -49,6 +84,72 @@ import { groupByRepo, repoBranch, type RepoGroup } from './git.ts';
 
 const stepKey = (ownerId: string, id: string, version: number) => `${ownerId}/${id}/${version}`;
 
+const isStudioPreview = (step?: StepContent) =>
+  step?.packageTool?.packageId === STUDIO_ID &&
+  step.packageTool.tool === 'preview' &&
+  step.packageTool.mode === 'transform';
+
+// Keep the guide separate from editable presets. Sessions snapshot their prompts
+// at attach time, including the original seven-shot renderer's example.
+const guideStart = '\n\n## Built-in Video Studio renderer\n';
+
+function describeFilm(film: StudioOutline) {
+  return film.shots.join(' / ') + '. Shot lengths and cuts ' + film.pacing + '. Sound ' + film.sound + '.';
+}
+
+function studioDirection(run: PackageRun) {
+  const seconds = run.inputs?.[STUDIO_DURATION_INPUT]?.[0];
+  const length = seconds ? 'exactly ' + seconds : STUDIO_AUTO_DURATION;
+  const parts = [`Film duration: ${length} seconds. Plan the action, cuts and score for this length.`];
+  const drafting = !run.studioRevision?.base || run.studioRevision.needs.includes('structure');
+  if (run.studioHistory?.length && drafting) {
+    parts.push(
+      'Recent films in this project, for comparison only. Unless the brief explicitly asks for a repeat, ' +
+      'find a different opening, chain of events, visual payoff, cutting rhythm and sound. Avoid reusing a ' +
+      'sequence with swapped words, props or colors. Preserve the selected idea when making the preview.',
+    );
+    for (const film of run.studioHistory) parts.push('- ' + describeFilm(film));
+    const recurring = recurringMotifs(run.studioHistory);
+    if (recurring.length) parts.push('Recurring choices worth rethinking: ' + recurring.join(', ') + '.');
+  }
+  return parts.join('\n');
+}
+
+function studioPrompt(brief: string, previous?: Film, correction?: string, run?: PackageRun) {
+  const parts = [brief + guideStart + stageGuide];
+  if (run?.inputs) parts.push('Workflow inputs: ' + JSON.stringify(run.inputs));
+  if (run?.pitch) parts.push('Selected concept: ' + run.pitch);
+  if (run?.studioRevision?.directed) {
+    const revision = run.studioRevision;
+    revision.finish = !previous || revision.needs.includes('structure')
+      ? 'paper'
+      : 'shots' in previous ? previous.finish : undefined;
+    parts.push(
+      'Keep the Desk Crew cut-paper robots. ' + (revision.finish
+        ? 'Use finish:"paper" and direct the actor with act keyframes.'
+        : 'For a targeted revision, preserve the existing look unless the feedback asks to change it.'),
+      studioDirection(run),
+    );
+  }
+  if (previous) {
+    // A full timeline anchors the agent to the old blocking. Supply it for
+    // precise edits, but only describe what to avoid for a requested recut.
+    if (run?.studioRevision?.directed && run.studioRevision.needs.includes('structure')) {
+      parts.push(
+        'Build a fresh storyboard around a different action. Change the framing and shot sequence substantially.',
+        'Previous staging to avoid: ' + describeFilm(studioOutline(previous)),
+      );
+    } else {
+      parts.push('Latest rendered film (reference data only, rewrite as shots):', JSON.stringify(previous));
+    }
+  }
+  if (correction) parts.push('Resolve this issue in your last attempt: ' + correction);
+  if (previous) {
+    parts.push('The feedback above takes priority. Rebuild any shots and cues needed to make the change visible or audible.');
+  }
+  return parts.join('\n');
+}
+
 /** True when two step contents are identical (version bumps only on content change). */
 function sameContent(a: StepContent, b: StepContent): boolean {
   return (
@@ -63,7 +164,9 @@ function sameContent(a: StepContent, b: StepContent): boolean {
     a.freshStart === b.freshStart &&
     (a.outputName ?? '') === (b.outputName ?? '') &&
     // Same idiom for the routing rule: a routing-only edit must mint a version.
-    stableJson(a.routing) === stableJson(b.routing)
+    stableJson(a.routing) === stableJson(b.routing) &&
+    stableJson(a.packages) === stableJson(b.packages) &&
+    stableJson(a.packageTool) === stableJson(b.packageTool)
   );
 }
 
@@ -83,7 +186,7 @@ function stableJson(value: unknown): string | undefined {
  * holding those back while a run is in flight would be noise.
  */
 function sameSteps(a: WorkflowDef, b: WorkflowDef): boolean {
-  return JSON.stringify(a.steps) === JSON.stringify(b.steps);
+  return stableJson(a.steps) === stableJson(b.steps) && stableJson(a.packages) === stableJson(b.packages);
 }
 
 /**
@@ -331,6 +434,13 @@ export class WorkflowEngine {
   private stepVersions = new Map<string, StepDef>();
   /** Which machine keys and which reviewed foreign content this account trusts. */
   private trust: ItemTrust;
+  private packageJobs = new Map<
+    string,
+    {
+      controller: AbortController;
+      permit?: { token: string; grant: () => void };
+    }
+  >();
   /** Grace period a force-advance gives the interrupted turn to settle on its own
    *  before the watchdog advances the step anyway. A field so tests can shrink it. */
   forceAdvanceSettleMs = 5_000;
@@ -354,13 +464,13 @@ export class WorkflowEngine {
     this.goalJudge = fn;
   }
 
-
   constructor(
     private store: Store,
     private sessions: SessionManager,
     private broadcast: (msg: ServerMessage) => void,
     /** Owner's Clerk userId, stamped onto workflows this user saves. */
     private userId: string,
+    private packageSync?: StorageSyncClient,
   ) {
     this.trust = ItemTrust.forStore(store.rootDir);
     // Marks are re-settled on the way in (`reheld`): whether one holds its item
@@ -461,6 +571,14 @@ export class WorkflowEngine {
     const meta = this.sessions.get(sessionId);
     const wf = meta?.workflow;
     if (!meta || !wf?.started) return false;
+    if (wf.packageRun) {
+      this.cancelPackage(sessionId);
+      this.packageJobs.delete(sessionId);
+      wf.packageRun.executing = undefined;
+      wf.packageRun.nativeRequest = undefined;
+      wf.packageRun.status = undefined;
+      wf.packageRun.result = undefined;
+    }
 
     // A pending advance, an in-flight consolidation and a failure verdict all
     // belong to turns that no longer exist.
@@ -485,6 +603,7 @@ export class WorkflowEngine {
     // the task description that kicks the workflow off. Put it back to the shape
     // attach() left it in, so the next prompt starts it again.
     if (stepIndex === null) {
+      if (wf.packageRun) wf.packageRun = { inputs: wf.packageRun.inputs, artifacts: wf.packageRun.artifacts };
       wf.started = false;
       wf.task = undefined;
       wf.stepIndex = 0;
@@ -495,6 +614,12 @@ export class WorkflowEngine {
     }
 
     wf.stepIndex = stepIndex;
+    if (wf.packageRun && stepIndex < 2) {
+      wf.packageRun.approved = undefined;
+      wf.packageRun.preview = undefined;
+      wf.packageRun.studioRevision = undefined;
+      if (stepIndex === 0) wf.packageRun.pitch = undefined;
+    }
     wf.stepStatuses = wf.stepStatuses.map((_, i) =>
       i < stepIndex! ? 'done' : i === stepIndex ? 'waiting-approval' : 'pending',
     );
@@ -1010,7 +1135,13 @@ export class WorkflowEngine {
    * Save or update a step. A content change bumps the (immutable) version;
    * toggling `published` alone keeps the version and just re-flags the head.
    */
-  saveStep(content: StepContent, stepId: string | undefined, published: boolean, ownerName: string | undefined): StepDef {
+  saveStep(
+    content: StepContent,
+    stepId: string | undefined,
+    published: boolean,
+    ownerName: string | undefined,
+  ): StepDef {
+    checkTool(content.packages ?? [], content.packageTool);
     const id = stepId && this.steps.has(stepId) ? stepId : stepId || randomUUID();
     const head = this.steps.get(id);
     const contentChanged = !head || !sameContent(head, content);
@@ -1053,7 +1184,216 @@ export class WorkflowEngine {
     this.store.saveStepVersions(this.listOwnStepVersions());
   }
 
-  /** Resolve a workflow step to its runnable content (refs → pinned immutable version). */
+  /** Check tool references against the versions visible to each step. */
+  private validatePackages(wf: WorkflowDef) {
+    const contents = wf.steps.map((s) => this.stepContent(s));
+    checkTool(wf.packages ?? []);
+    for (const step of contents)
+      if (step) {
+        checkTool(packagePins([wf.packages, step.packages]), step.packageTool);
+      }
+    return packagePins([wf.packages, ...contents.map((s) => s?.packages)]);
+  }
+
+  private preparePackageStep(state: WorkflowState, wf: WorkflowDef, step: StepContent, feedback?: string) {
+    const run = state.packageRun;
+    if (!run) return;
+    run.status = undefined;
+    run.result = undefined;
+    run.nativeRequest = undefined;
+    if (feedback && isStudio(wf) && (state.stepIndex === 0 || isStudioPreview(step))) {
+      const duration = requestedDuration(feedback);
+      if (duration) (run.inputs ??= {})[STUDIO_DURATION_INPUT] = [duration];
+      else if (duration === '' && run.inputs) delete run.inputs[STUDIO_DURATION_INPUT];
+    }
+    if (isStudio(wf) && state.stepIndex === 0) {
+      run.pitch = undefined;
+      run.studioRevision = undefined;
+    }
+    if (isStudioPreview(step)) {
+      if (feedback !== undefined || !run.studioRevision) {
+        run.studioRevision = {
+          base: run.preview ?? run.studioRevision?.base,
+          needs: revisionNeeds(feedback ?? state.task ?? ''),
+        };
+      }
+      run.preview = undefined;
+      run.approved = undefined;
+    }
+  }
+
+  private packageReady(state: WorkflowState, wf: WorkflowDef) {
+    const step = wf.steps[state.stepIndex];
+    return packageStepReady(state, wf, step && this.stepContent(step));
+  }
+
+  cancelPackage(id: string) {
+    const job = this.packageJobs.get(id);
+    job?.controller.abort(Error('Package stopped.'));
+    return !!job;
+  }
+
+  packageControl(message: Extract<ClientMessage, { type: 'workflowPackageControl' }>) {
+    const id = message.sessionId;
+    if (message.action === 'studio') {
+      const meta = this.sessions.get(id);
+      if (!meta || this.pendingRefusal(meta)) return;
+      const model = this.preAttach.get(id)?.model || meta.model || DEFAULT_MODEL;
+      const workflow = privateVideoStudio(this.list()) ?? this.save({ ...videoStudioPreset(model), id: '', published: false });
+      this.attachPending(id, { workflowId: workflow.id }, message.stepOverrides);
+      return;
+    }
+    const state = this.sessions.get(id)?.workflow;
+    const wf = state && this.resolveFor(state);
+    if (!state || !wf) return;
+    if (message.action === 'cancel') {
+      this.cancelPackage(id);
+      return;
+    }
+    if (message.action === 'native') {
+      const job = this.packageJobs.get(id);
+      // Persisted consent requests are informational. Only the matching live
+      // invocation can be granted, once, on the host that issued the nonce.
+      if (job?.permit && job.permit.token === message.token) {
+        const { grant } = job.permit;
+        job.permit = undefined;
+        grant();
+      }
+      return;
+    }
+    if (message.action === 'inputs' && !state.started) {
+      const run = (state.packageRun ??= {});
+      try {
+        run.inputs = resolveInputs(this.validatePackages(wf), message.inputs);
+        run.status = undefined;
+      } catch (e) {
+        run.inputs = undefined;
+        run.status = String(e);
+      }
+    } else if (
+      message.action === 'pitch' &&
+      state.stepIndex === 0 &&
+      isStudio(wf) &&
+      state.stepStatuses[0] === 'waiting-approval' &&
+      !state.stepFailure &&
+      ['A', 'B', 'C'].includes(message.pitch)
+    ) {
+      (state.packageRun ??= {}).pitch = message.pitch;
+    } else return;
+    this.sessions.persistMeta(id);
+  }
+
+  private async executePackage(
+    id: string, meta: SessionMeta, wf: WorkflowDef, content: StepContent, savedResponse?: string,
+  ) {
+    const state = meta.workflow!;
+    const i = state.stepIndex;
+    const action = content.packageTool!;
+    if (this.packageJobs.has(id)) return;
+    const run: PackageRun = (state.packageRun ??= {});
+    run.executing = action.mode;
+    const controller = new AbortController();
+    const { signal } = controller;
+    this.packageJobs.set(id, { controller });
+    const active = () =>
+      this.sessions.get(id)?.workflow === state &&
+      state.stepIndex === i &&
+      this.packageJobs.get(id)?.controller === controller;
+    const status = (message: string) => {
+      if (!active()) {
+        controller.abort();
+        return;
+      }
+      run.status = message;
+      this.sessions.persistMeta(id);
+    };
+    try {
+      const refusal = this.unverifiedRefusal(state, wf, wf.steps[i]);
+      if (refusal) throw Error(refusal);
+      const pins = packagePins([wf.packages, content.packages]);
+      checkTool(pins, action);
+      const pin = pins.find((p) => p.id === action.packageId)!;
+      const inputs = resolveInputs(pins, run.inputs);
+      const input = {
+        task: state.task ?? '',
+        inputs,
+        outputs: state.outputs ?? {},
+        previous: state.lastStepOutput ?? '',
+        response: action.mode === 'transform' ? (savedResponse ?? this.sessions.lastAssistantText(id)) : '',
+      };
+      this.sessions.setStatus(id, 'running');
+      const output = await runPackage(
+        { root: this.store.rootDir, owner: this.userId, sync: this.packageSync },
+        {
+          pin,
+          action,
+          input,
+          step: i,
+          run,
+          signal,
+          status,
+          approve: () =>
+            new Promise<void>((resolve, reject) => {
+              if (!active() || signal.aborted) {
+                reject(Error('Invocation expired.'));
+                return;
+              }
+              const token = randomUUID();
+              const timer = setTimeout(() => controller.abort(Error('Host approval expired.')), 300000);
+              const finish = () => {
+                clearTimeout(timer);
+                run.nativeRequest = undefined;
+              };
+              signal.addEventListener(
+                'abort',
+                () => {
+                  finish();
+                  reject(signal.reason);
+                },
+                { once: true },
+              );
+              this.packageJobs.get(id)!.permit = {
+                token,
+                grant: () => {
+                  finish();
+                  status('Running approved host tool');
+                  resolve();
+                },
+              };
+              const tool = pin.tools.find((t) => t.name === action.tool)!;
+              const entry = tool.platforms?.[process.platform + '-' + process.arch] ?? tool.entry;
+              run.nativeRequest = { token, digest: pin.digest, tool: action.tool, entry };
+              status('Waiting for machine owner');
+            }),
+        },
+      );
+      if (!active()) return;
+      signal.throwIfAborted();
+      run.artifacts = [...(run.artifacts ?? []), ...output.artifacts];
+      run.executing = undefined;
+      run.result = { step: i, text: output.text };
+      run.status = output.text;
+      if (output.preview) {
+        run.preview = output.preview;
+        run.studioRevision = undefined;
+      }
+      this.packageJobs.delete(id);
+      if (content.autoAdvance && !output.preview) void this.advance(id);
+      else this.iterateQueuedOrPark(id, meta, i, wf.steps[i], false);
+    } catch (error) {
+      if (!active()) return;
+      run.nativeRequest = undefined;
+      run.executing = undefined;
+      run.status = error instanceof Error ? error.message : 'Package execution failed.';
+      state.stepFailure = action.mode === 'run' ? 'pre-run' : 'turn';
+      state.stepStatuses[i] = 'waiting-approval';
+      this.sessions.failTurn(id, run.status);
+    } finally {
+      if (this.packageJobs.get(id)?.controller === controller) this.packageJobs.delete(id);
+    }
+  }
+
+  /** Resolve a workflow step to its runnable content at its pinned version. */
   private stepContent(step: WorkflowDef['steps'][number]): StepContent | undefined {
     if (!isStepRef(step)) return step;
     return this.stepVersions.get(stepKey(step.ownerId, step.stepId, step.version));
@@ -1083,6 +1423,7 @@ export class WorkflowEngine {
   }
 
   save(workflow: WorkflowDef): WorkflowDef {
+    this.validatePackages(workflow);
     // A shared (foreign) workflow is read-only: saving its id would fork it under
     // this user silently. Duplicating instead arrives with a fresh (empty) id.
     // Thrown rather than returned unchanged — the caller has to be able to tell a
@@ -1238,6 +1579,7 @@ export class WorkflowEngine {
   ) {
     const meta = this.sessions.get(sessionId);
     if (!meta) return;
+    this.validatePackages(wf);
     // Mutually exclusive with a live goal (see GoalEngine.setGoal for the other side).
     if (goalDrivesTurns(meta.goal)) return;
     const overrides = sanitizeStepOverrides(stepOverrides, wf.steps.length);
@@ -1477,6 +1819,30 @@ export class WorkflowEngine {
     // A goal and a workflow both drive turns; a live goal keeps the workflow from
     // starting, and the prompt goes through as an ordinary one.
     if (goalDrivesTurns(meta.goal)) return false;
+    const definition = this.resolveFor(meta.workflow);
+    if (definition) {
+      try {
+        const pins = this.validatePackages(definition);
+        if (pins.length) {
+          if (!userText.trim()) throw Error('Enter an idea to start.');
+          const run = (meta.workflow.packageRun ??= {});
+          run.inputs = resolveInputs(pins, run.inputs);
+          if (isStudio(definition)) {
+            const duration = requestedDuration(userText);
+            if (duration && !run.inputs[STUDIO_DURATION_INPUT]) run.inputs[STUDIO_DURATION_INPUT] = [duration];
+            if (!meta.readOnly && !definition.untrusted && (!actor || actor.userId === this.userId)) {
+              const history = recentStudioFilms(this.store.rootDir, meta, this.sessions.list());
+              if (history.length) run.studioHistory = history;
+            }
+          }
+          run.status = undefined;
+        }
+      } catch (error) {
+        (meta.workflow.packageRun ??= {}).status = String(error);
+        this.sessions.persistMeta(sessionId);
+        return true;
+      }
+    }
     meta.workflow.started = true;
     meta.workflow.task = userText;
     this.preAttach.delete(sessionId);
@@ -1602,7 +1968,7 @@ export class WorkflowEngine {
     const switched = meta.workflow.providerSwitched === true;
     meta.workflow.providerSwitched = undefined;
     const freshStart = content.freshStart || (crossesProvider && switched);
-    if (crossesProvider && !freshStart) {
+    if (crossesProvider && !freshStart && content.packageTool?.mode !== 'run') {
       meta.workflow.stepStatuses[i] = 'waiting-approval';
       meta.workflow.stepFailure = 'pre-run';
       this.sessions.failTurn(
@@ -1617,7 +1983,7 @@ export class WorkflowEngine {
     // cross-provider switch on a session that still has one. The hand-off text
     // below is read from the transcript and the step's stored output, so it
     // survives this.
-    if (crossesProvider) this.sessions.resetClaudeSession(sessionId);
+    if (crossesProvider && content.packageTool?.mode !== 'run') this.sessions.resetClaudeSession(sessionId);
 
     meta.workflow.stepStatuses[i] = 'running';
     meta.workflow.stepPermissionMode = content.permissionMode;
@@ -1633,7 +1999,12 @@ export class WorkflowEngine {
       event: feedback !== undefined ? 'retried' : 'started',
       feedback,
     });
-    if (entry) this.seedStepGoal(sessionId, meta.workflow, i);
+    if (entry && !content.packageTool && !isStudio(wf)) this.seedStepGoal(sessionId, meta.workflow, i);
+    this.preparePackageStep(meta.workflow, wf, content, feedback);
+    if (content.packageTool?.mode === 'run') {
+      await this.executePackage(sessionId, meta, wf, content);
+      return;
+    }
 
     // Per-step model + permission mode take effect before the prompt is queued.
     // Both carry this run's override for the step, if any (see effectiveContent).
@@ -1670,15 +2041,30 @@ export class WorkflowEngine {
     // Every token is filled in one pass over the *template*, so text pulled in by
     // one token can never be rescanned for another (see substituteTokens). An
     // unresolved {outputs.<name>} parks the step instead of running it blind.
-    const base = content.promptTemplate.includes('{feedback}')
-      ? content.promptTemplate
-      : content.promptTemplate + '{feedback}';
+    const studioPitch = i === 0 && isStudio(wf) && !content.packageTool;
+    const template = isStudioPreview(content)
+      ? studioPreviewTemplate(content.promptTemplate)
+      : studioPitch
+        ? studioPitchTemplate(content.promptTemplate)
+        : content.promptTemplate;
+    const base = template.includes('{feedback}') ? template : template + '{feedback}';
     const resolved = substituteTokens(
       base,
       { task: meta.workflow.task ?? '', feedback: feedbackText, previous, roots },
       meta.workflow.outputs ?? {},
     );
     let prompt = resolved.prompt;
+    if (isStudioPreview(content)) {
+      const run = meta.workflow.packageRun;
+      if (run?.studioRevision) run.studioRevision.directed = template === STUDIO_PREVIEW_PROMPT;
+      prompt = studioPrompt(prompt, run && priorScene(this.store.rootDir, run), undefined, run);
+    } else if (meta.workflow.packageRun) {
+      const { inputs, pitch } = meta.workflow.packageRun;
+      prompt += '\nWorkflow inputs: ' + JSON.stringify(inputs ?? {});
+      if (studioPitch && template === STUDIO_PITCH_PROMPT)
+        prompt += '\n' + studioDirection(meta.workflow.packageRun);
+      if (pitch) prompt += '\nSelected concept: ' + pitch;
+    }
     if (resolved.missing.length) {
       meta.workflow.stepStatuses[i] = 'waiting-approval';
       meta.workflow.stepFailure = 'pre-run';
@@ -1822,6 +2208,11 @@ export class WorkflowEngine {
     const meta = this.sessions.get(sessionId);
     const state = meta?.workflow;
     if (!meta || !state) return { ok: false, reason: 'This session has no workflow.' };
+    const definition = this.resolveFor(state);
+    const current = definition?.steps[state.stepIndex];
+    if (isStudio(definition) || (current && this.stepContent(current)?.packageTool)) {
+      return { ok: false, reason: 'This step waits for a package result. Use feedback to revise the output.' };
+    }
     const spec = sanitizeStepGoal({ condition, maxTurns, onMet });
     if (!spec) return { ok: false, reason: 'Describe when the goal is met.' };
     const i = state.stepIndex;
@@ -1967,6 +2358,11 @@ export class WorkflowEngine {
     const step = wf.steps[i];
     if (!step) return;
     this.chargeStep(meta, i, spent);
+    if (this.packageJobs.has(sessionId)) return;
+    if (this.stepContent(step)?.packageTool || isStudio(wf)) {
+      meta.workflow.advanceOnComplete = undefined;
+      meta.workflow.advanceOnCompleteStep = undefined;
+    }
     if (meta.workflow.stepStatuses[i] !== 'running') {
       // A parked step can still run a turn: a manual compaction (see
       // sessions.compactContext). Anything the user typed during it was queued, and
@@ -2070,7 +2466,18 @@ export class WorkflowEngine {
     // background tasks hold the advance too: their report would otherwise land on
     // the next step. The park is reopened by their notification turn
     // (reopenParkedStep), whose settle decides again.
-    if (!failed && this.stepContent(step)?.autoAdvance && !this.holdForBackground(sessionId)) {
+    const content = this.stepContent(step);
+    const definition = meta.workflow && this.resolveFor(meta.workflow);
+    if (!failed && content?.packageTool?.mode === 'transform' && definition) {
+      void this.executePackage(sessionId, meta, definition, content);
+      return;
+    }
+    if (
+      !failed &&
+      content?.autoAdvance &&
+      !(isStudio(definition) && i === 0) &&
+      !this.holdForBackground(sessionId)
+    ) {
       void this.advance(sessionId);
       return;
     }
@@ -2212,7 +2619,8 @@ export class WorkflowEngine {
    *
    * The two failure kinds re-run different things: a 'pre-run' failure never got a
    * prompt, so the step is re-rendered from WorkflowState; a 'turn' failure has a
-   * prompt in the transcript, so it is re-sent as a follow-up on the same step.
+   * prompt in the transcript. A failed Studio preview can reuse its scene locally.
+   * Otherwise the prompt is re-sent as a follow-up on the same step.
    */
   retryIfFailed(sessionId: string): boolean {
     const meta = this.sessions.get(sessionId);
@@ -2232,7 +2640,7 @@ export class WorkflowEngine {
     }
     const last = this.sessions.lastPromptForRetry(sessionId);
     if (!last) return false;
-    this.iterateStep(sessionId, last.text, last.attachments);
+    this.iterateStep(sessionId, last.text, last.attachments, undefined, 'retry');
     return true;
   }
 
@@ -2270,13 +2678,74 @@ export class WorkflowEngine {
     text: string,
     attachments?: PromptAttachment[],
     actor?: Actor,
-    /** `'goal'` when a step goal re-opens a parked step. */
-    source: TurnSource = 'workflow',
+    source: 'workflow' | 'goal' | 'retry' = 'workflow',
   ) {
     const meta = this.sessions.get(sessionId);
     const wf = meta?.workflow && this.resolveFor(meta.workflow);
     if (!meta || !meta.workflow || !wf) return;
     const i = meta.workflow.stepIndex;
+    const content = this.stepContent(wf.steps[i]);
+    if (this.packageJobs.has(sessionId)) return;
+    if (content?.packageTool?.mode === 'run') {
+      this.runStepSafely(sessionId, text, false, attachments, actor);
+      return;
+    }
+    // Retry a failed render without paying for a new scene or changing the pitch.
+    // A user reply always asks for a revision, even after a failed render.
+    let savedScene: string | undefined;
+    let stepInfo: StepPromptInfo | undefined;
+    if (content && isStudioPreview(content)) {
+      const run = (meta.workflow.packageRun ??= {});
+      let correction: string | undefined;
+      if (source === 'retry' && run.status) {
+        const response = this.sessions.lastAssistantText(sessionId);
+        try {
+          studioDraft(this.store.rootDir, run, response);
+          savedScene = response;
+        } catch (error) {
+          // A rejected revision cannot be replayed as a local encoding retry.
+          correction = error instanceof Error ? error.message : run.status;
+        }
+      }
+      const brief = source === 'retry'
+        ? text.split(guideStart)[0].replace(/(\nReturn the revised complete JSON scene only, keeping all required keys\.)+$/, '')
+        : text;
+      this.preparePackageStep(meta.workflow, wf, content, source === 'retry' ? undefined : brief);
+      if (!savedScene) {
+        try {
+          if (run.studioRevision)
+            run.studioRevision.directed = studioPreviewTemplate(content.promptTemplate) === STUDIO_PREVIEW_PROMPT;
+          text = studioPrompt(brief, priorScene(this.store.rootDir, run), correction, run);
+        } catch (error) {
+          meta.workflow.stepFailure = 'turn';
+          run.status = (error as Error).message;
+          this.sessions.failTurn(sessionId, run.status);
+          return;
+        }
+        stepInfo = {
+          index: i,
+          name: content.name,
+          model: meta.model,
+          userText: source !== 'retry' || run.studioRevision?.base ? brief : undefined,
+        };
+      }
+    } else if (content) {
+      this.preparePackageStep(meta.workflow, wf, content, source === 'workflow' ? text : undefined);
+      if (
+        source === 'workflow' &&
+        i === 0 &&
+        isStudio(wf) &&
+        !content.packageTool &&
+        meta.workflow.packageRun &&
+        studioPitchTemplate(content.promptTemplate) === STUDIO_PITCH_PROMPT
+      ) {
+        stepInfo = { index: i, name: content.name, model: meta.model, userText: text };
+        text +=
+          '\nWhen revising concepts, return the complete A/B/C choices for the Desk Crew cut-paper robots. ' +
+          'Respect specific edits. For new directions, rethink the action, shot structure and sound.\n' +
+          studioDirection(meta.workflow.packageRun);
+      }
+    }
     meta.workflow.stepStatuses[i] = 'running';
     // A reply into a clean park makes this step an iteration: its later parks stay
     // silent. A Retry of a failed turn doesn't count — its first good park alerts.
@@ -2296,8 +2765,9 @@ export class WorkflowEngine {
       stepName: this.stepName(wf.steps[i]),
       event: 'retried',
     });
-    if (source === 'goal') this.sessions.prompt(sessionId, text, 'goal', attachments, [], actor);
-    else this.sessions.prompt(sessionId, text, 'workflow', attachments, [], actor);
+    if (savedScene && content) void this.executePackage(sessionId, meta, wf, content, savedScene);
+    else if (source === 'goal') this.sessions.prompt(sessionId, text, 'goal', attachments, [], actor);
+    else this.sessions.prompt(sessionId, text, 'workflow', attachments, [], actor, stepInfo);
   }
 
   approve(sessionId: string, stepIndex: number) {
@@ -2313,6 +2783,14 @@ export class WorkflowEngine {
     // rewriting its own context, and then prompt the next step into the same query.
     if (isSessionInterruptible(meta.status)) return;
     const wf = this.resolveFor(meta.workflow);
+    if (wf && !this.packageReady(meta.workflow, wf)) return;
+    if (
+      wf &&
+      this.stepContent(wf.steps[i])?.packageTool?.packageId === STUDIO_ID &&
+      meta.workflow.packageRun?.preview
+    ) {
+      meta.workflow.packageRun.approved = meta.workflow.packageRun.preview;
+    }
     // A plan approval held for background tasks is consumed by this explicit one.
     meta.workflow.advanceOnComplete = undefined;
     meta.workflow.advanceOnCompleteStep = undefined;
@@ -2342,6 +2820,8 @@ export class WorkflowEngine {
     // Ignore a stale click (duplicate, or a second tab showing an older stepper).
     if (stepIndex !== i) return;
     const status = meta.workflow.stepStatuses[i];
+    const current = this.resolveFor(meta.workflow);
+    if (current && !this.packageReady(meta.workflow, current)) return;
     if (status === 'waiting-approval') {
       this.approve(sessionId, i);
       return;
@@ -2468,6 +2948,7 @@ export class WorkflowEngine {
     const wf = meta?.workflow && this.resolveFor(meta.workflow);
     if (!meta || !meta.workflow || !wf) return;
     const i = meta.workflow.stepIndex;
+    if (!this.packageReady(meta.workflow, wf)) return;
     meta.workflow.stepStatuses[i] = 'done';
     meta.workflow.stepFailure = undefined; // the workflow is moving on from this step
     // A goal is one step's; the next step seeds its own on entry.
@@ -2484,7 +2965,8 @@ export class WorkflowEngine {
       // text as-is; iterated steps fold every attempt into one deliverable). Kept
       // for the {previous} hand-off, and published under the step's name so later
       // steps can pull it via {outputs.<name>}.
-      const output = await this.sessions.consolidateStepOutput(sessionId, i);
+      const result = meta.workflow.packageRun?.result;
+      const output = result?.step === i ? result.text : await this.sessions.consolidateStepOutput(sessionId, i);
       // An empty capture is not a deliverable — publishing it would clobber a
       // previous non-empty value and hand the next step nothing.
       if (output.trim()) {

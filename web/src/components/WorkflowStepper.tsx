@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ActionIcon,
   Box,
@@ -39,9 +39,11 @@ import type {
 import {
   capabilitiesFor,
   hasEstimatedSpend,
+  isStudio,
   isSessionActive,
   isSessionInterruptible,
   isStepRef,
+  packageStepReady,
   pendingStepUpdates,
   providerForModel,
 } from '@lines/shared';
@@ -343,9 +345,11 @@ function StepUpdateBadge({
 export function WorkflowStepper({
   session,
   workflow,
+  approvalInQuestion = false,
 }: {
   session: SessionMeta;
   workflow: WorkflowDef;
+  approvalInQuestion?: boolean;
 }) {
   const state = session.workflow!;
   const { resolveStepContent } = useStepResolver();
@@ -373,6 +377,9 @@ export function WorkflowStepper({
 
   const currentStatus = state.stepStatuses[state.stepIndex];
   const waiting = currentStatus === 'waiting-approval';
+  const currentStep = contents[state.stepIndex];
+  const packageBlocked = !packageStepReady(state, workflow, currentStep);
+  const failedPackage = packageBlocked && !!state.stepFailure;
   /** Setting a goal on a parked step sends it back to work, so it is a prompt. */
   const canPrompt = useCan('prompt');
   const [goalOpen, setGoalOpen] = useState(false);
@@ -424,20 +431,29 @@ export function WorkflowStepper({
   const confirmLast = confirmIndex !== null && confirmIndex === workflow.steps.length - 1;
   const confirmName = confirmIndex !== null ? nameOf(workflow.steps[confirmIndex]!) : '';
 
-  /**
-   * A desktop shows the whole workflow across the row, however long it is —
-   * that overview is the point of the stepper, and a wide row can carry it.
-   *
-   * A phone cannot: one step is all that fits with its name readable. So there
-   * it shows the current step and nothing else, and the rest are a tap away in
-   * a sheet rather than folded into the page — expanding in place would push
-   * the transcript down by the height of the list every time you looked.
-   */
+  // Phones show one step with a sheet for the rest. On desktop keep every
+  // step reachable, scrolling only the steps when the column gets narrow.
   const isPhone = useIsPhone();
   const [listOpen, setListOpen] = useState(false);
+  const activeStep = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const step = activeStep.current;
+    const row = step?.parentElement;
+    if (isPhone || !step || !row) return;
+    const reveal = () => {
+      if (row.scrollWidth <= row.clientWidth) return;
+      const bounds = row.getBoundingClientRect();
+      const { left, right } = step.getBoundingClientRect();
+      if (left < bounds.left) row.scrollLeft += left - bounds.left;
+      else if (right > bounds.right) row.scrollLeft += right - bounds.right;
+    };
+    const observer = new ResizeObserver(reveal);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [isPhone, state.stepIndex, workflow.id]);
 
   return (
-    <Paper withBorder={false} px="md" pt="xs" pb="xs">
+    <Paper className="lines-transcript-column" withBorder={false} py="xs">
       {/* Every step stays in the DOM in index order on both layouts, hidden
           rather than dropped: Transcript counts `[data-progress-fill]` elements
           to learn how many steps there are and reads them in order, so dropping
@@ -450,6 +466,19 @@ export function WorkflowStepper({
           gap: 12,
         }}
       >
+        <Box
+          role="group"
+          aria-label="Workflow steps"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 'min(1.5%, 12px)',
+            flex: 1,
+            minWidth: 0,
+            overflowX: 'auto',
+            scrollbarWidth: 'thin',
+          }}
+        >
         {workflow.steps.map((step, i) => {
           const current = i === state.stepIndex;
           const shown = !isPhone || current;
@@ -478,14 +507,15 @@ export function WorkflowStepper({
           return (
             <Fragment key={i}>
             <Group
+              ref={current ? activeStep : undefined}
               gap={8}
               wrap="nowrap"
               // Title row and metrics row are the same height (18px), so centering the
               // icon against the column lands it exactly on the progress track.
               align="center"
               style={{
-                flex: 1,
-                minWidth: 0,
+                flex: isPhone ? 1 : '1 0 115px',
+                minWidth: isPhone ? 0 : 'min-content',
                 display: shown ? undefined : 'none',
                 cursor: clickable ? 'pointer' : undefined,
               }}
@@ -504,7 +534,7 @@ export function WorkflowStepper({
                   index={i}
                   current={current}
                   advanceLabel={
-                    i !== state.stepIndex
+                    i !== state.stepIndex || approvalInQuestion || (packageBlocked && (waiting || status === 'running'))
                       ? undefined
                       : status === 'running'
                         ? 'Mark as completed'
@@ -537,7 +567,8 @@ export function WorkflowStepper({
               <Stack gap={4} style={{ flex: 1, minWidth: 0 }}>
                 {/* Hover only: a phone has none, and its row is the current step,
                     whose settings the composer already shows. */}
-                <Group gap={4} wrap="nowrap" style={{ minWidth: 0 }}>
+                {/* Let the metrics set the minimum width, not a long step name. */}
+                <Group gap={4} wrap="nowrap" style={{ minWidth: 0, contain: 'inline-size' }}>
                 <HoverCard
                   disabled={isPhone}
                   openDelay={350}
@@ -609,7 +640,7 @@ export function WorkflowStepper({
                 </Box>
                 {/* Always rendered — an invisible placeholder holds the row's height so
                     steps don't jump as metrics arrive. */}
-                <Group gap={6} wrap="nowrap" h={18}>
+                <Group gap={4} wrap="nowrap" h={18}>
                   {cost === 0 && tokens === 0 && durationMs === 0 && (
                     <Text fz={11} c="dimmed" style={{ visibility: 'hidden' }} aria-hidden>
                       $0.00
@@ -628,7 +659,7 @@ export function WorkflowStepper({
                     </Tooltip>
                   )}
                   {durationMs > 0 && (
-                    <Text fz={11} c="dimmed" style={{ flexShrink: 0 }}>
+                    <Text fz={11} c="dimmed" style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
                       {formatDuration(durationMs)}
                     </Text>
                   )}
@@ -672,6 +703,7 @@ export function WorkflowStepper({
             </Fragment>
           );
         })}
+        </Box>
         {updateCount > 1 && (
           <Tooltip label="Run every pending step on its newer library content" withArrow fz="xs">
             <Button
@@ -716,7 +748,7 @@ export function WorkflowStepper({
         onClose={() => setTuneOpen(false)}
       />
       <GoalModal session={session} opened={goalOpen} onClose={() => setGoalOpen(false)} />
-      {(waiting || advancing || stopping || stalled || resumable) && (
+      {!approvalInQuestion && !failedPackage && (waiting || advancing || stopping || stalled || resumable) && (
         // One line, not a card. This strip is on screen for as long as a step is
         // parked — which is most of a workflow's life, and the whole of it when
         // the user is the one being waited on — so it competes with the
@@ -753,7 +785,7 @@ export function WorkflowStepper({
                           ? `Goal ${goalStatusLabel(stepGoal).label.toLowerCase()} — approve, or reply to keep iterating`
                           : 'Finished — approve, or reply to keep iterating'}
           </Text>
-          {waiting && !compacting && canPrompt && (
+          {waiting && !compacting && canPrompt && !isStudio(workflow) && !currentStep?.packageTool && (
             <Tooltip label={stepGoal ? 'Edit or resume this step’s goal' : 'Set a goal — the step keeps working until it is met'} withArrow fz="xs">
               <Button
                 size="compact-xs"
@@ -774,7 +806,7 @@ export function WorkflowStepper({
             size="compact-xs"
             style={{ flexShrink: 0 }}
             leftSection={compacting || advancing || stopping ? <Loader size={12} /> : undefined}
-            disabled={compacting || advancing || stopping || !connected}
+            disabled={(waiting && packageBlocked) || compacting || advancing || stopping || !connected}
             onClick={() =>
               // Proceeding past live background tasks sends their report into the
               // next step, so it asks first.
@@ -789,7 +821,7 @@ export function WorkflowStepper({
                   })
             }
           >
-            {stalled ? 'Start step' : resumable ? 'Continue' : 'Approve'}
+            {stalled ? 'Start step' : resumable ? 'Continue' : isStudio(workflow) && state.stepIndex===1 ? 'Approve & render' : 'Approve'}
           </Button>
         </Group>
       )}

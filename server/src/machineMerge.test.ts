@@ -328,6 +328,20 @@ describe('shouldClaimSelection', () => {
     assert.equal(shouldClaimSelection(base), true);
   });
 
+  test('a draft from the library only follows a matching fresh chat', () => {
+    const draft = { name: 'Steps · Review', cwd: '/app' };
+    const accepts = (patch: Partial<SessionMeta>) => {
+      const session = { ...draft, nameAuto: true, status: 'idle', ...patch } as SessionMeta;
+      return shouldClaimSelection({ ...base, chat: { draft, session } });
+    };
+    assert.ok(accepts({}));
+    assert.ok(!accepts({ name: 'Other' }));
+    assert.ok(!accepts({ cwd: '/other' }));
+    assert.ok(!accepts({ status: 'running' }));
+    assert.ok(!accepts({ readOnly: true }));
+    assert.ok(!accepts({ workflow: { workflowId: 'w' } as SessionMeta['workflow'] }));
+  });
+
   test('never steals the view for a session created on another machine', () => {
     // The host creating a session on their own laptop must not yank a guest's
     // view across to it mid-sentence.

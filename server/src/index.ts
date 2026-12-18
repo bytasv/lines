@@ -1845,6 +1845,7 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
       break;
     }
     case 'deleteSession':
+      workflows.cancelPackage(msg.sessionId);
       sessions.deleteSession(msg.sessionId);
       break;
     case 'prompt': {
@@ -1865,7 +1866,7 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
       break;
     }
     case 'interrupt':
-      sessions.interrupt(msg.sessionId);
+      if (!workflows.cancelPackage(msg.sessionId)) sessions.interrupt(msg.sessionId);
       break;
     case 'stopBackgroundTasks':
       sessions.stopBackgroundTasks(msg.sessionId, msg.taskId);
@@ -2082,6 +2083,9 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
     }
     case 'planChatCancel':
       sessions.cancelPlanChat(msg.sessionId, msg.requestId);
+      break;
+    case 'workflowPackageControl':
+      workflows.packageControl(msg);
       break;
     case 'workflowApprove':
       workflows.approve(msg.sessionId, msg.stepIndex);

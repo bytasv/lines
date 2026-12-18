@@ -576,7 +576,7 @@ export function buildUserContext(
     if (session) fanOut(withRemoteTurn({ type: 'sessionUpsert', session }));
   });
 
-  const workflows = new WorkflowEngine(store, sessions, broadcast, userId);
+  const workflows = new WorkflowEngine(store, sessions, broadcast, userId, sync);
   // Codex only: a plan step's turn is already settled when its card is answered,
   // so the advance has to be asked for rather than fall out of the settle.
   sessions.onPlanApproved = (sessionId, stepIndex) => workflows.approve(sessionId, stepIndex);

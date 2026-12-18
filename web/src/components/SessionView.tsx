@@ -39,6 +39,8 @@ import {
   findWorktree,
   hasEstimatedSpend,
   isSessionActive,
+  isSessionInterruptible,
+  isStudio,
   type BackgroundTaskInfo,
 } from '@lines/shared';
 import { useStore } from '../store';
@@ -55,6 +57,8 @@ import { ConversationPanel } from './ConversationPanel';
 import { InlineSessionName } from './InlineSessionName';
 import { OfflineQueuedMessages, QueuedMessages, SendingMessages, SteeringMessages } from './QueuedMessages';
 import { WorkflowStepper } from './WorkflowStepper';
+import { PackagePanel } from './workflow/PackagePanel';
+import { StudioConceptQuestion } from './workflow/WorkflowChoices';
 import { NewSessionPicker } from './NewSessionPicker';
 import pickerStyles from './NewSessionPicker.module.css';
 import { showsNewSessionView } from '../lib/recentWorkflows';
@@ -68,6 +72,7 @@ import { linkedMachineHealth } from '../lib/machineHealth';
 import { PRESET_COPY } from '../lib/shares';
 import {
   useCanOnSession,
+  useIsGuestOnSession,
   useClaudeLoginNeeded,
   useSessionMachine,
   useSessionMachineHealth,
@@ -154,7 +159,7 @@ function writeDesignOpen(sessionId: string, open: boolean): void {
   }
 }
 
-export function SessionView({ sessionId }: { sessionId: string }) {
+export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string; onEditWorkflows: () => void }) {
   const session = useStore((s) => s.sessions[sessionId]);
   // While a turn runs, its live estimate stands in for the last settled turn.
   const liveSpend = useStore((s) => s.turnSpend[sessionId]);
@@ -175,7 +180,7 @@ export function SessionView({ sessionId }: { sessionId: string }) {
   const loaded = useStore((s) => s.transcriptLoaded[sessionId]);
   // Own workflows first, then shared ones: a run of someone else's published
   // workflow gets its stepper too. The same lookup the composer uses.
-  const { findWorkflow } = useStepResolver();
+  const { findWorkflow, resolveStepContent } = useStepResolver();
   const loggedOut = useClaudeLoginNeeded();
   const openLoginModal = useStore((s) => s.openLoginModal);
   const connected = useStore((s) => s.connectionStatus === 'connected');
@@ -227,6 +232,7 @@ export function SessionView({ sessionId }: { sessionId: string }) {
   // The new-session picker's gate inputs: anything on its way in (sending, or
   // held for a reconnect) means the session is no longer empty.
   const canCreate = useCanOnSession(sessionId, 'createSessions');
+  const guest = useIsGuestOnSession(sessionId);
   const sending = useStore((s) => (s.sendingPrompts[sessionId]?.length ?? 0) > 0);
   const offlineQueued = useStore((s) => s.queuedPrompts.some((q) => q.sessionId === sessionId));
   // The Design pane (KubiPane): open or closed per session, kept across reloads.
@@ -274,11 +280,24 @@ export function SessionView({ sessionId }: { sessionId: string }) {
   const needsSignIn = session.errorKind === 'auth' && loggedOut;
   // A failed workflow step can be skipped instead of retried — the same Approve
   // the stepper sends, offered where the failure is actually reported.
-  const skipStep = skippableFailedStep(session);
+  const skipStep = skippableFailedStep(session, resolveStepContent);
   // An inline snapshot (a guest's own workflow) wins: it is not in any library here.
   const workflow = session.workflow
     ? (session.workflow.def ?? findWorkflow(session.workflow.workflowId))
     : undefined;
+  const state = session.workflow;
+  const choosingConcept =
+    !guest &&
+    !session.readOnly &&
+    isStudio(workflow) &&
+    state?.started &&
+    state.stepIndex === 0 &&
+    state.stepStatuses[0] === 'waiting-approval' &&
+    !state.stepFailure &&
+    !state.advancing &&
+    !isSessionInterruptible(session.status);
+  // Keep the stepper's confirmation when work is still running in the background.
+  const approvalInQuestion = !!choosingConcept && !session.backgroundTasks?.length && !state?.stepGoal;
   // A work-tree session is confined to that checkout, which the path alone doesn't
   // say — the branch is what makes it identifiable at a glance.
   const worktree = findWorktree(projects, session.cwd)?.worktree;
@@ -395,7 +414,7 @@ export function SessionView({ sessionId }: { sessionId: string }) {
     {(showPicker || (workflow && session.workflow)) && (
       <div className={showPicker ? pickerStyles.stepperSlot : undefined}>
         {workflow && session.workflow && (
-          <WorkflowStepper session={session} workflow={workflow} />
+          <WorkflowStepper session={session} workflow={workflow} approvalInQuestion={approvalInQuestion} />
         )}
       </div>
     )}
@@ -469,9 +488,21 @@ export function SessionView({ sessionId }: { sessionId: string }) {
         onRetry={retryLoad}
       />
     ) : showPicker ? (
-      <NewSessionPicker session={session} />
+      <NewSessionPicker session={session} onEditWorkflows={onEditWorkflows} />
     ) : (
-      <Transcript sessionId={sessionId} events={events ?? []} stepCount={workflow?.steps.length} />
+      <Transcript
+        sessionId={sessionId}
+        events={events ?? []}
+        stepCount={workflow?.steps.length}
+        renderWorkflowQuestion={choosingConcept ? (items) => (
+          <StudioConceptQuestion
+            session={session}
+            items={items}
+            approvalInQuestion={approvalInQuestion}
+            connected={remote.isRemote ? health.connected : connected}
+          />
+        ) : undefined}
+      />
     )}
     {/* The live truth about work that outlived the turn. The transcript keeps its
         own task rows, but those are a record — this strip is what a page reload
@@ -485,6 +516,7 @@ export function SessionView({ sessionId }: { sessionId: string }) {
     <QueuedMessages session={session} />
     <OfflineQueuedMessages session={session} />
     <SendingMessages session={session} />
+    {workflow && session.workflow && <PackagePanel key={session.id+'/'+workflow.id} session={session} workflow={workflow} />}
     {/* A read-only session keeps its composer: it shows why and offers the dev copy. */}
     {inConversation && !session.readOnly ? (
       <ConversationPanel session={session} />

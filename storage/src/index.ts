@@ -5,6 +5,7 @@
  * by the verified userId — the bridge forwards user tokens, never re-signs.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { pinFiles } from '../../shared/packageIntegrity.ts';
 import path from 'node:path';
 import dotenv from 'dotenv';
 // Aliased: the global `Response` in scope here is undici's, not Express's.
@@ -78,7 +79,7 @@ app.set('etag', false);
 // route-level parser could run, so the limit is picked per path here instead.
 const jsonSmall = express.json({ limit: '2mb' });
 const jsonUpload = express.json({ limit: '8mb' });
-app.use((req, res, next) => (req.path === '/recipes/images' ? jsonUpload : jsonSmall)(req, res, next));
+app.use((req, res, next) => (req.path === '/recipes/images' || req.path.startsWith('/workflow-packages/') ? jsonUpload : jsonSmall)(req, res, next));
 
 // Recipe images are optional — unlike DATABASE_URL this is a warning, not an
 // exit, and the upload route answers 503 until it is configured.
@@ -269,6 +270,40 @@ function stampCursor(res: ExResponse, rows: { updatedAt: Date }[]): void {
 }
 
 // --- workflows -------------------------------------------------------------
+
+// A digest is not a capability. A published reference must be the owner's own
+// row, so publishing a forged foreign pin cannot reveal a private bundle.
+app.put('/workflow-packages/:digest', async (req,res) => {
+  const user = userIdOf(req);
+  const {digest} = req.params;
+  try {
+    if (pinFiles(user, req.body?.files).digest !== digest) throw Error('Invalid digest');
+  } catch { res.status(400).json({error:'Invalid package or digest.'}); return; }
+  const data = JSON.stringify({files:req.body.files});
+  await prisma.$executeRaw`
+    INSERT INTO workflow_packages (user_id,digest,data) VALUES (${user},${digest},${data}::jsonb)
+    ON CONFLICT (user_id,digest) DO NOTHING`;
+  res.json({digest});
+});
+app.get('/workflow-packages/:digest', async (req,res) => {
+  const user = userIdOf(req);
+  const owner = typeof req.query.owner==='string' ? req.query.owner : user;
+  const {digest} = req.params;
+  const pin = {ownerId:owner,digest};
+  const direct = JSON.stringify({packages:[pin]});
+  const inline = JSON.stringify({steps:[{packages:[pin]}]});
+  const [row] = await prisma.$queryRaw<{data:unknown}[]>`
+    SELECT data FROM workflow_packages WHERE user_id=${owner} AND digest=${digest} AND (
+      user_id=${user} OR EXISTS (
+        SELECT 1 FROM workflows WHERE published AND user_id=${owner}
+        AND (data @> ${direct}::jsonb OR data @> ${inline}::jsonb)
+      ) OR EXISTS (
+        SELECT 1 FROM step_versions WHERE published AND user_id=${owner} AND data @> ${direct}::jsonb
+      )
+    )`;
+  if (!row) { res.sendStatus(404); return; }
+  res.set('Cache-Control','private, no-store').json(row.data);
+});
 
 app.get('/workflows', async (req, res) => {
   const since = sinceOf(req);

@@ -82,6 +82,16 @@
   --lines-keyboard: 0px;
   --lines-viewport: calc(100dvh - var(--lines-keyboard));
   --lines-safe-top: env(safe-area-inset-top, 0px);
+  --lines-transcript-width: 920px;
+}
+
+/* Match the transcript's centered content and its ScrollArea gutters, even
+   when the conversation occupies only part of the window. */
+.lines-transcript-column {
+  width: calc(100% - 2 * var(--mantine-spacing-md));
+  max-width: var(--lines-transcript-width);
+  min-width: 0;
+  margin-inline: auto;
 }
 
 /* Pays the top inset back on anything that starts at the top of the screen.

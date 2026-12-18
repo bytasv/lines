@@ -176,6 +176,17 @@ if (!shellOnly) {
   await buildServer('bridge', 'index.ts');
   await buildServer('worker', 'worker.ts');
   await buildServer('linesMcpStdio', 'linesMcpStdio.ts');
+  for (const file of ['studio.mjs', 'studioWorker.cjs']) {
+    fs.copyFileSync(path.join(REPO, 'server/src', file), path.join(SERVER_OUT, file));
+  }
+  for (const [source, name] of [
+    ['@resvg/resvg-wasm/index.js', 'resvg.cjs'],
+    ['@resvg/resvg-wasm/index_bg.wasm', 'index_bg.wasm'],
+    ['@fontsource/nunito-sans/files/nunito-sans-latin-900-normal.woff', 'studio.woff'],
+    ['@fontsource/nunito-sans/LICENSE', 'Nunito-LICENSE'],
+  ]) {
+    fs.copyFileSync(path.join(REPO, 'node_modules', source), path.join(SERVER_OUT, name));
+  }
   writeRuntimeModules();
   writeConfig();
   // Voice input's transcriber, so a user never needs Homebrew for it.

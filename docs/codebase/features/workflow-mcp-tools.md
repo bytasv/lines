@@ -15,6 +15,17 @@ has no approval card in front of it, so it gets the reads only.
 
 ## Entry points
 
+- On your own machine, the sidebar's Workflows and Recipes shortcuts and
+  **Build or edit workflows with an agent** in New session open the same library
+  selector. Choose **Workflows**, **Steps** or **Recipes**. Each library has
+  create and edit examples and previews up to three saved or shared items.
+  Selecting an item updates the preview and suggests a prompt for that item.
+- **Open in chat** opens a fresh chat with an unsent draft and the user's default
+  model. Claude can save workflows and reusable steps with approval. Codex can
+  suggest edits. Both can help draft recipes for the user to save in the editor.
+  Configure package tools in the editor.
+- **Open editor** opens the selected library and item on desktop. Inside the
+  editor, the guide offers copying only so an unsaved draft stays mounted.
 - Any session prompt that names or implies a workflow/step change — the model
   decides when to call a tool, there is no explicit user action that "opens" this
   surface.
@@ -22,6 +33,10 @@ has no approval card in front of it, so it gets the reads only.
 
 ## Important files
 
+- `web/src/components/workflow/WorkflowAgentGuide.tsx` contains the guide and
+  examples shared by `web/src/components/NewSessionPicker.tsx` and
+  `web/src/components/workflow/WorkflowEditor.tsx`. The guide distinguishes
+  Claude's approval flow from Codex's read access and directs package edits to the editor.
 - `server/src/workerProtocol.ts` — `PROTOCOL_VERSION` 3, `RpcKind` `'mcpTool'`,
   `JsonSchemaNode`/`McpToolSpec`/`McpToolManifest`/`McpToolResult`, `push.tools?`
 - `server/src/workerMcp.ts` — worker-side, workflow-agnostic: JSON-Schema→Zod

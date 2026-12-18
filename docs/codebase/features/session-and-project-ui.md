@@ -272,6 +272,18 @@ covers that half with a keyboard-primer input; see mobile-client's business rule
 
 ### New-session workflow picker
 
+`workflowCards` fills the three slots next to Chat from the selected workflow,
+project history and remaining launchable workflows, in that order.
+[Video Studio](video-studio.md) uses the same cards and is available through
+**Browse all workflows** on a supported owner bridge. The
+[agent guide](workflow-mcp-tools.md) helps users build or edit library items.
+
+**Open in chat** in the library creates a bare session in the active project
+without a new worktree. The browser keeps the prompt in `pendingChatDraft` until
+a new idle chat on the primary machine matches the requested name and project.
+Only that session gets the local `composerPrefill`. The user chooses when to
+send it. The draft expires with the creation request.
+
 `showsNewSessionView` decides whether the picker shows. A card pick calls `setPendingWorkflow`
 through the create hooks (`lib/useCreateSession.ts`), and the bridge's `WorkflowEngine.attachPending`
 attaches the workflow with `started: false`; the first prompt starts it. Picking another card swaps

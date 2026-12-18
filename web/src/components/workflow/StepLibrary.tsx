@@ -191,7 +191,7 @@ function RestoreHistoryPopover({
   );
 }
 
-export function StepLibrary() {
+export function StepLibrary({ initialKey }: { initialKey?: string } = {}) {
   const steps = useStore((s) => s.steps);
   const sharedSteps = useStore((s) => s.sharedSteps);
   const stepVersions = useStore((s) => s.stepVersions);
@@ -212,12 +212,15 @@ export function StepLibrary() {
     setBaseline(d ? snapshot(d) : null);
   };
 
-  // On first mount (or when the lists arrive), pick the first owned step.
+  // Open the previewed item, falling back to the first owned step.
   useEffect(() => {
     if (draft) return;
-    if (steps[0]) load(steps[0], `own:${steps[0].id}`);
+    const shared = sharedSteps.find((s) => `shared:${s.ownerId}/${s.id}` === initialKey);
+    const own = steps.find((s) => `own:${s.id}` === initialKey) ?? steps[0];
+    if (shared && initialKey) load(shared, initialKey);
+    else if (own) load(own, `own:${own.id}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [steps.length]);
+  }, [steps.length, sharedSteps.length, initialKey]);
 
   const readOnly = !!draft && selected?.startsWith('shared:') === true;
   // Own library wins: a step id that also came back in the shared pull is this

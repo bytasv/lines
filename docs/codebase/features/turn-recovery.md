@@ -227,7 +227,8 @@ transiently (offline at wake, 5xx) was never retried, so the token rotted until 
   normally, so the caller falls through to `SessionManager.retryTurn`
 - `WorkflowState.stepFailure?: 'pre-run' | 'turn'` — set on the step that is currently
   parked-as-failed; `'pre-run'` means it never got a prompt (re-render via `runStep`),
-  `'turn'` means its turn failed (re-send the prompt via `iterateStep`)
+  `'turn'` means the turn or its transform failed. `iterateStep` reuses a valid saved
+  scene for a failed Video Studio preview. Otherwise it re-sends the prompt.
 - `WorkflowMarkerData.failed` — set on a `'waiting-approval'` marker whose park was a failure,
   so the divider reads "failed, retry or approve to skip". Since the transcript's
   workflow-marker allowlist (see [transcript-rendering](transcript-rendering.md#noise-reduction))
@@ -265,10 +266,10 @@ transiently (offline at wake, 5xx) was never retried, so the token rotted until 
   'overloaded'`) — set alongside `errorMessage` whenever the failure has a named next action;
   `'auth'` drives the Sign in button specifically, the other four drive the rewritten banner
   copy and (inside a workflow) the Skip step button. Same lifetime as `errorMessage`
-- `skippableFailedStep(session): number | null` (`web/src/lib/format.ts`) — the step index a
+- `skippableFailedStep(session, resolve): number | null` (`web/src/lib/format.ts`) — the step index a
   Skip step button may target, or `null`. Mirrors `WorkflowEngine.retryIfFailed`'s own gate
-  (`stepFailure` set, no advance in flight, that step parked at `waiting-approval`) so the
-  button never appears for a click the server would refuse
+  (`stepFailure` set, no advance in flight, that step parked at `waiting-approval`).
+  It also checks `packageStepReady` because a missing concept or package output blocks approval.
 - `SessionManager.pushTurn(meta, message)` — async; resolves a token via `ensureFreshToken()`
   before the spawn, and refuses the turn if it cannot get one
 - `AuthManager.ensureFreshToken()` — joins an already-in-flight refresh (from

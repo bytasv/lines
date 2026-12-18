@@ -2,8 +2,9 @@ import { useMemo } from 'react';
 import type { WorkflowDef } from '@lines/shared';
 import { useStore } from '../store';
 import { inlineWorkflow } from './machines';
+import { videoStudioLaunch } from './recentWorkflows';
 
-/** What a launch of one workflow sends: inline def for the user's own on a shared machine. */
+/** A one-off preset or the user's own workflow on a shared machine travels inline. */
 export type WorkflowLaunch = { ok: true; workflowDef?: WorkflowDef } | { ok: false; error: string };
 
 /**
@@ -14,10 +15,16 @@ export type WorkflowLaunch = { ok: true; workflowDef?: WorkflowDef } | { ok: fal
  * comes from their own machine's slice (when one is loaded). A workflow picked
  * from it runs on the host as an inline snapshot (see `createSession`).
  */
-export function useLaunchableWorkflows() {
-  const workflows = useStore((s) => s.workflows);
+export function useLaunchableWorkflows(allowStarter = true) {
+  const saved = useStore((s) => s.workflows);
   const sharedWorkflows = useStore((s) => s.sharedWorkflows);
   const access = useStore((s) => s.access);
+  const protocol = useStore((s) => s.bridge?.appProtocol);
+  const model = useStore((s) => s.newSessionDefaults.model);
+  const { starter, workflows } = useMemo(
+    () => videoStudioLaunch(saved, sharedWorkflows, model, !access && allowStarter, protocol),
+    [access, allowStarter, protocol, model, saved, sharedWorkflows],
+  );
   const hostProfile = useStore((s) => (s.access ? s.machines[s.primaryDeviceId ?? '']?.ownerProfile : null));
   const ownView = useStore((s) =>
     s.access ? Object.values(s.machines).find((m) => !m.view.access)?.view : undefined,
@@ -58,6 +65,7 @@ export function useLaunchableWorkflows() {
   };
   /** What to send for `workflowId`, or the reason it cannot be launched from here. */
   const launchFor = (workflowId: string): WorkflowLaunch => {
+    if (starter?.id === workflowId) return { ok: true, workflowDef: starter };
     if (!ownWorkflows.some((w) => w.id === workflowId)) return { ok: true };
     const inlined = ownInline(workflowId);
     if (inlined?.ok) return { ok: true, workflowDef: inlined.def };
@@ -74,5 +82,5 @@ export function useLaunchableWorkflows() {
     () => [...workflows, ...ownWorkflows, ...foreignWorkflows],
     [workflows, ownWorkflows, foreignWorkflows],
   );
-  return { workflows, ownWorkflows, foreignWorkflows, hostName, all, resolveWorkflow, launchFor };
+  return { workflows, ownWorkflows, foreignWorkflows, hostName, all, resolveWorkflow, launchFor, starter };
 }

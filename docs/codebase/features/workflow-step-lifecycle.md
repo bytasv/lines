@@ -4,6 +4,77 @@ Covers: `workflow-step-advance`, `workflow-stop-parks`, `workflow-force-advance`
 `workflow-stalled-step-start`, `workflow-approve-loader`,
 `workflow-step-output-consolidation`, `workflow-done-session-indicator`.
 
+## Package steps
+
+A workflow or reusable step can pin a package by its owner, version and content
+digest. The package manifest supplies the input fields shown before the first
+turn. The composer supplies the task. The bridge validates the inputs and
+resolves the selected tool against the pinned manifest before running it.
+
+[Video Studio](video-studio.md) uses both kinds of package steps. The first
+agent turn proposes three concepts. Once a user approves a choice, the
+**After agent** step turns the next response into previews. The **Tool only**
+step renders the approved scene without another agent turn.
+
+`WorkflowState.packageRun` records the inputs, the current result and the
+artifacts from each revision. `packageStepReady` guards both approval and
+skipping. A step that requires a tool result cannot advance until the tool
+succeeds. The bridge clears pending host approvals on interruption and startup.
+See [turn recovery](turn-recovery.md) for retry behavior.
+
+### Authoring a package
+
+Use **Import folder** on a workflow or step. Review every file before attaching. The
+folder contains `lines.package.json` and the code, bundled dependencies, templates and
+assets it references. Include at most 256 files totaling 4 MiB. For example, save this
+manifest alongside `index.js` and a UTF-8 `note.txt` file.
+
+```json
+{
+  "id": "copy-note",
+  "version": "1.0.0",
+  "inputs": [{ "name": "tone", "label": "Tone", "options": ["Calm", "Playful"], "initial": ["Calm"] }],
+  "tools": [{ "name": "export", "entry": "index.js", "runtime": "js" }]
+}
+```
+
+```js
+function run(input, files) {
+  return {
+    text: input.inputs["copy-note.tone"].join(", ") + " — " + input.task,
+    files: { "note.txt": files["note.txt"] }
+  };
+}
+```
+
+Select a named tool in step settings. **After agent** supplies the response in
+`input.response`. **Tool only** skips the agent. Both modes receive the original task,
+inputs, named outputs and previous step output. The result is a JSON object with a text
+field and optional base64 file map. The step's output name publishes the result text.
+JavaScript runs synchronously in QuickJS without host APIs. Bundle modules into the
+entry script before importing. WASM runs in a worker without imports. A module can
+export a numeric `run()` or expose `memory`, `alloc(length)`, `run(pointer,length)`
+and `result_len()` for UTF-8 JSON. The input buffer holds `{input,files}`. The return
+value points to the result buffer.
+
+The `node` and `native` runtimes require the machine owner's approval for each invocation.
+They run with that user's host privileges in a temporary directory, read input JSON on
+stdin and write result JSON on stdout. An optional `platforms` map selects executables by
+Node platform and architecture, such as `darwin-arm64`. Never bundle secrets. Publishing
+a workflow or step also shares its referenced package files. Existing pins stay immutable.
+
+### Deployment and verification
+
+Apply the `20261216000000_workflow_packages` storage migration before enabling custom
+package sync. The authenticated storage routes serve owner content or content referenced
+by that owner's published items. Workflow signatures cover the manifest and hashes.
+Bridge-local artifacts and approval requests are not transferred between machines.
+
+Run `node --import tsx --test server/src/workflowPackages.test.ts` from the
+repository root to check package imports, validation, execution and approval.
+See [Video Studio validation](video-studio.md#timeline-and-implementation) for
+the optional tests that encode MP4s.
+
 ## Purpose
 
 How a running workflow step's turn settles into advance, park, or stall; how its output is
@@ -17,11 +88,10 @@ user can iterate with a follow-up prompt or explicitly move on via Approve or th
 and even when a plan-approval advance was already pending when Stop was pressed — Stop is
 explicit intent to halt, and overrides both.
 
-The stepper's checkmark is the manual escape hatch for a step that's otherwise stuck (bad
-implementation, stalled turn, no natural way to reach `waiting-approval`): hovering the
-current step's icon shows a checkmark; clicking it confirms, then marks the step done and
-moves on — one click always ends with the workflow on the next step (or done), either
-immediately, once the interrupted turn settles, or via a watchdog if it never does.
+If a turn stalls, hover over the current step and confirm **Mark as completed**.
+The workflow advances immediately, when the interrupted turn settles, or when the
+watchdog fires. The checkmark stays unavailable while a required package result
+or Video Studio concept choice is missing.
 
 If an advance itself dies mid-flight (bridge restart, crash), the stepper offers two further
 recoveries — starting a step left `pending` with nothing running, or resuming one left `done`
@@ -618,8 +688,8 @@ installed icon, no new package). No other new dependencies.
 - Confirmation copy differs by state: a running step warns that its turn is stopped and
   whatever it last said becomes the step's output; the last step's copy says the workflow
   finishes instead of naming a next step.
-- One click on "Mark as completed" always ends with the workflow on the next step (or done) —
-  via a normal settle, or the watchdog if the turn never settles at all.
+- The bridge checks `packageStepReady` before accepting **Mark as completed**.
+  Once accepted, the workflow advances or finishes via a normal settle or the watchdog.
 - Starting a stalled `pending` step runs it exactly as a normal advance would: same
   fresh-start behavior, same `{previous}` hand-off.
 - Resuming a stalled `done` step re-runs its consolidation, so the `{outputs.<name>}` entry
@@ -640,8 +710,10 @@ installed icon, no new package). No other new dependencies.
 - The strip's copy switches to an in-progress message ("Approved — wrapping up the output…")
   while advancing, then reverts to normal once the next step's strip (or the workflow-done
   state) replaces it.
-- A desktop shows the whole workflow across the row, however many steps it has — the overview is
-  the point of the stepper, and a desktop row is wide enough to carry it.
+- The picker, stepper, approval strip and package controls share the transcript's centered column.
+  The picker reserves a separate row for the stepper so the cards stay put on selection.
+  On desktop, if the steps need more room, only the step list scrolls horizontally. The active
+  step comes into view on advance or resize, and the approval and settings controls stay in place.
 - A phone shows the current step and nothing else, with `n/total` and a chevron beside it. One
   step is all that fits at 390px with its name readable, and a partial row — a couple of names
   followed by bare numbered circles — showed the shape of the workflow and none of its content.

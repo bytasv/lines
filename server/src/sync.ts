@@ -418,6 +418,16 @@ export class StorageSyncClient {
     return Boolean(this.base && this.tokenFn());
   }
 
+  async putPackage(digest: string, files: import('@lines/shared').PackageFiles) {
+    if (this.enabled) await this.req('PUT', '/workflow-packages/' + digest, {files});
+  }
+
+  async getPackage(ownerId: string, digest: string) {
+    if (!this.enabled) throw Error('Package is missing on this bridge. Connect to sync or import the pinned folder.');
+    const data = await this.req('GET', '/workflow-packages/' + digest + '?owner=' + encodeURIComponent(ownerId));
+    return (data as { files: import('@lines/shared').PackageFiles }).files;
+  }
+
   /**
    * Pull everything for a context build / reconnect; null on failure, THROTTLED if
    * too soon. `force` skips the spacing once: a recovery flush or the user's "Sync

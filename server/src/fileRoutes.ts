@@ -37,6 +37,7 @@ import { isRealInside, realPathOf } from './autoGuard.ts';
 import { grepFilesAcross } from './contentSearch.ts';
 import { checkKubiGuard } from './kubiGuard.ts';
 import { readCaptureChunk } from './kubiCapture.ts';
+import { packageRequest, readArtifact } from './workflowPackages.ts';
 import { collectDocs } from './docsBundle.ts';
 import { searchFilesAcross } from './fileSearch.ts';
 import { searchSession } from './sessionSearch.ts';
@@ -782,6 +783,8 @@ const ROUTES: Record<
   deletePath,
   kubiGuard,
   kubiCapture,
+  workflowPackage: (ctx,p) => packageRequest({root:ctx.store.rootDir,owner:ctx.userId,sync:ctx.sync},p),
+  workflowArtifact: (ctx,p) => readArtifact(ctx.store.rootDir,p),
 };
 
 /**
@@ -807,7 +810,7 @@ function kubiCapture(_ctx: UserContext, params: FileRequestParams, access: Socke
 }
 
 /** Kinds that change the host's disk: the owner's alone. */
-const OWNER_ONLY = new Set<FileRequestKind>(['writeFile', 'createPath', 'movePath', 'copyPath', 'deletePath']);
+const OWNER_ONLY = new Set<FileRequestKind>(['workflowPackage','workflowArtifact','writeFile', 'createPath', 'movePath', 'copyPath', 'deletePath']);
 
 /** Dispatch one request. An unknown kind is a client bug, not a path to serve. */
 export async function handleFileRequest(

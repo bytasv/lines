@@ -255,6 +255,7 @@ describe('MESSAGE_AUTHZ', () => {
     assert.equal(authorizeMessage(msg('interrupt'), collab).ok, true);
     assert.equal(authorizeMessage(msg('permissionResponse'), collab).ok, true);
     assert.equal(authorizeMessage(msg('workflowApprove'), collab).ok, true);
+    assert.equal(authorizeMessage(msg('workflowPackageControl'), collab).ok, false);
     assert.equal(authorizeMessage(msg('setModel'), collab).ok, true);
     assert.equal(authorizeMessage(msg('setReasoningEffort'), collab).ok, true);
     assert.equal(authorizeMessage(msg('setWorkflowStepOverrides'), collab).ok, true);

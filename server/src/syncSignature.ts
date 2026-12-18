@@ -507,7 +507,7 @@ export function ownSigningKey(file = SIGNING_IDENTITY_FILE): PublicKeyB64 | null
  * invalidates one.
  */
 function runnableContent(kind: TrustKind, item: Record<string, unknown>): unknown {
-  if (kind === 'workflow') return { steps: item.steps ?? [] };
+  if (kind === 'workflow') return { steps: item.steps ?? [], packages: item.packages };
   if (kind === 'recipe') return { title: item.title, prompt: item.prompt, members: item.members ?? [] };
   return {
     name: item.name,
@@ -520,6 +520,8 @@ function runnableContent(kind: TrustKind, item: Record<string, unknown>): unknow
     autoAdvance: item.autoAdvance,
     freshStart: item.freshStart,
     outputName: item.outputName || undefined,
+    packages: item.packages,
+    packageTool: item.packageTool,
   };
 }
 

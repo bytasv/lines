@@ -1214,6 +1214,8 @@ interface UiState {
    * *bridge* machine, so hosted the comparison was against a foreign clock.
    */
   pendingCreate: boolean;
+  /** Local example to put in the new chat's composer without sending a prompt. */
+  pendingChatDraft?: { name: string; cwd: string; text: string };
   /**
    * The session a `pendingCreate` just handed the selection to, waiting for its
    * composer to take focus (see takeComposerFocus). Same create intent, so the
@@ -1526,7 +1528,7 @@ interface UiState {
    * The user asked for a new session. Read by the `sessionUpsert` reducer, which
    * hands selection to the first session id it has never seen — see `pendingCreate`.
    */
-  markSessionCreatePending: (replaces?: ReplaceOnCreate | null) => void;
+  markSessionCreatePending: (replaces?: ReplaceOnCreate | null, draft?: UiState['pendingChatDraft']) => void;
   /**
    * A fresh session the pending create stands in for (the new-session view's
    * worktree switch re-creates it elsewhere): deleted once the new one claims the
@@ -2282,7 +2284,7 @@ export const useStore = create<UiState>((set, get) => {
       };
     }),
   setActionError: (message) => set({ actionError: message }),
-  markSessionCreatePending: (replaces) => {
+  markSessionCreatePending: (replaces, draft) => {
     if (createIntentTimer) clearTimeout(createIntentTimer);
     // Expires on its own: a create that never lands (the socket dropped, the bridge
     // refused) must not leave an intent behind for an unrelated session to consume.
@@ -2292,12 +2294,15 @@ export const useStore = create<UiState>((set, get) => {
       createIntentTimer = null;
       set((state) => ({
         pendingCreate: false,
+        pendingChatDraft: undefined,
         replaceOnCreate: state.worktreePending ? state.replaceOnCreate : null,
       }));
     }, CREATE_INTENT_TTL_MS);
     // `undefined` re-arms the current intent (see the `projects` handler) and
     // keeps its replacement; a fresh create says what it replaces, or null.
-    set(replaces === undefined ? { pendingCreate: true } : { pendingCreate: true, replaceOnCreate: replaces });
+    set(replaces === undefined
+      ? { pendingCreate: true }
+      : { pendingCreate: true, replaceOnCreate: replaces, pendingChatDraft: draft });
   },
   // Also clears machineOffline: it describes the machine we are leaving, and a
   // stale "offline" would put the escalated copy up before the new one is tried.
@@ -2318,6 +2323,7 @@ export const useStore = create<UiState>((set, get) => {
       helloSignature: null,
       seenSessionIds: new Set<string>(),
       pendingCreate: false,
+      pendingChatDraft: undefined,
       replaceOnCreate: null,
       focusComposerFor: null,
       // Goes with `pendingCreate` for the same reason: it describes a create in
@@ -3477,6 +3483,7 @@ export const useStore = create<UiState>((set, get) => {
       }
       case 'sessionUpsert': {
         const prev = get().sessions[msg.session.id];
+        const draft = get().pendingChatDraft;
         const replacing = get().pendingCreate ? get().replaceOnCreate : null;
         // Auto-select on explicit intent, not on a clock. `createdAt` is stamped on
         // the bridge machine: hosted, that is a different computer, and a bridge
@@ -3488,6 +3495,7 @@ export const useStore = create<UiState>((set, get) => {
         const claim = shouldClaimSelection({
           fromPrimary,
           pendingCreate: get().pendingCreate,
+          chat: draft ? { draft, session: msg.session } : undefined,
           alreadySeen: get().seenSessionIds.has(msg.session.id),
         });
         set((state) => {
@@ -3512,6 +3520,10 @@ export const useStore = create<UiState>((set, get) => {
                 ? clearSent(state.sendingPrompts, msg.session.id)
                 : state.sendingPrompts,
             pendingCreate: claim ? false : state.pendingCreate,
+            pendingChatDraft: claim ? undefined : state.pendingChatDraft,
+            composerPrefill: claim && draft
+              ? { ...state.composerPrefill, [msg.session.id]: { text: draft.text, attachments: [] } }
+              : state.composerPrefill,
             replaceOnCreate: claim ? null : state.replaceOnCreate,
             selectedSessionId: claim ? msg.session.id : state.selectedSessionId,
             focusComposerFor: claim ? msg.session.id : state.focusComposerFor,
@@ -3861,7 +3873,13 @@ export const useStore = create<UiState>((set, get) => {
         // what would have been lost (a dirty work tree, a branch that isn't merged),
         // and it used to be console-only — which is how "Remove did nothing" stayed
         // invisible. Also retires the same silence for compactContext/addGuardAllow.
-        set({ actionError: msg.message, worktreePending: false, replaceOnCreate: null });
+        set({
+          actionError: msg.message,
+          worktreePending: false,
+          replaceOnCreate: null,
+          pendingCreate: get().pendingChatDraft ? false : get().pendingCreate,
+          pendingChatDraft: undefined,
+        });
         break;
     }
     // Keep the app/dock badge and favicon in sync with session state.

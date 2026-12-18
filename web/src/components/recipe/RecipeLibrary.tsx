@@ -318,10 +318,12 @@ function RestoreHistoryPopover({
 }
 
 export function RecipeLibrary({
+  initialKey,
   /** Dismiss the surrounding browser once a run starts — the new session is what
    *  the user wants to see, and it is behind this modal. */
   onRan,
 }: {
+  initialKey?: string;
   onRan?: () => void;
 } = {}) {
   const recipes = useStore((s) => s.recipes);
@@ -354,12 +356,15 @@ export function RecipeLibrary({
     setKind(d && isBundle(d) ? 'bundle' : 'prompt');
   };
 
-  // On first mount (or when the lists arrive), pick the first owned recipe.
+  // Open the previewed item, falling back to the first owned recipe.
   useEffect(() => {
     if (draft) return;
-    if (recipes[0]) load(recipes[0], `own:${recipes[0].id}`);
+    const shared = sharedRecipes.find((r) => `shared:${keyOf(r)}` === initialKey);
+    const own = recipes.find((r) => `own:${r.id}` === initialKey) ?? recipes[0];
+    if (shared && initialKey) load(shared, initialKey);
+    else if (own) load(own, `own:${own.id}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recipes.length]);
+  }, [recipes.length, sharedRecipes.length, initialKey]);
 
   const readOnly = !!draft && selected?.startsWith('shared:') === true;
   const dirty = useMemo(() => (draft && baseline ? snapshot(draft) !== baseline : false), [draft, baseline]);

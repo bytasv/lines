@@ -15,9 +15,10 @@ database + payments), runnable and browsable exactly like a leaf recipe.
 
 ## Entry points
 
-- `web/src/components/recipe/RecipeLibrary.tsx` — the "Recipes" tab inside the
-  workflow/step/recipe editor modal (`web/src/components/Sidebar.tsx`'s
-  `IconBook` action).
+- The Recipes shortcut opens **Build with an agent** on Recipes for owners.
+  Preview a recipe or ask for a draft in chat. Select **Open editor** to
+  save changes, browse the full library or run a recipe in
+  `web/src/components/recipe/RecipeLibrary.tsx`.
 - `web/src/components/recipe/RecipeRunModal.tsx` — run a selection (one recipe,
   several ad-hoc, or a saved bundle); reachable from a row's Run action or the
   library's multi-select basket.

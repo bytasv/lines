@@ -47,8 +47,18 @@
  * `kubiGuard` file request, and the `kubiDesign*` relay that lets the session's
  * agent draw in it. An older bridge denies the messages and answers the request
  * 400, so the pane could neither keep its link, prove anything, nor be drawn in.
+ *
+ * 8: pinned workflow packages, owner controls and chunked artifact downloads.
  */
-export const APP_PROTOCOL_VERSION = 7;
+export const APP_PROTOCOL_VERSION = 8;
+export * from './workflowPackages.ts';
+export {
+  privateVideoStudio,
+  videoStudioPreset,
+  STUDIO_PITCH_PROMPT,
+  STUDIO_PREVIEW_PROMPT,
+} from './videoStudioPreset.ts';
+import type { WorkflowPackage, PackageAction, PackageRun, PackageFiles } from './workflowPackages.ts';
 
 /**
  * The handshake shapes the `e2ee*` messages below carry. Imported rather than
@@ -67,6 +77,8 @@ import type { KubiDesignRequest, KubiRunnerStatus, SessionDesignLink } from './k
  * and means a connection reached through a relay needs no HTTP surface at all.
  */
 export type FileRequestKind =
+  | 'workflowPackage'
+  | 'workflowArtifact'
   | 'file'
   | 'tree'
   | 'find'
@@ -85,6 +97,9 @@ export type FileRequestKind =
   | 'kubiCapture';
 
 export interface FileRequestParams {
+  packageFiles?: PackageFiles;
+  packageDigest?: string;
+  packageOwner?: string;
   /** file/tree/docs/media/writeFile/createPath: exactly one (createPath: the
    *  absolute path to create, which need not exist yet). movePath/copyPath:
    *  `[source, destination]`. deletePath: one or more. find/grep: one per project root.
@@ -860,6 +875,8 @@ export interface QueuedPrompt {
 
 /** The runnable/editable fields of a step. */
 export interface StepContent {
+  packages?: WorkflowPackage[];
+  packageTool?: PackageAction;
   name: string;
   promptTemplate: string;
   model: string;
@@ -1018,6 +1035,7 @@ export function resolveStepContent(
 }
 
 export interface WorkflowDef {
+  packages?: WorkflowPackage[];
   id: string;
   name: string;
   steps: WorkflowStep[];
@@ -1148,6 +1166,7 @@ export interface WorkflowStepOverride {
 }
 
 export interface WorkflowState {
+  packageRun?: PackageRun;
   workflowId: string;
   /**
    * The current step's goal, if it has one: the step iterates (source `'goal'`)
@@ -2843,6 +2862,7 @@ export const MESSAGE_AUTHZ: Record<ClientMessage['type'], MessageAuthz> = {
 
   // --- workflow driving
   workflowApprove: { needs: 'session', cap: 'manageWorkflow' },
+  workflowPackageControl: { needs: 'owner' },
   workflowForceAdvance: { needs: 'session', cap: 'manageWorkflow' },
   workflowStartStep: { needs: 'session', cap: 'manageWorkflow' },
   workflowRetry: { needs: 'session', cap: 'manageWorkflow' },
@@ -3233,6 +3253,10 @@ export type ClientMessage =
   /** Abort the in-flight side question on a plan card, if any. */
   | { type: 'planChatCancel'; sessionId: string; requestId: string }
   | { type: 'workflowApprove'; sessionId: string; stepIndex: number }
+  | { type: 'workflowPackageControl'; sessionId: string; action: 'inputs'; inputs: Record<string, string[]> }
+  | { type: 'workflowPackageControl'; sessionId: string; action: 'studio'; stepOverrides?: (WorkflowStepOverride | null)[] }
+  | { type: 'workflowPackageControl'; sessionId: string; action: 'pitch'; pitch: 'A' | 'B' | 'C' }
+  | { type: 'workflowPackageControl'; sessionId: string; action: 'native' | 'cancel'; token?: string }
   /** Mark the current step done from the stepper, whether it is parked or still running. */
   | { type: 'workflowForceAdvance'; sessionId: string; stepIndex: number }
   /** Run the current step's first turn when an advance landed on it but never queued one. */

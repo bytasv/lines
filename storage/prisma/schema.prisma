@@ -334,3 +334,13 @@ model ShareContact {
   @@index([ownerId, lastUsedAt])
   @@map("share_contacts")
 }
+
+model WorkflowPackage {
+  userId    String   @map("user_id")
+  digest    String
+  data      Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([userId, digest])
+  @@map("workflow_packages")
+}

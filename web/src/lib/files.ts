@@ -350,7 +350,7 @@ const MEDIA_ERROR_MESSAGES: Record<number, string> = {
  * `progress` is 0–1. Unmounting (or a new path) stops the loop after the
  * in-flight chunk and revokes the URL.
  */
-export function useMediaUrl(path: string | undefined): {
+export function useMediaUrl(path: string | undefined, artifactType?: string): {
   url: string | null;
   error: string | null;
   progress: number;
@@ -372,7 +372,9 @@ export function useMediaUrl(path: string | undefined): {
       let size = 0;
       let mediaType = 'application/octet-stream';
       do {
-        const { status, body } = await fileRequest('media', {
+        const { status, body } = artifactType
+          ? await fileRequest('workflowArtifact', {rel:path,offset})
+          : await fileRequest('media', {
           paths: [path],
           offset,
           length: MEDIA_CHUNK_BYTES,
@@ -386,11 +388,11 @@ export function useMediaUrl(path: string | undefined): {
         const bytes = Uint8Array.from(atob(chunk.data), (c) => c.charCodeAt(0));
         // An empty chunk short of `size` means the file shrank under us; stop
         // rather than loop forever.
-        if (!bytes.length && offset < chunk.size) break;
+        if (!bytes.length && offset < chunk.size) throw Error('File transfer was interrupted. Retry the download.');
         chunks.push(bytes);
         offset += bytes.length;
         size = chunk.size;
-        mediaType = chunk.mediaType;
+        mediaType = artifactType ?? chunk.mediaType;
         setProgress(size ? offset / size : 1);
       } while (offset < size);
       revoked = URL.createObjectURL(new Blob(chunks, { type: mediaType }));
@@ -402,7 +404,7 @@ export function useMediaUrl(path: string | undefined): {
       cancelled = true;
       if (revoked) URL.revokeObjectURL(revoked);
     };
-  }, [path]);
+  }, [path, artifactType]);
 
   return { url, error, progress };
 }

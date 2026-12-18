@@ -4,6 +4,8 @@ import { send } from '../ws';
 import { useLaunchableWorkflows } from './useLaunchableWorkflows';
 
 export interface CreateSessionOptions {
+  /** For a bare chat. The example stays in this browser until the user sends it. */
+  chatDraft?: { name: string; text: string };
   stepOverrides?: (WorkflowStepOverride | null)[];
   model?: string;
   reasoningEffort?: ReasoningEffort;
@@ -107,7 +109,8 @@ export function useCreateSession() {
     const cwd = opts?.project ?? activeProject;
     if (!cwd) return false;
     const stepOverrides = opts?.stepOverrides;
-    const worktree = opts?.worktree ?? worktreeMode;
+    const draft = !workflowId && opts?.chatDraft;
+    const worktree = draft ? false : (opts?.worktree ?? worktreeMode);
     const reasoningEffort =
       opts && 'reasoningEffort' in opts ? opts.reasoningEffort : newSessionDefaults.reasoningEffort;
     // The user's own workflow, on a machine whose library does not have it: it
@@ -120,7 +123,7 @@ export function useCreateSession() {
     const workflowDef = 'workflowDef' in launch ? launch.workflowDef : undefined;
     // Records the intent that lets the resulting upsert take the selection; the
     // reducer no longer guesses from `createdAt` (a timestamp from another machine).
-    markSessionCreatePending(opts?.replaces ?? null);
+    markSessionCreatePending(opts?.replaces ?? null, draft ? { ...draft, cwd } : undefined);
     // `worktree add` is a multi-second git operation the server awaits before the
     // session exists, so the button has to stay busy — a second click would cut a
     // second work tree.
@@ -128,9 +131,9 @@ export function useCreateSession() {
       setActionError(null);
       setWorktreePending(true);
     }
-    send({
+    const sent = send({
       type: 'createSession',
-      name: 'New session',
+      name: draft ? draft.name : 'New session',
       cwd,
       model: opts?.model ?? newSessionDefaults.model,
       permissionMode: opts?.permissionMode ?? newSessionDefaults.permissionMode,
@@ -141,6 +144,9 @@ export function useCreateSession() {
       // Empty object = let the server name the branch and the path.
       ...(worktree ? { worktree: {} } : {}),
     });
-    return true;
+    if (!sent) {
+      useStore.setState({ pendingCreate: false, pendingChatDraft: undefined, replaceOnCreate: null, worktreePending: false });
+    }
+    return sent;
   };
 }

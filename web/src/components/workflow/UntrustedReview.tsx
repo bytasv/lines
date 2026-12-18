@@ -6,6 +6,7 @@ import { isBundle, isStepRef } from '@lines/shared';
 import { PERMISSION_MODES } from '../../lib/permissionModes';
 import { send } from '../../ws';
 import { ConfirmModal } from '../ConfirmModal';
+import { PackageInfo } from './PackageEditor';
 
 type TrustMessage = Extract<ClientMessage, { type: 'trustSyncedItem' }>;
 
@@ -71,6 +72,7 @@ export function UntrustedBadge({ mark, ownerName }: { mark?: UntrustedMark; owne
  * context only (a workflow's own inline steps, say, which its mark covers).
  */
 export interface ReviewItem {
+  packages?: StepContent['packages'];
   key: string;
   title: string;
   ownerName?: string;
@@ -86,6 +88,7 @@ const modeLabel = (mode: string) => PERMISSION_MODES.find((m) => m.value === mod
 
 function stepDetails(content: StepContent): string[] {
   return [
+    ...(content.packageTool ? [`Runs ${content.packageTool.packageId} / ${content.packageTool.tool} (${content.packageTool.mode})`] : []),
     `Permission mode: ${modeLabel(content.permissionMode)}`,
     `Model: ${content.model}`,
     content.autoAdvance ? 'Runs the next step without waiting' : 'Waits for approval before the next step',
@@ -100,6 +103,7 @@ export function stepReviewItem(def: StepDef, title = def.name): ReviewItem {
     ownerName: def.ownerName,
     mark: def.untrusted,
     details: stepDetails(def),
+    packages: def.packages,
     prompt: def.promptTemplate,
     trust: def.untrusted && {
       type: 'trustSyncedItem',
@@ -124,7 +128,7 @@ export function workflowReviewItems(
 ): ReviewItem[] {
   const steps = wf.steps.map((step, i): ReviewItem => {
     if (!isStepRef(step)) {
-      return { key: `inline:${i}`, title: `Step ${i + 1} · ${step.name}`, details: stepDetails(step), prompt: step.promptTemplate };
+      return { key: `inline:${i}`, title: `Step ${i + 1} · ${step.name}`, details: stepDetails(step), packages: step.packages, prompt: step.promptTemplate };
     }
     const pinned = lookup(step.ownerId, step.stepId, step.version);
     // Only the exact pin: the resolver's latest-version fallback is not what runs.
@@ -138,6 +142,7 @@ export function workflowReviewItems(
     title: `Workflow “${wf.name}”`,
     ownerName: wf.ownerName,
     mark: wf.untrusted,
+    packages: wf.packages,
     prompt: '',
     trust: wf.untrusted && {
       type: 'trustSyncedItem',
@@ -192,6 +197,7 @@ function ReviewRow({ item }: { item: ReviewItem }) {
           {d}
         </Text>
       ))}
+      {item.packages?.map(pin=><PackageInfo key={pin.digest} pin={pin}/>)}
       {item.prompt && (
         <Code block style={{ whiteSpace: 'pre-wrap', maxHeight: 240, overflow: 'auto' }}>
           {item.prompt}
@@ -253,8 +259,8 @@ export function UntrustedReviewModal({
     <Modal opened={opened} onClose={onClose} title={title} size="lg" centered>
       <Stack gap="sm">
         <Text size="sm">
-          This runs as prompts on this machine, with your permissions. Nothing here runs until you allow it, so read
-          what it does first.
+          Review the prompts and package tools that will run on this machine.
+          Host commands require separate permission for each invocation.
         </Text>
         <ScrollArea.Autosize mah={440} type="auto">
           <Stack gap="md" pr="xs">

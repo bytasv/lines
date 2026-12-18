@@ -50,6 +50,8 @@ const FIELD_LABELS: Record<(typeof STEP_CONTENT_FIELDS)[number], string> = {
   freshStart: 'How it starts',
   outputName: 'Output name',
   routing: 'Routing rule',
+  packages: 'Package versions',
+  packageTool: 'Package tool',
 };
 
 /** One field's value as diff text, in the words the editor shows it in; objects
@@ -253,6 +255,7 @@ function VersionHistoryPopover({
  * links, between the steps they connect.
  */
 export function StepCard({
+  workflowPackages,
   step,
   index,
   total,
@@ -278,6 +281,7 @@ export function StepCard({
   availableOutputs,
 }: {
   step: DraftStep;
+  workflowPackages?: StepContent['packages'];
   index: number;
   total: number;
   /** The model the step before this one runs on; undefined for step 0, whose
@@ -551,6 +555,7 @@ export function StepCard({
       }
       settings={
         <StepSettings
+          workflowPackages={workflowPackages}
           flow="none"
           value={step}
           readOnly={contentReadOnly}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { PackageEditor } from './PackageEditor';
 import {
   Badge,
   Box,
@@ -35,6 +36,7 @@ import {
 import type { StepContent, StepDef, UntrustedMark, WorkflowDef } from '@lines/shared';
 import { formatTimestamp, isStepRef, WORKFLOW_IMAGE_MAX_COUNT } from '@lines/shared';
 import { useStore } from '../../store';
+import { useIsGuest } from '../../lib/can';
 import { getOwnerId } from '../../lib/clerk';
 import { useIsPhone } from '../../lib/layout';
 import { MOD } from '../../lib/platform';
@@ -45,6 +47,7 @@ import { WORKFLOW_PRESETS } from '../../lib/workflowPresets';
 import type { DraftWorkflow } from './useWorkflowDraft';
 import { useWorkflowDraft } from './useWorkflowDraft';
 import { WorkflowList } from './WorkflowList';
+import { WorkflowAgentGuide, WorkflowAgentGuideLink } from './WorkflowAgentGuide';
 import { StepLibrary } from './StepLibrary';
 import { StepCard } from './StepCard';
 import { StepOutline } from './StepOutline';
@@ -139,7 +142,7 @@ function AddStepMenu({
             <Menu.Sub.Item leftSection={<IconTemplate size={14} />}>From a preset</Menu.Sub.Item>
           </Menu.Sub.Target>
           <Menu.Sub.Dropdown w={240} mah={380} style={{ overflowY: 'auto' }}>
-            {WORKFLOW_PRESETS.map((p) => (
+            {WORKFLOW_PRESETS.filter(p=>!p.packages?.length).map((p) => (
               <Box key={p.id}>
                 <Menu.Label>{p.name}</Menu.Label>
                 {p.steps
@@ -249,6 +252,7 @@ function WorkflowOverview({
           re-pins without reviewing each change — open a step to see its diff first.
         </StepBanner>
       )}
+      <PackageEditor pins={draft.packages} readOnly={readOnly} change={packages=>onPatch({packages})}/>
       {(!readOnly || (draft.images?.length ?? 0) > 0) && (
         <div>
           <div className={styles.label}>Cover screenshot</div>
@@ -284,6 +288,10 @@ export function WorkflowEditor({
 }) {
   const models = useStore((s) => s.models);
   const isPhone = useIsPhone();
+  const isGuest = useIsGuest();
+  const [manual, setManual] = useState(false);
+  const [initialKey, setInitialKey] = useState<string>();
+  const [guideOpen, setGuideOpen] = useState(false);
   const [view, setView] = useState<WorkflowEditorView>(initialView);
   const wf = useWorkflowDraft(opened, onClose);
   const { draft, readOnly, validation, submitAttempted, selectedStep } = wf;
@@ -307,6 +315,9 @@ export function WorkflowEditor({
   // the tab the user picked while it was open is not worth remembering.
   useEffect(() => {
     if (opened) setView(initialView);
+    setManual(false);
+    setInitialKey(undefined);
+    setGuideOpen(false);
   }, [opened, initialView]);
 
   const selectStep = (uid: string | null) => {
@@ -333,6 +344,8 @@ export function WorkflowEditor({
 
   const saveHotkey =
     opened &&
+    manual &&
+    !guideOpen &&
     !isPhone &&
     view === 'workflows' &&
     !!draft &&
@@ -348,6 +361,26 @@ export function WorkflowEditor({
 
   const shownErrors = submitAttempted && validation && !validation.ok ? validation : undefined;
   const failing = draft && shownErrors ? draft.steps.filter((s) => shownErrors.steps[s._uid]) : [];
+
+  if (!isGuest && (!manual || isPhone)) {
+    return (
+      <WorkflowAgentGuide
+        opened={opened}
+        onClose={onClose}
+        fullScreen={isPhone}
+        initialView={initialView}
+        onManual={(library, key) => {
+          if (library === 'workflows' && key) {
+            const def = [...wf.workflows, ...wf.sharedWorkflows].find((item) => item.id === key);
+            if (def) wf.select(def);
+          }
+          setView(library);
+          setInitialKey(key);
+          setManual(true);
+        }}
+      />
+    );
+  }
 
   if (isPhone) {
     // A three-pane editor. Nothing here is reachable at 390px, and a
@@ -368,6 +401,8 @@ export function WorkflowEditor({
       <Modal
         opened={opened}
         onClose={wf.requestClose}
+        closeOnEscape={!guideOpen}
+        trapFocus={!guideOpen}
         title="Workflows, steps & recipes"
         size="90%"
         centered
@@ -380,25 +415,29 @@ export function WorkflowEditor({
         }}
       >
         <Stack gap={0} style={{ flex: 1, minHeight: 0, width: '100%' }}>
-          <Box px="md" pt={4} pb="xs">
+          <Group px="md" pt={4} pb="xs" justify="space-between">
             <SegmentedControl
               size="xs"
               value={view}
-              onChange={(v) => setView(v as WorkflowEditorView)}
+              onChange={(v) => {
+                setInitialKey(undefined);
+                setView(v as WorkflowEditorView);
+              }}
               data={[
                 { value: 'workflows', label: 'Workflows' },
                 { value: 'steps', label: 'Steps' },
                 { value: 'recipes', label: 'Recipes' },
               ]}
             />
-          </Box>
+            {!isGuest && <WorkflowAgentGuideLink onClick={() => setGuideOpen(true)} />}
+          </Group>
           <Divider />
           {view === 'steps' ? (
-            <StepLibrary />
+            <StepLibrary initialKey={initialKey} />
           ) : view === 'recipes' ? (
             // Plain onClose, not wf.requestClose: a run is not a workflow-draft
             // edit, so it must not raise the discard-changes prompt.
-            <RecipeLibrary onRan={onClose} />
+            <RecipeLibrary initialKey={initialKey} onRan={onClose} />
           ) : (
         <Group align="stretch" gap={0} wrap="nowrap" style={{ flex: 1, minHeight: 0 }}>
           <WorkflowList
@@ -485,6 +524,7 @@ export function WorkflowEditor({
                 <Divider orientation="vertical" />
                 {step ? (
                   <StepCard
+                    workflowPackages={draft.packages}
                     // Per step: the pane's own state (the history popover, the
                     // Advanced disclosure) belongs to the step it was opened for.
                     key={step._uid}
@@ -636,6 +676,7 @@ export function WorkflowEditor({
         </Stack>
       </Modal>
 
+      <WorkflowAgentGuide opened={opened && guideOpen} initialView={view} onClose={() => setGuideOpen(false)} />
       <UntrustedReviewModal
         opened={reviewOpen && unverified > 0}
         title={`Review “${saved?.name ?? 'workflow'}”`}

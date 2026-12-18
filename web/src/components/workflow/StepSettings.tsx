@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { PackageEditor } from './PackageEditor';
 import {
   Collapse,
   Group,
@@ -79,6 +80,7 @@ export function effortLabel(effort?: ReasoningEffort | null): string {
  * passes `"none"` because its outline carries them, between the steps.
  */
 export function StepSettings({
+  workflowPackages,
   value,
   onPatch,
   readOnly,
@@ -88,6 +90,7 @@ export function StepSettings({
   flow,
 }: {
   value: StepContent;
+  workflowPackages?: StepContent['packages'];
   onPatch: (patch: Partial<StepContent>) => void;
   /** Pinned or someone else's content: values stay legible, nothing changes. */
   readOnly: boolean;
@@ -179,6 +182,8 @@ export function StepSettings({
         </div>
       </Group>
 
+      <PackageEditor pins={value.packages} inherited={workflowPackages} readOnly={readOnly}
+        change={packages=>onPatch({packages})} action={value.packageTool} setAction={packageTool=>onPatch({packageTool})}/>
       {flow === 'inline' && (
         <div>
           <div className={styles.label}>In a workflow</div>

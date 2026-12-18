@@ -1,7 +1,8 @@
 import type { WorkflowStep } from '@lines/shared';
-import { DEFAULT_MODEL } from '@lines/shared';
+import { DEFAULT_MODEL, videoStudioPreset } from '@lines/shared';
 
 export interface WorkflowPreset {
+  packages?: import('@lines/shared').WorkflowPackage[];
   id: string;
   name: string;
   description: string;
@@ -11,6 +12,7 @@ export interface WorkflowPreset {
 // "Feature flow" mirrors the server's DEFAULT_WORKFLOW (server/src/workflows.ts).
 // Kept as a client-side copy on purpose — revisit sharing the steps via shared/ later.
 export const WORKFLOW_PRESETS: WorkflowPreset[] = [
+  videoStudioPreset(DEFAULT_MODEL),
   {
     id: 'feature-flow',
     name: 'Feature flow',

@@ -91,6 +91,8 @@ const EMPTY_CONTENT: StepContent = {
  */
 export function contentOf(s: StepContent): StepContent {
   return {
+    packages: s.packages,
+    packageTool: s.packageTool,
     name: s.name,
     promptTemplate: s.promptTemplate,
     model: s.model,
@@ -387,7 +389,12 @@ export function useWorkflowDraft(opened: boolean, onClose: () => void) {
     const stepId = step.publishStepId ?? crypto.randomUUID();
     const prevHead = steps.find((s) => s.id === stepId);
     const version = prevHead ? prevHead.version + 1 : 1;
-    send({ type: 'saveStep', step: contentOf(step), stepId, published: prevHead?.published ?? false, ownerName: getOwnerName() ?? undefined });
+    const content = contentOf(step);
+    const inherited = draft?.packages?.find(pin=>pin.id===content.packageTool?.packageId);
+    if (inherited && !content.packages?.some(pin=>pin.id===inherited.id)) {
+      content.packages=[...(content.packages??[]),inherited];
+    }
+    send({ type: 'saveStep', step: content, stepId, published: prevHead?.published ?? false, ownerName: getOwnerName() ?? undefined });
     // Optimistic ref so the card flips to "pinned" immediately; the owner and
     // version the bridge actually stored are adopted from the next `steps`
     // broadcast (see below) rather than guessed from here.
@@ -488,6 +495,7 @@ export function useWorkflowDraft(opened: boolean, onClose: () => void) {
     const wf: WorkflowDef = {
       id: '',
       name: preset ? preset.name : 'New workflow',
+      packages: preset?.packages,
       steps: preset ? preset.steps.map((s) => ({ ...s })) : [{ ...EMPTY_CONTENT }],
     };
     loadFrom(wf, null);
@@ -547,6 +555,7 @@ export function useWorkflowDraft(opened: boolean, onClose: () => void) {
     const match = workflows.find((w) => w.id === draft.id);
     if (!match || match.name !== attempt.name) return;
     if (stepsKey(match.steps) !== stepsKey(attempt.steps)) return;
+    if (JSON.stringify(match.packages) !== JSON.stringify(attempt.packages)) return;
     setBaseline(savePending);
     setSavePending(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -558,7 +567,7 @@ export function useWorkflowDraft(opened: boolean, onClose: () => void) {
     if (JSON.stringify(toWire(draft)) !== savePending) return;
     const draftSteps = stepsKey(toWire(draft).steps);
     const match = workflows
-      .filter((w) => w.name === draft.name && stepsKey(w.steps) === draftSteps)
+      .filter((w) => w.name === draft.name && stepsKey(w.steps) === draftSteps && JSON.stringify(w.packages) === JSON.stringify(draft.packages))
       .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))[0];
     if (match) {
       setSelectedId(match.id);

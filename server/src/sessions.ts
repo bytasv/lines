@@ -1769,6 +1769,20 @@ export class SessionManager {
       // An advance in flight belonged to the previous process — nothing is
       // consolidating now, so a persisted flag would wedge the Approve loader.
       if (meta.workflow) meta.workflow.advancing = false;
+      // Bridge-owned tools die with the process. Do not replay a command,
+      // continue it as an agent turn, or restore a stale approval request.
+      const run = meta.workflow?.packageRun;
+      if (meta.workflow && run?.executing) {
+        meta.workflow.stepStatuses[meta.workflow.stepIndex] = 'waiting-approval';
+        meta.workflow.stepFailure = run.executing === 'run' ? 'pre-run' : 'turn';
+        run.executing = undefined;
+        run.nativeRequest = undefined;
+        run.status = 'The bridge restarted during a package run. Retry to start this step again.';
+        meta.status = 'error';
+        meta.errorMessage = run.status;
+        meta.turnSource = undefined;
+        meta.turnStartedAt = undefined;
+      }
       // A verdict from a previous process proved nothing durable about this one.
       if (meta.contextCompact?.ok === false) meta.contextCompact = undefined;
       // Background tasks are per-CLI-process and live-only. A persisted set
@@ -2000,6 +2014,9 @@ export class SessionManager {
     local: SessionMeta['workflow'],
   ) {
     const sameRun = !!local && local.workflowId === incoming.workflowId;
+    // Inputs become prompts, approvals are local, and artifact ids identify
+    // files on one machine. Never accept these from an unsigned session row.
+    incoming.packageRun = sameRun ? local?.packageRun : undefined;
     if (sameRun) {
       incoming.task = local!.task;
       incoming.outputs = local!.outputs;
@@ -3633,6 +3650,7 @@ export class SessionManager {
     if (this.rewinding.has(sessionId)) return false; // the transcript is moving under us
     if (this.switchingProvider.has(sessionId)) return false; // the conversation is being dropped
     if (meta.workflow?.advancing) return false; // mid-consolidateStepOutput; the turn is over
+    if (meta.workflow?.packageRun?.executing) return false;
     // The turn it would join has already settled under an unacked steer, which
     // Claude is about to run as a turn of its own (see ackSteer).
     if (meta.steering?.some((s) => s.afterTurn)) return false;

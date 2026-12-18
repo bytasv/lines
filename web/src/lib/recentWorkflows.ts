@@ -1,9 +1,48 @@
-import type { SessionMeta, WorkflowDef } from '@lines/shared';
+import { privateVideoStudio, videoStudioPreset, type SessionMeta, type WorkflowDef } from '@lines/shared';
+
+/** Make the starter searchable before it has a saved id or any project history.
+ * The owner saves a copy on selection. A Single run can use the preset inline. */
+export function videoStudioLaunch(
+  saved: WorkflowDef[],
+  shared: WorkflowDef[],
+  model: string,
+  owner: boolean,
+  protocol: number | undefined,
+): { workflows: WorkflowDef[]; studio?: WorkflowDef; starter?: WorkflowDef } {
+  // Workflow packages and their owner controls arrived in protocol 8.
+  if (!owner || (protocol ?? 0) < 8) return { workflows: saved };
+  const existing = privateVideoStudio(saved);
+  if (existing) return { workflows: saved, studio: existing };
+  const preset = videoStudioPreset(model);
+  let id = 'builtin:' + preset.id;
+  while (saved.some((w) => w.id === id) || shared.some((w) => w.id === id)) id += ':preset';
+  const starter = { ...preset, id, published: false };
+  return { workflows: [starter, ...saved], studio: starter, starter };
+}
 
 export interface RecentWorkflow {
   def: WorkflowDef;
   /** ms epoch of the newest session that ran it; undefined for the pref fallback. */
   lastRunAt?: number;
+}
+
+/** A selected workflow stays visible even when picked from Browse all.
+ * Remaining slots go to recent runs, then ordinary library entries. */
+export function workflowCards(
+  recent: readonly RecentWorkflow[],
+  available: readonly WorkflowDef[],
+  selected?: WorkflowDef,
+): WorkflowDef[] {
+  const cards = recent.map(({ def }) => def).slice(0, 3);
+  if (selected && !cards.some((w) => w.id === selected.id)) {
+    cards.unshift(selected);
+    cards.splice(3);
+  }
+  for (const def of available) {
+    if (cards.length === 3) break;
+    if (!cards.some((w) => w.id === def.id)) cards.push(def);
+  }
+  return cards;
 }
 
 /**

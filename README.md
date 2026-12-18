@@ -59,10 +59,14 @@ anywhere, while the agent still executes on a machine you paired, not in the clo
   Allow/Deny; an **auto-mode guard allowlist** lets you pre-approve safe patterns
   (synced across your machines with explicit review, never silently applied); plan
   review (`ExitPlanMode`) and questions (`AskUserQuestion`) always still ask.
-- **Workflows** — multi-step run recipes (e.g. Plan → Implement → Tests → Review,
-  shipped as a default) with per-step prompt templates, model, permission mode, and
-  auto/manual advance; stuck steps have a one-click recovery (force-advance / resume
-  a stalled step) so a workflow never gets permanently wedged.
+- **Workflows** combine reusable steps such as planning, implementation, tests and
+  review. [Draft a workflow in chat](docs/codebase/features/workflow-mcp-tools.md#entry-points)
+  or use the editor to set prompts, models, permissions and approval points.
+  [Package steps](docs/codebase/features/workflow-step-lifecycle.md#package-steps)
+  can process an agent response or run a tool on their own.
+- **[Video Studio](docs/codebase/features/video-studio.md)** turns a brief into a
+  cut-paper film. Choose one of three concepts, revise the preview in chat and
+  approve a local render. Download MP4s and editable source in the session.
 - **Recipes** — a shareable prompt library, independent of workflows: publish a
   versioned prompt (with tags and screenshots), browse everyone's published recipes,
   and run one standalone, inside an existing workflow, or combine several into a

@@ -1,5 +1,5 @@
-import { isSessionActive, isSessionMuted, PROPOSE_UI_TOOL, resolveStepContent } from '@lines/shared';
-import type { SessionGroup, SessionMeta, SessionSort, SessionStatus, StepContent, WorkflowDef } from '@lines/shared';
+import { isSessionActive, isSessionMuted, packageStepReady, PROPOSE_UI_TOOL, resolveStepContent } from '@lines/shared';
+import type { SessionGroup, SessionMeta, SessionSort, SessionStatus, StepContent, WorkflowDef, WorkflowStep } from '@lines/shared';
 
 const STATUS_META: Record<SessionStatus, { color: string; label: string }> = {
   idle: { color: 'gray', label: 'idle' },
@@ -113,10 +113,15 @@ export function isWorkflowFinished(session: SessionMeta): boolean {
  * to be the one parked at waiting-approval, with no advance in flight — so the
  * button never appears for a click `approve` would refuse.
  */
-export function skippableFailedStep(session: SessionMeta): number | null {
+export function skippableFailedStep(
+  session: SessionMeta,
+  resolve: (step: WorkflowStep) => StepContent | undefined,
+): number | null {
   const wf = session.workflow;
   if (!wf?.stepFailure || wf.advancing) return null;
   const i = wf.stepIndex;
+  const step = wf.def?.steps[i];
+  if (wf.def && step && !packageStepReady(wf, wf.def, resolve(step))) return null;
   return wf.stepStatuses[i] === 'waiting-approval' ? i : null;
 }
 

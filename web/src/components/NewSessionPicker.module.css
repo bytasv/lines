@@ -3,27 +3,14 @@
   min-height: 0;
 }
 
-/*
- * The picker and a picked workflow's stepper share one box (SessionView). The
- * picker always keeps the stepper's slot free at its top, and the stepper lays
- * over that slot when it appears, so picking a card never moves the cards.
- */
-.stack {
-  --stepper-slot: 68px;
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
+/* Reserve the row before selection. Keep it outside the scrolling picker so
+   cards and keyboard focus never pass underneath the workflow controls. */
+.stepperSlot {
+  min-height: 68px;
+  flex-shrink: 0;
 }
 
-.stepperSlot {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 2;
-  background: var(--mantine-color-body);
+.stepperSlot > * {
   animation: stepperIn 180ms ease-out;
 }
 
@@ -35,7 +22,8 @@
 }
 
 .body {
-  padding-top: calc(var(--stepper-slot, 0px) + 36px);
+  container-type: inline-size;
+  padding-top: 24px;
 }
 
 /* Header: title on the left, the worktree pill on the right. */
@@ -43,8 +31,8 @@
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
-  gap: 24px;
-  padding-bottom: 22px;
+  gap: 16px;
+  padding-bottom: 18px;
   border-bottom: 1px solid var(--mantine-color-default-border);
 }
 
@@ -55,9 +43,16 @@
   min-width: 0;
 }
 
+@container (max-width: 34em) {
+  .header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}
+
 .title {
-  font-size: 22px;
-  line-height: 26px;
+  font-size: 18px;
+  line-height: 24px;
   font-weight: 600;
   letter-spacing: -0.02em;
 }
@@ -66,9 +61,9 @@
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 34px;
-  padding: 0 8px 0 12px;
+  gap: 6px;
+  height: 30px;
+  padding: 0 7px 0 10px;
   border-radius: 999px;
   border: 1px solid var(--mantine-color-default-border);
   background: var(--mantine-color-default);
@@ -95,7 +90,7 @@
 }
 
 .worktreeLabel {
-  font-size: 13px;
+  font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
 }
@@ -109,7 +104,7 @@
 }
 
 .browse {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
   color: var(--mantine-color-dimmed);
   transition: color 120ms ease;
@@ -122,6 +117,7 @@
 
 /* Cards */
 .card {
+  container-type: inline-size;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -131,7 +127,7 @@
   color: inherit;
   cursor: pointer;
   overflow: hidden;
-  border-radius: 16px;
+  border-radius: 12px;
   border: 1px solid var(--mantine-color-default-border);
   background: var(--mantine-color-default);
   transition: background 180ms ease;
@@ -150,7 +146,7 @@
 .ring {
   position: absolute;
   inset: -1px;
-  border-radius: 16px;
+  border-radius: inherit;
   border: 1.5px solid var(--mantine-primary-color-filled);
   box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--mantine-primary-color-filled) 8%, transparent);
   pointer-events: none;
@@ -158,10 +154,10 @@
 
 .check {
   position: absolute;
-  top: 10px;
-  right: 10px;
-  width: 22px;
-  height: 22px;
+  top: 7px;
+  right: 7px;
+  width: 19px;
+  height: 19px;
   border-radius: 50%;
   display: grid;
   place-items: center;
@@ -182,7 +178,9 @@
 .thumb {
   /* Explicit: Chromium 130 (Electron 33) does not stretch an aspect-ratio child of a column-flex <button>, so it shrank to its content. */
   width: 100%;
-  aspect-ratio: 16 / 10;
+  aspect-ratio: 2 / 1;
+  min-height: 88px;
+  max-height: 120px;
   overflow: hidden;
   background: radial-gradient(
     120% 100% at 0% 0%,
@@ -203,16 +201,16 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 12px 14px;
+  padding: 9px 12px;
   min-width: 0;
 }
 
-/* Chat card: one big speech bubble that drifts by a couple of pixels. */
+/* Chat card: a speech bubble that drifts by a couple of pixels. */
 .chatThumb {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding-bottom: 6px;
+  padding-bottom: 4px;
   background: radial-gradient(
     120% 100% at 50% 0%,
     var(--mantine-color-default-hover) 0%,
@@ -221,13 +219,13 @@
 }
 
 .bubble {
-  width: 132px;
-  height: 72px;
+  width: 96px;
+  height: 52px;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 9px;
-  border-radius: 36px 36px 36px 8px;
+  gap: 7px;
+  border-radius: 26px 26px 26px 6px;
   border: 1px solid var(--mantine-color-default-border);
   background: var(--mantine-color-default-hover);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.25);
@@ -235,8 +233,8 @@
 }
 
 .bubbleDot {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--mantine-color-text);
   opacity: 0.9;
@@ -259,7 +257,7 @@
 @media (prefers-reduced-motion: reduce) {
   .bubble,
   .check,
-  .stepperSlot {
+  .stepperSlot > * {
     animation: none;
   }
 }
@@ -271,7 +269,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0 10px;
+  padding: 0 6px;
   overflow: hidden;
 }
 
@@ -297,12 +295,12 @@
 }
 
 .step {
-  width: 56px;
+  width: clamp(44px, 30cqi, 56px);
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 .rail {
@@ -337,7 +335,7 @@
 }
 
 .stepName {
-  width: 54px;
+  width: calc(100% - 2px);
   font-size: 10px;
   line-height: 12px;
   font-weight: 500;

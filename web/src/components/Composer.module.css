@@ -33,9 +33,6 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  /* 920px, keeping a 16px margin either side once the window is narrower. */
-  width: min(920px, calc(100% - 32px));
-  margin-inline: auto;
   padding: 4px 0 16px;
 }
 

@@ -765,6 +765,70 @@
       ]
     },
     {
+      "id": "video-studio",
+      "name": "Video Studio",
+      "doc": "features/video-studio.md",
+      "purpose": "Turn a brief into a cut-paper film through concept selection, preview revisions and an approved local render.",
+      "entryPoints": [
+        "web/src/components/NewSessionPicker.tsx",
+        "web/src/components/workflow/WorkflowChoices.tsx",
+        "web/src/components/workflow/PackagePanel.tsx",
+        "shared/videoStudioPreset.ts",
+        "server/src/workflows.ts"
+      ],
+      "files": [
+        "web/src/lib/recentWorkflows.ts",
+        "web/src/lib/useLaunchableWorkflows.ts",
+        "web/src/lib/studioConcepts.ts",
+        "web/src/components/NewSessionPicker.tsx",
+        "web/src/components/SessionView.tsx",
+        "web/src/components/Transcript.tsx",
+        "web/src/components/QuestionCard.tsx",
+        "web/src/components/workflow/WorkflowChoices.tsx",
+        "web/src/components/workflow/PackagePanel.tsx",
+        "web/src/components/WorkflowStepper.tsx",
+        "shared/videoStudioPreset.ts",
+        "shared/workflowPackages.ts",
+        "server/src/workflows.ts",
+        "server/src/workflowPackages.ts",
+        "server/src/studioTimeline.ts",
+        "server/src/videoStudio.ts",
+        "server/src/studioWorker.cjs",
+        "server/src/studio.mjs",
+        "server/src/packageRuntime.ts",
+        "desktop/scripts/build.mjs"
+      ],
+      "symbols": [
+        "videoStudioLaunch",
+        "videoStudioPreset",
+        "STUDIO_PITCH_PROMPT",
+        "STUDIO_PREVIEW_PROMPT",
+        "studioConcepts",
+        "StudioConceptQuestion",
+        "WorkflowEngine.packageControl",
+        "studioDirection",
+        "recentStudioFilms",
+        "studioDraft",
+        "reviewRevision",
+        "parseTimeline",
+        "renderFilm",
+        "editableSource"
+      ],
+      "tests": [
+        "server/src/workflowPackages.test.ts"
+      ],
+      "businessRules": [
+        "The built-in prompt asks for three brief-specific concepts with no fixed themes. Recent preview outlines inform creative direction. Unselected pitches are excluded from that history.",
+        "A run defaults to landscape and 15–20 seconds. An explicit total length can be 6–30 whole seconds.",
+        "Choosing a letter does not start a preview. The user approves the concept and later the latest preview. Revisions invalidate the render approval."
+      ],
+      "architecturalRules": [
+        "The bridge validates timeline data and runs the pinned renderer locally. Master approval covers the frozen scene, formats and renderer digest.",
+        "A validated response can be reused after encoding fails. A rejected revision needs a new response. Artifacts remain on the rendering bridge."
+      ],
+      "relatedDecisions": []
+    },
+    {
       "id": "workflow-step-lifecycle",
       "name": "Workflow step lifecycle",
       "doc": "features/workflow-step-lifecycle.md",
@@ -794,6 +858,13 @@
         "shared/types.ts",
         "server/src/sessions.ts",
         "server/src/workflows.ts",
+        "server/src/workflowPackages.ts",
+        "server/src/workflowPackages.test.ts",
+        "server/src/packageTools.ts",
+        "shared/packageIntegrity.ts",
+        "shared/workflowPackages.ts",
+        "web/src/components/workflow/PackageEditor.tsx",
+        "web/src/components/workflow/PackagePanel.tsx",
         "web/src/components/Transcript.tsx",
         "web/src/components/StepPromptHeader.tsx",
         "web/src/components/Composer.tsx",
@@ -870,6 +941,7 @@
         "SessionManager.hasBackgroundTasks"
       ],
       "tests": [
+        "server/src/workflowPackages.test.ts",
         "server/src/workflows.advance.test.ts",
         "server/src/sessions.turns.test.ts",
         "server/src/workflows.substitution.test.ts",
@@ -1358,6 +1430,8 @@
         "NewSessionPicker",
         "showsNewSessionView",
         "recentWorkflows",
+        "workflowCards",
+        "pendingChatDraft",
         "replaceOnCreate",
         "setProjectAppearance",
         "PROJECT_ICONS",
@@ -2249,9 +2323,19 @@
       "doc": "features/workflow-mcp-tools.md",
       "purpose": "Expose workflow/step list/read/create/update/delete as in-process MCP tools (mcp__lines__*) so a session can discuss and edit its own workflows in conversation instead of only via the WorkflowEditor modal; writes are permission-gated, reads are not, and the codex door (/lines-mcp), which has no approval card, serves the reads only.",
       "entryPoints": [
+        "web/src/components/NewSessionPicker.tsx",
+        "web/src/components/workflow/WorkflowEditor.tsx",
         "web/src/components/PermissionPrompt.tsx"
       ],
       "files": [
+        "web/src/components/NewSessionPicker.tsx",
+        "web/src/components/workflow/WorkflowEditor.tsx",
+        "web/src/components/workflow/WorkflowAgentGuide.tsx",
+        "web/src/components/workflow/WorkflowAgentGuide.module.css",
+        "web/src/components/workflow/StepLibrary.tsx",
+        "web/src/components/recipe/RecipeLibrary.tsx",
+        "web/src/lib/useCreateSession.ts",
+        "web/src/store.ts",
         "server/src/workerProtocol.ts",
         "server/src/workerMcp.ts",
         "server/src/worker.ts",
@@ -2268,6 +2352,8 @@
         "storage/prisma/schema.prisma"
       ],
       "symbols": [
+        "WorkflowAgentGuide",
+        "LibraryGuide",
         "McpToolManifest",
         "McpToolSpec",
         "McpToolResult",
@@ -3282,6 +3368,7 @@
       "doc": "features/recipes.md",
       "purpose": "Publishable, versioned prompt documents with tags, screenshots, an author and a public run count; browse everyone's published recipes and run one (standalone, inside a chosen workflow, or as a synthesized workflow), including bundles of recipes.",
       "entryPoints": [
+        "web/src/components/workflow/WorkflowAgentGuide.tsx",
         "web/src/components/recipe/RecipeLibrary.tsx",
         "web/src/components/recipe/RecipeRunModal.tsx"
       ],
@@ -3298,6 +3385,7 @@
         "storage/src/index.ts",
         "storage/src/r2.ts",
         "web/src/store.ts",
+        "web/src/components/workflow/WorkflowAgentGuide.tsx",
         "web/src/components/recipe/RecipeLibrary.tsx",
         "web/src/components/recipe/RecipeRunModal.tsx",
         "web/src/components/recipe/RecipeImages.tsx",

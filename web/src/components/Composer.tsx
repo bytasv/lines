@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { isStudio } from '@lines/shared';
 import {
   ActionIcon,
   Badge,
@@ -694,7 +695,7 @@ export function Composer({ session }: { session: SessionMeta }) {
   useEffect(() => {
     if (!prefill) return;
     takeComposerPrefill(session.id);
-    // A rewind deliberately replaces the draft with the selected prompt.
+    // A rewind replaces the draft. A guide example only targets a newly created chat.
     setPrompt({ text: prefill.text, ranges: [] });
     setAttachments(prefill.attachments);
     textareaRef.current?.focus();
@@ -1442,7 +1443,9 @@ export function Composer({ session }: { session: SessionMeta }) {
           roots={rootsForCwd(projects, session.cwd)}
           placeholder={
             session.workflow && !session.workflow.started
-              ? 'Describe the task — this kicks off the workflow…'
+              ? isStudio(session.workflow.def)
+                ? 'Describe your video idea. Attach references if you have them…'
+                : 'Describe the task — this kicks off the workflow…'
               : `Message ${provider === 'openai' ? 'Codex' : 'Claude'}…${
                   isPhone ? '' : ` (↵ to send, ⇧↵ for newline${steers ? ', ⌥↵ to queue' : ''})`
                 }`

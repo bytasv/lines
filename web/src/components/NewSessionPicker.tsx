@@ -16,20 +16,23 @@ import {
 import { IconCheck, IconGitBranch, IconSearch } from '@tabler/icons-react';
 import type { SessionMeta, StepContent, WorkflowDef, WorkflowStepOverride } from '@lines/shared';
 import { findWorktree } from '@lines/shared';
+import { send } from '../ws';
 import { activeGroupKey, prefsFor, projectAt, sessionsInProject, useStore } from '../store';
-import { useCanOnSession } from '../lib/can';
+import { useCanOnSession, useIsGuestOnSession } from '../lib/can';
 import { MOD } from '../lib/platform';
-import { recentWorkflows } from '../lib/recentWorkflows';
+import { recentWorkflows, workflowCards } from '../lib/recentWorkflows';
 import { useLaunchableWorkflows } from '../lib/useLaunchableWorkflows';
 import { useCreateSession, useSetPendingWorkflow, useWorktreePref } from '../lib/useCreateSession';
 import { useStepResolver } from '../lib/useStepResolver';
 import { UntrustedBadge } from './workflow/UntrustedReview';
+import { WorkflowAgentGuideLink } from './workflow/WorkflowAgentGuide';
 import { StepOverrideRows, useStepOverrideRows } from './workflow/WorkflowRunModal';
 import styles from './NewSessionPicker.module.css';
 
-const GRID_COLS = { base: 1, xs: 2, sm: 3 };
+// Size the rows to the session pane, which can share a wide window with the editor.
+const GRID_COLS = { base: 1, '320px': 2, '560px': 3 };
 /** The recent row carries the Chat card too. */
-const RECENT_COLS = { base: 1, xs: 2, sm: 4 };
+const RECENT_COLS = { base: 1, '320px': 2, '720px': 4 };
 
 function ago(ms: number): string {
   const minutes = Math.max(0, Math.round((Date.now() - ms) / 60_000));
@@ -46,9 +49,10 @@ function ago(ms: number): string {
  * wait for the first prompt, as a workflow chosen at create would. The composer
  * below stays the way to start either.
  */
-export function NewSessionPicker({ session }: { session: SessionMeta }) {
+export function NewSessionPicker({ session, onEditWorkflows }: { session: SessionMeta; onEditWorkflows: () => void }) {
   const canCreate = useCanOnSession(session.id, 'createSessions');
-  const launchable = useLaunchableWorkflows();
+  const isGuest = useIsGuestOnSession(session.id);
+  const launchable = useLaunchableWorkflows(!isGuest);
   const sessions = useStore((s) => s.sessions);
   const projectKeys = useStore((s) => s.projectKeys);
   const projects = useStore((s) => s.projects);
@@ -61,7 +65,6 @@ export function NewSessionPicker({ session }: { session: SessionMeta }) {
   const [browsing, setBrowsing] = useState(false);
   const [query, setQuery] = useState('');
   const [tuning, setTuning] = useState<WorkflowDef | null>(null);
-  const isGuest = useStore((s) => s.access !== null);
   const worktreePending = useStore((s) => s.worktreePending);
   const pendingCreate = useStore((s) => s.pendingCreate);
   const [, setWorktreePref] = useWorktreePref();
@@ -85,16 +88,17 @@ export function NewSessionPicker({ session }: { session: SessionMeta }) {
   const selectedWorkflow = selectedId
     ? (launchable.all.find((w) => w.id === selectedId) ?? session.workflow?.def)
     : undefined;
-  // The picked workflow always has its card in the row, even when it came from
-  // Browse all rather than from the recent ones.
-  const shownRecent: WorkflowDef[] = recent.map((r) => r.def);
-  if (selectedWorkflow && !shownRecent.some((w) => w.id === selectedWorkflow.id)) {
-    shownRecent.unshift(selectedWorkflow);
-    shownRecent.splice(3);
-  }
+  const shownWorkflows = workflowCards(recent, launchable.all, selectedWorkflow);
   const lastRun = new Map(recent.map((r) => [r.def.id, r.lastRunAt]));
+  const { starter } = launchable;
 
   const pick = (def: WorkflowDef, stepOverrides?: (WorkflowStepOverride | null)[]) => {
+    if (def.id === starter?.id) {
+      if (send({ type: 'workflowPackageControl', sessionId: session.id, action: 'studio', stepOverrides })) {
+        requestComposerFocus(session.id);
+      }
+      return;
+    }
     if (setPending(session.id, def.id, stepOverrides)) requestComposerFocus(session.id);
   };
   const bare = () => {
@@ -153,14 +157,17 @@ export function NewSessionPicker({ session }: { session: SessionMeta }) {
   const total = launchable.all.length;
 
   return (
-    <ScrollArea className={styles.scroll} scrollbars="y">
-      <Stack gap={14} maw={920} mx="auto" px="md" pb="xl" className={styles.body}>
+    <ScrollArea className={styles.scroll} scrollbars="y" styles={{ content: { display: 'block' } }}>
+      <Stack gap={18} pb="md" className={`${styles.body} lines-transcript-column`}>
         <div className={styles.header}>
           <div className={styles.titles}>
             <Text className={styles.title}>How do you want to start?</Text>
-            <Text size="sm" c="dimmed">
-              Chat directly, or hand your first prompt to a workflow.
-            </Text>
+            <Group gap="sm" style={{ rowGap: 6 }}>
+              <Text fz={12} c="dimmed">
+                Chat directly or start a workflow with your first message.
+              </Text>
+              {!isGuest && <WorkflowAgentGuideLink onClick={onEditWorkflows} />}
+            </Group>
           </div>
           {/* Cutting a work tree runs git on the host's disk: the host's call only. */}
           {!isGuest && (
@@ -202,7 +209,7 @@ export function NewSessionPicker({ session }: { session: SessionMeta }) {
             No workflows yet. Send a prompt to start a chat.
           </Text>
         ) : browsing ? (
-          <Stack gap="sm">
+          <Stack gap={14}>
             <Group justify="space-between" wrap="nowrap">
               <TextInput
                 size="xs"
@@ -210,11 +217,11 @@ export function NewSessionPicker({ session }: { session: SessionMeta }) {
                 leftSection={<IconSearch size={14} />}
                 value={query}
                 onChange={(e) => setQuery(e.currentTarget.value)}
-                style={{ flex: 1, maxWidth: 320 }}
+                style={{ flex: 1, minWidth: 0, maxWidth: 320 }}
                 autoFocus
               />
               <Anchor component="button" size="xs" onClick={() => setBrowsing(false)}>
-                ← Recent
+                ← Workflows
               </Anchor>
             </Group>
             {own.length > 0 && (
@@ -222,7 +229,7 @@ export function NewSessionPicker({ session }: { session: SessionMeta }) {
                 <Text size="xs" fw={600} c="dimmed" tt="uppercase">
                   Yours
                 </Text>
-                <SimpleGrid cols={GRID_COLS} spacing="sm">
+                <SimpleGrid type="container" cols={GRID_COLS} spacing={10}>
                   {own.map(card)}
                 </SimpleGrid>
               </>
@@ -232,7 +239,7 @@ export function NewSessionPicker({ session }: { session: SessionMeta }) {
                 <Text size="xs" fw={600} c="dimmed" tt="uppercase">
                   Shared by others
                 </Text>
-                <SimpleGrid cols={GRID_COLS} spacing="sm">
+                <SimpleGrid type="container" cols={GRID_COLS} spacing={10}>
                   {foreign.map(card)}
                 </SimpleGrid>
               </>
@@ -244,22 +251,17 @@ export function NewSessionPicker({ session }: { session: SessionMeta }) {
             )}
           </Stack>
         ) : (
-          <Stack gap={14}>
-            <Group justify="space-between" pt={8}>
-              <Text className={styles.sectionLabel}>Recent</Text>
+          <Stack gap={12}>
+            <Group justify="space-between">
+              <Text className={styles.sectionLabel}>Workflows</Text>
               <Anchor component="button" className={styles.browse} onClick={() => setBrowsing(true)}>
                 Browse all workflows →
               </Anchor>
             </Group>
-            <SimpleGrid cols={RECENT_COLS} spacing={14}>
+            <SimpleGrid type="container" cols={RECENT_COLS} spacing={10}>
               <ChatCard selected={!selectedId} onClick={bare} />
-              {shownRecent.map(card)}
+              {shownWorkflows.map(card)}
             </SimpleGrid>
-            {shownRecent.length === 0 && (
-              <Text size="sm" c="dimmed">
-                No workflow has run in this project yet.
-              </Text>
-            )}
             <Text size="xs" c="dimmed">
               Tip: {MOD}-click a card to pick each step’s model first.
             </Text>
@@ -311,11 +313,11 @@ function ChatCard({ selected, onClick }: { selected: boolean; onClick: () => voi
         </div>
       </div>
       <div className={styles.meta}>
-        <Text size="sm" fw={600} truncate>
+        <Text fz={12} fw={600} truncate>
           Chat
         </Text>
         <Text size="xs" c="dimmed" truncate>
-          No workflow · composer settings
+          Use composer settings
         </Text>
       </div>
       {selected && <SelectedMark />}
@@ -360,7 +362,7 @@ function WorkflowCard({
       </div>
       <div className={styles.meta}>
         <Group gap={6} wrap="nowrap">
-          <Text size="sm" fw={600} truncate style={{ flex: 1, minWidth: 0 }}>
+          <Text fz={12} fw={600} truncate style={{ flex: 1, minWidth: 0 }}>
             {def.name || 'Untitled workflow'}
           </Text>
           <UntrustedBadge mark={def.untrusted} ownerName={def.ownerName} />

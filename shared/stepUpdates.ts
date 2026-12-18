@@ -25,6 +25,8 @@ export const STEP_CONTENT_FIELDS = [
   'freshStart',
   'outputName',
   'routing',
+  'packages',
+  'packageTool',
 ] as const satisfies readonly (keyof StepContent)[];
 
 /** The latest version of a step known here, with the owner it is stored under. */

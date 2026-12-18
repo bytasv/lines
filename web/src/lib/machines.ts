@@ -379,8 +379,15 @@ export function shouldClaimSelection(input: {
   fromPrimary: boolean;
   pendingCreate: boolean;
   alreadySeen: boolean;
+  chat?: { draft: Pick<SessionMeta, 'name' | 'cwd'>; session: SessionMeta };
 }): boolean {
-  return input.fromPrimary && input.pendingCreate && !input.alreadySeen;
+  if (!input.fromPrimary || !input.pendingCreate || input.alreadySeen) return false;
+  if (!input.chat) return true;
+  // A chat example is local to the tab that chose it. Another project's
+  // session or a running workflow must never inherit its prompt.
+  const { draft, session } = input.chat;
+  return session.name === draft.name && session.cwd === draft.cwd &&
+    session.nameAuto === true && session.status === 'idle' && !session.workflow && !session.readOnly;
 }
 
 /**
