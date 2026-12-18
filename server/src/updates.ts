@@ -16,7 +16,8 @@ import { blocksRestart, type ServerMessage, type SessionMeta, type UpdateStatus 
 type ToShell =
   | { type: 'updateRestartRequest' }
   | { type: 'relayStatus'; status: RelayLinkStatus }
-  | { type: 'activity'; busy: boolean };
+  | { type: 'activity'; busy: boolean }
+  | { type: 'kubiWorkerWanted'; sessionId: string };
 type FromShell = { type: 'updateStatus'; status: UpdateStatus };
 
 /**
@@ -43,6 +44,18 @@ export interface RelayLinkStatus {
  */
 export function reportRelayStatus(status: RelayLinkStatus): void {
   if (process.connected) process.send?.({ type: 'relayStatus', status } satisfies ToShell, () => {});
+}
+
+/**
+ * A Kubi design call nobody's Design pane claimed: ask the desktop shell to run its
+ * hidden Design worker window (web/src/lib/kubiWorker.ts). True when a shell heard
+ * it, so the relay waits longer for the worker to start; false under Tilt and
+ * `npm run dev`, where there is no shell.
+ */
+export function requestKubiWorker(sessionId: string): boolean {
+  if (!process.connected || !process.send) return false;
+  process.send({ type: 'kubiWorkerWanted', sessionId } satisfies ToShell, () => {});
+  return true;
 }
 
 /**

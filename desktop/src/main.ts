@@ -785,11 +785,65 @@ function wireBridgeIpc() {
       applyRelayStatus(msg.status as RelayLinkStatus);
     } else if (msg?.type === 'activity') {
       applyActivity(msg.busy === true);
+    } else if (msg?.type === 'kubiWorkerWanted') {
+      ensureKubiWorker();
     }
   });
   // The bridge's UpdateManager is created fresh on every (re)spawn, so re-send
   // whatever we already know instead of leaving the browser at 'idle'.
   if (update.state !== 'idle') sendUpdateStatus();
+}
+
+/**
+ * The hidden Design worker: a window of the web app that is never shown, running
+ * only the Design pane (web/src/lib/kubiWorker.ts), so the agent can design in
+ * Kubi while the user drives it from a phone and no window here has the pane up.
+ *
+ * Opened when the bridge reports a Kubi call nobody claimed (`kubiWorkerWanted`),
+ * closed after {@link KUBI_WORKER_IDLE_MS} without one. Same session as the main
+ * window, so it is signed in and enrolled already. No background throttling and
+ * painted while hidden: Kubi lays out and draws real DOM in it.
+ */
+let kubiWorker: BrowserWindow | null = null;
+let kubiWorkerIdle: ReturnType<typeof setTimeout> | null = null;
+const KUBI_WORKER_IDLE_MS = 20 * 60_000;
+
+function ensureKubiWorker() {
+  if (kubiWorkerIdle) clearTimeout(kubiWorkerIdle);
+  kubiWorkerIdle = setTimeout(closeKubiWorker, KUBI_WORKER_IDLE_MS);
+  kubiWorkerIdle.unref?.();
+  if (kubiWorker && !kubiWorker.isDestroyed()) return;
+  const w = new BrowserWindow({
+    show: false,
+    width: 1440,
+    height: 900,
+    title: 'Lines Design worker',
+    backgroundColor: '#1a1b1e',
+    skipTaskbar: true,
+    paintWhenInitiallyHidden: true,
+    webPreferences: { nodeIntegration: false, contextIsolation: true, backgroundThrottling: false },
+  });
+  kubiWorker = w;
+  w.on('closed', () => {
+    if (kubiWorker === w) kubiWorker = null;
+  });
+  w.webContents.on('render-process-gone', (_event, details) => {
+    shellLog(`[kubi-worker] renderer gone reason=${details.reason}`);
+    if (!w.isDestroyed()) w.destroy();
+  });
+  attachNavigationGuards(w, 'aux');
+  const base = appUrlForOwnWindow();
+  const url = `${base}${base.includes('#') ? '&' : '#'}kubiWorker=1`;
+  shellLog('[kubi-worker] opening the hidden Design worker');
+  void w.loadURL(url);
+}
+
+function closeKubiWorker() {
+  kubiWorkerIdle = null;
+  if (!kubiWorker || kubiWorker.isDestroyed()) return;
+  shellLog('[kubi-worker] closing the idle Design worker');
+  kubiWorker.destroy();
+  kubiWorker = null;
 }
 
 /**
@@ -2121,7 +2175,7 @@ function loadErrorHtml(reason: string): string {
  */
 function syncDock() {
   if (process.platform !== 'darwin' || LOCAL_MODE) return;
-  const anyWindow = BrowserWindow.getAllWindows().some((w) => !w.isDestroyed());
+  const anyWindow = BrowserWindow.getAllWindows().some((w) => !w.isDestroyed() && w !== kubiWorker);
   if (anyWindow) {
     applyDockIcon();
     void app.dock?.show();
@@ -2896,7 +2950,7 @@ if (!app.requestSingleInstanceLock()) {
   // Clicking the dock tile with the window closed. Only reachable while a tile
   // exists, i.e. local mode or a hosted run that has a window open.
   app.on('activate', () => {
-    if (!BrowserWindow.getAllWindows().some((w) => !w.isDestroyed())) openLinesDefault();
+    if (!BrowserWindow.getAllWindows().some((w) => !w.isDestroyed() && w !== kubiWorker)) openLinesDefault();
   });
   void start();
 }

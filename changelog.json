@@ -1,6 +1,13 @@
 {
   "web": [
     {
+      "version": "0.1.70",
+      "date": "2026-12-18",
+      "items": [
+        "Design from your phone: when no Lines window on your Mac has the Design pane open, the desktop app runs it in the background, so the agent can keep designing while you're away."
+      ]
+    },
+    {
       "version": "0.1.69",
       "date": "2026-12-18",
       "items": [

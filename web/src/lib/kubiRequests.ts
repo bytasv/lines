@@ -84,6 +84,18 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+let sessionIds: string[] = [];
+function queuedSessionIds(): string[] {
+  const next = [...new Set([...queue.values()].map((q) => q.sessionId))].sort();
+  if (next.length !== sessionIds.length || next.some((id, i) => id !== sessionIds[i])) sessionIds = next;
+  return sessionIds;
+}
+
+/** Sessions with a request queued in this tab (the desktop Design worker hosts their panes). */
+export function useKubiRequestSessionIds(): string[] {
+  return useSyncExternalStore(subscribe, queuedSessionIds, queuedSessionIds);
+}
+
 /** The session's queued requests, oldest first; a stable array between changes. */
 export function useKubiRequests(sessionId: string): QueuedKubiRequest[] {
   return useSyncExternalStore(

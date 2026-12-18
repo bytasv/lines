@@ -10,6 +10,8 @@ import '@mantine/core/styles.css';
 import './index.css';
 import { theme } from './theme';
 import { App } from './App';
+import { KubiWorker } from './components/KubiPane';
+import { KUBI_WORKER } from './lib/kubiWorker';
 import {
   connect,
   connectMachine,
@@ -408,7 +410,8 @@ function AppWhenReady() {
   }, [mounted]);
   // One element for good, so following the splash through its fade never
   // re-renders the app under it.
-  const app = useMemo(() => <App />, []);
+  // The desktop app's hidden Design worker runs only the Design panes (lib/kubiWorker.ts).
+  const app = useMemo(() => (KUBI_WORKER ? <KubiWorker /> : <App />), []);
   return (
     <>
       {mounted ? app : null}

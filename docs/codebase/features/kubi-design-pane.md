@@ -20,6 +20,8 @@ work stays in Kubi; code changes only when the user asks to sync. The pane is de
 - **Panels.** Kubi's side panels start hidden. The pane header toggles them, and Cmd/Ctrl+`.`
   works from Lines too. The choice is remembered per browser.
 - **Pane state.** Open or closed is remembered per session in this browser.
+- **Designing from a phone.** The desktop app runs the Design pane in a hidden window when no window
+  the user sees has it open, so the agent designs on the Mac while the user drives it from a phone.
 - **Switching sessions keeps working.** Leaving a session (another session, a file tab) does not
   stop the pane: the agent's design calls keep running in it, and coming back shows the same canvas
   without a reload.
@@ -38,6 +40,8 @@ work stays in Kubi; code changes only when the user asks to sync. The pane is de
 - `web/src/components/KubiPane.tsx` — pane hook (`useKubiDesign`), header controls, live status
   banner, splash (`KubiSplash`), frame and empty pane, and the app-level hosts (`KubiHosts`) that
   run each session's editor over the pane's slot.
+- `web/src/lib/kubiWorker.ts` — the desktop app's hidden Design worker window: its flag and claim delay.
+- `desktop/src/main.ts` — `ensureKubiWorker` opens that window on `kubiWorkerWanted`, closes it idle.
 - `web/src/lib/kubiHosts.ts` — which sessions keep a live editor, where each is shown, and the
   design state each publishes for the pane header.
 - `web/src/components/KubiPane.module.css` — splash art by stage, panel and banner styles.
@@ -105,6 +109,11 @@ runner comes from a Kubi checkout talking to a local API. Production values are 
 - Captures run only when the user explicitly asks for one.
 - Open or closed is remembered per session in this browser; a session that has never been opened
   starts closed.
+- A relayed call nobody claims within `KUBI_NUDGE_MS` (2.5 s) makes the bridge ask the desktop shell
+  for its Design worker (`kubiWorkerWanted`); the claim clock then grows to `KUBI_WORKER_CLAIM_MS`
+  (60 s) and the call is offered again every `KUBI_REOFFER_MS` until a tab claims it. The worker
+  claims only after `KUBI_WORKER_CLAIM_DELAY_MS` (1.5 s), so a pane the user sees always wins. It
+  plays no alerts, shows nothing, and closes after 20 minutes without a call.
 - A pane left behind by switching sessions stays loaded, hidden, while anything is in flight (a
   relayed call, the agent's design pass, a document being created), then for
   `KUBI_HOST_IDLE_MS` (10 minutes). Closing the pane with the Design toggle drops it once its

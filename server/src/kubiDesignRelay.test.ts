@@ -40,6 +40,36 @@ const requestIdOf = (sent: ServerMessage[]): string => {
 };
 
 describe('KubiDesignRelay', () => {
+  test('an unclaimed call asks for the desktop Design worker, waits longer for it, and is offered again', async () => {
+    const sent: ServerMessage[] = [];
+    const asked: string[] = [];
+    const r = new KubiDesignRelay(
+      (m) => sent.push(m),
+      { claimMs: 100, doneMs: 1000, nudgeMs: 20, workerClaimMs: 2000, reofferMs: 30 },
+      (sessionId) => (asked.push(sessionId), true),
+    );
+    const call = r.request('s1', { op: 'components' });
+    const id = requestIdOf(sent);
+    await keepAlive(new Promise((resolve) => setTimeout(resolve, 250)));
+    assert.deepEqual(asked, ['s1']);
+    assert.equal(r.size, 1, 'the worker gets longer than the usual claim clock');
+    const offers = sent.filter((m) => m.type === 'kubiDesignRequest').length;
+    assert.ok(offers >= 3, `offered again while unclaimed (${offers})`);
+
+    assert.equal(r.claim('s1', id, TAB_A), true);
+    const after = sent.length;
+    await keepAlive(new Promise((resolve) => setTimeout(resolve, 80)));
+    assert.equal(sent.length, after, 'no more offers once claimed');
+    r.result('s1', id, TAB_A, true, { hash: 'h' }, undefined);
+    assert.deepEqual(await call, { ok: true, data: { hash: 'h' } });
+  });
+
+  test('without a desktop shell an unclaimed call still fails on the usual clock', async () => {
+    const sent: ServerMessage[] = [];
+    const r = new KubiDesignRelay((m) => sent.push(m), { claimMs: 60, doneMs: 1000, nudgeMs: 10 }, () => false);
+    assert.deepEqual(await keepAlive(r.request('s1', { op: 'components' })), { ok: false, error: NO_PANE_ERROR });
+  });
+
   test('broadcasts the call, grants the first claim, and settles on that tab\'s answer', async () => {
     const { relay: r, sent } = relay();
     const call = r.request('s1', { op: 'render', input: INPUT });

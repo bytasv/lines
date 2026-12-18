@@ -28,6 +28,20 @@ import {
 
 export const KUBI_CLAIM_MS = 20_000;
 export const KUBI_DONE_MS = 4 * 60_000;
+/** Unclaimed this long, a call asks the desktop app for its hidden Design worker (`onUnclaimed`). */
+export const KUBI_NUDGE_MS = 2_500;
+/** The claim clock once the worker is on its way: a cold start loads the whole web app first. */
+export const KUBI_WORKER_CLAIM_MS = 60_000;
+/** An unclaimed call is offered again this often, so a window that connects late (the worker) hears it. */
+export const KUBI_REOFFER_MS = 3_000;
+
+export interface KubiRelayClocks {
+  claimMs: number;
+  doneMs: number;
+  nudgeMs?: number;
+  workerClaimMs?: number;
+  reofferMs?: number;
+}
 
 export type KubiRelayOutcome = { ok: true; data: unknown } | { ok: false; error: string };
 
@@ -41,6 +55,8 @@ interface Pending {
   /** The one way out: clears the clock, forgets the request, resolves the call. */
   finish: (outcome: KubiRelayOutcome, cancelTabs: boolean) => void;
   timer: ReturnType<typeof setTimeout>;
+  /** The nudge and re-offer clocks while nobody has claimed. */
+  waiting: ReturnType<typeof setTimeout>[];
 }
 
 /** Said when no tab claimed in time: the agent relays it to the user. */
@@ -54,7 +70,13 @@ export class KubiDesignRelay {
   constructor(
     /** Broadcast to the owner's sockets (mayReceive keeps these from guests). */
     private readonly broadcast: (msg: ServerMessage) => void,
-    private readonly clocks: { claimMs: number; doneMs: number } = { claimMs: KUBI_CLAIM_MS, doneMs: KUBI_DONE_MS },
+    private readonly clocks: KubiRelayClocks = { claimMs: KUBI_CLAIM_MS, doneMs: KUBI_DONE_MS },
+    /**
+     * Nobody claimed a call for {@link KUBI_NUDGE_MS}: the desktop shell opens its hidden
+     * Design worker (web/src/lib/kubiWorker.ts) and answers true, which lengthens the claim
+     * clock while it starts. Absent, or false, outside the desktop app.
+     */
+    private readonly onUnclaimed?: (sessionId: string) => boolean,
   ) {}
 
   /** Relay one call and wait for the browser's answer, a timeout, or `signal`. */
@@ -66,15 +88,31 @@ export class KubiDesignRelay {
         const p = this.pending.get(requestId);
         if (!p) return;
         clearTimeout(p.timer);
+        p.waiting.forEach(clearTimeout);
         this.pending.delete(requestId);
         if (cancelTabs) this.broadcast({ type: 'kubiDesignCancel', sessionId, requestId });
         resolve(outcome);
       };
-      const timer = setTimeout(() => finish({ ok: false, error: NO_PANE_ERROR }, true), this.clocks.claimMs);
+      const noPane = () => finish({ ok: false, error: NO_PANE_ERROR }, true);
+      const timer = setTimeout(noPane, this.clocks.claimMs);
       timer.unref?.();
-      this.pending.set(requestId, { sessionId, tabId: null, finish, timer });
+      const offer = () => this.broadcast({ type: 'kubiDesignRequest', sessionId, request });
+      const entry: Pending = { sessionId, tabId: null, finish, timer, waiting: [] };
+      const nudge = setTimeout(() => {
+        if (entry.tabId !== null || !this.pending.has(requestId) || !this.onUnclaimed?.(sessionId)) return;
+        clearTimeout(entry.timer);
+        entry.timer = setTimeout(noPane, this.clocks.workerClaimMs ?? KUBI_WORKER_CLAIM_MS);
+        entry.timer.unref?.();
+      }, this.clocks.nudgeMs ?? KUBI_NUDGE_MS);
+      const reoffer = setInterval(() => {
+        if (entry.tabId === null) offer();
+      }, this.clocks.reofferMs ?? KUBI_REOFFER_MS);
+      nudge.unref?.();
+      reoffer.unref?.();
+      entry.waiting.push(nudge, reoffer);
+      this.pending.set(requestId, entry);
       signal?.addEventListener('abort', () => finish({ ok: false, error: 'Interrupted.' }, true), { once: true });
-      this.broadcast({ type: 'kubiDesignRequest', sessionId, request });
+      offer();
     });
   }
 
@@ -89,6 +127,7 @@ export class KubiDesignRelay {
     if (typeof tabId !== 'string' || !KUBI_TAB_ID.test(tabId)) return false;
     p.tabId = tabId;
     clearTimeout(p.timer);
+    p.waiting.forEach(clearTimeout);
     const minutes = Math.max(1, Math.round(this.clocks.doneMs / 60_000));
     p.timer = setTimeout(
       () =>

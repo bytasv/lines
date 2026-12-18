@@ -3,6 +3,7 @@ import type { SessionMeta } from '@lines/shared';
 import logoUrl from '../assets/logo-mark-solid.png';
 import { diag, diagSource } from './diag';
 import { serviceWorkerRegistration } from './push';
+import { KUBI_WORKER } from './kubiWorker';
 
 const ALERTS_KEY = 'lines.alerts';
 const ALERT_SOUND_KEY = 'lines.alertSound';
@@ -144,6 +145,8 @@ export function primeAudio(): void {
 }
 
 export function playSound(sound: AlertSound): void {
+  // The desktop app's hidden Design worker is a second window of this app: one chime is enough.
+  if (KUBI_WORKER) return;
   if (!audioCtx) return;
   if (audioCtx.state === 'suspended') {
     void audioCtx.resume();
@@ -259,6 +262,7 @@ const BASE_TITLE = document.title;
 
 /** Reflect the count of sessions needing attention on the app/dock icon and tab title. */
 export function setBadge(count: number): void {
+  if (KUBI_WORKER) return;
   try {
     const nav = navigator as Navigator & {
       setAppBadge?: (n?: number) => Promise<void>;
@@ -293,7 +297,7 @@ export function maybeAlert(
   next: SessionMeta,
   opts: AlertOpts,
 ): void {
-  if (!opts.enabled || opts.muted) return;
+  if (!opts.enabled || opts.muted || KUBI_WORKER) return;
   // Shared with the bridge's Web Push (see `isAlertTransition`), so the chime and
   // the push fire on exactly the same transitions.
   if (!isAlertTransition(prev?.status, next)) return;

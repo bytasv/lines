@@ -78,7 +78,7 @@ import {
   permissionAnswerFor,
   prepareInlineWorkflow,
 } from './guestWorkflows.ts';
-import { reportActivity, reportRelayStatus, UpdateManager, type RelayLinkStatus } from './updates.ts';
+import { reportActivity, reportRelayStatus, requestKubiWorker, UpdateManager, type RelayLinkStatus } from './updates.ts';
 import {
   LINES_READ_ONLY_MANIFEST,
   createMcpDispatcher,
@@ -1445,7 +1445,7 @@ const kubiRelays = new WeakMap<UserContext, KubiDesignRelay>();
 function kubiRelayFor(ctx: UserContext): KubiDesignRelay {
   let relay = kubiRelays.get(ctx);
   if (!relay) {
-    relay = new KubiDesignRelay((msg) => ctx.broadcast(msg));
+    relay = new KubiDesignRelay((msg) => ctx.broadcast(msg), undefined, requestKubiWorker);
     kubiRelays.set(ctx, relay);
   }
   return relay;

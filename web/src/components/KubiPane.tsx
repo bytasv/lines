@@ -89,7 +89,14 @@ import {
   type KubiToLines,
   type LinesToKubi,
 } from '../lib/kubiEmbed';
-import { dropKubiRequest, markKubiClaimed, TAB_ID, useKubiRequests } from '../lib/kubiRequests';
+import {
+  dropKubiRequest,
+  markKubiClaimed,
+  TAB_ID,
+  useKubiRequests,
+  useKubiRequestSessionIds,
+} from '../lib/kubiRequests';
+import { KUBI_WORKER, KUBI_WORKER_CLAIM_DELAY_MS } from '../lib/kubiWorker';
 import { dismissKubiSelection, kubiSelectionMention, setKubiSelection, useKubiSelection } from '../lib/kubiSelection';
 import { isKubiConfigured, useKubiRunner } from '../lib/kubiRunner';
 import {
@@ -1006,14 +1013,26 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
   // Relayed agent calls: claim each once, then run the granted ones in order.
   const requests = useKubiRequests(sessionId);
   const running = useRef(false);
+  // The desktop Design worker leaves a new call to a window the user sees for a moment.
+  const [claimTick, setClaimTick] = useState(0);
   useEffect(() => {
+    let recheck: number | null = null;
     for (const q of requests) {
       if (q.claimed) continue;
+      const wait = KUBI_WORKER ? q.receivedAt + KUBI_WORKER_CLAIM_DELAY_MS - Date.now() : 0;
+      if (wait > 0) {
+        recheck = recheck === null ? wait : Math.min(recheck, wait);
+        continue;
+      }
       markKubiClaimed(q.request.requestId);
       send({ type: 'kubiDesignClaim', sessionId, requestId: q.request.requestId, tabId: TAB_ID });
     }
+    const timer = recheck === null ? null : window.setTimeout(() => setClaimTick((t) => t + 1), recheck + 20);
+    const cleanup = () => {
+      if (timer !== null) window.clearTimeout(timer);
+    };
     const next = requests.find((q) => q.granted);
-    if (!next || running.current) return;
+    if (!next || running.current) return cleanup;
     running.current = true;
     const { request } = next;
     void (async () => {
@@ -1050,7 +1069,8 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
         dropKubiRequest(request.requestId);
       }
     })();
-  }, [requests, sessionId, runRender, runRead, runCapture, runCaptureLines, runDelete, runComponents, runCopyIsland, runSetIslandProps]);
+    return cleanup;
+  }, [requests, sessionId, runRender, runRead, runCapture, runCaptureLines, runDelete, runComponents, runCopyIsland, runSetIslandProps, claimTick]);
 
   /**
    * Lines connects the repo's live components by itself — no click, no browser
@@ -1871,6 +1891,54 @@ export function KubiSplit({
         <div ref={setSlot} className={classes.pane} data-testid="kubi-slot" />
       </div>
     </Stack>
+  );
+}
+
+/** How long the desktop Design worker keeps a session's pane up after its last relayed call. */
+const KUBI_WORKER_KEEP_MS = 5 * 60_000;
+
+/**
+ * The desktop app's hidden Design worker (lib/kubiWorker.ts): its whole page.
+ * Every session with a relayed Kubi call gets a pane here, filling the window,
+ * kept up a few minutes after its last call so a design pass stays on one frame.
+ * Calls a window the user sees has claimed never reach it.
+ */
+export function KubiWorker() {
+  const origin = useKubiOrigin();
+  const queued = useKubiRequestSessionIds();
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const [served, setServed] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (!queued.length) return;
+    setServed((prev) => {
+      const next = { ...prev };
+      for (const id of queued) next[id] = Date.now();
+      return next;
+    });
+  }, [queued]);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setServed((prev) => {
+        const keep = Object.entries(prev).filter(([, at]) => Date.now() - at < KUBI_WORKER_KEEP_MS);
+        return keep.length === Object.keys(prev).length ? prev : Object.fromEntries(keep);
+      });
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const ids = Object.keys(served).sort().join(',');
+  useLayoutEffect(() => {
+    if (!origin || !slot || !ids) return;
+    const list = ids.split(',');
+    for (const id of list) attachKubiSlot(id, origin, slot);
+    return () => {
+      for (const id of list) attachKubiSlot(id, origin, null);
+    };
+  }, [ids, origin, slot]);
+  return (
+    <>
+      <div ref={setSlot} data-testid="kubi-worker" style={{ position: 'fixed', inset: 0 }} />
+      <KubiHosts />
+    </>
   );
 }
 
