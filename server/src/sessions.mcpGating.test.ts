@@ -131,3 +131,21 @@ test('a tool from another MCP server is untouched by this routing', async () => 
   assert.deepEqual(h.answered, [{ continue: true }]);
   assert.deepEqual(h.cards(), []);
 });
+
+test('render_design runs without a card in every mode: it draws in the session\'s own Kubi document', async () => {
+  for (const mode of ['default', 'auto', 'plan'] as PermissionMode[]) {
+    const h = harness(mode);
+    await h.sessions.handleWorkerRpc(preToolUse('mcp__lines__render_design'));
+    const answer = h.answered[0] as HookAnswer;
+    assert.equal(answer.hookSpecificOutput?.permissionDecision, 'allow', mode);
+    assert.deepEqual(
+      h.cards().map((c) => [c.resolution, c.auto]),
+      [['allow', true]],
+      mode,
+    );
+  }
+  const h = harness('default');
+  await h.sessions.handleWorkerRpc(canUseTool('mcp__lines__render_design'));
+  assert.deepEqual(h.answered, [{ behavior: 'allow', updatedInput: { workflow: 'w1' } }]);
+  assert.notEqual(h.sessions.get('s1')?.status, 'waiting-permission');
+});

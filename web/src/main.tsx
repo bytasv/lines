@@ -1,3 +1,5 @@
+// First, before any module touches storage or the socket: see lib/captureMode.ts.
+import './lib/captureMode';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import { createPortal } from 'react-dom';
@@ -22,6 +24,8 @@ import { diag, diagSource, noteDesktopWindow } from './lib/diag';
 import {
   CLERK_ENABLED,
   CLERK_PUBLISHABLE_KEY,
+  KUBI_TOKEN_TEMPLATE,
+  setKubiTokenProvider,
   setOwnerId,
   setOwnerImageUrl,
   setOwnerName,
@@ -265,6 +269,7 @@ function AuthedConnect() {
   setTokenProvider(() => getToken({ skipCache: true }));
   setCachedTokenProvider(() => getToken());
   setStorageTokenProvider(() => getToken());
+  setKubiTokenProvider(() => getToken({ template: KUBI_TOKEN_TEMPLATE, skipCache: true }));
   useEffect(() => {
     // Warm the token so the mint overlaps the rest of boot rather than sitting
     // in front of the first storage call and the socket. Clerk memoises until

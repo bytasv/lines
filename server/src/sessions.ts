@@ -3,6 +3,7 @@
 
 import { devRuntime } from './devRuntime.ts';
 import fs from 'node:fs';
+import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { forkSession } from '@anthropic-ai/claude-agent-sdk';
 import type {
@@ -82,11 +83,18 @@ import {
   resultUsage,
   rewindBlock,
   rootsForCwd,
+  sanitizeDesignLink,
   SESSION_NAME_MAX,
   SPOKEN_MARK,
   subagentParentId,
 } from '@lines/shared';
 import { LINES_MCP_SERVER } from './mcpWorkflowTools.ts';
+import { kubiDesignEnabled } from './kubiDesignRelay.ts';
+
+/** The file tools whose writes into `.kubi/` count as Kubi design scaffolding. */
+const KUBI_SCAFFOLD_WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
+/** The answer to the "design first?" question that chooses Kubi. */
+const KUBI_FIRST_ANSWER = /design it in kubi first/i;
 import { decideTurn } from './jev.ts';
 import { acceptPick, resolveRule } from './turnRouting.ts';
 import { linesMcpServerConfig } from './linesMcpStdio.ts';
@@ -124,8 +132,8 @@ import { classifyTurnFailure, turnFailureAdvice, turnFailureRetryHint } from './
 import {
   ADD_MCP_CONNECTION_TOOL,
   isLinesMcpTool,
-  isReadOnlyLinesTool,
-  LINES_TOOL_MANIFEST,
+  isUngatedLinesTool,
+  linesToolManifest,
   earlierProposalLabels,
   proposalAnswerText,
   proposalAnswers,
@@ -1665,6 +1673,15 @@ export class SessionManager {
   private judgeVerdicts = new Map<string, string>();
   /** In-flight AI permission judge queries, so the same call asked twice waits on one. */
   private judgeJudging = new Map<string, Promise<PermissionJudgeVerdict | null>>();
+  /**
+   * Sessions where the user answered "Design it in Kubi first": their consent
+   * for the agent to write Kubi's design scaffolding (`.kubi/**`, component
+   * definitions, fixtures, mocks) without a card while designing, in plan mode
+   * too. Rebuilt from the transcript after a restart (see kubiDesignChosen).
+   */
+  private kubiDesignSessions = new Set<string>();
+  /** Sessions whose transcript kubiDesignChosen already searched, so each is read once per process. */
+  private kubiConsentScanned = new Set<string>();
   /** Consecutive AI-judge denials per session; reset by a judge allow or a user answer. */
   private judgeDenials = new Map<string, number>();
   /** Pending debounced sessions.json write, if any (see persist/flushPersist). */
@@ -1943,6 +1960,9 @@ export class SessionManager {
     // Children of the other machine's CLI process: no signal about them ever
     // reaches this one, so adopting them would show a task Stop cannot clear.
     meta.backgroundTasks = cur?.backgroundTasks;
+    // The pane builds a Kubi URL from this id, so a malformed one is dropped
+    // rather than trusted (see sanitizeDesignLink).
+    meta.design = sanitizeDesignLink(meta.design);
     this.sessions.set(meta.id, meta);
     this.persist();
     this.broadcast({ type: 'sessionUpsert', session: meta });
@@ -2078,6 +2098,28 @@ export class SessionManager {
     this.upsert(meta);
   }
 
+  /** The Lines tool manifest a Claude-path query gets: the Kubi tools only where this bridge offers them. */
+  private linesManifest() {
+    return linesToolManifest({ kubi: kubiDesignEnabled() });
+  }
+
+  /**
+   * Link the session's design pane to a Kubi document, or unlink it (null). The
+   * pane re-sends the link each time Kubi reports the document loaded, so an
+   * unchanged link is not written: `updatedAt` is the sidebar's activity clock
+   * and the sync key, and a pane reload is not activity.
+   */
+  setSessionDesign(id: string, design: unknown) {
+    const meta = this.sessions.get(id);
+    if (!meta) return;
+    const next = design === null ? undefined : sanitizeDesignLink(design);
+    if (design !== null && !next) return;
+    const cur = meta.design;
+    if (cur?.projectId === next?.projectId && cur?.name === next?.name) return;
+    meta.design = next;
+    this.upsert(meta);
+  }
+
   unarchiveSession(id: string) {
     const meta = this.sessions.get(id);
     if (!meta) return;
@@ -2208,6 +2250,7 @@ export class SessionManager {
       permissionMode: src.permissionMode,
       ...(src.permissionCeiling ? { permissionCeiling: src.permissionCeiling } : {}),
       ...(src.groupId ? { groupId: src.groupId } : {}),
+      ...(src.design ? { design: src.design } : {}),
       ...conversation,
       status: 'idle',
       createdAt: Date.now(),
@@ -2653,7 +2696,7 @@ export class SessionManager {
         meta.id,
         message,
         this.buildQueryOptions(meta, this.queryTokens.get(meta.id) ?? null),
-        LINES_TOOL_MANIFEST,
+        this.linesManifest(),
       );
       return;
     }
@@ -2885,9 +2928,10 @@ export class SessionManager {
     const stale = this.staleQueries.delete(meta.id);
     if (stale || this.queryTokens.get(meta.id) !== accessToken) this.closeQuery(meta.id);
     this.queryTokens.set(meta.id, accessToken);
-    // Every session gets the workflow tool surface; the manifest is static, and
-    // the calls it produces are routed back to this user's context by the bridge.
-    this.worker.push(meta.id, message, this.buildQueryOptions(meta, accessToken), LINES_TOOL_MANIFEST);
+    // Every session gets the workflow tool surface (plus the Kubi design tools
+    // where this bridge offers them); the calls it produces are routed back to
+    // this user's context by the bridge.
+    this.worker.push(meta.id, message, this.buildQueryOptions(meta, accessToken), this.linesManifest());
   }
 
   /** Show a turn as failed with a Retry button: synthetic result first (so it is
@@ -5804,6 +5848,9 @@ export class SessionManager {
             )
           : undefined;
     answers = answered;
+    if (allow && asked?.toolName === 'AskUserQuestion' && answered && Object.values(answered).some((a) => KUBI_FIRST_ANSWER.test(a))) {
+      this.kubiDesignSessions.add(sessionId);
+    }
     // A proposal's answer replaces whatever `answer` the agent put on its own input.
     updatedInput =
       answered && asked
@@ -6356,7 +6403,7 @@ export class SessionManager {
 
     try {
       const servers = normalizeMcpStatuses(
-        await this.worker.mcpWarm(sessionId, this.buildQueryOptions(meta, accessToken), LINES_TOOL_MANIFEST),
+        await this.worker.mcpWarm(sessionId, this.buildQueryOptions(meta, accessToken), this.linesManifest()),
       );
       if (servers.length) this.liveState(sessionId).mcpServers = servers;
       return servers;
@@ -7815,6 +7862,67 @@ export class SessionManager {
    * meta.permissionMode, and rejecting it would leave the meta in plan mode
    * while the CLI never entered it.
    */
+  /**
+   * A file write that lands in a session root's `.kubi/` (Kubi's component
+   * definitions, fixtures, mocks), checked where it really lands so a symlink
+   * cannot carry it out. Only these writes ride the "Design it in Kubi first"
+   * consent; everything else keeps its usual gate.
+   */
+  private isKubiScaffoldWrite(meta: SessionMeta, toolName: string, input: Record<string, unknown>): boolean {
+    if (!KUBI_SCAFFOLD_WRITE_TOOLS.has(toolName)) return false;
+    const raw = String(input.file_path ?? input.notebook_path ?? '');
+    if (!raw) return false;
+    const target = path.resolve(meta.cwd, raw);
+    for (const root of this.rootsFor(meta).length ? this.rootsFor(meta) : [meta.cwd]) {
+      const kubiDir = path.join(path.resolve(root), '.kubi');
+      if (!target.startsWith(kubiDir + path.sep)) continue;
+      try {
+        // The folder itself must not be a link elsewhere, nor any existing part of the path below it.
+        const realKubi = fs.realpathSync(kubiDir);
+        if (realKubi !== kubiDir) return false;
+        let probe = path.dirname(target);
+        while (probe.startsWith(kubiDir) && !fs.existsSync(probe)) probe = path.dirname(probe);
+        const realProbe = fs.realpathSync(probe);
+        if (realProbe !== kubiDir && !realProbe.startsWith(kubiDir + path.sep)) return false;
+        if (fs.existsSync(target) && !fs.realpathSync(target).startsWith(kubiDir + path.sep)) return false;
+      } catch {
+        // No `.kubi` yet: a fresh repo's first definitions create it, inside the root.
+        if (fs.existsSync(kubiDir)) return false;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  /** The user chose Kubi design for this session, and this write is its scaffolding: allowed with no card. */
+  private kubiScaffoldAllowed(meta: SessionMeta | undefined, sessionId: string, toolName: string, input: Record<string, unknown>): boolean {
+    return (
+      !!meta &&
+      (meta.permissionMode === 'plan' || meta.permissionMode === 'default') &&
+      kubiDesignEnabled() &&
+      this.isKubiScaffoldWrite(meta, toolName, input) &&
+      this.kubiDesignChosen(sessionId)
+    );
+  }
+
+  /**
+   * Whether the user answered "Design it in Kubi first" in this session. The
+   * answer is in the transcript's resolved question cards, so a bridge restart
+   * mid-design keeps the consent instead of refusing the next `.kubi` write.
+   */
+  private kubiDesignChosen(sessionId: string): boolean {
+    if (this.kubiDesignSessions.has(sessionId)) return true;
+    if (this.kubiConsentScanned.has(sessionId)) return false;
+    this.kubiConsentScanned.add(sessionId);
+    const chosen = this.store.loadTranscript(sessionId).some((e) => {
+      if (e.kind !== 'permission') return false;
+      const d = e.data as PermissionRequestData;
+      return d.resolution === 'allow' && !!d.answers && Object.values(d.answers).some((a) => typeof a === 'string' && KUBI_FIRST_ANSWER.test(a));
+    });
+    if (chosen) this.kubiDesignSessions.add(sessionId);
+    return chosen;
+  }
+
   private planModeCheck(
     meta: SessionMeta | undefined,
     toolName: string,
@@ -7861,9 +7969,11 @@ export class SessionManager {
     // mode: reads never prompt, writes always do. A workflow edit outlives the
     // session that made it and shows up in other users' shared views, so it is
     // not something auto mode should be rubber-stamping. The always-ask one
-    // (propose_ui) is left to the always-ask branch below.
+    // (propose_ui) is left to the always-ask branch below. A `noCard` tool
+    // (render_design: the session's own Kubi document, live and undoable) runs
+    // like a read.
     if (isLinesMcpTool(toolName) && !ALWAYS_ASK_TOOLS.has(toolName)) {
-      if (!isReadOnlyLinesTool(toolName)) {
+      if (!isUngatedLinesTool(toolName)) {
         return {
           continue: true,
           hookSpecificOutput: {
@@ -7963,6 +8073,16 @@ export class SessionManager {
           permissionDecision: 'allow',
         },
       };
+    }
+    // Kubi's design scaffolding, once the user chose to design in Kubi first:
+    // definitions are how the canvas shows the real components, so writing them
+    // is part of designing, plan mode included.
+    if (this.kubiScaffoldAllowed(meta, sessionId, toolName, toolInput)) {
+      this.recordAutoAllow(sessionId, toolName, toolInput, resend, {
+        resolvedBy: 'auto',
+        reason: 'Kubi design files (.kubi/): the user chose to design in Kubi first',
+      });
+      return { continue: true, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' } };
     }
     // Here, not only in canUseTool: a settings.json permissions.allow entry
     // (`Bash(npm:*)`) resolves before canUseTool runs and would slip a write
@@ -8076,7 +8196,7 @@ export class SessionManager {
     // always-ask one (propose_ui, whose card is the user's pick) falls through to
     // it like AskUserQuestion.
     if (isLinesMcpTool(toolName) && !ALWAYS_ASK_TOOLS.has(toolName)) {
-      if (isReadOnlyLinesTool(toolName)) {
+      if (isUngatedLinesTool(toolName)) {
         this.recordAutoAllow(sessionId, toolName, input, resend);
         return { behavior: 'allow', updatedInput: input };
       }
@@ -8112,6 +8232,14 @@ export class SessionManager {
       }
     }
 
+    // Kubi's design scaffolding, as in handlePreToolUse.
+    if (this.kubiScaffoldAllowed(this.sessions.get(sessionId), sessionId, toolName, input)) {
+      this.recordAutoAllow(sessionId, toolName, input, resend, {
+        resolvedBy: 'auto',
+        reason: 'Kubi design files (.kubi/): the user chose to design in Kubi first',
+      });
+      return { behavior: 'allow', updatedInput: input };
+    }
     // Fail-closed backstop for the hook's plan-mode rejection, like the bypass
     // branch above. After the Lines-MCP read allow, so Lines writes (save_step)
     // are rejected too: plan mode shouldn't change a workflow.

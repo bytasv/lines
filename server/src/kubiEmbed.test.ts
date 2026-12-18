@@ -1,0 +1,291 @@
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+import {
+  KUBI_EMBED_PROTOCOL,
+  designPaneAvailable,
+  MAX_PAGES,
+  isFromKubi,
+  kubiEmbedSrc,
+  kubiFrame,
+  kubiNewDocumentSrc,
+  kubiOrigin,
+  kubiProjectUrl,
+  parseKubiMessage,
+  parseKubiProjectUrl,
+  themeTokensFrom,
+  isKubiChromeShortcut,
+} from '../../web/src/lib/kubiEmbed.ts';
+
+/**
+ * `kubi-embed/1` as Lines reads it: every inbound frame is validated before it
+ * reaches state, and the iframe's URL is built only from configured origin plus
+ * a validated id.
+ */
+
+const ID = '3f0c8a52-9d1e-4b6a-8f3c-2a7d5e1b9c04';
+const KUBI = 'http://localhost:3001';
+const LINES = 'http://localhost:5173';
+const frame = (m: Record<string, unknown>) => ({ protocol: KUBI_EMBED_PROTOCOL, ...m });
+const ready = (over: Record<string, unknown> = {}) =>
+  frame({
+    type: 'ready',
+    projectId: ID,
+    projectName: 'Onboarding',
+    pageId: 'page-1',
+    pages: [{ id: 'page-1', name: 'Welcome' }],
+    mode: 'design',
+    ...over,
+  });
+
+describe('parseKubiMessage', () => {
+  test('accepts every well-formed type', () => {
+    assert.deepEqual(parseKubiMessage(ready()), {
+      type: 'ready',
+      projectId: ID,
+      projectName: 'Onboarding',
+      pageId: 'page-1',
+      pages: [{ id: 'page-1', name: 'Welcome' }],
+      mode: 'design',
+    });
+    assert.deepEqual(parseKubiMessage(frame({ type: 'page', pageId: 'page-2' })), { type: 'page', pageId: 'page-2' });
+    assert.deepEqual(parseKubiMessage(frame({ type: 'mode', mode: 'preview' })), { type: 'mode', mode: 'preview' });
+    assert.deepEqual(parseKubiMessage(frame({ type: 'saveState', state: 'saved', savedAt: 5 })), {
+      type: 'saveState',
+      state: 'saved',
+      savedAt: 5,
+    });
+    assert.deepEqual(parseKubiMessage(frame({ type: 'signedOut' })), { type: 'signedOut' });
+    assert.deepEqual(parseKubiMessage(frame({ type: 'error', code: 'forbidden' })), { type: 'error', code: 'forbidden' });
+  });
+
+  test('drops the wrong protocol, unknown types and non-objects', () => {
+    assert.equal(parseKubiMessage({ ...ready(), protocol: 'kubi-embed/2' }), null);
+    assert.equal(parseKubiMessage(frame({ type: 'navigate', url: 'https://evil.example' })), null);
+    assert.equal(parseKubiMessage('ready'), null);
+    assert.equal(parseKubiMessage(null), null);
+  });
+
+  test('rejects bad ids', () => {
+    for (const projectId of ['new', '../x', 'a/b', 'x'.repeat(129), '', 7, 'https://evil.example']) {
+      assert.equal(parseKubiMessage(ready({ projectId })), null, String(projectId));
+    }
+    assert.equal(parseKubiMessage(ready({ pageId: 'page 1' })), null);
+    assert.equal(parseKubiMessage(ready({ pages: [{ id: '../p', name: 'x' }] })), null);
+    assert.equal(parseKubiMessage(frame({ type: 'page', pageId: '<b>' })), null);
+  });
+
+  test('rejects bad enums and oversized lists, caps oversized strings', () => {
+    assert.equal(parseKubiMessage(ready({ mode: 'code' })), null);
+    assert.equal(parseKubiMessage(frame({ type: 'saveState', state: 'maybe' })), null);
+    assert.equal(parseKubiMessage(frame({ type: 'error', code: 'boom' })), null);
+    const many = Array.from({ length: MAX_PAGES + 1 }, (_, i) => ({ id: `page-${i}`, name: 'p' }));
+    assert.equal(parseKubiMessage(ready({ pages: many })), null);
+    const long = parseKubiMessage(ready({ projectName: `x\u0007${'y'.repeat(500)}` }));
+    assert.equal(long?.type === 'ready' && long.projectName.length, 200);
+    assert.equal(long?.type === 'ready' && long.projectName.includes('\u0007'), false);
+  });
+
+  test('a non-finite savedAt is dropped, the state kept', () => {
+    assert.deepEqual(parseKubiMessage(frame({ type: 'saveState', state: 'saving', savedAt: Infinity })), {
+      type: 'saveState',
+      state: 'saving',
+    });
+  });
+});
+
+describe('isFromKubi', () => {
+  const win = {};
+  test('needs the exact origin and the pane frame itself', () => {
+    assert.equal(isFromKubi({ origin: KUBI, source: win }, KUBI, win), true);
+    assert.equal(isFromKubi({ origin: 'http://localhost:3002', source: win }, KUBI, win), false);
+    assert.equal(isFromKubi({ origin: KUBI, source: {} }, KUBI, win), false);
+    assert.equal(isFromKubi({ origin: KUBI, source: null }, KUBI, null), false);
+  });
+});
+
+describe('urls', () => {
+  test('kubiOrigin refuses unset, malformed, non-http and same-origin', () => {
+    assert.equal(kubiOrigin(undefined, LINES), null);
+    assert.equal(kubiOrigin('not a url', LINES), null);
+    assert.equal(kubiOrigin('javascript:alert(1)', LINES), null);
+    assert.equal(kubiOrigin(`${LINES}/kubi`, LINES), null);
+    assert.equal(kubiOrigin(`${KUBI}/some/path`, LINES), KUBI);
+  });
+
+  test('kubiEmbedSrc builds the embed URL only for a valid id', () => {
+    const src = new URL(kubiEmbedSrc(KUBI, ID, LINES)!);
+    assert.equal(src.origin, KUBI);
+    assert.equal(src.pathname, `/projects/${ID}`);
+    assert.equal(src.searchParams.get('embed'), 'lines');
+    assert.equal(src.searchParams.get('parent'), LINES);
+    assert.equal(kubiEmbedSrc(KUBI, '../admin', LINES), null);
+    assert.equal(kubiProjectUrl(KUBI, 'new'), null);
+  });
+
+  test('parseKubiProjectUrl takes only the configured origin and a project path', () => {
+    assert.equal(parseKubiProjectUrl(`${KUBI}/projects/${ID}`, KUBI), ID);
+    assert.equal(parseKubiProjectUrl(` ${KUBI}/projects/${ID}/page-3?x=1 `, KUBI), ID);
+    assert.equal(parseKubiProjectUrl(`https://evil.example/projects/${ID}`, KUBI), null);
+    assert.equal(parseKubiProjectUrl(`${KUBI}/projects/new`, KUBI), null);
+    assert.equal(parseKubiProjectUrl(`${KUBI}/settings`, KUBI), null);
+    assert.equal(parseKubiProjectUrl(`${KUBI}/projects/%2e%2e`, KUBI), null);
+    assert.equal(parseKubiProjectUrl('nonsense', KUBI), null);
+  });
+});
+
+describe('theme', () => {
+  test('maps Mantine vars and drops values that could escape a declaration', () => {
+    const t = themeTokensFrom({
+      '--mantine-color-body': '#1a1b1e',
+      '--mantine-color-text': 'rgb(200, 200, 200)',
+      '--mantine-color-default-border': 'red;}body{display:none',
+      '--mantine-primary-color-filled': 'url(https://evil.example/x)',
+      '--mantine-color-white': '#fff',
+    });
+    assert.equal(t.bg, '#1a1b1e');
+    assert.equal(t.text, 'rgb(200, 200, 200)');
+    assert.equal(t.border, '');
+    assert.equal(t.accent, '');
+    assert.equal(t.accentText, '#fff', 'falls back to the next source');
+    assert.deepEqual(kubiFrame({ type: 'flush' }), { protocol: KUBI_EMBED_PROTOCOL, type: 'flush' });
+  });
+});
+
+describe('designPaneAvailable', () => {
+  const open = { kubiOrigin: KUBI, isPhone: false, guest: false, othersMachine: false, canManage: true };
+  test('offered on the owner\'s own desktop session with Kubi configured', () => {
+    assert.equal(designPaneAvailable(open), true);
+  });
+  test('hidden for unset env, phones, guests, others\' machines and read-only sessions', () => {
+    assert.equal(designPaneAvailable({ ...open, kubiOrigin: null }), false);
+    assert.equal(designPaneAvailable({ ...open, kubiOrigin: kubiOrigin(LINES, LINES) }), false, 'same origin');
+    assert.equal(designPaneAvailable({ ...open, isPhone: true }), false);
+    assert.equal(designPaneAvailable({ ...open, guest: true }), false);
+    assert.equal(designPaneAvailable({ ...open, othersMachine: true }), false);
+    assert.equal(designPaneAvailable({ ...open, canManage: false }), false);
+  });
+});
+
+describe('create and draw', () => {
+  test('needsProject and reply parse; a reply needs a well-formed id and an ok flag', () => {
+    assert.deepEqual(parseKubiMessage(frame({ type: 'needsProject' })), { type: 'needsProject' });
+    assert.deepEqual(parseKubiMessage(frame({ type: 'reply', requestId: 'abc-1', ok: true, data: { rootId: 'n1' } })), {
+      type: 'reply',
+      requestId: 'abc-1',
+      ok: true,
+      data: { rootId: 'n1' },
+    });
+    assert.deepEqual(parseKubiMessage(frame({ type: 'reply', requestId: 'abc-1', ok: false, error: `bad\u0000${'x'.repeat(3000)}` })), {
+      type: 'reply',
+      requestId: 'abc-1',
+      ok: false,
+      error: `bad${'x'.repeat(1997)}`,
+    });
+    // A failed reply carries no data; a successful one no error.
+    const failed = parseKubiMessage(frame({ type: 'reply', requestId: 'abc-1', ok: false, data: { x: 1 } }));
+    assert.equal(failed?.type === 'reply' && 'data' in failed, false);
+    assert.equal(parseKubiMessage(frame({ type: 'reply', requestId: 'a b', ok: true })), null);
+    assert.equal(parseKubiMessage(frame({ type: 'reply', requestId: 'x'.repeat(65), ok: true })), null);
+    assert.equal(parseKubiMessage(frame({ type: 'reply', requestId: 'abc', ok: 'yes' })), null);
+  });
+
+  test("the new-document URL is Kubi's empty editor in embed mode", () => {
+    const src = new URL(kubiNewDocumentSrc(KUBI, LINES));
+    assert.equal(src.origin, KUBI);
+    assert.equal(src.pathname, '/projects/new');
+    assert.equal(src.searchParams.get('embed'), 'lines');
+    assert.equal(src.searchParams.get('parent'), LINES);
+  });
+});
+
+describe('selection', () => {
+  test('a selection parses, ids may carry instance separators, sizes round', () => {
+    assert.deepEqual(
+      parseKubiMessage(
+        frame({
+          type: 'selection',
+          pageId: 'page-1',
+          items: [
+            { id: 'Frame-1', name: 'Card', width: 320.4, height: 200 },
+            { id: 'inst~layer-2', name: 'Label', width: null, height: 'x' },
+          ],
+        }),
+      ),
+      {
+        type: 'selection',
+        pageId: 'page-1',
+        items: [
+          { id: 'Frame-1', name: 'Card', width: 320, height: 200 },
+          { id: 'inst~layer-2', name: 'Label', width: null, height: null },
+        ],
+      },
+    );
+    assert.deepEqual(parseKubiMessage(frame({ type: 'selection', pageId: 'page-1', items: [] })), {
+      type: 'selection',
+      pageId: 'page-1',
+      items: [],
+    });
+  });
+
+  test('a bad selection is dropped whole', () => {
+    const one = { id: 'n', name: 'x', width: 1, height: 1 };
+    assert.equal(parseKubiMessage(frame({ type: 'selection', pageId: 'page 1', items: [one] })), null);
+    assert.equal(parseKubiMessage(frame({ type: 'selection', pageId: 'page-1', items: [{ ...one, id: 'a\u0000b' }] })), null);
+    assert.equal(parseKubiMessage(frame({ type: 'selection', pageId: 'page-1', items: Array(21).fill(one) })), null);
+    assert.equal(parseKubiMessage(frame({ type: 'selection', pageId: 'page-1', items: 'n' })), null);
+  });
+
+  test('the frame URLs carry the colour scheme, so Kubi paints it from its first frame', () => {
+    assert.equal(new URL(kubiEmbedSrc(KUBI, ID, LINES, 'dark')!).searchParams.get('scheme'), 'dark');
+    assert.equal(new URL(kubiNewDocumentSrc(KUBI, LINES, 'light')).searchParams.get('scheme'), 'light');
+    assert.equal(new URL(kubiEmbedSrc(KUBI, ID, LINES)!).searchParams.has('scheme'), false);
+  });
+
+  test("Kubi's panels start hidden; the URL asks for them only when the user left them shown", () => {
+    assert.equal(new URL(kubiEmbedSrc(KUBI, ID, LINES, 'dark')!).searchParams.has('chrome'), false);
+    assert.equal(new URL(kubiEmbedSrc(KUBI, ID, LINES, 'dark', true)!).searchParams.get('chrome'), '1');
+    assert.equal(new URL(kubiNewDocumentSrc(KUBI, LINES, 'dark', true)).searchParams.get('chrome'), '1');
+    assert.equal(new URL(kubiNewDocumentSrc(KUBI, LINES, 'dark', false)).searchParams.has('chrome'), false);
+  });
+
+  test('Kubi asks for a sign-in token with `needsAuth`', () => {
+    assert.deepEqual(parseKubiMessage(frame({ type: 'needsAuth' })), { type: 'needsAuth' });
+    assert.deepEqual(kubiFrame({ type: 'auth', token: 'abc' }), { protocol: KUBI_EMBED_PROTOCOL, type: 'auth', token: 'abc' });
+  });
+
+  test('the panels state comes back as `chrome`, a boolean or nothing', () => {
+    assert.deepEqual(parseKubiMessage(frame({ type: 'chrome', visible: true })), { type: 'chrome', visible: true });
+    assert.deepEqual(parseKubiMessage(frame({ type: 'chrome', visible: false })), { type: 'chrome', visible: false });
+    assert.equal(parseKubiMessage(frame({ type: 'chrome', visible: 'yes' })), null);
+    assert.equal(parseKubiMessage(frame({ type: 'chrome' })), null);
+  });
+
+  test('Cmd+. on a Mac, Ctrl+. elsewhere, toggles the panels', () => {
+    const key = (k: string, mods: Partial<{ metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }> = {}) => ({
+      key: k,
+      metaKey: false,
+      ctrlKey: false,
+      altKey: false,
+      shiftKey: false,
+      ...mods,
+    });
+    assert.equal(isKubiChromeShortcut(key('.', { metaKey: true }), true), true);
+    assert.equal(isKubiChromeShortcut(key('.', { ctrlKey: true }), true), false);
+    assert.equal(isKubiChromeShortcut(key('.', { ctrlKey: true }), false), true);
+    assert.equal(isKubiChromeShortcut(key('.', { metaKey: true, shiftKey: true }), true), false);
+    assert.equal(isKubiChromeShortcut(key(',', { metaKey: true }), true), false);
+    assert.equal(isKubiChromeShortcut(key('.'), true), false);
+  });
+});
+
+describe('live components event', () => {
+  test('components parses; a bad count is dropped', () => {
+    assert.deepEqual(parseKubiMessage(frame({ type: 'components', hash: 'h1', count: 55, failed: 2 })), {
+      type: 'components',
+      hash: 'h1',
+      count: 55,
+      failed: 2,
+    });
+    assert.equal(parseKubiMessage(frame({ type: 'components', hash: 'h1', count: -1, failed: 0 })), null);
+  });
+});

@@ -150,6 +150,8 @@ import {
   withLocalPreview,
   withSessionTab,
 } from './lib/sessionTabs';
+import { addKubiRequest, dropKubiRequest, kubiRequestClaimed } from './lib/kubiRequests';
+import { applyKubiRunnerStatus } from './lib/kubiRunner';
 
 const ACTIVE_PROJECT_KEY = 'lines.activeProject';
 const NEW_SESSION_DEFAULTS_KEY = 'lines.newSessionDefaults';
@@ -1276,8 +1278,7 @@ interface UiState {
   transcriptFloor: Record<string, number>;
   /** ms epoch of the last event seen per session (not persisted) — wedged-agent detection. */
   lastEventAt: Record<string, number>;
-  /** Prompt a rewind handed back, waiting for that session's composer to pick it
-   *  up (see takeComposerPrefill). Only ever set on the tab that asked. */
+  /** A rewind or a new chat's example awaiting the composer on the requesting tab. */
   composerPrefill: Record<string, RewindPrompt>;
   /** Live `/context` breakdown per session from the last hover fetch. Ephemeral:
    *  the detail is only meaningful while the session has a live query. */
@@ -3391,6 +3392,20 @@ export const useStore = create<UiState>((set, get) => {
       // queries — so the pane reflects an add or a toggle without a refresh.
       case 'mcpStatuses':
         set((state) => ({ mcpStatus: { ...state.mcpStatus, ...msg.statuses } }));
+        break;
+      // The session's agent drawing in its Kubi document (see lib/kubiRequests.ts):
+      // queued outside the store, since only the session's open Design pane reads it.
+      case 'kubiDesignRequest':
+        addKubiRequest(msg.sessionId, msg.request);
+        break;
+      case 'kubiDesignClaimed':
+        kubiRequestClaimed(msg.requestId, msg.tabId);
+        break;
+      case 'kubiDesignCancel':
+        dropKubiRequest(msg.requestId);
+        break;
+      case 'kubiRunnerStatus':
+        applyKubiRunnerStatus(msg.status, msg.forSession, msg.configured);
         break;
       case 'mcpAuthStarted':
         set((state) => ({

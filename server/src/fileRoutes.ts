@@ -35,6 +35,8 @@ import type {
 import { buildMatcher } from '@lines/shared';
 import { isRealInside, realPathOf } from './autoGuard.ts';
 import { grepFilesAcross } from './contentSearch.ts';
+import { checkKubiGuard } from './kubiGuard.ts';
+import { readCaptureChunk } from './kubiCapture.ts';
 import { collectDocs } from './docsBundle.ts';
 import { searchFilesAcross } from './fileSearch.ts';
 import { searchSession } from './sessionSearch.ts';
@@ -778,7 +780,31 @@ const ROUTES: Record<
   movePath,
   copyPath,
   deletePath,
+  kubiGuard,
+  kubiCapture,
 };
+
+/**
+ * The design pane's "application files unchanged" check on one folder (see
+ * kubiGuard.ts). Read-only, clamped to the grant like `tree`. Taking a baseline
+ * is the owner's: a guest re-baselining would wipe the owner's evidence.
+ */
+function kubiGuard(ctx: UserContext, params: FileRequestParams, access: SocketAccess): FileRouteResult {
+  if (params.baseline === true && access.scope !== 'owner') return { status: 403 };
+  const target = soleTarget(ctx, params, access);
+  if (!target) return { status: 403 };
+  return { status: 200, body: checkKubiGuard(target.real, params.baseline === true) };
+}
+
+/**
+ * A capture `capture_ui` holds for the tab that claimed it (kubiCapture.ts), in
+ * 1 MB chunks like `media`. Owner only: the relay that hands out the id never
+ * reaches a guest, and neither does this.
+ */
+function kubiCapture(_ctx: UserContext, params: FileRequestParams, access: SocketAccess): FileRouteResult {
+  if (access.scope !== 'owner') return { status: 403 };
+  return readCaptureChunk(params.rel, params.offset, params.length);
+}
 
 /** Kinds that change the host's disk: the owner's alone. */
 const OWNER_ONLY = new Set<FileRequestKind>(['writeFile', 'createPath', 'movePath', 'copyPath', 'deletePath']);

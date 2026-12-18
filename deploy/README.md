@@ -155,11 +155,21 @@ sits on the internal `lines-db` network that only `storage` and `migrate` join.
   `VITE_*` URLs, at build time) and `CSP_IMG_SRC` (compose passes
   `R2_PUBLIC_BASE_URL`, which must therefore be a bare origin with no path — a
   CSP source with a path matches only that path).
-- **Moving to a production (`pk_live`) Clerk instance needs a CSP change
-  first.** Its frontend API is `clerk.<your domain>`, which neither Clerk
-  wildcard in the policy matches: add it to `script-src` and `frame-src` in
-  `web-nginx.conf` and to `CSP_CONNECT_SRC` in the Dockerfile, or sign-in stops
-  loading.
+- **A production (`pk_live`) Clerk instance needs its frontend API in the
+  CSP.** It is `clerk.<your domain>`, which neither Clerk wildcard matches.
+  `clerk.heylines.com` is already in `script-src` and `frame-src` in
+  `web-nginx.conf` and in `CSP_CONNECT_SRC` in the Dockerfile; a self-hosted
+  deployment on another domain adds its own there, or sign-in stops loading.
+  The desktop app derives it from its hosted URL (`clerk.<app domain>`).
+- **The Design pane (Kubi) needs three things.** `VITE_KUBI_URL` at build time
+  (it also becomes `CSP_FRAME_SRC`, so the page may frame Kubi); a Clerk JWT
+  template named `kubi` on this instance; and Kubi's API set up with this
+  instance's JWT public key (`LINES_CLERK_JWT_KEY` in Kubi's env). The template's
+  claims: `aud` = `https://kubi.design/embed`, `email` =
+  `{{user.primary_email_address}}`, `email_verified` = `{{user.email_verified}}`,
+  `name` = `{{user.full_name}}`, `first_name`, `last_name`; a short lifetime
+  (60 s is enough, Kubi trades it at once). Without the template the pane says
+  so instead of signing in.
 - **Look before you migrate.** This project's migration history has been lost
   before (see `prisma migrate status`); run `prisma db pull --print` and compare
   before `migrate deploy`, so a migration that would collide with a table that

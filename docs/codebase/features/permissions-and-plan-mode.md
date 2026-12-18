@@ -2,7 +2,8 @@
 
 Covers: `permission-mode-selector`, `permission-resolution-provenance`, `guard-allowlist`,
 `plan-file-auto-approve`, `plan-mode-reads`, `plan-mode-write-rejection`, `plan-review-card`,
-`plan-reply-keeps-planning`, `plan-comments`, `plan-side-chat`, `ai-permission-judge`.
+`plan-reply-keeps-planning`, `plan-comments`, `plan-side-chat`, `ai-permission-judge`,
+`kubi-design-scaffold-writes`.
 
 ## Purpose
 
@@ -598,6 +599,16 @@ command, the file path of a write/edit, or the URL/query of a web call — and e
 original request (command, edit preview, JSON). An auto-denied card adds a note that plan mode is
 read-only and names the setting that turns the rejection off. The expanded view never carries
 action buttons, and an item persisted without its input has nothing to expand.
+
+### Kubi design files after "Design it in Kubi first"
+
+Answering an `AskUserQuestion` with "Design it in Kubi first" is the user's consent for the
+session's agent to write Kubi's setup under the repo's `.kubi/` folder, in plan and default mode,
+without a card. Only the file tools (`Write`, `Edit`, `MultiEdit`, `NotebookEdit`) qualify, and
+only for paths that stay inside `.kubi/` after resolving links. App files keep their normal gate,
+including plan mode's write rejection. The consent is kept per session in the bridge and rebuilt
+from the transcript after a restart. It needs the Kubi design feature enabled
+(see [kubi-design-pane](kubi-design-pane.md)).
 
 ### Plan-mode AI read check
 

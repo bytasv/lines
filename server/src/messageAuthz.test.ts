@@ -76,6 +76,11 @@ describe('MESSAGE_AUTHZ', () => {
     assert.ok(ownerOnly.includes('saveSettings'));
     assert.ok(ownerOnly.includes('saveWorkflow'));
     assert.ok(ownerOnly.includes('addGuardAllow'));
+    // The Kubi design relay runs in the owner's browser against the owner's Kubi.
+    assert.ok(ownerOnly.includes('kubiDesignClaim'));
+    assert.ok(ownerOnly.includes('kubiDesignResult'));
+    // Starting kubi-connect runs a process that takes the owner's Kubi jobs.
+    assert.ok(ownerOnly.includes('kubiRunner'));
     // MCP connections run third-party code inside every session on the machine,
     // and their status report names the host's servers. Both of the last two also
     // reach further than they read: authorizing signs the *host* in to a

@@ -42,8 +42,13 @@
  * relay's word that someone is a guest is no longer enough. A guest client older
  * than this sends plaintext and is refused, and the relay refuses to put a guest
  * through to a bridge older than this, which would still take the relay's word.
+ *
+ * 7: the Kubi design pane — `setSessionDesign`, `SessionMeta.design`, the
+ * `kubiGuard` file request, and the `kubiDesign*` relay that lets the session's
+ * agent draw in it. An older bridge denies the messages and answers the request
+ * 400, so the pane could neither keep its link, prove anything, nor be drawn in.
  */
-export const APP_PROTOCOL_VERSION = 6;
+export const APP_PROTOCOL_VERSION = 7;
 
 /**
  * The handshake shapes the `e2ee*` messages below carry. Imported rather than
@@ -51,6 +56,7 @@ export const APP_PROTOCOL_VERSION = 6;
  * `./e2ee.ts` imports nothing, so this cannot cycle.
  */
 import type { HandshakeAccept, HandshakeConfirm, HandshakeOffer } from './e2ee.ts';
+import type { KubiDesignRequest, KubiRunnerStatus, SessionDesignLink } from './kubiDesign.ts';
 
 /**
  * Workspace reads the browser makes over the WebSocket rather than plain HTTP.
@@ -74,7 +80,9 @@ export type FileRequestKind =
   | 'createPath'
   | 'movePath'
   | 'copyPath'
-  | 'deletePath';
+  | 'deletePath'
+  | 'kubiGuard'
+  | 'kubiCapture';
 
 export interface FileRequestParams {
   /** file/tree/docs/media/writeFile/createPath: exactly one (createPath: the
@@ -95,8 +103,10 @@ export interface FileRequestParams {
   wholeWord?: boolean;
   /** sessionSearch: exactly these sessions. Absent = every session under `paths`. */
   sessionIds?: string[];
-  /** attachment: path relative to the user's attachments root. */
+  /** attachment: path relative to the user's attachments root. kubiCapture: the capture's id. */
   rel?: string;
+  /** kubiGuard only: take a fresh baseline of `paths[0]` instead of comparing against the last one. */
+  baseline?: boolean;
   /** media only: byte offset of the chunk to read. */
   offset?: number;
   /** media only: chunk length in bytes; the bridge clamps it to its chunk size. */
@@ -1583,6 +1593,13 @@ export interface SessionMeta {
    * and this describes work outside it.
    */
   backgroundTasks?: BackgroundTaskInfo[];
+  /**
+   * The Kubi document this session's design pane opens. Set by the pane once Kubi
+   * reports the document loaded (or the user links one); validated on every set
+   * and every adopt (see sanitizeDesignLink). Never a URL: the Kubi origin is the
+   * client's own config.
+   */
+  design?: SessionDesignLink;
 }
 
 /** Which vendor's agent runs a model. Absent on a `ModelOption` means 'anthropic'. */
@@ -2840,6 +2857,13 @@ export const MESSAGE_AUTHZ: Record<ClientMessage['type'], MessageAuthz> = {
   renameSession: { needs: 'session', cap: 'manageSessions' },
   unarchiveSession: { needs: 'session', cap: 'manageSessions' },
   setSessionGroup: { needs: 'session', cap: 'manageSessions' },
+  setSessionDesign: { needs: 'session', cap: 'manageSessions' },
+  // The owner's own browser running the owner's agent's design calls: a guest
+  // tab would draw into the guest's Kubi account, so it never gets the request.
+  kubiDesignClaim: { needs: 'owner' },
+  // Starts a process on the host that runs the owner's Kubi jobs: the owner's alone.
+  kubiRunner: { needs: 'owner' },
+  kubiDesignResult: { needs: 'owner' },
   // The sidebar's groups and manual order: part of the owner's settings, but the
   // one part a machine guest who may manage sessions shares and edits with them.
   saveSessionLayout: { needs: 'machine', cap: 'manageSessions' },
@@ -3090,6 +3114,22 @@ export type ClientMessage =
   | { type: 'renameSession'; sessionId: string; name: string }
   | { type: 'unarchiveSession'; sessionId: string }
   | { type: 'setSessionGroup'; sessionId: string; groupId: string | null }
+  /** Link the session's design pane to a Kubi document, or unlink it (null). */
+  | { type: 'setSessionDesign'; sessionId: string; design: SessionDesignLink | null }
+  /** Start, stop or ask after Kubi's runner (kubi-connect) for the session's repo. */
+  | { type: 'kubiRunner'; sessionId: string; action: 'start' | 'stop' | 'status' | 'ensure' }
+  /** This tab can run a relayed design request (its Design pane is up for the session). */
+  | { type: 'kubiDesignClaim'; sessionId: string; requestId: string; tabId: string }
+  /** What Kubi answered for a request this tab was granted. `data` is checked again on the bridge. */
+  | {
+      type: 'kubiDesignResult';
+      sessionId: string;
+      requestId: string;
+      tabId: string;
+      ok: boolean;
+      data?: unknown;
+      error?: string;
+    }
   /** Replace the machine's sidebar layout (see `SessionLayout`); each field present replaces that map. */
   | { type: 'saveSessionLayout'; layout: SessionLayout }
   | { type: 'completeSession'; sessionId: string }
@@ -4767,6 +4807,24 @@ export type ServerMessage =
    * SDK build no longer exposes the (untyped) OAuth methods at all, which is why
    * the copy is server-supplied rather than a client-side string.
    */
+  /**
+   * The session's agent called `render_design` / `read_design`: the owner's tabs
+   * that show this session at desktop width claim it (`kubiDesignClaim`), and
+   * the one the bridge grants (`kubiDesignClaimed`) hands it to its Design pane.
+   * Owner-only (see mayReceive): a guest's tab would draw into their own Kubi.
+   */
+  | { type: 'kubiDesignRequest'; sessionId: string; request: KubiDesignRequest }
+  /**
+   * Kubi's runner for a repo changed (or was asked after). Deliberately no
+   * `sessionId`: one runner serves every session of its repo, and without one the
+   * fan-out treats this as account-wide, which keeps it from guests.
+   * `forSession` says which session asked, so its pane learns its repo's root.
+   */
+  | { type: 'kubiRunnerStatus'; status: KubiRunnerStatus; forSession?: string; configured?: boolean }
+  /** The claim on a relayed request went to the tab with this `tabId`; every other tab drops it. */
+  | { type: 'kubiDesignClaimed'; sessionId: string; requestId: string; tabId: string }
+  /** The agent stopped waiting (timed out, or the turn ended): drop the request if it has not started. */
+  | { type: 'kubiDesignCancel'; sessionId: string; requestId: string }
   | {
       type: 'mcpAuthStarted';
       sessionId: string;
@@ -5407,6 +5465,9 @@ export * from './changelog.ts';
  */
 export * from './stepUpdates.ts';
 export * from './voiceTurn.ts';
+
+/** The Kubi design pane's link and guard shapes. `./kubiDesign.ts` imports nothing. */
+export * from './kubiDesign.ts';
 
 /**
  * The estimator that stands in for a provider-reported cost, re-exported beside

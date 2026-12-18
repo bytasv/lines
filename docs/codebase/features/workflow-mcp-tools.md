@@ -325,6 +325,20 @@ this door at all; its decline for a call with no session (naming Settings →
 Connections instead) stays as the fallback. The other reads are unaffected — they
 are about stored data, not about the calling session.
 
+## Kubi design tools
+
+When the Kubi design feature is enabled, the session's manifest also offers the design tools
+(see [kubi-design-pane](kubi-design-pane.md)): `render_design`, `read_design`, `capture_ui`,
+`delete_design`, `list_components`, `copy_island` and `set_island_props`. They run in the user's
+open Design pane through the bridge's relay rather than on the server.
+
+- `list_components`, `read_design` are read-only; the others are `noCard` writes into the open
+  document. Their control is the document itself: Kubi's own undo, and the pane's no-file-changes
+  check, which keeps `.kubi/**` out of "changed".
+- The manifest's instructions set the order: list islands, write missing `.kubi/` definitions,
+  compose frames, copy to change, and read code or sync only when the user asks.
+- A design that places islands is what hands the splash over; plain frames do not.
+
 ## Related decisions
 
 - [smart-turn-routing](smart-turn-routing.md) — `save_step`/`create_workflow`/`update_workflow`

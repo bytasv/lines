@@ -1,0 +1,131 @@
+/**
+ * The relay behind `render_design` / `read_design`: the session's agent asks,
+ * the owner's browser (the Design pane, which holds the signed-in Kubi editor)
+ * does the work, and the answer comes back as the tool result.
+ *
+ * The bridge never talks to Kubi. Kubi's API needs the user's Kubi sign-in, which
+ * lives only in their browser, and the editor's HTML-to-layers pipeline runs only
+ * there. So a call is broadcast to the owner's tabs (`kubiDesignRequest`), every
+ * tab that shows the session at desktop width claims it, the first claim wins
+ * (`kubiDesignClaimed`, so two open tabs never draw the same design twice), and
+ * only the winning tab's `kubiDesignResult` settles the call.
+ *
+ * Two clocks, so a call nobody can serve fails fast while a real one may take its
+ * time: no claim within {@link KUBI_CLAIM_MS} answers "nobody has the pane up";
+ * a claimed call gets {@link KUBI_DONE_MS} to finish (creating the document, the
+ * frame loading, Kubi rendering). Either way the tabs are told to drop it.
+ */
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  KUBI_TAB_ID,
+  kubiErrorText,
+  type KubiDesignRequest,
+  type ServerMessage,
+} from '@lines/shared';
+
+export const KUBI_CLAIM_MS = 20_000;
+export const KUBI_DONE_MS = 4 * 60_000;
+
+export type KubiRelayOutcome = { ok: true; data: unknown } | { ok: false; error: string };
+
+/** A relayed call without its id: the bridge mints that per request. */
+export type KubiRelayOp = KubiDesignRequest extends infer R ? (R extends { requestId: string } ? Omit<R, 'requestId'> : never) : never;
+
+interface Pending {
+  sessionId: string;
+  /** The tab the claim went to; null until one claims. */
+  tabId: string | null;
+  /** The one way out: clears the clock, forgets the request, resolves the call. */
+  finish: (outcome: KubiRelayOutcome, cancelTabs: boolean) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+/** Said when no tab claimed in time: the agent relays it to the user. */
+export const NO_PANE_ERROR =
+  'No Lines window has this session open with the Design pane available, so nothing was drawn. ' +
+  'Ask the user to open this session in Lines in a desktop browser (Kubi signed in), then call again.';
+
+export class KubiDesignRelay {
+  private pending = new Map<string, Pending>();
+
+  constructor(
+    /** Broadcast to the owner's sockets (mayReceive keeps these from guests). */
+    private readonly broadcast: (msg: ServerMessage) => void,
+    private readonly clocks: { claimMs: number; doneMs: number } = { claimMs: KUBI_CLAIM_MS, doneMs: KUBI_DONE_MS },
+  ) {}
+
+  /** Relay one call and wait for the browser's answer, a timeout, or `signal`. */
+  request(sessionId: string, call: KubiRelayOp, signal?: AbortSignal): Promise<KubiRelayOutcome> {
+    const requestId = randomUUID();
+    const request = { requestId, ...call } as KubiDesignRequest;
+    return new Promise<KubiRelayOutcome>((resolve) => {
+      const finish = (outcome: KubiRelayOutcome, cancelTabs: boolean) => {
+        const p = this.pending.get(requestId);
+        if (!p) return;
+        clearTimeout(p.timer);
+        this.pending.delete(requestId);
+        if (cancelTabs) this.broadcast({ type: 'kubiDesignCancel', sessionId, requestId });
+        resolve(outcome);
+      };
+      const timer = setTimeout(() => finish({ ok: false, error: NO_PANE_ERROR }, true), this.clocks.claimMs);
+      timer.unref?.();
+      this.pending.set(requestId, { sessionId, tabId: null, finish, timer });
+      signal?.addEventListener('abort', () => finish({ ok: false, error: 'Interrupted.' }, true), { once: true });
+      this.broadcast({ type: 'kubiDesignRequest', sessionId, request });
+    });
+  }
+
+  /**
+   * A tab says it can run `requestId`. The first claim for a live request wins
+   * and its clock switches to the long one; later claims are ignored (every tab
+   * heard who won). Returns whether this claim was granted.
+   */
+  claim(sessionId: string, requestId: string, tabId: unknown): boolean {
+    const p = this.pending.get(requestId);
+    if (!p || p.sessionId !== sessionId || p.tabId !== null) return false;
+    if (typeof tabId !== 'string' || !KUBI_TAB_ID.test(tabId)) return false;
+    p.tabId = tabId;
+    clearTimeout(p.timer);
+    const minutes = Math.max(1, Math.round(this.clocks.doneMs / 60_000));
+    p.timer = setTimeout(
+      () =>
+        p.finish(
+          {
+            ok: false,
+            error: `Kubi did not finish within ${minutes} minute${minutes === 1 ? '' : 's'}. Ask the user whether the Design pane shows a problem, then call again.`,
+          },
+          true,
+        ),
+      this.clocks.doneMs,
+    );
+    p.timer.unref?.();
+    this.broadcast({ type: 'kubiDesignClaimed', sessionId, requestId, tabId });
+    return true;
+  }
+
+  /** The granted tab's answer. Anything from another tab, or for no live request, is dropped. */
+  result(sessionId: string, requestId: string, tabId: unknown, ok: unknown, data: unknown, error: unknown): boolean {
+    const p = this.pending.get(requestId);
+    if (!p || p.sessionId !== sessionId || p.tabId === null || p.tabId !== tabId) return false;
+    p.finish(ok === true ? { ok: true, data } : { ok: false, error: kubiErrorText(error) }, false);
+    return true;
+  }
+
+  /** Requests still waiting; for tests. */
+  get size(): number {
+    return this.pending.size;
+  }
+}
+
+/**
+ * Whether this bridge offers the Kubi design tools: on unless `LINES_KUBI_DESIGN=0`.
+ * The web build decides whether a Design pane exists (`VITE_KUBI_URL`); a session
+ * whose browser has none gets the bridge's "nobody has the pane up" answer.
+ * `home` stays for callers that pass it; Kubi's dev stack no longer gates this.
+ */
+export function kubiDesignEnabled(env: NodeJS.ProcessEnv = process.env, _home: string = os.homedir()): boolean {
+  return env.LINES_KUBI_DESIGN !== '0';
+}

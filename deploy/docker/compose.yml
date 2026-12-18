@@ -145,6 +145,9 @@ services:
         # restart. The browser talks to the relay's /client endpoint here.
         VITE_BRIDGE_WS_URL: ${VITE_BRIDGE_WS_URL}
         VITE_CLERK_PUBLISHABLE_KEY: ${VITE_CLERK_PUBLISHABLE_KEY}
+        # Kubi's origin for the Design pane (https://kubi.design); also lets the
+        # web CSP frame it. Unset: no Design pane.
+        VITE_KUBI_URL: ${VITE_KUBI_URL:-}
         # Setting this is what turns on the pairing gate: the web app lists the
         # user's machines before opening a socket. Unset, the build expects a
         # local bridge and never asks about devices.

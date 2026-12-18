@@ -174,6 +174,12 @@ export function mayReceive(
   access: SocketAccess,
 ): boolean {
   if (access.scope === 'owner') return true;
+  // The agent's Kubi design calls run in the owner's browser, signed in to the
+  // owner's Kubi: a guest's tab would draw into the guest's own account instead,
+  // and the HTML is the owner's design work. Never sent to a guest at all.
+  if (msg.type === 'kubiDesignRequest' || msg.type === 'kubiDesignClaimed' || msg.type === 'kubiDesignCancel') {
+    return false;
+  }
   if (sessionId) {
     // A machine grant covers every session on the machine; a session share
     // covers exactly its own.

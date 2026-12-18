@@ -1182,7 +1182,8 @@ function localModeCsp(): string {
     })
     .filter(Boolean)
     .join(' ');
-  const clerk = 'https://*.clerk.accounts.dev https://*.clerk.com';
+  // Clerk's wildcard hosts, plus a production instance's own frontend API (clerk.<app domain>).
+  const clerk = `https://*.clerk.accounts.dev https://*.clerk.com https://clerk.${CLERK_DOMAIN}`;
   return [
     "default-src 'self'",
     `script-src 'self' blob: ${clerk} https://challenges.cloudflare.com`,
@@ -1192,7 +1193,8 @@ function localModeCsp(): string {
     "media-src 'self' blob:",
     "font-src 'self' data:",
     `connect-src 'self' ws://127.0.0.1:* http://127.0.0.1:* ws://localhost:* http://localhost:* ${remote} ${clerk}`,
-    `frame-src 'self' blob: ${clerk} https://challenges.cloudflare.com`,
+    // Kubi, for the Design pane.
+    `frame-src 'self' blob: ${clerk} https://challenges.cloudflare.com https://kubi.design`,
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

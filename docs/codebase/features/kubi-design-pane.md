@@ -1,0 +1,125 @@
+# Kubi design pane
+
+Covers: `kubi-design-pane`.
+
+## Purpose
+
+A session can open a Design pane beside its chat: a Kubi document, framed inside Lines, where the
+session's agent draws, reads and changes designs built from the repo's own components. Design
+work stays in Kubi; code changes only when the user asks to sync. The pane is dev-only today.
+
+- **Islands first.** The agent lists the repo's live components (`list_components`), writes
+  missing definitions under `.kubi/` (its own setup, not the app's code), and places them as
+  islands in frames. Islands are the real components, interactive in preview.
+- **Changing a design never touches code.** `copy_island` turns an island into native layers
+  beside it, and the copy is edited. Code changes only on an explicit sync.
+- **Captures are explicit-only.** `capture_ui` runs only when the user asks for a capture.
+- **Preparing splash.** While the agent prepares a design, the pane shows a staged splash
+  (Kubi, document, components, live, islands, frames) instead of an empty or half-built canvas.
+  It lifts when the agent hands the design over: a question, a plan, a pick, or the turn ending.
+- **Panels.** Kubi's side panels start hidden. The pane header toggles them, and Cmd/Ctrl+`.`
+  works from Lines too. The choice is remembered per browser.
+- **Pane state.** Open or closed is remembered per session in this browser.
+
+## Entry points
+
+- Design toggle and pane: `web/src/components/SessionView.tsx` (`KubiSplit`, `DesignToggle`).
+- Agent tools: `render_design`, `read_design`, `capture_ui`, `delete_design`, `list_components`,
+  `copy_island`, `set_island_props` (`server/src/mcpWorkflowTools.ts`, see
+  [workflow-mcp-tools](workflow-mcp-tools.md)).
+- Bridge relay: `server/src/kubiDesignRelay.ts`, enabled by `kubiDesignEnabled()`.
+- Runner: `server/src/kubiRunner.ts`, started from `kubiRunnerAction` in `server/src/index.ts`.
+
+## Important files
+
+- `web/src/components/KubiPane.tsx` — pane hook (`useKubiDesign`), header controls, live status
+  banner, splash (`KubiSplash`), frame and empty pane.
+- `web/src/components/KubiPane.module.css` — splash art by stage, panel and banner styles.
+- `web/src/lib/kubiEmbed.ts` — `kubi-embed/1` message types, parsing, frame URL builders, the
+  panels preference and the Cmd/Ctrl+`.` check.
+- `web/src/lib/kubiPrep.ts` — whether the agent is preparing a design this turn and at which stage;
+  per-document "already designed" memory.
+- `web/src/lib/kubiRequests.ts` — relayed agent calls waiting for a pane to claim them.
+- `web/src/lib/kubiRunner.ts` — runner status per repo root.
+- `web/src/lib/kubiSelection.ts` — canvas selection attached to the next message.
+- `web/src/lib/linesCapture.ts` — in-tab capture of Lines pages for `capture_ui`.
+- `shared/kubiDesign.ts` — relay request/result shapes, input and result narrowers, tool names.
+- `server/src/kubiDesignRelay.ts` — request, claim and result flow between the bridge and the pane.
+- `server/src/kubiGuard.ts` — the no-file-changes check; `.kubi/**` reported as design files.
+- `server/src/kubiCapture.ts` — headless and in-tab capture plumbing.
+- `server/src/sessions.ts` — `.kubi/**` consent after "Design it in Kubi first".
+- `server/src/userContext.ts` — relay messages are withheld from guests.
+
+## Important symbols
+
+`KubiDesignRelay`, `kubiDesignEnabled`, `KubiRunnerManager`, `kubiSetupMissingText`,
+`kubiRunnerAction`, `useKubiDesign`, `KubiSplash`, `KubiFrame`, `kubiPrep`, `KUBI_EMBED_PROTOCOL`,
+`kubiEmbedSrc`, `kubiNewDocumentSrc`, `KUBI_CLAIM_MS`, `KUBI_DONE_MS`.
+
+## Data flow
+
+1. The pane opens (user toggle, or the agent's first design call). With no document linked, it
+   creates the session's document behind the splash.
+2. The agent calls a Lines tool. The bridge relays it as a request to the session's open pane.
+   A pane claims it within 20 seconds, or the bridge tells the agent nobody has the pane up. The
+   claimed request runs in the frame and answers within 4 minutes.
+3. `list_components` makes the bridge start the repo's runner when the repo has `.kubi/`. Lines
+   approves the runner's login inside Kubi, links it to the document and trusts it in this browser.
+   Nothing asks the user to click. A repo with no `.kubi/` gets the setup it needs written out as
+   the tool result.
+4. Kubi reports its state over `kubi-embed/1` (ready, pages, mode, selection, runner status,
+   components, errors). Lines posts requests and theme changes back to Kubi's exact origin.
+
+## Dependencies
+
+- Kubi (`kubi-design` repo): the embed mode under `apps/web/utils/embed/`, the capture CLI, and
+  kubi-connect (`apps/connect`), which builds and serves a repo's components.
+- Lines file routes: `kubiGuard` and `kubiCapture` (see [file-routes-over-ws](file-routes-over-ws.md)).
+- Session tool gating (see [permissions-and-plan-mode](permissions-and-plan-mode.md)).
+
+Current configuration is dev-only: the bridge enables the pane from `LINES_KUBI_DESIGN=1` or
+Kubi's dev-ports file, the web app finds Kubi through `VITE_KUBI_URL` or a dev route, and the
+runner comes from a Kubi checkout talking to a local API. Production values are not set.
+
+## Tests
+
+- `server/src/kubiDesignRelay.test.ts`, `kubiDesignTools.test.ts`, `kubiEmbed.test.ts`,
+  `kubiGuard.test.ts`, `kubiCapture.test.ts`, `kubiRunner.test.ts`, `kubiSelection.test.ts`,
+  `kubiPrep.test.ts`, `sessions.design.test.ts`, `sessions.kubiScaffold.test.ts`.
+- Kubi's embed tests live in the Kubi repo under `apps/web/utils/embed/`.
+
+## Business rules
+
+- The pane exists only when the bridge enables Kubi and the web app knows Kubi's address. It is
+  hidden on phones, for guests, and for another user's machine.
+- Agent design calls write into the user's open document without a permission card. The user's
+  control is the document itself, and the no-file-changes check keeps `.kubi/**` out of "changed".
+- Code changes only on an explicit sync. A design change edits a copy of an island, never the
+  component's code.
+- Captures run only when the user explicitly asks for one.
+- Open or closed is remembered per session in this browser; a session that has never been opened
+  starts closed.
+- The splash lifts when the agent hands the design over, or on "Show canvas", or when Kubi reports
+  a problem (for example, signed out). A document designed in an earlier turn opens straight to its
+  canvas.
+- Panels start hidden unless the user last left them shown.
+- Signing in to Kubi: when Kubi's frame asks (`needsAuth`), the pane answers (`auth`) with a fresh
+  token from this Clerk instance's `kubi` JWT template, sent only to Kubi's exact origin. Kubi's API
+  trades it for Kubi's own session: the Kubi account with the same verified email, created the first
+  time. No cookies, so it works cross-site in every browser; the user never signs in to Kubi.
+  Without Clerk (local single-user), the pane answers with no token and Kubi uses its own session.
+
+## Architectural rules
+
+- Kubi is a separate app inside an iframe. Lines talks to it only over `postMessage` with the exact
+  Kubi origin, and the frame is sandboxed without top-level navigation.
+- The bridge owns the runner process. The web app never starts one; it asks the bridge.
+- Relay messages carry the session id, so they are never sent to guests.
+- Tool names, descriptions and schemas live in `mcpWorkflowTools.ts`, and the Design-pane behaviour
+  they depend on lives in the pane hook.
+
+## Related decisions
+
+- [workflow-mcp-tools](workflow-mcp-tools.md) — the in-process tool surface the design tools join.
+- [permissions-and-plan-mode](permissions-and-plan-mode.md) — `.kubi/**` consent in plan mode.
+- [session-and-project-ui](session-and-project-ui.md) — where the pane sits beside the session.

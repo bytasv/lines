@@ -81,6 +81,37 @@ function bridgeDiscovery(): Plugin {
 }
 
 /**
+ * Dev-only Kubi discovery for the Design pane (KubiPane). Kubi's Tilt `web`
+ * resource takes the first free port from 3001 and writes it to
+ * `~/.kubi-dev/dev-ports.json`; this hands the origin out at `/__kubi`, read per
+ * request, so a Kubi restart on another port needs no Lines rebuild. Always
+ * `localhost`, never 127.0.0.1: Kubi's sign-in only works in the frame when
+ * both apps are same-site. `VITE_KUBI_URL`, when set, wins and this is unused.
+ */
+function kubiDiscovery(): Plugin {
+  const file = path.join(os.homedir(), '.kubi-dev', 'dev-ports.json');
+  return {
+    name: 'lines-kubi-discovery',
+    configureServer(server) {
+      server.middlewares.use('/__kubi', (_req, res) => {
+        let url: string | null = null;
+        try {
+          const port = (JSON.parse(fs.readFileSync(file, 'utf8')) as { web?: unknown }).web;
+          if (typeof port === 'number' && Number.isInteger(port) && port > 0 && port < 65536) {
+            url = `http://localhost:${port}`;
+          }
+        } catch {
+          url = null; // Kubi not running under Tilt
+        }
+        res.setHeader('content-type', 'application/json');
+        res.setHeader('cache-control', 'no-store');
+        res.end(JSON.stringify({ url }));
+      });
+    },
+  };
+}
+
+/**
  * Dev-only "restart worker + bridge on the latest code" button's endpoint.
  *
  * Forwards to the dev supervisor's `/restart`. It lives in this dev server, not
@@ -266,7 +297,7 @@ function devTls(): { https?: { cert: Buffer; key: Buffer }; proxy?: Record<strin
 }
 
 export default defineConfig({
-  plugins: [react(), bridgeDiscovery(), devRuntimeRestart(), subresourceIntegrity()],
+  plugins: [react(), bridgeDiscovery(), kubiDiscovery(), devRuntimeRestart(), subresourceIntegrity()],
   define: {
     __LINES_VERSION__: JSON.stringify(WEB_VERSION),
     __LINES_CHANGELOG__: JSON.stringify(CHANGELOG),

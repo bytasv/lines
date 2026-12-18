@@ -177,7 +177,8 @@
         "plan-mode-write-rejection",
         "plan-mode-ai-read-check",
         "plan-side-chat",
-        "ai-permission-judge"
+        "ai-permission-judge",
+        "kubi-design-scaffold-writes"
       ],
       "entryPoints": [
         "web/src/components/Composer.tsx",
@@ -400,7 +401,8 @@
         "plan side-chat is Claude-only; the planSideChat capability is false for codex",
         "propose_ui is always-ask: no mode, guard or allowlist auto-allows it, and a restart or interrupt never expires its card",
         "the plan card shows the design picked on a propose_ui card earlier in the session (the latest pick per title, before the plan's own request)",
-        "the AI permission judge (aiPermissionJudge, off unless true) decides a card-raising call only when no hard rule applies (always-ask tools, MCP elicitations, add_mcp_connection, Lines MCP writes, persistent-file and credential calls, permissionCeiling sessions, codex sessions, a card already on screen, plan-mode writes); safe allows with resolvedBy 'ai-judge', unsafe denies with the reason, anything unparseable or failed raises the card; three consecutive judge denials pause it until a user answers a card"
+        "the AI permission judge (aiPermissionJudge, off unless true) decides a card-raising call only when no hard rule applies (always-ask tools, MCP elicitations, add_mcp_connection, Lines MCP writes, persistent-file and credential calls, permissionCeiling sessions, codex sessions, a card already on screen, plan-mode writes); safe allows with resolvedBy 'ai-judge', unsafe denies with the reason, anything unparseable or failed raises the card; three consecutive judge denials pause it until a user answers a card",
+        "after the user answers \"Design it in Kubi first\", the file tools may write under the repo's .kubi/ folder in plan and default mode without a card; only paths that stay inside .kubi/ after resolving links; app files keep their gate"
       ],
       "architecturalRules": [
         "single shared PERMISSION_MODES list — no component defines its own label/description array; PERMISSION_MODE_SEGMENTS is a three-item, independently-ordered subset (plan, auto, bypassPermissions) built by mapping over that subset, not by filtering PERMISSION_MODES",
@@ -2289,7 +2291,9 @@
         "proposalAnswerText",
         "earlierProposalLabels",
         "proposalError",
-        "PROPOSE_UI_TOOL"
+        "PROPOSE_UI_TOOL",
+        "KUBI_TOOLS",
+        "linesToolManifest"
       ],
       "tests": [
         "server/src/workerMcp.test.ts",
@@ -2316,7 +2320,8 @@
         "a write runs only where an approval card gated it: the codex door (POST /lines-mcp) has no card on its path, so it serves LINES_READ_ONLY_MANIFEST and dispatches with allowWrites: false, while the Claude door keeps every write behind its card (allowWrites: true)",
         "propose_ui is served on both doors and is read-only, but its answer exists only where a card gates it: the Claude door always raises that card, and the codex door's call returns at once with no answer",
         "propose_ui's answer field is written only by the user's card; whatever the agent sends there is replaced, and a choice must name one of the call's labels (or one from an earlier revision with the same title)",
-        "propose_ui is offered proactively: bigger visual changes get a one-question yes/no gate (AskUserQuestion on Claude, a question in the reply on codex), tweaks skip it; the real-view (\"Match app style\") answer is one-way per title thread and its rebuild instructions ride in the tool result, not the description"
+        "propose_ui is offered proactively: bigger visual changes get a one-question yes/no gate (AskUserQuestion on Claude, a question in the reply on codex), tweaks skip it; the real-view (\"Match app style\") answer is one-way per title thread and its rebuild instructions ride in the tool result, not the description",
+        "the Kubi design tools (render_design, read_design, capture_ui, delete_design, list_components, copy_island, set_island_props) are offered only when the Kubi design feature is enabled; list_components and read_design are read-only, the rest are noCard writes into the user's open Kubi document"
       ],
       "architecturalRules": [
         "tool names/descriptions/schemas live entirely on the bridge (mcpWorkflowTools.ts) and are hot-reloadable; only the workflow-agnostic conversion (workerMcp.ts) and protocol shape (workerProtocol.ts) sit in the worker's minimal import graph",
@@ -5633,6 +5638,99 @@
       "dependencies": [
         "workflow-step-lifecycle",
         "turn-interjection"
+      ]
+    },
+    {
+      "id": "kubi-design-pane",
+      "name": "Kubi design pane (Lines × Kubi)",
+      "doc": "features/kubi-design-pane.md",
+      "covers": [],
+      "purpose": "A Design pane beside a session's chat, framing a Kubi document: the session's agent draws, reads and changes designs built from the repo's live components (islands), with a staged preparing splash, panels toggle, and the runner connected by the bridge. Dev-only today.",
+      "entryPoints": [
+        "web/src/components/SessionView.tsx",
+        "web/src/components/KubiPane.tsx",
+        "server/src/mcpWorkflowTools.ts",
+        "server/src/kubiDesignRelay.ts",
+        "server/src/kubiRunner.ts"
+      ],
+      "files": [
+        "web/src/components/KubiPane.tsx",
+        "web/src/components/KubiPane.module.css",
+        "web/src/components/SessionView.tsx",
+        "web/src/lib/kubiEmbed.ts",
+        "web/src/lib/kubiPrep.ts",
+        "web/src/lib/kubiRequests.ts",
+        "web/src/lib/kubiRunner.ts",
+        "web/src/lib/kubiSelection.ts",
+        "web/src/lib/linesCapture.ts",
+        "shared/kubiDesign.ts",
+        "server/src/kubiDesignRelay.ts",
+        "server/src/kubiRunner.ts",
+        "server/src/kubiCapture.ts",
+        "server/src/kubiGuard.ts",
+        "server/src/mcpWorkflowTools.ts",
+        "server/src/sessions.ts",
+        "server/src/index.ts",
+        "server/src/userContext.ts",
+        "web/src/lib/clerk.ts"
+      ],
+      "symbols": [
+        "KubiDesignRelay",
+        "kubiDesignEnabled",
+        "KubiRunnerManager",
+        "kubiSetupMissingText",
+        "kubiRunnerAction",
+        "useKubiDesign",
+        "KubiSplash",
+        "KubiFrame",
+        "kubiPrep",
+        "KUBI_EMBED_PROTOCOL",
+        "kubiEmbedSrc",
+        "kubiNewDocumentSrc",
+        "KUBI_CLAIM_MS",
+        "KUBI_DONE_MS",
+        "mintKubiToken",
+        "KUBI_TOKEN_TEMPLATE",
+        "setKubiTokenProvider"
+      ],
+      "tests": [
+        "server/src/kubiDesignRelay.test.ts",
+        "server/src/kubiDesignTools.test.ts",
+        "server/src/kubiEmbed.test.ts",
+        "server/src/kubiGuard.test.ts",
+        "server/src/kubiCapture.test.ts",
+        "server/src/kubiRunner.test.ts",
+        "server/src/kubiSelection.test.ts",
+        "server/src/kubiPrep.test.ts",
+        "server/src/sessions.design.test.ts",
+        "server/src/sessions.kubiScaffold.test.ts"
+      ],
+      "businessRules": [
+        "the pane exists only when the bridge enables Kubi and the web app knows Kubi's address; hidden on phones, for guests, and for another user's machine",
+        "agent design calls write into the user's open document without a permission card; the no-file-changes check keeps .kubi/** out of changed files",
+        "code changes only on an explicit sync; a design change edits a copy of an island, never the component's code",
+        "captures run only when the user explicitly asks for one",
+        "open or closed is remembered per session in this browser; a never-opened session starts closed",
+        "the splash lifts when the agent hands the design over (question, plan, pick, or turn end), on Show canvas, or on a Kubi problem",
+        "panels start hidden unless the user last left them shown",
+        "a pane claims a relayed agent call within 20 seconds and answers within 4 minutes, else the agent is told nobody has the pane up",
+        "the runner is started by the bridge for repos with .kubi/, and its login is approved, linked and trusted in Kubi with no user click",
+        "Kubi signs in with a token from this Clerk instance's kubi JWT template, minted fresh on each needsAuth and posted only to Kubi's exact origin; Kubi's API trades it for its own session by verified email; without Clerk the pane answers token null"
+      ],
+      "architecturalRules": [
+        "Kubi is a separate app inside an iframe; Lines talks to it only over postMessage with the exact Kubi origin, and the frame is sandboxed without top-level navigation",
+        "the bridge owns the runner process; the web app asks the bridge and never starts one",
+        "relay messages carry the session id and are withheld from guests"
+      ],
+      "relatedDecisions": [
+        "workflow-mcp-tools",
+        "permissions-and-plan-mode",
+        "session-and-project-ui"
+      ],
+      "dependencies": [
+        "Kubi (kubi-design repo): embed mode, capture CLI, kubi-connect",
+        "file-routes-over-ws (kubiGuard, kubiCapture)",
+        "permissions-and-plan-mode (.kubi/** consent)"
       ]
     }
   ]

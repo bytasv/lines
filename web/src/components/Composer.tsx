@@ -98,6 +98,8 @@ import { prepareAttachment } from '../lib/imageDownscale';
 import { useWindowFileDrop } from '../lib/useWindowFileDrop';
 import { FileDropPanel, FileDropScrim } from './FileDrop';
 import styles from './Composer.module.css';
+import { KubiSelectionChip } from './KubiPane';
+import { attachedKubiSelection, kubiSelectionMention } from '../lib/kubiSelection';
 
 /**
  * Read a File into a raw-base64 PromptAttachment, downscaling large photos
@@ -117,10 +119,14 @@ function sendPromptMessage(
   attachments: PromptAttachment[],
   opts?: { queue?: boolean },
 ): void {
+  // The Kubi canvas selection rides along like a mention (lib/kubiSelection.ts):
+  // read at send time, so a dictated Send carries what is selected then.
+  const kubi = attachedKubiSelection(sessionId);
+  const mentions = kubi ? [...value.ranges, kubiSelectionMention(kubi)] : value.ranges;
   // Bake the @mention expansions into the text (so workflow-first-prompt and
   // offline queueing see it too); `mentions` rides along display-only.
-  const expanded = buildExpandedPrompt(value.text.trim(), value.ranges);
-  const wireMentions = uniqueMentions(value.ranges).map(({ kind, id, label, detail }) => ({
+  const expanded = buildExpandedPrompt(value.text.trim(), mentions);
+  const wireMentions = uniqueMentions(mentions).map(({ kind, id, label, detail }) => ({
     kind,
     id,
     label,
@@ -1290,6 +1296,7 @@ export function Composer({ session }: { session: SessionMeta }) {
           onClear={() => send({ type: 'clearGoal', sessionId: session.id })}
         />
       )}
+      <KubiSelectionChip sessionId={session.id} />
       {!isPhone && (attachments.length > 0 || pendingFiles.length > 0) && (
         <div className={styles.attachments}>
           {attachments.map((att, i) => (
@@ -1785,7 +1792,7 @@ export function Composer({ session }: { session: SessionMeta }) {
   }
 
   return (
-    <div className={`${styles.palette} ${styles.root}`}>
+    <div className={`${styles.palette} ${styles.root} lines-transcript-column`} data-testid="composer">
       <div
         className={styles.wrap}
         data-dictating={voice !== 'idle' || undefined}

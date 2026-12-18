@@ -1,6 +1,13 @@
 {
   "web": [
     {
+      "version": "0.1.67",
+      "date": "2026-12-18",
+      "items": [
+        "Design in Kubi beside a session: open Design and the agent draws your app's real components on a Kubi canvas you can edit, and changes code only when you ask it to sync."
+      ]
+    },
+    {
       "version": "0.1.66",
       "date": "2026-12-15",
       "items": [

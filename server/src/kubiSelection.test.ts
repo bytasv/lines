@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  attachedKubiSelection,
+  dismissKubiSelection,
+  kubiSelectionMention,
+  setKubiSelection,
+} from '../../web/src/lib/kubiSelection.ts';
+
+/**
+ * The Kubi canvas selection as the composer attaches it: an @mention whose
+ * expansion names the layers by id, so the agent can target exactly them.
+ */
+
+const sel = (ids: string[]) => ({
+  pageId: 'page-1',
+  items: ids.map((id, i) => ({ id, name: `Layer ${i + 1}`, width: i === 0 ? 320 : null, height: i === 0 ? 48 : null })),
+});
+
+test('the mention names every layer by id and size, and says how to change them', () => {
+  const m = kubiSelectionMention(sel(['n1', 'inst~n2']));
+  assert.equal(m.kind, 'kubi');
+  assert.equal(m.label, 'Kubi: Layer 1 +1');
+  assert.match(m.expansion, /page page-1/);
+  assert.match(m.expansion, /#n1 "Layer 1" 320×48/);
+  assert.match(m.expansion, /#inst~n2 "Layer 2"$/m);
+  assert.match(m.expansion, /mcp__lines__render_design/);
+});
+
+test('attached until dismissed; a new selection is attached again', () => {
+  setKubiSelection('s1', sel(['n1']));
+  assert.deepEqual(attachedKubiSelection('s1')?.items.map((i) => i.id), ['n1']);
+  dismissKubiSelection('s1');
+  assert.equal(attachedKubiSelection('s1'), null);
+  setKubiSelection('s1', sel(['n1']));
+  assert.equal(attachedKubiSelection('s1'), null, 'the same selection stays dismissed');
+  setKubiSelection('s1', sel(['n2']));
+  assert.deepEqual(attachedKubiSelection('s1')?.items.map((i) => i.id), ['n2']);
+  setKubiSelection('s1', null);
+  assert.equal(attachedKubiSelection('s1'), null);
+  assert.equal(attachedKubiSelection('other'), null, 'per session');
+});

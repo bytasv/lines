@@ -182,7 +182,7 @@ export function QuestionReview({
   const answers = parseQuestionAnswers(result);
 
   return (
-    <Stack gap="sm">
+    <Stack gap="sm" data-testid="question-review">
       {questions.map((q, qi) => {
         const answer = answers[qi] ?? '';
         const options = Array.isArray(q?.options) ? q.options : [];

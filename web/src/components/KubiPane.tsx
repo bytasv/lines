@@ -1,0 +1,2083 @@
+/**
+ * The session's Design pane: one Kubi document in an iframe beside the
+ * conversation, its document controls in the session header (layout "A · Right
+ * split"). Lines is the host — Kubi shows only its canvas and editing controls,
+ * in Lines' colours, and speaks `kubi-embed/1` (lib/kubiEmbed.ts) to report its
+ * document, page, mode and save state.
+ *
+ * The badge beside the save state is the spike's proof that designing writes no
+ * application files: the bridge's read-only `kubiGuard` check of the session's
+ * folder against a baseline taken when the pane opened. Anything it cannot tell
+ * shows as "Can't check", never as clean.
+ *
+ * Dev-only: the pane exists only when `VITE_KUBI_URL` names a Kubi origin other
+ * than Lines' own, and only on `localhost`-to-`localhost` does Kubi's sign-in
+ * work inside the frame.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import {
+  ActionIcon,
+  Anchor,
+  Badge,
+  Button,
+  CloseButton,
+  Code,
+  Loader,
+  Popover,
+  ScrollArea,
+  Group,
+  Menu,
+  SegmentedControl,
+  Stack,
+  Text,
+  TextInput,
+  Tooltip,
+  UnstyledButton,
+  useComputedColorScheme,
+} from '@mantine/core';
+import {
+  IconAlertTriangle,
+  IconChevronDown,
+  IconCode,
+  IconPlayerPlay,
+  IconPlayerStop,
+  IconPlugConnected,
+  IconExternalLink,
+  IconLayoutBoard,
+  IconLayoutSidebar,
+  IconLink,
+  IconPlus,
+  IconRefresh,
+  IconUnlink,
+} from '@tabler/icons-react';
+import {
+  isDesignProjectId,
+  isLinesCapturePath,
+  narrowComponentsResult,
+  type KubiLinesCapture,
+  narrowCanvasResult,
+  narrowDeleteResult,
+  narrowRenderResult,
+  type KubiDesignTarget,
+  type KubiGuardResult,
+  type KubiRenderInput,
+  type KubiRunnerStatus,
+  type MediaChunkBody,
+  type SessionMeta,
+  isSessionInterruptible,
+} from '@lines/shared';
+import { readAppTokens } from '../lib/appTokens';
+import { mintKubiToken } from '../lib/clerk';
+import {
+  isFromKubi,
+  isKubiChromeShortcut,
+  kubiEmbedSrc,
+  kubiFrame,
+  kubiNewDocumentSrc,
+  kubiOrigin,
+  kubiProjectUrl,
+  parseKubiMessage,
+  parseKubiProjectUrl,
+  readKubiChromePref,
+  themeTokensFrom,
+  writeKubiChromePref,
+  type KubiErrorCode,
+  type KubiMode,
+  type KubiPage,
+  type KubiSaveState,
+  type KubiToLines,
+  type LinesToKubi,
+} from '../lib/kubiEmbed';
+import { dropKubiRequest, markKubiClaimed, TAB_ID, useKubiRequests } from '../lib/kubiRequests';
+import { dismissKubiSelection, kubiSelectionMention, setKubiSelection, useKubiSelection } from '../lib/kubiSelection';
+import { isKubiConfigured, useKubiRunner } from '../lib/kubiRunner';
+import { kubiDesignedAt, kubiPrep, markKubiDesigned, NOT_PREPARING, type KubiPrep } from '../lib/kubiPrep';
+import { buildTranscript } from '../lib/transcript';
+import { useStore } from '../store';
+import { buildExpandedPrompt } from '../lib/mentions';
+import { fileRequest, send } from '../ws';
+import { CAPTURE_MODE } from '../lib/captureMode';
+import { captureLinesPage } from '../lib/linesCapture';
+import classes from './KubiPane.module.css';
+
+/** How long closing waits for Kubi to confirm its last save. */
+const FLUSH_TIMEOUT_MS = 5000;
+/** Quiet time after a save-state change before the files are re-checked. */
+const GUARD_RECHECK_MS = 800;
+export const CONVERSATION_DEFAULT_PX = 372;
+const CONVERSATION_MIN_PX = 300;
+const PANE_MIN_PX = 360;
+
+/**
+ * The Kubi origin: `VITE_KUBI_URL` when set, else (dev server only) whatever
+ * Kubi's Tilt resource published, from `/__kubi` (see kubiDiscovery in
+ * vite.config.ts). Null, and the pane absent, when neither names one.
+ */
+let discovered: string | null | undefined;
+let discovery: Promise<void> | null = null;
+const discoveryListeners = new Set<() => void>();
+
+function configuredKubiOrigin(): string | null {
+  // A capture frame never has a pane: it must not claim agent work (lib/captureMode.ts).
+  if (typeof window === 'undefined' || CAPTURE_MODE) return null;
+  const env = import.meta.env.VITE_KUBI_URL as string | undefined;
+  if (env) return kubiOrigin(env, window.location.origin);
+  return discovered ? kubiOrigin(discovered, window.location.origin) : null;
+}
+
+function discoverKubi(): void {
+  if (discovery || import.meta.env.VITE_KUBI_URL || !import.meta.env.DEV) return;
+  discovery = fetch('/__kubi', { cache: 'no-store' })
+    .then((r) => (r.ok ? (r.json() as Promise<{ url?: unknown }>) : { url: null }))
+    .then(({ url }) => {
+      discovered = typeof url === 'string' ? url : null;
+    })
+    .catch(() => {
+      discovered = null;
+    })
+    .finally(() => discoveryListeners.forEach((l) => l()));
+}
+
+/** The Kubi origin, re-rendering once dev discovery answers. */
+export function useKubiOrigin(): string | null {
+  const [origin, setOrigin] = useState(configuredKubiOrigin);
+  useEffect(() => {
+    const update = () => setOrigin(configuredKubiOrigin());
+    discoveryListeners.add(update);
+    discoverKubi();
+    update();
+    return () => {
+      discoveryListeners.delete(update);
+    };
+  }, []);
+  return origin;
+}
+
+type GuardView = KubiGuardResult | { state: 'checking'; files: [] };
+
+const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+/** Kubi's show/hide-panels shortcut, as the header's tooltip names it. */
+const CHROME_SHORTCUT = IS_MAC ? '⌘.' : 'Ctrl+.';
+
+/** How long a linked document may take to open before a relayed call gives up. */
+const OPEN_TIMEOUT_MS = 60_000;
+/** How long Kubi's empty editor may take to load when creating a document. */
+const NEW_TIMEOUT_MS = 30_000;
+/** One Kubi request (create, read); a render gets {@link RENDER_TIMEOUT_MS}. */
+const REPLY_TIMEOUT_MS = 30_000;
+const RENDER_TIMEOUT_MS = 120_000;
+/** A capture import uploads fonts and images into the project, so it gets longer. */
+const IMPORT_TIMEOUT_MS = 180_000;
+const CAPTURE_CHUNK_BYTES = 1024 * 1024;
+/**
+ * How long list_components waits for Lines to connect the repo's live components
+ * (start kubi-connect, approve it in Kubi, link it): a first start builds the runner.
+ */
+const LIVE_CONNECT_TIMEOUT_MS = 120_000;
+/** All a relayed call may take before the bridge gives up on it (KUBI_DONE_MS, 4 min), less a margin. */
+const RELAY_BUDGET_MS = 225_000;
+
+/**
+ * The capture the bridge holds for this request, read in 1 MB chunks the way
+ * media is (so live traffic interleaves), then parsed: Kubi's CLI output, of
+ * which the import needs the snapshot and the font files.
+ */
+async function fetchCapture(
+  captureId: string,
+): Promise<{ snapshot: unknown; fonts?: Record<string, string>; images?: Record<string, string> }> {
+  const chunks: Uint8Array[] = [];
+  let offset = 0;
+  let size = 0;
+  do {
+    const { status, body } = await fileRequest('kubiCapture', { rel: captureId, offset, length: CAPTURE_CHUNK_BYTES });
+    if (status !== 200) {
+      throw new Error(status === 400 ? 'The bridge cannot hand over captures yet: restart it.' : `The capture could not be read (${status}).`);
+    }
+    const chunk = body as MediaChunkBody;
+    const bytes = Uint8Array.from(atob(chunk.data), (c) => c.charCodeAt(0));
+    if (!bytes.length && offset < chunk.size) break;
+    chunks.push(bytes);
+    offset += bytes.length;
+    size = chunk.size;
+  } while (offset < size);
+  const all = new Uint8Array(offset);
+  let at = 0;
+  for (const c of chunks) {
+    all.set(c, at);
+    at += c.length;
+  }
+  const parsed = JSON.parse(new TextDecoder().decode(all)) as { snapshot?: unknown; fonts?: unknown; images?: unknown };
+  if (!parsed || typeof parsed !== 'object' || !parsed.snapshot) throw new Error('The capture holds no snapshot.');
+  // Kubi checks both maps itself; these are only passed through.
+  const map = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, string>) : undefined);
+  const fonts = map(parsed.fonts);
+  const images = map(parsed.images);
+  return { snapshot: parsed.snapshot, ...(fonts ? { fonts } : {}), ...(images ? { images } : {}) };
+}
+
+const SIGNED_OUT =
+  'Kubi is signed out in this browser. Ask the user to sign in to Kubi (the Design pane links to it), reload the pane, then call again.';
+const PANE_CLOSED = 'The Design pane was closed before Kubi finished.';
+
+/** "Onboarding design" from `/…/onboarding`: what a document made here is called by default. */
+/** A new document's name: the session's title once it has one, else the repo's. */
+function defaultDocumentName(cwd: string, sessionName?: string): string {
+  const title = sessionName?.trim();
+  if (title && !/^new session$/i.test(title)) return title.slice(0, 120);
+  const base = cwd.split(/[\\/]/).filter(Boolean).pop() ?? 'Session';
+  return `${base.charAt(0).toUpperCase()}${base.slice(1)} design`;
+}
+
+function newRequestId(): string {
+  return crypto.randomUUID().replace(/[^A-Za-z0-9_-]/g, '');
+}
+
+type KubiReply = { ok: boolean; data?: unknown; error?: string };
+
+/** What the Kubi editor says about the repo's runner for this document (`runnerStatus`). */
+export type EditorRunnerView = Omit<Extract<KubiToLines, { type: 'runnerStatus' }>, 'type'>;
+
+export interface KubiDesign {
+  sessionId: string;
+  origin: string;
+  frameRef: React.RefObject<HTMLIFrameElement | null>;
+  /** What the frame loads: the linked document, Kubi's empty editor while one is created, or nothing. */
+  src: string | null;
+  /** Bumped by Reload, so the same `src` loads again. */
+  frameKey: number;
+  /** Linked document id: the session's synced link. */
+  projectId: string | null;
+  projectName: string | null;
+  pages: KubiPage[];
+  pageId: string | null;
+  mode: KubiMode;
+  saveState: KubiSaveState | null;
+  problem: 'signedOut' | KubiErrorCode | null;
+  guard: GuardView | null;
+  ready: boolean;
+  /** A document is being created here. */
+  creating: boolean;
+  /** What a relayed agent call is doing right now, for the header. */
+  activity: string | null;
+  /** Why the last manual create failed, for the empty pane. */
+  createError: string | null;
+  /** The user unlinked the document: the empty pane offers to link or create one. */
+  unlinked: boolean;
+  /** The editor's view of the repo's runner (linked, trusted, live), once Kubi reports it. */
+  editorRunner: EditorRunnerView | null;
+  /** The live catalogue as Kubi last reported it. */
+  liveComponents: { hash: string; count: number; failed: number } | null;
+  /** Why connecting the live components failed, until a retry. */
+  connectError: string | null;
+  /** Try connecting the live components again (after a failure). */
+  retryConnect: () => void;
+  post: (msg: LinesToKubi) => void;
+  /** Ask Kubi to save now; resolves true once it says saved, false on error or timeout. */
+  flush: () => Promise<boolean>;
+  recheck: () => void;
+  link: (projectId: string) => void;
+  unlink: () => void;
+  /** Create an empty document here and link it (the pane's own button). */
+  createDocument: () => void;
+  reload: () => void;
+  /** The frame finished loading (kept for the save-on-unmount request). */
+  onFrameLoad: () => void;
+  /** Kubi's page has loaded in the frame (its app may still be starting). */
+  frameLoaded: boolean;
+  /** Kubi's panels (its chrome) are shown; null until the editor says. They start hidden. */
+  chromeVisible: boolean | null;
+  /** Show or hide Kubi's panels, as Cmd/Ctrl + `.` does. */
+  toggleChrome: () => void;
+}
+
+/**
+ * Everything the header controls and the frame share. Mounted only while the
+ * pane is open, so the guard baseline is taken on every open.
+ *
+ * Also where the session's agent draws: relayed `render_design` / `read_design`
+ * calls (lib/kubiRequests.ts) are claimed here, run against the frame one at a
+ * time, and answered to the bridge. A call with no document linked creates one
+ * first, in this same frame, and links it.
+ */
+export function useKubiDesign(session: SessionMeta, origin: string): KubiDesign {
+  const sessionId = session.id;
+  const cwd = session.cwd;
+  const projectId = session.design?.projectId ?? null;
+  const parent = window.location.origin;
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const scheme = useComputedColorScheme('dark');
+  // Read when a frame is created, never a dependency: a scheme change reaches a
+  // loaded frame as a `theme` message, not as a reload.
+  const schemeRef = useRef(scheme);
+  schemeRef.current = scheme;
+  // The user's last choice for Kubi's panels, read when a frame is created (they start hidden).
+  const chromePref = useRef(readKubiChromePref());
+  const [src, setSrc] = useState<string | null>(() =>
+    projectId ? kubiEmbedSrc(origin, projectId, parent, scheme, chromePref.current) : null,
+  );
+  const [chromeVisible, setChromeVisible] = useState<boolean | null>(null);
+  const chromeVisibleRef = useRef(chromeVisible);
+  chromeVisibleRef.current = chromeVisible;
+  const [frameKey, setFrameKey] = useState(0);
+  const [ready, setReady] = useState(false);
+  const [frameLoaded, setFrameLoaded] = useState(false);
+  const [projectName, setProjectName] = useState<string | null>(session.design?.name ?? null);
+  const [pages, setPages] = useState<KubiPage[]>([]);
+  const [pageId, setPageId] = useState<string | null>(null);
+  const [mode, setMode] = useState<KubiMode>('design');
+  const [saveState, setSaveState] = useState<KubiSaveState | null>(null);
+  const [problem, setProblem] = useState<KubiDesign['problem']>(null);
+  const [guard, setGuard] = useState<GuardView | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [activity, setActivity] = useState<string | null>(null);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [editorRunner, setEditorRunner] = useState<EditorRunnerView | null>(null);
+  const [liveComponents, setLiveComponents] = useState<{ hash: string; count: number; failed: number } | null>(null);
+  const [connectError, setConnectError] = useState<string | null>(null);
+  const runner = useKubiRunner(sessionId);
+  const flushWaiter = useRef<((ok: boolean) => void) | null>(null);
+
+  /**
+   * What the frame has said, readable from the async work below without stale
+   * closures: whether a document is open (and which), whether Kubi's empty editor
+   * waits for a create, and any problem. `notify` wakes every waiter.
+   */
+  const frameState = useRef({
+    ready: false,
+    loadedProjectId: null as string | null,
+    needsProject: false,
+    problem: null as KubiDesign['problem'],
+    projectName: session.design?.name ?? null,
+  });
+  const linked = useRef(projectId);
+  linked.current = projectId;
+  const creatingRef = useRef(false);
+  const waiters = useRef(new Set<() => void>());
+  const replies = useRef(new Map<string, (reply: KubiReply) => void>());
+  const closed = useRef(false);
+  const notify = useCallback(() => {
+    for (const w of [...waiters.current]) w();
+  }, []);
+
+  // The live-components state, readable from the waits below (runComponents);
+  // each change wakes them.
+  const runnerRef = useRef(runner);
+  const editorRunnerRef = useRef(editorRunner);
+  const connectErrorRef = useRef(connectError);
+  useEffect(() => {
+    runnerRef.current = runner;
+    editorRunnerRef.current = editorRunner;
+    connectErrorRef.current = connectError;
+    notify();
+  }, [runner, editorRunner, connectError, notify]);
+  /** What Lines already asked Kubi for: the login code it approved, and the document it linked the runner to. */
+  const approvedCode = useRef<string | null>(null);
+  const usedFor = useRef<string | null>(null);
+
+  const post = useCallback(
+    (msg: LinesToKubi) => {
+      frameRef.current?.contentWindow?.postMessage(kubiFrame(msg), origin);
+    },
+    [origin],
+  );
+
+  /** Resolve once `done()` holds; reject on timeout, on a signed-out Kubi, or when the pane closes. */
+  const waitFor = useCallback(
+    (done: () => boolean, ms: number, timeoutMessage: string): Promise<void> =>
+      new Promise<void>((resolve, reject) => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const check = () => {
+          let error: string | null = null;
+          if (closed.current) error = PANE_CLOSED;
+          else if (frameState.current.problem === 'signedOut') error = SIGNED_OUT;
+          else if (frameState.current.problem) error = `Kubi could not open the document (${frameState.current.problem}).`;
+          else if (!done()) return;
+          waiters.current.delete(check);
+          clearTimeout(timer);
+          if (error) reject(new Error(error));
+          else resolve();
+        };
+        timer = setTimeout(() => {
+          waiters.current.delete(check);
+          reject(new Error(timeoutMessage));
+        }, ms);
+        waiters.current.add(check);
+        check();
+      }),
+    [],
+  );
+
+  /** Post one request to Kubi and wait for its `reply`. */
+  const ask = useCallback(
+    (msg: Extract<LinesToKubi, { requestId: string }>, ms: number): Promise<KubiReply> =>
+      new Promise<KubiReply>((resolve, reject) => {
+        if (closed.current) {
+          reject(new Error(PANE_CLOSED));
+          return;
+        }
+        const timer = setTimeout(() => {
+          replies.current.delete(msg.requestId);
+          reject(new Error('Kubi did not answer in time. Ask the user whether the Design pane shows a problem.'));
+        }, ms);
+        replies.current.set(msg.requestId, (reply) => {
+          clearTimeout(timer);
+          replies.current.delete(msg.requestId);
+          resolve(reply);
+        });
+        post(msg);
+      }),
+    [post],
+  );
+
+  // The guard: a baseline when the pane opens, then a comparison on demand.
+  const guardSeq = useRef(0);
+  const runGuard = useCallback(
+    (baseline: boolean) => {
+      const seq = ++guardSeq.current;
+      setGuard((g) => (baseline || !g ? { state: 'checking', files: [] } : g));
+      fileRequest('kubiGuard', { paths: [cwd], baseline })
+        .then(({ status, body }) => {
+          if (seq !== guardSeq.current) return;
+          const result = body as KubiGuardResult | undefined;
+          setGuard(
+            status === 200 && result && (result.state === 'clean' || result.state === 'changed' || result.state === 'unknown')
+              ? result
+              : { state: 'unknown', files: [], reason: status === 400 ? 'bridge too old — restart it' : `error ${status}` },
+          );
+        })
+        .catch((err: unknown) => {
+          if (seq === guardSeq.current) {
+            setGuard({ state: 'unknown', files: [], reason: err instanceof Error ? err.message : 'request failed' });
+          }
+        });
+    },
+    [cwd],
+  );
+  useEffect(() => {
+    runGuard(true);
+  }, [runGuard]);
+  // Which repo this session is in, and whether its runner is up (kubiRunner.ts).
+  useEffect(() => {
+    send({ type: 'kubiRunner', sessionId, action: 'ensure' });
+  }, [sessionId]);
+  const recheck = useCallback(() => runGuard(false), [runGuard]);
+  // Each save settles into a re-check, once things go quiet.
+  useEffect(() => {
+    if (saveState === null || saveState === 'saving') return;
+    const t = setTimeout(recheck, GUARD_RECHECK_MS);
+    return () => clearTimeout(t);
+  }, [saveState, recheck]);
+
+  const sendTheme = useCallback(() => {
+    const tokens = readAppTokens();
+    post({ type: 'theme', scheme: tokens.colorScheme, tokens: themeTokensFrom(tokens.vars) });
+  }, [post]);
+
+  // Persist the link once Kubi names the document. The bridge ignores an
+  // unchanged link, so a reload of the same document writes nothing.
+  const persist = useCallback(
+    (id: string, name: string) => send({ type: 'setSessionDesign', sessionId, design: { projectId: id, name } }),
+    [sessionId],
+  );
+
+  // The link moved to a document the frame is not showing (linked by hand, from
+  // another tab, or unlinked): follow it. Creating one here moves the link to
+  // the document the frame already opened, which needs no reload.
+  useEffect(() => {
+    if (projectId) {
+      if (projectId !== frameState.current.loadedProjectId) {
+        setSrc(kubiEmbedSrc(origin, projectId, parent, schemeRef.current, chromePref.current));
+      }
+    } else if (!creatingRef.current) {
+      setSrc(null);
+    }
+  }, [projectId, origin, parent]);
+
+  // A new frame is a new handshake: forget what the last one said. Not reset on
+  // the frame's load event, since Kubi may say `ready` before that fires.
+  useEffect(() => {
+    frameState.current = { ...frameState.current, ready: false, loadedProjectId: null, needsProject: false, problem: null };
+    usedFor.current = null;
+    setKubiSelection(sessionId, null);
+    setReady(false);
+    setFrameLoaded(false);
+    setChromeVisible(null);
+    setSaveState(null);
+    setPages([]);
+    setPageId(null);
+    setProblem(null);
+    notify();
+  }, [src, frameKey, notify, sessionId]);
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (!isFromKubi(event, origin, frameRef.current?.contentWindow ?? null)) return;
+      const msg = parseKubiMessage(event.data);
+      if (!msg) return;
+      switch (msg.type) {
+        case 'ready':
+          frameState.current = {
+            ...frameState.current,
+            ready: true,
+            loadedProjectId: msg.projectId,
+            needsProject: false,
+            problem: null,
+            projectName: msg.projectName,
+          };
+          setReady(true);
+          setProblem(null);
+          setProjectName(msg.projectName);
+          setPages(msg.pages);
+          setPageId(msg.pageId);
+          setMode(msg.mode);
+          persist(msg.projectId, msg.projectName);
+          sendTheme();
+          break;
+        case 'needsProject':
+          frameState.current = { ...frameState.current, needsProject: true, problem: null };
+          sendTheme();
+          break;
+        case 'needsAuth':
+          // Kubi signs in with a token from Lines' `kubi` template, minted fresh for each ask and sent
+          // only to Kubi's exact origin (`post`). Its API trades it for Kubi's own session.
+          void mintKubiToken().then((minted) =>
+            post(
+              'token' in minted
+                ? { type: 'auth', token: minted.token }
+                : { type: 'auth', token: null, ...('error' in minted ? { error: minted.error } : {}) },
+            ),
+          );
+          break;
+        case 'components':
+          setLiveComponents({ hash: msg.hash, count: msg.count, failed: msg.failed });
+          break;
+        case 'runnerStatus': {
+          const { type: _type, ...view } = msg;
+          setEditorRunner(view);
+          break;
+        }
+        case 'selection': {
+          const ids = msg.items.map((i) => i.id);
+          setKubiSelection(
+            sessionId,
+            msg.items.length ? { pageId: msg.pageId, items: msg.items } : null,
+            msg.items.length ? () => post({ type: 'selectLayers', nodeIds: ids }) : undefined,
+          );
+          break;
+        }
+        case 'reply':
+          replies.current.get(msg.requestId)?.({ ok: msg.ok, data: msg.data, error: msg.error });
+          break;
+        case 'page':
+          setPageId(msg.pageId);
+          break;
+        case 'pages':
+          setPages(msg.pages);
+          break;
+        case 'mode':
+          setMode(msg.mode);
+          break;
+        case 'chrome':
+          // Toggled from Lines' header, or with Cmd/Ctrl + `.` inside Kubi: remembered either way.
+          setChromeVisible(msg.visible);
+          chromePref.current = msg.visible;
+          writeKubiChromePref(msg.visible);
+          break;
+        case 'projectName':
+          frameState.current = { ...frameState.current, projectName: msg.projectName };
+          setProjectName(msg.projectName);
+          if (linked.current) persist(linked.current, msg.projectName);
+          break;
+        case 'saveState':
+          setSaveState(msg.state);
+          if (msg.state !== 'saving' && flushWaiter.current) {
+            flushWaiter.current(msg.state === 'saved');
+            flushWaiter.current = null;
+          }
+          break;
+        case 'signedOut':
+          frameState.current = { ...frameState.current, problem: 'signedOut' };
+          setProblem('signedOut');
+          break;
+        case 'error':
+          frameState.current = { ...frameState.current, problem: msg.code };
+          setProblem(msg.code);
+          break;
+      }
+      notify();
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [origin, persist, sendTheme, notify, sessionId, post]);
+
+  // Follow Lines' theme live.
+  useEffect(() => {
+    if (ready) sendTheme();
+  }, [scheme, ready, sendTheme]);
+
+  const flush = useCallback((): Promise<boolean> => {
+    if (!ready) return Promise.resolve(true);
+    flushWaiter.current?.(false);
+    return new Promise<boolean>((resolve) => {
+      const t = setTimeout(() => {
+        flushWaiter.current = null;
+        setSaveState('error');
+        resolve(false);
+      }, FLUSH_TIMEOUT_MS);
+      flushWaiter.current = (ok) => {
+        clearTimeout(t);
+        resolve(ok);
+      };
+      post({ type: 'flush' });
+    });
+  }, [ready, post]);
+
+  // Leaving the session or the page with the pane up: ask for a save on the way
+  // out. Nothing can wait for the answer here; the Design toggle's close does.
+  // The window is kept from the frame's load because the iframe ref is already
+  // detached by the time an unmount cleanup runs. Anything still waiting on the
+  // frame fails now rather than at its timeout.
+  const frameWindow = useRef<Window | null>(null);
+  useEffect(() => {
+    closed.current = false;
+    const pending = replies.current;
+    return () => {
+      closed.current = true;
+      // No pane, no canvas to point at: the composer drops the chip.
+      setKubiSelection(sessionId, null);
+      frameWindow.current?.postMessage(kubiFrame({ type: 'flush' }), origin);
+      for (const resolve of [...pending.values()]) resolve({ ok: false, error: PANE_CLOSED });
+      notify();
+    };
+  }, [origin, notify, sessionId]);
+  const onFrameLoad = useCallback(() => {
+    frameWindow.current = frameRef.current?.contentWindow ?? null;
+    setFrameLoaded(true);
+  }, []);
+
+  /**
+   * The document to work in: the one open, the linked one once it opens, or a new
+   * one created in this frame (Kubi's empty editor, then `createProject`) and
+   * linked when Kubi opens it.
+   */
+  // A creation under way, which every caller shares: the pane's own (on open) and the agent's first call.
+  const creation = useRef<Promise<{ projectId: string; created: boolean }> | null>(null);
+  const ensureProject = useCallback(
+    async (name: string): Promise<{ projectId: string; created: boolean }> => {
+      const open = () => frameState.current.ready && frameState.current.loadedProjectId !== null;
+      if (open()) return { projectId: frameState.current.loadedProjectId!, created: false };
+      if (linked.current) {
+        await waitFor(open, OPEN_TIMEOUT_MS, 'Kubi did not open the linked document within a minute.');
+        return { projectId: frameState.current.loadedProjectId!, created: false };
+      }
+      if (creation.current) return creation.current;
+      // Kubi's empty editor in the frame, then `createProject` there, then the new document open.
+      const made = (async (): Promise<{ projectId: string; created: boolean }> => {
+        creatingRef.current = true;
+        setCreating(true);
+        setSrc(kubiNewDocumentSrc(origin, parent, schemeRef.current, chromePref.current));
+        try {
+          await waitFor(() => frameState.current.needsProject, NEW_TIMEOUT_MS, 'Kubi did not load in the Design pane.');
+          const reply = await ask({ type: 'createProject', requestId: newRequestId(), name }, REPLY_TIMEOUT_MS);
+          if (!reply.ok) throw new Error(reply.error || 'Kubi could not create the document.');
+          const id = (reply.data as { projectId?: unknown } | undefined)?.projectId;
+          if (!isDesignProjectId(id)) throw new Error('Kubi created a document but did not say which.');
+          await waitFor(
+            () => frameState.current.ready && frameState.current.loadedProjectId === id,
+            OPEN_TIMEOUT_MS,
+            'Kubi created the document but did not open it.',
+          );
+          return { projectId: id, created: true };
+        } catch (err) {
+          // Signed out: keep Kubi's own sign-in message on screen. Anything else
+          // goes back to the empty pane, which says what failed.
+          if (frameState.current.problem !== 'signedOut' && !linked.current) setSrc(null);
+          throw err;
+        } finally {
+          creatingRef.current = false;
+          setCreating(false);
+        }
+      })();
+      creation.current = made;
+      try {
+        return await made;
+      } finally {
+        if (creation.current === made) creation.current = null;
+      }
+    },
+    [origin, parent, waitFor, ask],
+  );
+
+  const documentName = () => frameState.current.projectName ?? session.design?.name ?? 'Untitled';
+
+  const runRender = useCallback(
+    async (input: KubiRenderInput) => {
+      setActivity(`Drawing “${input.name}”…`);
+      const { projectId: id, created } = await ensureProject(input.document ?? defaultDocumentName(cwd, session.name));
+      const { name, html, css, width, target } = input;
+      const reply = await ask(
+        { type: 'renderDesign', requestId: newRequestId(), name, html, css, width, target },
+        RENDER_TIMEOUT_MS,
+      );
+      if (!reply.ok) throw new Error(reply.error || 'Kubi could not draw the design.');
+      const result = narrowRenderResult({
+        ...(reply.data as object | undefined),
+        projectId: id,
+        documentName: documentName(),
+        created,
+      });
+      if (!result) throw new Error('Kubi drew the design but answered without saying what it drew.');
+      if (html.includes('<kubi-component')) markKubiDesigned(id);
+      return result;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ensureProject, ask, cwd],
+  );
+
+  const runRead = useCallback(async (opts: { nodeIds?: string[]; code?: boolean; depth?: number; query?: string } = {}) => {
+    if (!linked.current && !frameState.current.loadedProjectId) {
+      throw new Error('No Kubi document is linked to this session yet. Draw something with render_design first: its first call creates the document.');
+    }
+    setActivity('Reading the design…');
+    const { projectId: id } = await ensureProject(defaultDocumentName(cwd, session.name));
+    const reply = await ask({ type: 'getCanvas', requestId: newRequestId(), ...opts }, REPLY_TIMEOUT_MS);
+    if (!reply.ok) throw new Error(reply.error || 'Kubi could not read the canvas.');
+    const result = narrowCanvasResult({ ...(reply.data as object | undefined), projectId: id, documentName: documentName() });
+    if (!result) throw new Error('Kubi answered the canvas read with something Lines could not read.');
+    return result;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ensureProject, ask, cwd]);
+
+  const runCapture = useCallback(
+    async (input: { name: string; captureId: string; target: KubiDesignTarget; document?: string }) => {
+      setActivity(`Capturing “${input.name}”…`);
+      const { projectId: id, created } = await ensureProject(input.document ?? defaultDocumentName(cwd, session.name));
+      const { snapshot, fonts, images } = await fetchCapture(input.captureId);
+      const reply = await ask(
+        {
+          type: 'importSnapshot',
+          requestId: newRequestId(),
+          name: input.name,
+          snapshot,
+          ...(fonts ? { fonts } : {}),
+          ...(images ? { images } : {}),
+          target: input.target,
+        },
+        IMPORT_TIMEOUT_MS,
+      );
+      if (!reply.ok) throw new Error(reply.error || 'Kubi could not import the capture.');
+      const result = narrowRenderResult({
+        ...(reply.data as object | undefined),
+        projectId: id,
+        documentName: documentName(),
+        created,
+      });
+      if (!result) throw new Error('Kubi imported the capture but answered without saying what landed.');
+      markKubiDesigned(id);
+      return result;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ensureProject, ask, cwd],
+  );
+
+  const runCaptureLines = useCallback(
+    async (input: KubiLinesCapture) => {
+      if (!isLinesCapturePath(input.path)) throw new Error('That is not a page of this Lines app.');
+      setActivity(`Capturing “${input.name}”…`);
+      const { projectId: id, created } = await ensureProject(input.document ?? defaultDocumentName(cwd, session.name));
+      // What the user really sees: their own window, unless the agent asked otherwise.
+      const width = input.width ?? Math.round(window.innerWidth);
+      const height = input.height ?? Math.round(window.innerHeight);
+      const captured = await captureLinesPage({
+        kubiOrigin: origin,
+        path: input.path,
+        width,
+        height,
+        ...(input.selector ? { selector: input.selector } : {}),
+        ...(input.waitFor ? { waitFor: input.waitFor } : {}),
+        ...(input.steps ? { steps: input.steps } : {}),
+        ...(input.colorScheme ? { colorScheme: input.colorScheme } : {}),
+      });
+      const reply = await ask(
+        {
+          type: 'importSnapshot',
+          requestId: newRequestId(),
+          name: input.name,
+          snapshot: captured.snapshot,
+          fonts: captured.fonts,
+          images: captured.images,
+          target: input.target,
+        },
+        IMPORT_TIMEOUT_MS,
+      );
+      if (!reply.ok) throw new Error(reply.error || 'Kubi could not import the capture.');
+      const data = (reply.data ?? {}) as { warnings?: unknown };
+      const result = narrowRenderResult({
+        ...data,
+        warnings: [
+          `Captured at ${width}×${height}px${input.width === undefined ? ' (the user\'s own window)' : ''}.`,
+          // Lines' own breakpoint (useIsPhone, 48em): below it the page is the phone UI.
+          ...(width < 769 ? ["Below 769px Lines renders its phone layout: this is the phone UI, not the desktop one the user sees."] : []),
+          ...captured.warnings,
+          ...(Array.isArray(data.warnings) ? data.warnings : []),
+        ],
+        projectId: id,
+        documentName: documentName(),
+        created,
+      });
+      if (!result) throw new Error('Kubi imported the capture but answered without saying what landed.');
+      markKubiDesigned(id);
+      return result;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ensureProject, ask, cwd, origin],
+  );
+
+  /** The document has the repo's live components: its runner linked, trusted in this browser and serving. */
+  const liveConnected = useCallback(() => {
+    const e = editorRunnerRef.current;
+    return !!e && e.linked && e.trusted && e.serving;
+  }, []);
+  /** Why the live components cannot connect now, or null while they still may. */
+  const liveBlocked = useCallback((): string | null => {
+    const r = runnerRef.current;
+    if (r?.state === 'failed') return `kubi-connect stopped for ${r.root}: ${r.message ?? 'its log is under the Live badge in the Design pane'}.`;
+    if (connectErrorRef.current) return connectErrorRef.current;
+    const e = editorRunnerRef.current;
+    if (e?.error && !(e.linked && e.trusted)) return e.error;
+    return null;
+  }, []);
+
+  /** The live catalogue, after an optional wait for builds (new definitions, or a rebuild after a sync). */
+  const runComponents = useCallback(
+    async (q: { names?: string[]; wait?: { names?: string[]; afterHash?: string; timeoutMs?: number } }) => {
+      // The islands live in a document: with none linked yet, this makes the session's one.
+      const started = Date.now();
+      await ensureProject(defaultDocumentName(cwd, session.name));
+      // Lines connects the repo's runner by itself (the effect below): wait for
+      // that here, so the agent never has to ask the user to connect anything.
+      if (!liveConnected()) {
+        setActivity('Connecting the repo’s live components…');
+        await waitFor(
+          () => liveConnected() || liveBlocked() !== null,
+          LIVE_CONNECT_TIMEOUT_MS,
+          `The repo's live components did not connect within ${LIVE_CONNECT_TIMEOUT_MS / 60_000} minutes ` +
+            `(kubi-connect: ${runnerRef.current?.state ?? 'not started'}). The Design pane shows the progress; call ` +
+            'list_components again to keep waiting. Do not ask the user to connect anything: Lines does that itself.',
+        );
+        const blocked = liveConnected() ? null : liveBlocked();
+        if (blocked) {
+          throw new Error(
+            `Lines could not connect the repo's live components: ${blocked} Tell the user what failed; do not ask ` +
+              'them to press Connect or confirm anything, Lines connects by itself once the cause is fixed.',
+          );
+        }
+      }
+      setActivity(q.wait ? 'Waiting for the islands to build…' : 'Reading the live components…');
+      let waited: Record<string, unknown> = {};
+      if (q.wait) {
+        const budget = RELAY_BUDGET_MS - (Date.now() - started) - 10_000;
+        if (budget < 5_000) {
+          throw new Error('Connecting the live components used up this call’s time: call list_components with wait: true again.');
+        }
+        const timeoutMs = Math.min(q.wait.timeoutMs ?? 90_000, 120_000, budget);
+        const reply = await ask({ type: 'waitForComponents', requestId: newRequestId(), ...q.wait, timeoutMs }, timeoutMs + 10_000);
+        if (!reply.ok) throw new Error(reply.error || 'The islands did not finish building.');
+        waited = (reply.data ?? {}) as Record<string, unknown>;
+      }
+      const reply = await ask({ type: 'getComponents', requestId: newRequestId(), ...(q.names ? { names: q.names } : {}) }, REPLY_TIMEOUT_MS);
+      if (!reply.ok) throw new Error(reply.error || 'Kubi could not list the live components.');
+      const data = (reply.data ?? {}) as Record<string, unknown>;
+      const result = narrowComponentsResult({ ...data, ready: waited.ready, failed: waited.failed, missing: waited.missing });
+      if (!result) throw new Error('Kubi answered the component list with something Lines could not read.');
+      return result;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ensureProject, ask, cwd],
+  );
+
+  const runCopyIsland = useCallback(
+    async (q: { nodeId: string; name: string; target?: KubiDesignTarget }) => {
+      setActivity(`Copying the island into “${q.name}”…`);
+      const { projectId: id } = await ensureProject(defaultDocumentName(cwd, session.name));
+      const reply = await ask({ type: 'copyIsland', requestId: newRequestId(), ...q }, 60_000);
+      if (!reply.ok) throw new Error(reply.error || 'Kubi could not copy the island.');
+      const result = narrowRenderResult({ ...(reply.data as object | undefined), projectId: id, documentName: documentName(), created: false });
+      if (!result) throw new Error('Kubi copied the island but answered without saying what landed.');
+      markKubiDesigned(id);
+      return result;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ensureProject, ask, cwd],
+  );
+
+  const runSetIslandProps = useCallback(
+    async (q: { nodeId: string; props?: Record<string, unknown>; story?: string }) => {
+      setActivity('Switching the island’s state…');
+      await ensureProject(defaultDocumentName(cwd, session.name));
+      const reply = await ask({ type: 'setIslandProps', requestId: newRequestId(), ...q }, REPLY_TIMEOUT_MS);
+      if (!reply.ok) throw new Error(reply.error || 'Kubi could not change the island.');
+      return reply.data;
+    },
+    [ensureProject, ask, cwd],
+  );
+
+  const runDelete = useCallback(
+    async (nodeIds: string[]) => {
+      if (!linked.current && !frameState.current.loadedProjectId) {
+        throw new Error('No Kubi document is linked to this session, so there is nothing to delete.');
+      }
+      setActivity(`Deleting ${nodeIds.length} layer${nodeIds.length === 1 ? '' : 's'}…`);
+      const { projectId: id } = await ensureProject(defaultDocumentName(cwd, session.name));
+      const reply = await ask({ type: 'deleteLayers', requestId: newRequestId(), nodeIds }, REPLY_TIMEOUT_MS);
+      if (!reply.ok) throw new Error(reply.error || 'Kubi could not delete the layers.');
+      const result = narrowDeleteResult({ ...(reply.data as object | undefined), projectId: id, documentName: documentName() });
+      if (!result) throw new Error('Kubi answered the delete with something Lines could not read.');
+      return result;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ensureProject, ask, cwd],
+  );
+
+  // Relayed agent calls: claim each once, then run the granted ones in order.
+  const requests = useKubiRequests(sessionId);
+  const running = useRef(false);
+  useEffect(() => {
+    for (const q of requests) {
+      if (q.claimed) continue;
+      markKubiClaimed(q.request.requestId);
+      send({ type: 'kubiDesignClaim', sessionId, requestId: q.request.requestId, tabId: TAB_ID });
+    }
+    const next = requests.find((q) => q.granted);
+    if (!next || running.current) return;
+    running.current = true;
+    const { request } = next;
+    void (async () => {
+      try {
+        const data =
+          request.op === 'render'
+            ? await runRender(request.input)
+            : request.op === 'capture'
+              ? await runCapture(request.input)
+              : request.op === 'captureLines'
+                ? await runCaptureLines(request.input)
+                : request.op === 'components'
+                  ? await runComponents(request)
+                  : request.op === 'copyIsland'
+                    ? await runCopyIsland(request)
+                    : request.op === 'setIslandProps'
+                      ? await runSetIslandProps(request)
+              : request.op === 'delete'
+                ? await runDelete(request.nodeIds)
+                : await runRead({ nodeIds: request.nodeIds, code: request.code, depth: request.depth, query: request.query });
+        send({ type: 'kubiDesignResult', sessionId, requestId: request.requestId, tabId: TAB_ID, ok: true, data });
+      } catch (err) {
+        send({
+          type: 'kubiDesignResult',
+          sessionId,
+          requestId: request.requestId,
+          tabId: TAB_ID,
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      } finally {
+        setActivity(null);
+        running.current = false;
+        dropKubiRequest(request.requestId);
+      }
+    })();
+  }, [requests, sessionId, runRender, runRead, runCapture, runCaptureLines, runDelete, runComponents, runCopyIsland, runSetIslandProps]);
+
+  /**
+   * Lines connects the repo's live components by itself — no click, no browser
+   * tab. The runner is the one the bridge started for this session's repo, so
+   * its device login is ours to approve: Kubi approves it as the signed-in user
+   * (which needs the open document), then the runner is linked to this
+   * document and trusted in this browser, which renders the repo's components.
+   */
+  const [connectTry, setConnectTry] = useState(0);
+  useEffect(() => {
+    if (!runner || !ready) return;
+    if (runner.state === 'login' && runner.loginCode) {
+      if (approvedCode.current === runner.loginCode) return;
+      const code = runner.loginCode;
+      approvedCode.current = code;
+      setConnectError(null);
+      ask({ type: 'approveRunner', requestId: newRequestId(), code }, REPLY_TIMEOUT_MS)
+        .then((reply) => {
+          if (!reply.ok) setConnectError(reply.error || 'Kubi could not approve kubi-connect.');
+        })
+        .catch((err: unknown) => {
+          if (!closed.current) setConnectError(err instanceof Error ? err.message : String(err));
+        });
+      return;
+    }
+    if (runner.state !== 'running' || (editorRunner?.linked && editorRunner.trusted)) return;
+    const key = `${runner.root}|${frameState.current.loadedProjectId}`;
+    if (usedFor.current === key) return;
+    usedFor.current = key;
+    post({ type: 'useRunner', repoRoot: runner.root, trust: true });
+  }, [runner, ready, editorRunner, ask, post, connectTry]);
+  const retryConnect = useCallback(() => {
+    approvedCode.current = null;
+    usedFor.current = null;
+    setConnectError(null);
+    send({ type: 'kubiRunner', sessionId, action: 'ensure' });
+    setConnectTry((n) => n + 1);
+  }, [sessionId]);
+
+  const [unlinked, setUnlinked] = useState(false);
+  const link = useCallback(
+    (id: string) => {
+      setProblem(null);
+      setCreateError(null);
+      setUnlinked(false);
+      persist(id, 'Untitled');
+    },
+    [persist],
+  );
+  const unlink = useCallback(() => {
+    setUnlinked(true);
+    send({ type: 'setSessionDesign', sessionId, design: null });
+    frameState.current = { ...frameState.current, ready: false, loadedProjectId: null, projectName: null };
+    setSrc(null);
+    setReady(false);
+    setPages([]);
+    setPageId(null);
+    setProjectName(null);
+    setSaveState(null);
+  }, [sessionId]);
+  const createDocument = useCallback(() => {
+    setCreateError(null);
+    setUnlinked(false);
+    ensureProject(defaultDocumentName(cwd, session.name)).catch((err: unknown) => {
+      if (frameState.current.problem !== 'signedOut') setCreateError(err instanceof Error ? err.message : String(err));
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ensureProject, cwd]);
+  // Opening the pane with no document makes the session's one, behind the splash: the pane never
+  // opens on an empty screen. Not after the user unlinked it (they pick another), nor after a failure.
+  useEffect(() => {
+    if (projectId || unlinked || createError || creation.current) return;
+    createDocument();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId]);
+  const reload = useCallback(() => setFrameKey((k) => k + 1), []);
+
+  /** Kubi's panels: Kubi answers with `chrome`, which is what the header shows and Lines remembers. */
+  const toggleChrome = useCallback(() => {
+    if (!frameState.current.ready) return;
+    post({ type: 'setChrome', visible: !(chromeVisibleRef.current ?? chromePref.current) });
+  }, [post]);
+  // Cmd/Ctrl + `.` with the focus in Lines. Inside the frame Kubi handles it itself (and says `chrome`).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!isKubiChromeShortcut(e, IS_MAC) || !frameState.current.ready) return;
+      e.preventDefault();
+      toggleChrome();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [toggleChrome]);
+
+  return {
+    sessionId,
+    origin,
+    frameRef,
+    src,
+    frameKey,
+    projectId,
+    projectName: projectName ?? session.design?.name ?? null,
+    pages,
+    pageId,
+    mode,
+    saveState,
+    problem,
+    guard,
+    ready,
+    creating,
+    activity,
+    createError,
+    unlinked,
+    editorRunner,
+    liveComponents,
+    connectError,
+    retryConnect,
+    post,
+    flush,
+    recheck,
+    link,
+    unlink,
+    createDocument,
+    reload,
+    onFrameLoad,
+    frameLoaded,
+    chromeVisible,
+    toggleChrome,
+  };
+}
+
+const SAVE_LABEL: Record<KubiSaveState, string> = { saving: 'Saving…', saved: 'Saved', error: 'Not saved' };
+
+function GuardBadge({ guard }: { guard: GuardView | null }) {
+  if (!guard) return null;
+  if (guard.state === 'checking') {
+    return (
+      <Badge size="sm" variant="light" color="gray">
+        Checking files…
+      </Badge>
+    );
+  }
+  const design = guard.designFiles?.length
+    ? `\n\nKubi definitions changed (design scaffolding, not the app):\n${guard.designFiles.join('\n')}`
+    : '';
+  const view =
+    guard.state === 'clean'
+      ? { color: 'green', label: 'No file changes', tip: `The application files are unchanged since Design opened.${design}` }
+      : guard.state === 'changed'
+        ? {
+            color: 'yellow',
+            label: 'Files changed',
+            tip: `Changed since Design opened:\n${guard.files.join('\n')}${design}`,
+          }
+        : { color: 'gray', label: "Can't check", tip: `Could not check the application files${guard.reason ? `: ${guard.reason}` : '.'}` };
+  return (
+    <Tooltip label={view.tip} multiline maw={360} withArrow style={{ whiteSpace: 'pre-line' }}>
+      <Badge size="sm" variant="light" color={view.color} data-testid="kubi-guard">
+        {view.label}
+      </Badge>
+    </Tooltip>
+  );
+}
+
+/** The header half that belongs to the pane: document, page, mode, save state, proof, open in Kubi. */
+export function KubiHeaderControls({ design }: { design: KubiDesign }) {
+  const page = design.pages.find((p) => p.id === design.pageId);
+  const fullUrl = design.projectId ? kubiProjectUrl(design.origin, design.projectId) : null;
+  return (
+    <Group gap="xs" wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
+      <IconLayoutBoard size={15} style={{ flexShrink: 0 }} aria-label="Kubi" />
+      {design.projectId ? (
+        <Menu position="bottom-start" withinPortal>
+          <Menu.Target>
+            <UnstyledButton className={classes.docButton} aria-label="Document and page">
+              <Text size="sm" fw={600} truncate style={{ minWidth: 0 }}>
+                {design.projectName ?? 'Untitled'}
+              </Text>
+              {page && (
+                <Text size="sm" c="dimmed" truncate style={{ minWidth: 0 }}>
+                  / {page.name}
+                </Text>
+              )}
+              <IconChevronDown size={12} style={{ flexShrink: 0 }} />
+            </UnstyledButton>
+          </Menu.Target>
+          <Menu.Dropdown>
+            {design.pages.length > 0 && <Menu.Label>Pages</Menu.Label>}
+            {design.pages.map((p) => (
+              <Menu.Item
+                key={p.id}
+                fw={p.id === design.pageId ? 600 : undefined}
+                onClick={() => design.post({ type: 'selectPage', pageId: p.id })}
+              >
+                {p.name}
+              </Menu.Item>
+            ))}
+            {design.pages.length > 0 && <Menu.Divider />}
+            <Menu.Item leftSection={<IconUnlink size={14} />} onClick={design.unlink}>
+              Link another document
+            </Menu.Item>
+          </Menu.Dropdown>
+        </Menu>
+      ) : (
+        <Text size="sm" c="dimmed">
+          {design.creating ? 'Creating document…' : 'No document linked'}
+        </Text>
+      )}
+      {design.ready && (
+        <SegmentedControl
+          size="xs"
+          value={design.mode}
+          onChange={(v) => design.post({ type: 'setMode', mode: v as KubiMode })}
+          data={[
+            { value: 'design', label: 'Design' },
+            { value: 'preview', label: 'Preview' },
+          ]}
+          style={{ flexShrink: 0 }}
+        />
+      )}
+      {design.ready && design.mode === 'design' && (
+        <Tooltip label={`${design.chromeVisible ? 'Hide' : 'Show'} Kubi's panels (${CHROME_SHORTCUT})`} withArrow>
+          <ActionIcon
+            variant={design.chromeVisible ? 'light' : 'subtle'}
+            color={design.chromeVisible ? undefined : 'gray'}
+            size="sm"
+            aria-label="Kubi's panels"
+            aria-pressed={!!design.chromeVisible}
+            onClick={design.toggleChrome}
+            style={{ flexShrink: 0 }}
+            data-testid="kubi-chrome-toggle"
+          >
+            <IconLayoutSidebar size={14} />
+          </ActionIcon>
+        </Tooltip>
+      )}
+      {design.problem === 'signedOut' ? (
+        <Group gap={4} wrap="nowrap" style={{ flexShrink: 0 }}>
+          <Text size="xs" c="dimmed">
+            Signed out of Kubi
+          </Text>
+          <Tooltip label="Reload after signing in to Kubi" withArrow>
+            <ActionIcon variant="subtle" color="gray" size="sm" aria-label="Reload Kubi" onClick={design.reload}>
+              <IconRefresh size={13} />
+            </ActionIcon>
+          </Tooltip>
+        </Group>
+      ) : design.activity ? (
+        <Text size="xs" c="dimmed" truncate style={{ minWidth: 0 }} data-testid="kubi-activity">
+          {design.activity}
+        </Text>
+      ) : (
+        design.saveState && (
+          <Text
+            size="xs"
+            c={design.saveState === 'error' ? 'red' : 'dimmed'}
+            style={{ flexShrink: 0 }}
+            data-testid="kubi-save-state"
+          >
+            {SAVE_LABEL[design.saveState]}
+          </Text>
+        )
+      )}
+      <GuardBadge guard={design.guard} />
+      <LiveComponentsControl design={design} />
+      <BuildInCode sessionId={design.sessionId} />
+      {fullUrl && (
+        <Tooltip label="Open in Kubi" withArrow>
+          <ActionIcon
+            component="a"
+            href={fullUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            variant="subtle"
+            color="gray"
+            size="sm"
+            aria-label="Open in Kubi"
+          >
+            <IconExternalLink size={14} />
+          </ActionIcon>
+        </Tooltip>
+      )}
+    </Group>
+  );
+}
+
+/**
+ * No document yet. The way in is the chat — the agent creates the document with
+ * its first design — or the button, which creates an empty one here. Linking an
+ * existing document by its address stays as the fallback.
+ */
+function EmptyPane({ design }: { design: KubiDesign }) {
+  const [linking, setLinking] = useState(false);
+  const [value, setValue] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const submit = () => {
+    const id = parseKubiProjectUrl(value, design.origin);
+    if (!id) {
+      setError(`Paste a Kubi project link from ${design.origin}/projects/…`);
+      return;
+    }
+    design.link(id);
+  };
+  return (
+    <Stack className={classes.link} gap="sm">
+      <Text fw={600}>Design this session in Kubi</Text>
+      <Text size="sm" c="dimmed">
+        Ask in the chat — “re-haul the onboarding UX” — and the agent draws it here, as layers you can edit. Or start
+        with an empty document.
+      </Text>
+      <Group gap="xs">
+        <Button size="sm" leftSection={<IconPlus size={14} />} onClick={design.createDocument} loading={design.creating}>
+          Create a Kubi document
+        </Button>
+        {!linking && (
+          <Button size="sm" variant="subtle" color="gray" leftSection={<IconLink size={14} />} onClick={() => setLinking(true)}>
+            Link an existing one
+          </Button>
+        )}
+      </Group>
+      {design.createError && (
+        <Text size="sm" c="red">
+          {design.createError}
+        </Text>
+      )}
+      {linking && (
+        <Group gap="xs" wrap="nowrap" align="flex-start">
+          <TextInput
+            style={{ flex: 1 }}
+            size="sm"
+            placeholder={`${design.origin}/projects/…`}
+            value={value}
+            error={error}
+            autoFocus
+            onChange={(e) => {
+              setValue(e.currentTarget.value);
+              setError(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') submit();
+            }}
+            aria-label="Kubi project link"
+          />
+          <Button size="sm" onClick={submit}>
+            Link
+          </Button>
+        </Group>
+      )}
+      {linking && (
+        <Anchor size="sm" href={new URL('/projects', design.origin).toString()} target="_blank" rel="noopener noreferrer">
+          Open Kubi ↗
+        </Anchor>
+      )}
+    </Stack>
+  );
+}
+
+/** After this long without Kubi saying it is ready, the splash offers a reload and a look behind it. */
+const SPLASH_SLOW_MS = 25_000;
+
+/** The agent's Kubi preparation in this session's current turn (lib/kubiPrep.ts). */
+function useKubiPrep(sessionId: string): KubiPrep {
+  const events = useStore((s) => s.transcripts[sessionId]);
+  const status = useStore((s) => s.sessions[sessionId]?.status);
+  const live = !!status && isSessionInterruptible(status);
+  return useMemo(() => {
+    if (!live || !events?.length) return NOT_PREPARING;
+    let start = events.length - 1;
+    while (start > 0 && events[start].kind !== 'user') start--;
+    const { items } = buildTranscript(events.slice(start));
+    let from = items.length - 1;
+    while (from > 0 && items[from].kind !== 'user') from--;
+    return kubiPrep(items.slice(Math.max(from, 0)), live);
+  }, [events, live]);
+}
+
+/** The splash's stages, in order: Kubi booting, then the agent getting the design ready. */
+type SplashStage = 'kubi' | 'document' | 'setup' | 'connect' | 'build' | 'render';
+const SPLASH_STAGES: { id: SplashStage; label: string }[] = [
+  { id: 'kubi', label: 'Kubi' },
+  { id: 'document', label: 'Document' },
+  { id: 'setup', label: 'Components' },
+  { id: 'connect', label: 'Live' },
+  { id: 'build', label: 'Islands' },
+  { id: 'render', label: 'Frames' },
+];
+/** The completion: each step left ticks done this fast, then the finished art holds, then the fade. */
+const FINISH_STEP_MS = 260;
+const FINISH_HOLD_MS = 650;
+
+type StepState = 'done' | 'now' | 'todo' | 'failed';
+
+/**
+ * Over the frame until there is a canvas to work on: while Kubi boots (or
+ * creates the session's document), and then for the agent's whole design pass —
+ * it writes the repo's component setup, Lines connects its live components, the
+ * islands build, the frames are drawn (lib/kubiPrep.ts) — until the agent hands
+ * the design over (asks the user, or ends its turn). The art changes with each
+ * stage, and the status says what the agent and the pane are doing.
+ *
+ * Done, it does not just vanish: the steps left tick done one by one, the art
+ * finishes, then it fades onto Kubi. "Show canvas" and a problem (Kubi signed
+ * out, a document it cannot open) lift it at once, so Kubi's own answer shows.
+ */
+function KubiSplash({
+  design,
+  prep,
+  wanted,
+  instant,
+  onLift,
+}: {
+  design: KubiDesign;
+  prep: KubiPrep;
+  /** The splash should be up: Kubi is booting, or the agent is still preparing. */
+  wanted: boolean;
+  /** Going away now, without the completion (the user's "Show canvas", or a problem). */
+  instant: boolean;
+  onLift: () => void;
+}) {
+  const runner = useKubiRunner(design.sessionId);
+  const [phase, setPhase] = useState<'shown' | 'finishing' | 'hidden'>(wanted ? 'shown' : 'hidden');
+  /** While finishing: the last step index ticked done. */
+  const [finished, setFinished] = useState(-1);
+  const [slow, setSlow] = useState(false);
+  const booting = !design.ready;
+
+  const configured = !!runner && isKubiConfigured(runner.root);
+  const editor = design.editorRunner;
+  const liveUp = !!editor && editor.linked && editor.trusted && editor.serving;
+  const liveStage: SplashStage =
+    prep.stage === 'render'
+      ? 'render'
+      : prep.wroteSetup || (configured && runner.state !== 'off')
+        ? liveUp
+          ? 'build'
+          : 'connect'
+        : 'setup';
+  const stage: SplashStage = !design.frameLoaded ? 'kubi' : booting ? 'document' : liveStage;
+  // The whole road while the agent prepares; a plain open is Kubi, then the document.
+  const liveRoad = prep.preparing ? SPLASH_STAGES : SPLASH_STAGES.slice(0, 2);
+  const liveAt = liveRoad.findIndex((st) => st.id === stage);
+
+  // What the completion runs through: the road as it stood when the splash was last wanted (the
+  // handover itself turns the agent's road off, which must not shrink the steps on screen).
+  const shownRoad = useRef({ road: liveRoad, at: liveAt });
+  const live = phase === 'shown' && wanted;
+  if (live) shownRoad.current = { road: liveRoad, at: liveAt };
+  const { road, at } = live ? { road: liveRoad, at: liveAt } : shownRoad.current;
+
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  useEffect(() => {
+    if (wanted) {
+      setPhase('shown');
+      return;
+    }
+    if (phaseRef.current !== 'shown') return;
+    if (instant) {
+      setPhase('hidden');
+      return;
+    }
+    setFinished(shownRoad.current.at - 1);
+    setPhase('finishing');
+  }, [wanted, instant]);
+  // The completion's ticks, then the hold, then the fade.
+  useEffect(() => {
+    if (phase !== 'finishing') return;
+    if (instant) {
+      setPhase('hidden');
+      return;
+    }
+    const last = shownRoad.current.road.length - 1;
+    const t =
+      finished >= last
+        ? setTimeout(() => setPhase('hidden'), FINISH_HOLD_MS)
+        : setTimeout(() => setFinished((i) => i + 1), FINISH_STEP_MS);
+    return () => clearTimeout(t);
+  }, [phase, finished, instant]);
+
+  useEffect(() => setSlow(false), [design.src, design.frameKey]);
+  useEffect(() => {
+    if (phase !== 'shown' || !booting) return;
+    const t = setTimeout(() => setSlow(true), SPLASH_SLOW_MS);
+    return () => clearTimeout(t);
+  }, [phase, booting, design.src, design.frameKey]);
+
+  const finishing = phase === 'finishing';
+  const complete = finishing && finished >= road.length - 1;
+  const artStage = complete ? 'done' : finishing ? (road[finished + 1]?.id ?? 'done') : stage;
+  const connectError =
+    design.connectError ??
+    (runner?.state === 'failed' ? (runner.message ?? 'kubi-connect stopped.') : editor?.error && !editor.linked ? editor.error : null);
+  const stepState = (i: number, id: SplashStage): StepState => {
+    if (finishing) return i <= finished ? 'done' : i === finished + 1 ? 'now' : 'todo';
+    if (i < at) return 'done';
+    if (i > at) return 'todo';
+    return id === 'connect' && connectError ? 'failed' : 'now';
+  };
+  const hint =
+    stage === 'setup'
+      ? 'Writing this repo’s component definitions (.kubi/)…'
+      : stage === 'connect'
+        ? runner?.state === 'starting'
+          ? 'Starting kubi-connect — the first start builds it…'
+          : runner?.state === 'login'
+            ? 'Connecting this machine to Kubi…'
+            : 'Linking live components to this document…'
+        : stage === 'build'
+          ? 'Building the islands from your code…'
+          : stage === 'render'
+            ? 'Drawing the frames…'
+            : null;
+  const title = complete
+    ? 'Your design is ready'
+    : finishing
+      ? 'Finishing up…'
+      : design.creating || !design.src
+        ? 'Creating your Kubi document'
+        : booting
+          ? `Opening ${design.projectName ?? 'the design'}`
+          : 'Getting your design ready';
+  const up = phase !== 'hidden';
+  return (
+    <div className={up ? classes.splash : `${classes.splash} ${classes.splashGone}`} data-testid="kubi-splash" aria-hidden={!up}>
+      <svg className={classes.splashArt} viewBox="0 0 168 120" data-stage={artStage} aria-hidden="true">
+        <rect className={classes.artBoard} x="1" y="1" width="166" height="118" rx="10" pathLength={100} />
+        <rect className={classes.artHeader} x="12" y="12" width="144" height="16" rx="5" pathLength={100} />
+        <g className={classes.artFills}>
+          <rect x="12" y="38" width="68" height="70" rx="7" />
+          <rect x="88" y="38" width="68" height="32" rx="7" />
+          <rect x="88" y="76" width="68" height="32" rx="7" />
+        </g>
+        <g className={classes.artBlocks}>
+          <rect x="12" y="38" width="68" height="70" rx="7" pathLength={100} />
+          <rect x="88" y="38" width="68" height="32" rx="7" pathLength={100} />
+          <rect x="88" y="76" width="68" height="32" rx="7" pathLength={100} />
+        </g>
+        <g className={classes.artCode}>
+          <rect x="20" y="48" width="40" height="3" rx="1.5" />
+          <rect x="20" y="56" width="26" height="3" rx="1.5" />
+          <rect x="20" y="64" width="34" height="3" rx="1.5" />
+          <rect x="96" y="47" width="36" height="3" rx="1.5" />
+          <rect x="96" y="55" width="22" height="3" rx="1.5" />
+          <rect x="96" y="85" width="40" height="3" rx="1.5" />
+          <rect x="96" y="93" width="24" height="3" rx="1.5" />
+        </g>
+        <g className={classes.artLink}>
+          <path d="M167 60 H190" />
+          <circle className={classes.artNode} cx="196" cy="60" r="5" />
+          <circle className={classes.artPulse} cx="190" cy="60" r="2" />
+        </g>
+        <path className={classes.artCursor} d="M0 0 L0 13 L3.6 9.6 L6.4 15.4 L8.6 14.4 L5.8 8.8 L10.6 8.6 Z" />
+        <g className={classes.artDone}>
+          <circle cx="160" cy="112" r="13" />
+          <path d="M153.5 112.5 L158 117 L166.5 108" pathLength={100} />
+        </g>
+      </svg>
+      <Text fw={600} size="sm" ta="center" maw="80%" truncate="end" role="status">
+        {title}
+      </Text>
+      <div className={classes.splashSteps}>
+        {road.map((st, i) => (
+          <span key={st.id} className={classes.splashStep} data-state={stepState(i, st.id)}>
+            <span className={classes.splashDot} />
+            {st.label}
+          </span>
+        ))}
+      </div>
+      {phase === 'shown' && prep.preparing && !booting && (
+        <Stack gap={2} align="center" maw="80%">
+          {prep.doing && (
+            <Text size="xs" ta="center" truncate="end" maw="100%" data-testid="kubi-splash-doing">
+              {prep.doing}
+            </Text>
+          )}
+          {connectError && stage === 'connect' ? (
+            <Group gap="xs" wrap="nowrap" justify="center">
+              <Text size="xs" c="red" truncate="end">
+                Live components could not connect: {connectError}
+              </Text>
+              <Button size="compact-xs" variant="light" onClick={design.retryConnect}>
+                Retry
+              </Button>
+            </Group>
+          ) : (
+            (design.activity ?? hint) && (
+              <Text size="xs" c="dimmed" ta="center" truncate="end" maw="100%">
+                {design.activity ?? hint}
+              </Text>
+            )
+          )}
+          <Button size="compact-xs" variant="subtle" color="gray" mt={6} onClick={onLift}>
+            Show canvas
+          </Button>
+        </Stack>
+      )}
+      {slow && booting && phase === 'shown' && (
+        <Group gap="xs" mt={4}>
+          <Text size="xs" c="dimmed">
+            Kubi is taking longer than usual.
+          </Text>
+          <Button size="compact-xs" variant="subtle" leftSection={<IconRefresh size={12} />} onClick={design.reload}>
+            Reload
+          </Button>
+          <Button size="compact-xs" variant="subtle" color="gray" onClick={onLift}>
+            Show Kubi
+          </Button>
+        </Group>
+      )}
+    </div>
+  );
+}
+
+/** The pane body: the Kubi frame under its splash, or the empty pane after an unlink or a failed create. */
+export function KubiFrame({ design }: { design: KubiDesign }) {
+  const prep = useKubiPrep(design.sessionId);
+  const [lifted, setLifted] = useState(false);
+  useEffect(() => setLifted(false), [design.src, design.frameKey, prep.startedAt]);
+  // A document designed in an earlier turn keeps its canvas in view; the turn that designs it holds.
+  const designedAt = kubiDesignedAt(design.projectId);
+  const designedBefore = designedAt !== null && prep.startedAt !== null && designedAt < prep.startedAt;
+  const holding = prep.preparing && !designedBefore;
+  const empty = !design.src && (design.unlinked || !!design.createError);
+  const instant = lifted || !!design.problem;
+  const wanted = !empty && !instant && (!design.src || !design.ready || holding);
+  const splash = <KubiSplash design={design} prep={prep} wanted={wanted} instant={instant} onLift={() => setLifted(true)} />;
+  return (
+    <div className={classes.pane}>
+      {/* The splash says the same while it is up. */}
+      {!wanted && <LiveStatusBanner design={design} />}
+      {design.src ? (
+        <div className={classes.stage}>
+          <iframe
+            // A new document (or a reload) is a new frame and a new handshake.
+            key={`${design.src}#${design.frameKey}`}
+            ref={design.frameRef}
+            className={classes.frame}
+            src={design.src}
+            title="Kubi design"
+            onLoad={design.onFrameLoad}
+            // No allow-top-navigation: Kubi can never navigate Lines.
+            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"
+            allow="clipboard-read; clipboard-write; local-network-access"
+            referrerPolicy="strict-origin-when-cross-origin"
+          />
+          {splash}
+        </div>
+      ) : empty ? (
+        <EmptyPane design={design} />
+      ) : (
+        <div className={classes.stage}>{splash}</div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The 12px track between the conversation and the pane: a hairline with a pill
+ * that drags to resize the conversation and, clicked, folds it away.
+ */
+export function DesignEdge({
+  width,
+  folded,
+  onWidth,
+  onToggleFold,
+  containerRef,
+}: {
+  width: number;
+  folded: boolean;
+  onWidth: (px: number) => void;
+  onToggleFold: () => void;
+  containerRef: React.RefObject<HTMLDivElement | null>;
+}) {
+  const drag = useRef<{ x: number; w: number; moved: boolean } | null>(null);
+  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { x: e.clientX, w: folded ? 0 : width, moved: false };
+  };
+  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d || folded) return;
+    const dx = e.clientX - d.x;
+    if (Math.abs(dx) > 3) d.moved = true;
+    if (!d.moved) return;
+    const total = containerRef.current?.clientWidth ?? Infinity;
+    onWidth(Math.round(Math.min(Math.max(d.w + dx, CONVERSATION_MIN_PX), total - PANE_MIN_PX)));
+  };
+  const onPointerUp = () => {
+    const d = drag.current;
+    drag.current = null;
+    if (d && !d.moved) onToggleFold();
+  };
+  return (
+    <div
+      className={classes.edge}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={folded ? 'Show conversation' : 'Resize conversation, click to hide it'}
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') onToggleFold();
+      }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={() => (drag.current = null)}
+    >
+      <span className={classes.pill} />
+    </div>
+  );
+}
+
+/** The pressed Design toggle. Pressing it closes the pane once Kubi confirms its save. */
+export function DesignToggle({ open, closing, onClick }: { open: boolean; closing?: boolean; onClick: () => void }) {
+  return (
+    <Button
+      size="compact-xs"
+      variant={open ? 'light' : 'subtle'}
+      color={open ? undefined : 'gray'}
+      aria-pressed={open}
+      loading={closing}
+      leftSection={<IconLayoutBoard size={13} />}
+      onClick={onClick}
+    >
+      Design
+    </Button>
+  );
+}
+
+/**
+ * The open pane's whole session card: one header row whose left part is exactly
+ * as wide as the conversation column, then the conversation | edge | Kubi body.
+ */
+export function KubiSplit({
+  session,
+  origin,
+  headerLeft,
+  headerActions,
+  conversation,
+  onClose,
+}: {
+  session: SessionMeta;
+  origin: string;
+  headerLeft: React.ReactNode;
+  headerActions: React.ReactNode;
+  conversation: React.ReactNode;
+  onClose: () => void;
+}) {
+  const design = useKubiDesign(session, origin);
+  const [width, setWidth] = useState(CONVERSATION_DEFAULT_PX);
+  const [folded, setFolded] = useState(false);
+  const [closing, setClosing] = useState(false);
+  // A close that timed out or failed leaves "Not saved" up; the next press closes anyway.
+  const [closeAnyway, setCloseAnyway] = useState(false);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+
+  const close = async () => {
+    if (closing) return;
+    if (closeAnyway || !design.ready) {
+      design.recheck();
+      onClose();
+      return;
+    }
+    setClosing(true);
+    const saved = await design.flush();
+    setClosing(false);
+    design.recheck();
+    if (saved) onClose();
+    else setCloseAnyway(true);
+  };
+
+  return (
+    <Stack gap={0} h="100%">
+      <Group px="md" py={8} gap={0} wrap="nowrap">
+        {!folded && (
+          <Group gap="xs" wrap="nowrap" style={{ width: width - 16, flexShrink: 0, minWidth: 0 }}>
+            {headerLeft}
+          </Group>
+        )}
+        <div className={classes.headerDivider} />
+        <KubiHeaderControls design={design} />
+        <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }} ml="xs">
+          <Tooltip
+            label={closeAnyway ? 'Kubi did not confirm the save. Click to close anyway.' : 'Close Design'}
+            withArrow
+          >
+            <span>
+              <DesignToggle open closing={closing} onClick={() => void close()} />
+            </span>
+          </Tooltip>
+          {headerActions}
+        </Group>
+      </Group>
+      <div className={classes.divider} />
+      <div ref={bodyRef} className={classes.body}>
+        {!folded && (
+          <Stack gap={0} h="100%" style={{ width, flexShrink: 0, minWidth: 0 }}>
+            {conversation}
+          </Stack>
+        )}
+        <DesignEdge
+          width={width}
+          folded={folded}
+          onWidth={setWidth}
+          onToggleFold={() => setFolded((f) => !f)}
+          containerRef={bodyRef}
+        />
+        <KubiFrame design={design} />
+      </div>
+    </Stack>
+  );
+}
+
+/**
+ * The Kubi selection in the composer: attached to the next message as an
+ * @mention (see lib/kubiSelection.ts). Clicking it points the canvas back at
+ * those layers; × leaves them out until the selection changes.
+ */
+export function KubiSelectionChip({ sessionId }: { sessionId: string }) {
+  const view = useKubiSelection(sessionId);
+  if (!view || !view.attached) return null;
+  const { items } = view.selection;
+  const first = items[0];
+  const label = `${first.name || 'Layer'}${items.length > 1 ? ` +${items.length - 1}` : ''}`;
+  return (
+    <Group gap={6} px={10} pt={8} wrap="nowrap" data-testid="kubi-selection-chip">
+      <Tooltip
+        label={`Selected in Kubi — sent with your next message:\n${items.map((i) => `${i.name} (#${i.id})`).join('\n')}`}
+        multiline
+        maw={360}
+        withArrow
+        style={{ whiteSpace: 'pre-line' }}
+      >
+        <Badge
+          variant="light"
+          color="violet"
+          leftSection={<IconLayoutBoard size={11} />}
+          rightSection={
+            <CloseButton
+              size="xs"
+              aria-label="Leave the Kubi selection out"
+              onClick={(e) => {
+                e.stopPropagation();
+                dismissKubiSelection(sessionId);
+              }}
+            />
+          }
+          style={{ textTransform: 'none', cursor: view.focus ? 'pointer' : undefined, minWidth: 0 }}
+          onClick={view.focus}
+        >
+          Kubi: {label}
+        </Badge>
+      </Tooltip>
+    </Group>
+  );
+}
+
+/**
+ * "Sync to code": the one way a Kubi design reaches the repo. Asks the session's
+ * agent to implement the selected design (a copy the user and agent changed in
+ * Kubi) in the components it came from, wait for the islands to rebuild, then
+ * redraw the copy as the island in the same story/props, so the canvas shows the
+ * code as it now is. An ordinary prompt with the selection attached (the same
+ * mention the composer chip sends).
+ */
+function BuildInCode({ sessionId }: { sessionId: string }) {
+  const view = useKubiSelection(sessionId);
+  const selection = view?.selection ?? null;
+  const build = () => {
+    if (!selection) return;
+    const mention = kubiSelectionMention(selection);
+    const text =
+      'Sync the selected Kubi design to code: read it with its generated code, implement it in the components it came from the way this codebase builds UI, wait for the islands to rebuild, then redraw it from the island in the same story and props.';
+    send({
+      type: 'prompt',
+      sessionId,
+      text: buildExpandedPrompt(text, [mention]),
+      mentions: [{ kind: mention.kind, id: mention.id, label: mention.label, detail: mention.detail }],
+    });
+  };
+  return (
+    <Tooltip
+      label={selection ? 'Implement the selected design in the code, then redraw it from the islands' : 'Select a design on the canvas first'}
+      withArrow
+    >
+      <span>
+        <Button
+          size="compact-xs"
+          variant="subtle"
+          leftSection={<IconCode size={13} />}
+          disabled={!selection}
+          onClick={build}
+          data-testid="kubi-sync"
+        >
+          Sync to code
+        </Button>
+      </span>
+    </Tooltip>
+  );
+}
+
+const RUNNER_LABEL: Record<KubiRunnerStatus['state'], { label: string; color: string }> = {
+  off: { label: 'Live: off', color: 'gray' },
+  starting: { label: 'Live: starting', color: 'blue' },
+  login: { label: 'Live: approve in Kubi', color: 'yellow' },
+  running: { label: 'Live', color: 'green' },
+  offline: { label: 'Live: offline', color: 'yellow' },
+  stopped: { label: 'Live: off', color: 'gray' },
+  failed: { label: 'Live: failed', color: 'red' },
+};
+
+/**
+ * Kubi's runner for the session's repo, from the header: start it, approve it in
+ * Kubi the first time, then use it in this document (link + trust, which renders
+ * the repo's components live on the canvas). The bridge runs the process
+ * (server/src/kubiRunner.ts); the editor says whether this document uses it.
+ */
+function LiveComponentsControl({ design }: { design: KubiDesign }) {
+  const runner = useKubiRunner(design.sessionId);
+  const [showLog, setShowLog] = useState(false);
+  const status = runner ?? null;
+  const state = status?.state ?? 'off';
+  const editor = design.editorRunner;
+  const inUse = !!editor && editor.linked && editor.trusted && editor.serving;
+  const count = design.liveComponents?.count ?? editor?.components ?? 0;
+  const meta =
+    state === 'running' && inUse
+      ? { label: `Live · ${count}${design.liveComponents?.failed ? ` · ${design.liveComponents.failed} failed` : ''}`, color: design.liveComponents?.failed ? 'yellow' : 'green' }
+      : RUNNER_LABEL[state];
+  const act = (action: 'start' | 'stop') => send({ type: 'kubiRunner', sessionId: design.sessionId, action });
+  const agents = status?.agents ? Object.entries(status.agents) : [];
+  return (
+    <Popover position="bottom-end" width={380} withArrow shadow="md" withinPortal>
+      <Popover.Target>
+        <Badge
+          size="sm"
+          variant="light"
+          color={meta.color}
+          style={{ cursor: 'pointer', flexShrink: 0, textTransform: 'none' }}
+          leftSection={state === 'starting' ? <Loader size={9} /> : <IconPlugConnected size={11} />}
+          data-testid="kubi-live"
+        >
+          {meta.label}
+        </Badge>
+      </Popover.Target>
+      <Popover.Dropdown>
+        <Stack gap="xs">
+          <Text size="sm" fw={600}>
+            Live components
+          </Text>
+          <Text size="xs" c="dimmed">
+            Kubi&apos;s runner (kubi-connect) for {status?.root ?? 'this repo'}: it renders the repo&apos;s own components live
+            in this document, and runs the Sync to code jobs you start in Kubi.
+          </Text>
+          {(state === 'off' || state === 'stopped' || state === 'failed') && (
+            <>
+              {status?.message && (
+                <Text size="xs" c={state === 'failed' ? 'red' : 'dimmed'}>
+                  {status.message}
+                </Text>
+              )}
+              <Button size="xs" leftSection={<IconPlayerPlay size={13} />} onClick={() => act('start')}>
+                {state === 'failed' ? 'Start again' : 'Start kubi-connect'}
+              </Button>
+            </>
+          )}
+          {state === 'starting' && (
+            <Group gap="xs">
+              <Loader size="xs" />
+              <Text size="xs">Starting… the first start builds the runner, which takes a while.</Text>
+            </Group>
+          )}
+          {state === 'login' && (
+            <Group gap="xs" wrap="nowrap">
+              <Loader size="xs" />
+              <Text size="xs">
+                {design.ready
+                  ? 'Lines is approving this machine in Kubi for you…'
+                  : 'Lines approves this machine in Kubi once the document opens.'}
+              </Text>
+            </Group>
+          )}
+          {design.connectError && (
+            <Group gap="xs" wrap="nowrap">
+              <Text size="xs" c="red" style={{ flex: 1 }}>
+                {design.connectError}
+              </Text>
+              <Button size="compact-xs" variant="light" onClick={design.retryConnect}>
+                Retry
+              </Button>
+            </Group>
+          )}
+          {(state === 'running' || state === 'offline') && (
+            <>
+              <Text size="xs">
+                {state === 'offline' ? status?.message : `Running${status?.runnerName ? ` as “${status.runnerName}”` : ''}.`}{' '}
+                {status?.components !== undefined &&
+                  `${status.components} component${status.components === 1 ? '' : 's'} built${status.failed ? `, ${status.failed} failed` : ''}.`}
+              </Text>
+              {status?.previewError && (
+                <Text size="xs" c="red">
+                  Preview build failed: {status.previewError}
+                </Text>
+              )}
+              {agents.length > 0 && (
+                <Text size="xs" c="dimmed">
+                  Agents: {agents.map(([id, s]) => `${id} ${s}`).join(', ')}
+                </Text>
+              )}
+              {editor?.error && (
+                <Text size="xs" c="red">
+                  {editor.error}
+                </Text>
+              )}
+              {inUse ? (
+                <Text size="xs" c="green">
+                  Live in this document: {editor!.components} component{editor!.components === 1 ? '' : 's'}.
+                </Text>
+              ) : (
+                <Group gap="xs" wrap="nowrap">
+                  <Loader size="xs" />
+                  <Text size="xs">
+                    {design.ready ? 'Linking it to this document…' : 'Lines links it to this document once the document opens.'}
+                  </Text>
+                </Group>
+              )}
+              <Text size="xs" c="dimmed">
+                Lines links the runner to the document and trusts it in this browser by itself: Kubi then runs the repo&apos;s
+                component code on the canvas.
+              </Text>
+              <Button size="xs" variant="subtle" color="gray" leftSection={<IconPlayerStop size={13} />} onClick={() => act('stop')}>
+                Stop kubi-connect
+              </Button>
+            </>
+          )}
+          {!!status?.log.length && (
+            <>
+              <Anchor size="xs" component="button" onClick={() => setShowLog((v) => !v)}>
+                {showLog ? 'Hide log' : 'Show log'}
+              </Anchor>
+              {showLog && (
+                <ScrollArea h={160} type="auto">
+                  <Code block style={{ fontSize: 11, whiteSpace: 'pre-wrap' }}>
+                    {status.log.join('\n')}
+                  </Code>
+                </ScrollArea>
+              )}
+            </>
+          )}
+        </Stack>
+      </Popover.Dropdown>
+    </Popover>
+  );
+}
+
+/**
+ * The repo's live components connecting, above the canvas. Lines starts the
+ * runner, approves it in Kubi and links it to the document by itself, so this
+ * only says what is happening; a failure gets a Retry.
+ */
+function LiveStatusBanner({ design }: { design: KubiDesign }) {
+  const runner = useKubiRunner(design.sessionId);
+  if (!design.ready || !runner || !isKubiConfigured(runner.root)) return null;
+  const editor = design.editorRunner;
+  const used = !!editor && editor.linked && editor.trusted;
+  if ((used && editor.serving) || runner.state === 'off' || runner.state === 'stopped') return null;
+  const error =
+    design.connectError ??
+    (runner.state === 'failed' ? (runner.message ?? 'kubi-connect stopped.') : editor?.error && !used ? editor.error : null);
+  const label = error
+    ? `Live components could not connect: ${error}`
+    : runner.state === 'starting'
+      ? 'Starting this repo’s live components — the first start builds kubi-connect…'
+      : runner.state === 'login'
+        ? 'Connecting this machine to Kubi…'
+        : runner.state === 'offline'
+          ? (runner.message ?? 'kubi-connect is offline, reconnecting…')
+          : used
+            ? 'Building the repo’s components…'
+            : 'Linking live components to this document…';
+  return (
+    <div className={classes.banner} data-testid="kubi-live-banner">
+      {error ? <IconAlertTriangle size={14} color="var(--mantine-color-red-6)" style={{ flexShrink: 0 }} /> : <Loader size={12} />}
+      <Text size="xs" c={error ? 'red' : 'dimmed'} style={{ flex: 1, minWidth: 0 }} truncate="end" title={label}>
+        {label}
+      </Text>
+      {error && (
+        <Button size="compact-xs" variant="light" onClick={design.retryConnect}>
+          Retry
+        </Button>
+      )}
+    </div>
+  );
+}

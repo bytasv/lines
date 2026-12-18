@@ -1,5 +1,6 @@
 import {
   IconFile,
+  IconLayoutBoard,
   IconPuzzle,
   type Icon,
 } from '@tabler/icons-react';
@@ -28,6 +29,8 @@ export interface MentionProvider {
 export const mentionKindMeta: Record<string, { label: string; color: string; icon: Icon }> = {
   feature: { label: 'Feature', color: 'grape', icon: IconPuzzle },
   file: { label: 'File', color: 'blue', icon: IconFile },
+  // The Design pane's canvas selection, attached by the composer (lib/kubiSelection.ts).
+  kubi: { label: 'Kubi selection', color: 'violet', icon: IconLayoutBoard },
 };
 
 const MAX_PER_KIND = 8;

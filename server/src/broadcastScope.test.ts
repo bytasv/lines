@@ -233,3 +233,36 @@ describe('guest sidebar layout', () => {
     assert.deepEqual(sanitizeSessionLayout(null), {});
   });
 });
+
+describe('Kubi design relay', () => {
+  // The agent's design calls run in the owner's browser, signed in to the
+  // owner's Kubi. A guest's tab, even one holding this very session, must never
+  // see them: it would draw into the guest's own Kubi account.
+  const RELAY: ServerMessage[] = [
+    {
+      type: 'kubiDesignRequest',
+      sessionId: 's1',
+      request: { requestId: 'r1', op: 'render', input: { name: 'x', html: '<div/>', css: '', width: 390, target: { mode: 'new' } } },
+    },
+    { type: 'kubiDesignClaimed', sessionId: 's1', requestId: 'r1', tabId: 'tab-aaaaaaaa' },
+    { type: 'kubiDesignCancel', sessionId: 's1', requestId: 'r1' },
+  ];
+  const guests: SocketAccess[] = [
+    { scope: 'machine', caps: capsForPreset('full', 'machine') },
+    { scope: 'session', caps: capsForPreset('full', 'session'), sessionIds: ['s1'] },
+  ];
+
+  test('the runner status, which names the host repo, reaches no guest either', () => {
+    const msg = { type: 'kubiRunnerStatus', forSession: 's1', status: { root: '/repo', state: 'running', log: [] } } as ServerMessage;
+    assert.equal(sessionIdOf(msg), null, 'account-wide by shape');
+    assert.equal(mayReceive(msg, sessionIdOf(msg), OWNER_ACCESS), true);
+    for (const access of guests) assert.equal(mayReceive(msg, sessionIdOf(msg), access), false, access.scope);
+  });
+
+  test('reaches the owner and no guest, whatever their grant', () => {
+    for (const msg of RELAY) {
+      assert.equal(mayReceive(msg, sessionIdOf(msg), OWNER_ACCESS), true, msg.type);
+      for (const access of guests) assert.equal(mayReceive(msg, sessionIdOf(msg), access), false, `${msg.type} ${access.scope}`);
+    }
+  });
+});

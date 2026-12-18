@@ -215,7 +215,7 @@ export const ToolCallCard = memo(function ToolCallCard({
   if (proposal) return <UiProposal tool={tool} proposal={proposal} />;
 
   return (
-    <Box className={isAgent ? 'tx-task' : undefined}>
+    <Box className={isAgent ? 'tx-task' : undefined} data-testid={isQuestion ? 'question-call' : 'tool-call'}>
       <Group
         className={expandable ? 'tx-row' : 'tx-row tx-static'}
         gap="xs"

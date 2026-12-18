@@ -1,6 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Box, Group, Text } from '@mantine/core';
-import { PROPOSE_UI_TOOL } from '@lines/shared';
+import {
+  CAPTURE_UI_TOOL,
+  COPY_ISLAND_TOOL,
+  DELETE_DESIGN_TOOL,
+  LIST_COMPONENTS_TOOL,
+  PROPOSE_UI_TOOL,
+  READ_DESIGN_TOOL,
+  RENDER_DESIGN_TOOL,
+  SET_ISLAND_PROPS_TOOL,
+} from '@lines/shared';
 import { agentMeta, MAIN_AGENT_META } from '../lib/agents';
 import type { LiveActivity } from '../lib/transcript';
 import { clearActivity, recordActivity } from '../lib/activityHandoff';
@@ -26,6 +35,13 @@ function label(live: LiveActivity | null): string {
       }
       // Lines' own mock tool reads as what it is doing, not as its MCP name.
       if (live.toolName === PROPOSE_UI_TOOL) return 'Drawing UI mocks…';
+      if (live.toolName === RENDER_DESIGN_TOOL) return 'Drawing in Kubi…';
+      if (live.toolName === READ_DESIGN_TOOL) return 'Reading the Kubi design…';
+      if (live.toolName === CAPTURE_UI_TOOL) return 'Capturing the app into Kubi…';
+      if (live.toolName === DELETE_DESIGN_TOOL) return 'Deleting from the Kubi design…';
+      if (live.toolName === LIST_COMPONENTS_TOOL) return 'Reading the live components…';
+      if (live.toolName === COPY_ISLAND_TOOL) return 'Copying an island to change it…';
+      if (live.toolName === SET_ISLAND_PROPS_TOOL) return 'Switching an island’s state…';
       return `Preparing ${live.toolName ?? 'tool'}…`;
     }
     default:
@@ -140,7 +156,7 @@ export function ActivityRow({
   }
 
   return (
-    <Group align="flex-start" gap="xs" wrap="nowrap">
+    <Group align="flex-start" gap="xs" wrap="nowrap" data-testid="activity-row">
       <Box style={{ flex: 1, minWidth: 0 }}>
         <Text size="sm" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
           {agent && (

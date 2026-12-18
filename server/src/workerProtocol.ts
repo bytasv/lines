@@ -208,6 +208,13 @@ export interface McpToolSpec {
    * description of the surface rather than a list to keep in sync elsewhere.
    */
   readOnly?: boolean;
+  /**
+   * Allowed without a card in every mode, like a read, though it is not one: it
+   * changes nothing on this machine and nothing a later session runs as a prompt.
+   * `render_design` is the case — it draws in the session's own Kubi document,
+   * which the user watches live and can undo. Bridge-side policy, like `readOnly`.
+   */
+  noCard?: boolean;
 }
 
 /**

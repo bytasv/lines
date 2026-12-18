@@ -1,3 +1,4 @@
+import { CAPTURE_MODE, captureAllows } from './lib/captureMode';
 import type {
   ClientMessage,
   FileRequestKind,
@@ -954,6 +955,9 @@ function watchDrain(socket: WebSocket, opts: WriteProgress) {
  * link reconnected into the same loop a second later.
  */
 function writeToLink(link: MachineLink, payload: string, opts?: WriteProgress): boolean {
+  // A Design-pane capture frame renders the app but never acts for the user:
+  // only reads leave it (lib/captureMode.ts). Reported as sent, so nothing retries.
+  if (CAPTURE_MODE && !captureAllows(payload)) return true;
   if (link.socket?.readyState !== WebSocket.OPEN) return false;
   if (link.secure) {
     const session = link.secure;

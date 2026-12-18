@@ -617,6 +617,7 @@ function UserBubble({
           radius="md"
           px="sm"
           py={6}
+          data-testid="user-message"
           bg={stepOnly ? 'transparent' : 'var(--mantine-color-default-hover)'}
           withBorder={stepOnly}
           // maxWidth: 80% resolves against the full-width row above, so the
@@ -919,7 +920,7 @@ const Item = memo(function Item({
     case 'assistant':
       // Agent output is unwrapped and flush-left — no bubble, no icon gutter.
       return (
-        <Stack gap={6} style={{ minWidth: 0 }}>
+        <Stack gap={6} style={{ minWidth: 0 }} data-testid="assistant-message">
           {item.blocks.map((block, i) => {
             if (block.type === 'text') {
               // Conversation mode: a line read aloud, with its speaker in the checklist's icon column.

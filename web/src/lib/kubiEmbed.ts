@@ -1,0 +1,475 @@
+/**
+ * `kubi-embed/1`: the postMessage protocol between the session's design pane
+ * and the Kubi editor running inside its iframe.
+ *
+ * DOM-free on purpose — the server workspace runs this module's spec, and its
+ * tsconfig has no DOM lib. The pane (KubiPane.tsx) does the `window` work and
+ * calls in here for every decision about what a message may say.
+ *
+ * Every frame is `{ protocol: 'kubi-embed/1', type, ...fields }`. Both sides
+ * check `event.origin` and `event.source` and post only to the other's exact
+ * origin; this module checks the payload. Anything malformed, oversized or of an
+ * unknown type parses to null and is dropped.
+ */
+import { DESIGN_NAME_MAX, KUBI_REQUEST_ID, isDesignProjectId, type KubiDesignTarget } from '@lines/shared';
+
+export const KUBI_EMBED_PROTOCOL = 'kubi-embed/1';
+/** The `embed` query value Kubi keys its embed mode on. */
+export const KUBI_EMBED_PARAM = 'lines';
+
+export type KubiMode = 'design' | 'preview';
+export type KubiSaveState = 'saving' | 'saved' | 'error';
+export type KubiErrorCode = 'forbidden' | 'not-found' | 'load-failed';
+
+export interface KubiPage {
+  id: string;
+  name: string;
+}
+
+/** One selected canvas layer, as Kubi reports it. */
+export interface KubiSelectionItem {
+  id: string;
+  name: string;
+  width: number | null;
+  height: number | null;
+}
+
+/** Kubi to Lines. */
+export type KubiToLines =
+  | {
+      type: 'ready';
+      projectId: string;
+      projectName: string;
+      pageId: string;
+      pages: KubiPage[];
+      mode: KubiMode;
+    }
+  | { type: 'page'; pageId: string }
+  | { type: 'pages'; pages: KubiPage[] }
+  | { type: 'mode'; mode: KubiMode }
+  /** The editor's panels (its chrome, Cmd/Ctrl + `.`) are shown or hidden: after `ready`, and on every change. */
+  | { type: 'chrome'; visible: boolean }
+  | { type: 'projectName'; projectName: string }
+  | { type: 'saveState'; state: KubiSaveState; savedAt?: number }
+  | { type: 'signedOut' }
+  | { type: 'error'; code: KubiErrorCode }
+  /** Kubi sits at `/projects/new` in embed mode, signed in, waiting for `createProject`. */
+  | { type: 'needsProject' }
+  /** Kubi wants a sign-in token (`auth`): at the start, and when its embed session needs renewing. */
+  | { type: 'needsAuth' }
+  /** The live catalogue changed: how many islands, how many failed to build. */
+  | { type: 'components'; hash: string; count: number; failed: number }
+  /** What is selected on the canvas, on every change (empty when nothing is). */
+  | { type: 'selection'; pageId: string; items: KubiSelectionItem[] }
+  /**
+   * The editor's view of the repo's runner for this document: linked to it,
+   * online, its preview reachable, trusted in this browser, components live.
+   */
+  | {
+      type: 'runnerStatus';
+      linked: boolean;
+      online: boolean;
+      serving: boolean;
+      trusted: boolean;
+      components: number;
+      repo?: string;
+      error?: string;
+    }
+  /** The one answer to a `createProject`, `renderDesign` or `getCanvas`. `data` is checked by its reader. */
+  | { type: 'reply'; requestId: string; ok: boolean; data?: unknown; error?: string };
+
+/**
+ * The few Lines colours and type settings Kubi's chrome takes on. Values are CSS
+ * colour/length/font strings as Lines computed them; Kubi maps each onto its own
+ * `--lines-*` custom property (key `surfaceHover` becomes `--lines-surface-hover`).
+ */
+export interface KubiThemeTokens {
+  bg: string;
+  surface: string;
+  surfaceHover: string;
+  text: string;
+  dimmed: string;
+  border: string;
+  accent: string;
+  accentText: string;
+  fontFamily: string;
+  radius: string;
+}
+
+/** Lines to Kubi. */
+export type LinesToKubi =
+  | { type: 'theme'; scheme: 'light' | 'dark'; tokens: KubiThemeTokens }
+  | { type: 'selectPage'; pageId: string }
+  | { type: 'setMode'; mode: KubiMode }
+  /**
+   * The answer to `needsAuth`: a token from Lines' `kubi` Clerk JWT template, which Kubi's API trades
+   * for Kubi's own embed session. `null` when Lines has no sign-in (Kubi then uses its own session),
+   * with `error` when it has one but could not mint.
+   */
+  | { type: 'auth'; token: string | null; error?: string }
+  /** Show or hide the editor's panels, as Cmd/Ctrl + `.` does inside it. */
+  | { type: 'setChrome'; visible: boolean }
+  | { type: 'flush' }
+  /** Only at `/projects/new`: create the document, then open it in this frame. */
+  | { type: 'createProject'; requestId: string; name: string }
+  /** Draw a design with Kubi's own HTML-to-layers pipeline (the agent chat's). */
+  | {
+      type: 'renderDesign';
+      requestId: string;
+      name: string;
+      html: string;
+      css: string;
+      width: number;
+      target: KubiDesignTarget;
+    }
+  /** The page outline, selection and tokens, as Kubi's chat agent reads them; with `code`, its generated JSX/CSS too. */
+  | { type: 'getCanvas'; requestId: string; nodeIds?: string[]; code?: boolean; depth?: number; query?: string }
+  /**
+   * A page of the running app as Kubi's extractor captured it (the bridge ran
+   * Kubi's capture CLI): imported as layers with the same placement as a design.
+   */
+  | {
+      type: 'importSnapshot';
+      requestId: string;
+      name: string;
+      snapshot: unknown;
+      fonts?: Record<string, string>;
+      /** Image bytes the CLI read from the app (Kubi's frame cannot fetch another local port). */
+      images?: Record<string, string>;
+      target: KubiDesignTarget;
+    }
+  /** Remove layers, in one undo step. */
+  | { type: 'deleteLayers'; requestId: string; nodeIds: string[] }
+  /** Select and centre these layers (the composer's selection chip). No reply. */
+  | { type: 'selectLayers'; nodeIds: string[] }
+  /** The live components catalogue (the repo's islands). */
+  | { type: 'getComponents'; requestId: string; names?: string[] }
+  /** Wait until these components built, or the islands rebuilt since `afterHash`. */
+  | { type: 'waitForComponents'; requestId: string; names?: string[]; afterHash?: string; timeoutMs?: number }
+  /** Read an island instance into native layers as a copy beside it. */
+  | { type: 'copyIsland'; requestId: string; nodeId: string; name: string; target?: KubiDesignTarget }
+  /** Switch an island instance to a story and/or props. */
+  | { type: 'setIslandProps'; requestId: string; nodeId: string; props?: Record<string, unknown>; story?: string }
+  /** Approve the repo's kubi-connect device login as the signed-in user (the pane's Connect click). */
+  | { type: 'approveRunner'; requestId: string; code: string }
+  /**
+   * Use the user's online runner for `repoRoot` in this document: link it, and
+   * with `trust`, trust it in this browser (renders the repo's components live).
+   * The user's click in Lines is the gesture. Answered by `runnerStatus`.
+   */
+  | { type: 'useRunner'; repoRoot: string; trust: boolean };
+
+export type KubiFrame<T> = T & { protocol: typeof KUBI_EMBED_PROTOCOL };
+
+/** A canvas layer id: Kubi's own, with `~` inside component instances. No control characters. */
+// eslint-disable-next-line no-control-regex
+const LAYER_ID = /^[^\u0000-\u001f\u007f]{1,200}$/;
+/** Most layers one `selection` names (the chat composer's own cap). */
+export const MAX_SELECTION = 20;
+
+function dim(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null;
+}
+
+/** Longest page id kept (Kubi's are `page-<digits>`). */
+const PAGE_ID = /^[A-Za-z0-9_-]{1,128}$/;
+/** Most pages one message may list. */
+export const MAX_PAGES = 500;
+
+function str(v: unknown, max: number): string | null {
+  if (typeof v !== 'string') return null;
+  // eslint-disable-next-line no-control-regex
+  const clean = v.replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  return clean.length <= max ? clean : clean.slice(0, max);
+}
+
+function pageId(v: unknown): string | null {
+  return typeof v === 'string' && PAGE_ID.test(v) ? v : null;
+}
+
+function mode(v: unknown): KubiMode | null {
+  return v === 'design' || v === 'preview' ? v : null;
+}
+
+function pages(v: unknown): KubiPage[] | null {
+  if (!Array.isArray(v) || v.length > MAX_PAGES) return null;
+  const out: KubiPage[] = [];
+  for (const p of v) {
+    if (!p || typeof p !== 'object') return null;
+    const id = pageId((p as { id?: unknown }).id);
+    const name = str((p as { name?: unknown }).name, DESIGN_NAME_MAX);
+    if (!id || name === null) return null;
+    out.push({ id, name: name || 'Untitled' });
+  }
+  return out;
+}
+
+/**
+ * One inbound frame's payload, validated, or null. The caller has already
+ * checked the event's origin and source; this checks only what it says.
+ */
+export function parseKubiMessage(data: unknown): KubiToLines | null {
+  if (!data || typeof data !== 'object') return null;
+  const m = data as Record<string, unknown>;
+  if (m.protocol !== KUBI_EMBED_PROTOCOL) return null;
+  switch (m.type) {
+    case 'ready': {
+      if (!isDesignProjectId(m.projectId)) return null;
+      const projectName = str(m.projectName, DESIGN_NAME_MAX);
+      const pid = pageId(m.pageId);
+      const ps = pages(m.pages);
+      const md = mode(m.mode);
+      if (projectName === null || !pid || !ps || !md) return null;
+      return { type: 'ready', projectId: m.projectId, projectName: projectName || 'Untitled', pageId: pid, pages: ps, mode: md };
+    }
+    case 'page': {
+      const pid = pageId(m.pageId);
+      return pid ? { type: 'page', pageId: pid } : null;
+    }
+    case 'pages': {
+      const ps = pages(m.pages);
+      return ps ? { type: 'pages', pages: ps } : null;
+    }
+    case 'mode': {
+      const md = mode(m.mode);
+      return md ? { type: 'mode', mode: md } : null;
+    }
+    case 'chrome':
+      return typeof m.visible === 'boolean' ? { type: 'chrome', visible: m.visible } : null;
+    case 'projectName': {
+      const name = str(m.projectName, DESIGN_NAME_MAX);
+      return name === null ? null : { type: 'projectName', projectName: name || 'Untitled' };
+    }
+    case 'saveState': {
+      if (m.state !== 'saving' && m.state !== 'saved' && m.state !== 'error') return null;
+      const savedAt = typeof m.savedAt === 'number' && Number.isFinite(m.savedAt) ? m.savedAt : undefined;
+      return { type: 'saveState', state: m.state, ...(savedAt !== undefined ? { savedAt } : {}) };
+    }
+    case 'signedOut':
+      return { type: 'signedOut' };
+    case 'needsProject':
+      return { type: 'needsProject' };
+    case 'needsAuth':
+      return { type: 'needsAuth' };
+    case 'components': {
+      const hash = str(m.hash, 200);
+      const count = typeof m.count === 'number' && Number.isInteger(m.count) && m.count >= 0 ? m.count : null;
+      const failed = typeof m.failed === 'number' && Number.isInteger(m.failed) && m.failed >= 0 ? m.failed : 0;
+      return hash !== null && count !== null ? { type: 'components', hash, count, failed } : null;
+    }
+    case 'runnerStatus': {
+      const flags = ['linked', 'online', 'serving', 'trusted'] as const;
+      if (flags.some((f) => typeof m[f] !== 'boolean')) return null;
+      const components = typeof m.components === 'number' && Number.isInteger(m.components) && m.components >= 0 ? m.components : 0;
+      const repo = str(m.repo, 1000);
+      const error = str(m.error, 300);
+      return {
+        type: 'runnerStatus',
+        linked: m.linked as boolean,
+        online: m.online as boolean,
+        serving: m.serving as boolean,
+        trusted: m.trusted as boolean,
+        components,
+        ...(repo ? { repo } : {}),
+        ...(error ? { error } : {}),
+      };
+    }
+    case 'selection': {
+      const pid = pageId(m.pageId);
+      if (!pid || !Array.isArray(m.items) || m.items.length > MAX_SELECTION) return null;
+      const items: KubiSelectionItem[] = [];
+      for (const raw of m.items) {
+        const it = raw as Record<string, unknown> | null;
+        const id = it && typeof it.id === 'string' && LAYER_ID.test(it.id) ? it.id : null;
+        const name = it ? str(it.name, DESIGN_NAME_MAX) : null;
+        if (!id || name === null) return null;
+        items.push({ id, name, width: dim(it!.width), height: dim(it!.height) });
+      }
+      return { type: 'selection', pageId: pid, items };
+    }
+    case 'reply': {
+      if (typeof m.requestId !== 'string' || !KUBI_REQUEST_ID.test(m.requestId) || typeof m.ok !== 'boolean') return null;
+      const error = m.ok ? undefined : (str(m.error, 2000) ?? undefined);
+      return {
+        type: 'reply',
+        requestId: m.requestId,
+        ok: m.ok,
+        ...(m.ok && m.data !== undefined ? { data: m.data } : {}),
+        ...(error !== undefined ? { error } : {}),
+      };
+    }
+    case 'error':
+      return m.code === 'forbidden' || m.code === 'not-found' || m.code === 'load-failed'
+        ? { type: 'error', code: m.code }
+        : null;
+    default:
+      return null;
+  }
+}
+
+/** An outbound frame, stamped with the protocol. */
+export function kubiFrame(msg: LinesToKubi): KubiFrame<LinesToKubi> {
+  return { protocol: KUBI_EMBED_PROTOCOL, ...msg };
+}
+
+/**
+ * Whether a `message` event may be read as Kubi's: from the configured origin
+ * exactly, and from the pane's own frame window (compared by identity — any
+ * other window on the same origin is not the pane).
+ */
+export function isFromKubi(
+  event: { origin: string; source: unknown },
+  kubiOrigin: string,
+  frameWindow: unknown,
+): boolean {
+  return frameWindow != null && event.origin === kubiOrigin && event.source === frameWindow;
+}
+
+/**
+ * The Kubi origin from config, or null when unset, malformed, not http(s), or
+ * the same as Lines' own origin (a same-origin frame with `allow-scripts` and
+ * `allow-same-origin` could reach straight into Lines).
+ */
+export function kubiOrigin(configured: string | undefined, ownOrigin: string): string | null {
+  if (!configured) return null;
+  let url: URL;
+  try {
+    url = new URL(configured);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  return url.origin === ownOrigin ? null : url.origin;
+}
+
+/**
+ * The iframe's src: Kubi's editor for `projectId`, in embed mode, told which
+ * parent to talk to and which colour scheme to paint from its first frame (the
+ * full `theme` only arrives after `ready`, which read as a light flash). The
+ * editor opens with its panels hidden unless `chrome` asks for them (`&chrome=1`).
+ */
+export function kubiEmbedSrc(
+  origin: string,
+  projectId: string,
+  parentOrigin: string,
+  scheme?: 'light' | 'dark',
+  chrome?: boolean,
+): string | null {
+  if (!isDesignProjectId(projectId)) return null;
+  const url = new URL(`/projects/${encodeURIComponent(projectId)}`, origin);
+  url.searchParams.set('embed', KUBI_EMBED_PARAM);
+  url.searchParams.set('parent', parentOrigin);
+  if (scheme) url.searchParams.set('scheme', scheme);
+  if (chrome) url.searchParams.set('chrome', '1');
+  return url.toString();
+}
+
+/** Kubi's empty editor in embed mode, where `createProject` makes the document this frame then opens. */
+export function kubiNewDocumentSrc(origin: string, parentOrigin: string, scheme?: 'light' | 'dark', chrome?: boolean): string {
+  const url = new URL('/projects/new', origin);
+  url.searchParams.set('embed', KUBI_EMBED_PARAM);
+  url.searchParams.set('parent', parentOrigin);
+  if (scheme) url.searchParams.set('scheme', scheme);
+  if (chrome) url.searchParams.set('chrome', '1');
+  return url.toString();
+}
+
+const CHROME_PREF_KEY = 'lines.kubiChrome';
+
+/** Whether the user last left Kubi's panels shown in the Design pane (they start hidden). */
+export function readKubiChromePref(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(CHROME_PREF_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function writeKubiChromePref(visible: boolean): void {
+  try {
+    globalThis.localStorage?.setItem(CHROME_PREF_KEY, visible ? '1' : '0');
+  } catch {
+    /* not remembered: the next pane starts with the panels hidden */
+  }
+}
+
+/** Cmd (macOS) or Ctrl + `.`: Kubi's own show/hide-panels shortcut, which Lines forwards while the pane is open. */
+export function isKubiChromeShortcut(e: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }, mac: boolean): boolean {
+  return e.key === '.' && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.altKey && !e.shiftKey;
+}
+
+/** The same document in a full Kubi tab ("Open in Kubi"). */
+export function kubiProjectUrl(origin: string, projectId: string): string | null {
+  if (!isDesignProjectId(projectId)) return null;
+  return new URL(`/projects/${encodeURIComponent(projectId)}`, origin).toString();
+}
+
+/**
+ * The project id from a pasted Kubi URL (`<origin>/projects/<id>[/page…]`), or
+ * null. The URL must be on the configured Kubi origin: a link elsewhere names no
+ * document this pane can open.
+ */
+export function parseKubiProjectUrl(input: string, origin: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(input.trim());
+  } catch {
+    return null;
+  }
+  if (url.origin !== origin) return null;
+  const m = /^\/projects\/([^/]+)(?:\/.*)?$/.exec(url.pathname);
+  if (!m) return null;
+  let id: string;
+  try {
+    id = decodeURIComponent(m[1]);
+  } catch {
+    return null;
+  }
+  return isDesignProjectId(id) ? id : null;
+}
+
+/** Mantine variables each theme token is read from, in order of preference. */
+const TOKEN_SOURCES: Record<keyof KubiThemeTokens, string[]> = {
+  bg: ['--mantine-color-body'],
+  surface: ['--mantine-color-default'],
+  surfaceHover: ['--mantine-color-default-hover'],
+  text: ['--mantine-color-text'],
+  dimmed: ['--mantine-color-dimmed'],
+  border: ['--mantine-color-default-border'],
+  accent: ['--mantine-primary-color-filled'],
+  accentText: ['--mantine-primary-color-contrast', '--mantine-color-white'],
+  fontFamily: ['--mantine-font-family'],
+  radius: ['--mantine-radius-default', '--mantine-radius-sm'],
+};
+
+/** A CSS value safe to set as a custom property: no rule, tag or url escapes. */
+function cssValue(v: string | undefined): string {
+  if (!v) return '';
+  const t = v.trim();
+  return t.length > 300 || /[<>{};]|url\(|expression\(/i.test(t) ? '' : t;
+}
+
+/** The theme tokens from Lines' computed Mantine variables (see readAppTokens). */
+export function themeTokensFrom(vars: Record<string, string>): KubiThemeTokens {
+  const out = {} as KubiThemeTokens;
+  for (const key of Object.keys(TOKEN_SOURCES) as (keyof KubiThemeTokens)[]) {
+    out[key] = TOKEN_SOURCES[key].map((n) => cssValue(vars[n])).find(Boolean) ?? '';
+  }
+  return out;
+}
+
+/**
+ * Whether the session offers the Design pane. Not without a configured Kubi
+ * origin (see {@link kubiOrigin}), not on a phone (no room for a split), not for
+ * a guest or on somebody else's machine (the link and the files check are the
+ * owner's), and not where the session cannot be managed (read-only sessions).
+ */
+export function designPaneAvailable(gate: {
+  kubiOrigin: string | null;
+  isPhone: boolean;
+  guest: boolean;
+  othersMachine: boolean;
+  canManage: boolean;
+}): boolean {
+  return gate.kubiOrigin !== null && !gate.isPhone && !gate.guest && !gate.othersMachine && gate.canManage;
+}

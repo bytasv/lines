@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActionIcon,
   Alert,
@@ -59,6 +59,9 @@ import { NewSessionPicker } from './NewSessionPicker';
 import pickerStyles from './NewSessionPicker.module.css';
 import { showsNewSessionView } from '../lib/recentWorkflows';
 import { ShareModal } from './ShareModal';
+import { DesignToggle, KubiSplit, useKubiOrigin } from './KubiPane';
+import { designPaneAvailable } from '../lib/kubiEmbed';
+import { useKubiRequests } from '../lib/kubiRequests';
 import { MachineDot } from './MachineDot';
 import { PresenceStack } from './PresenceStack';
 import { linkedMachineHealth } from '../lib/machineHealth';
@@ -129,6 +132,26 @@ function TranscriptLoading({
       )}
     </Stack>
   );
+}
+
+const designOpenKey = (sessionId: string) => `lines.designPane.${sessionId}`;
+
+/** Whether the Design pane was left open in this session (this browser). */
+function readDesignOpen(sessionId: string): boolean {
+  try {
+    return localStorage.getItem(designOpenKey(sessionId)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeDesignOpen(sessionId: string, open: boolean): void {
+  try {
+    if (open) localStorage.setItem(designOpenKey(sessionId), '1');
+    else localStorage.removeItem(designOpenKey(sessionId));
+  } catch {
+    /* not kept: the pane opens closed after a reload */
+  }
 }
 
 export function SessionView({ sessionId }: { sessionId: string }) {
@@ -206,8 +229,40 @@ export function SessionView({ sessionId }: { sessionId: string }) {
   const canCreate = useCanOnSession(sessionId, 'createSessions');
   const sending = useStore((s) => (s.sendingPrompts[sessionId]?.length ?? 0) > 0);
   const offlineQueued = useStore((s) => s.queuedPrompts.some((q) => q.sessionId === sessionId));
+  // The Design pane (KubiPane): open or closed per session, kept across reloads.
+  // Read for the session being rendered, never carried over from the last one:
+  // the pane mounts fresh per session (keyed), so the guard's baseline is
+  // always this session's.
+  const kubi = useKubiOrigin();
+  const [designState, setDesignState] = useState(() => ({ sessionId, open: readDesignOpen(sessionId) }));
+  const designOpen = designState.sessionId === sessionId ? designState.open : readDesignOpen(sessionId);
+  const setDesignOpen = useCallback(
+    (open: boolean) => {
+      writeDesignOpen(sessionId, open);
+      setDesignState({ sessionId, open });
+    },
+    [sessionId],
+  );
+  // canRename already folds in read-only sessions.
+  const designAvailable =
+    !!session &&
+    designPaneAvailable({
+      kubiOrigin: kubi,
+      isPhone,
+      guest: !!access,
+      othersMachine: !!remote.ownerProfile,
+      canManage: canRename,
+    });
+  // The agent asked to draw or read here: the pane opens itself, and its hook
+  // claims the request (lib/kubiRequests.ts). Without the pane nothing claims it,
+  // and the bridge tells the agent so.
+  const designRequested = useKubiRequests(sessionId).length > 0;
+  useEffect(() => {
+    if (designRequested && designAvailable) setDesignOpen(true);
+  }, [designRequested, designAvailable, setDesignOpen]);
 
   if (!session) return null;
+  const paneOpen = designOpen && designAvailable;
   // Nothing has happened here yet: offer the workflows in place of the empty
   // transcript. Stays up while a picked workflow waits for its first prompt.
   const showPicker =
@@ -235,58 +290,252 @@ export function SessionView({ sessionId }: { sessionId: string }) {
   const hostDeviceId = remote.deviceId ?? primaryDeviceId;
   const hostMachineName = devices?.find((d) => d.id === hostDeviceId)?.name ?? null;
 
+  const headerLeft = (
+    <>
+      {/* Ahead of the name, where the path used to trail it: this is the one
+          control in the header, and a leading icon reads as one. The path itself
+          is noise — a managed work tree's is long and says nothing the branch
+          doesn't — but it stays one click away, since it is what you paste into a
+          terminal to get there. */}
+      <Tooltip
+        label={clipboard.copied ? 'Copied' : `${session.cwd} — click to copy`}
+        openDelay={200}
+        multiline
+        maw={420}
+        styles={{ tooltip: { wordBreak: 'break-all' } }}
+      >
+        <ActionIcon
+          variant="subtle"
+          color="gray"
+          size="sm"
+          aria-label="Copy working directory"
+          onClick={() => clipboard.copy(session.cwd)}
+        >
+          {clipboard.copied ? <IconCheck size={13} /> : <IconFolder size={13} />}
+        </ActionIcon>
+      </Tooltip>
+      {renaming ? (
+        <InlineSessionName
+          sessionId={sessionId}
+          name={session.name}
+          fw={600}
+          onDone={() => setRenaming(false)}
+        />
+      ) : (
+        <Text
+          fw={600}
+          size="sm"
+          truncate
+          style={{ minWidth: 0 }}
+          onDoubleClick={canRename && !isPhone ? () => setRenaming(true) : undefined}
+        >
+          {session.name}
+        </Text>
+      )}
+      {worktree && (
+        <Group gap={3} wrap="nowrap" c="dimmed" style={{ flexShrink: 0 }}>
+          <IconGitBranch size={12} />
+          <Text size="xs">{worktree.branch ?? 'detached'}</Text>
+        </Group>
+      )}
+    </>
+  );
+  const shareButton = (
+    <>
+      {/* Owner only: sharing somebody else's session is not a grant anyone
+          holds, and there is no storage to record a grant in a local install. */}
+      {!access && SHARING_ENABLED && (
+        <Tooltip label="Share this session" withArrow>
+          <ActionIcon
+            variant="subtle"
+            color="gray"
+            size="sm"
+            aria-label="Share this session"
+            onClick={() => setSharing(true)}
+          >
+            <IconShare size={14} />
+          </ActionIcon>
+        </Tooltip>
+      )}
+    </>
+  );
+  const conversation = (
+    <>
+    {/* A persistent bar, not a toast: which machine a session runs on, and what
+        you may do there, has to be true for as long as you are looking at it.
+        Deliberately not one of the global banners — those keep their own
+        "exactly one at a time" precedence for the primary machine. */}
+    {(access || remote.isRemote) && (
+      <>
+        <Divider />
+        <Group px="md" py={6} gap="xs" wrap="nowrap" bg="var(--mantine-color-default-hover)">
+          <MachineDot
+            health={linkedMachineHealth({
+              bridgeAttached: health.bridgeAttached,
+              worker: health.worker,
+              storage: health.storage,
+            })}
+          />
+          <Text size="xs" c="dimmed">
+            Running on{' '}
+            {hostMachineName ??
+              `${remote.ownerProfile?.name ?? access?.ownerProfile?.name ?? access?.ownerProfile?.email ?? 'another person'}’s machine`}
+          </Text>
+          {access && (
+            <Badge size="xs" variant="light" color="gray">
+              {presetOfCaps(access.caps, access.scope)
+                ? PRESET_COPY[presetOfCaps(access.caps, access.scope)!].label
+                : 'custom access'}
+            </Badge>
+          )}
+        </Group>
+      </>
+    )}
+    <Divider />
+    {(showPicker || (workflow && session.workflow)) && (
+      <div className={showPicker ? pickerStyles.stepperSlot : undefined}>
+        {workflow && session.workflow && (
+          <WorkflowStepper session={session} workflow={workflow} />
+        )}
+      </div>
+    )}
+    {session.status === 'error' && session.errorMessage && (
+      <Alert color="red" icon={<IconAlertTriangle size={16} />} className="lines-transcript-column" my="sm" py={6}>
+        <Group gap="sm" wrap="nowrap" justify="space-between">
+          <Text size="xs">{session.errorMessage}</Text>
+          <Group gap={6} wrap="nowrap" style={{ flexShrink: 0 }}>
+            {needsSignIn && (
+              <Button
+                size="compact-xs"
+                color="red"
+                leftSection={<IconLogin size={12} />}
+                onClick={openLoginModal}
+              >
+                Sign in
+              </Button>
+            )}
+            {skipStep !== null && (
+              <Button
+                size="compact-xs"
+                variant="light"
+                color="red"
+                leftSection={<IconPlayerSkipForward size={12} />}
+                // ws.ts silently drops non-prompt messages on a closed socket.
+                disabled={!connected}
+                onClick={() => send({ type: 'workflowApprove', sessionId, stepIndex: skipStep })}
+              >
+                Skip step
+              </Button>
+            )}
+            <Button
+              size="compact-xs"
+              variant="light"
+              color="red"
+              leftSection={<IconRefresh size={12} />}
+              onClick={() => send({ type: 'retryTurn', sessionId })}
+            >
+              Retry
+            </Button>
+          </Group>
+        </Group>
+      </Alert>
+    )}
+    {session.interruptedAt && !isSessionActive(session.status) && session.status !== 'error' && (
+      <Alert color="yellow" icon={<IconPlayerPlay size={16} />} m="md" py={6}>
+        <Group gap="sm" wrap="nowrap" justify="space-between">
+          <Text size="xs">
+            This session was interrupted mid-task when the app closed. The agent can pick up where it left off.
+          </Text>
+          <Button
+            size="compact-xs"
+            variant="light"
+            color="yellow"
+            style={{ flexShrink: 0 }}
+            onClick={() => send({ type: 'continueTurn', sessionId })}
+          >
+            Continue
+          </Button>
+        </Group>
+      </Alert>
+    )}
+    {/* Only while there is nothing cached to show: a reconnect reload keeps
+        the transcript on screen. Without this gate an unloaded session claimed
+        "Send a prompt to start." — indistinguishable from a dead one. */}
+    {!loaded && !events?.length ? (
+      <TranscriptLoading
+        health={health}
+        ownerName={remote.isRemote ? (remote.ownerProfile?.name ?? null) : null}
+        requestedAt={requestedAt}
+        onRetry={retryLoad}
+      />
+    ) : showPicker ? (
+      <NewSessionPicker session={session} />
+    ) : (
+      <Transcript sessionId={sessionId} events={events ?? []} stepCount={workflow?.steps.length} />
+    )}
+    {/* The live truth about work that outlived the turn. The transcript keeps its
+        own task rows, but those are a record — this strip is what a page reload
+        rebuilds from, and what tells you the session is not as idle as it reads.
+        A background agent can sit running for minutes before its first nested
+        message lands, so the description is the only thing to show. */}
+    {!!session.backgroundTasks?.length && (
+      <BackgroundTasksStrip sessionId={sessionId} tasks={session.backgroundTasks} />
+    )}
+    <SteeringMessages session={session} />
+    <QueuedMessages session={session} />
+    <OfflineQueuedMessages session={session} />
+    <SendingMessages session={session} />
+    {/* A read-only session keeps its composer: it shows why and offers the dev copy. */}
+    {inConversation && !session.readOnly ? (
+      <ConversationPanel session={session} />
+    ) : (
+      <Composer session={session} />
+    )}
+    </>
+  );
+  const shareModal = sharing && deviceId && (
+    <ShareModal
+      opened={sharing}
+      onClose={() => setSharing(false)}
+      deviceId={deviceId}
+      machineName={machineName}
+      session={{ id: session.id, name: session.name }}
+    />
+  );
+
+  if (paneOpen && kubi) {
+    return (
+      <>
+        <KubiSplit
+          key={sessionId}
+          session={session}
+          origin={kubi}
+          headerLeft={headerLeft}
+          // No "last turn $" here: the row is the pane's; the composer still shows the session cost.
+          headerActions={
+            <>
+              <PresenceStack sessionId={sessionId} />
+              {shareButton}
+            </>
+          }
+          conversation={conversation}
+          onClose={() => setDesignOpen(false)}
+        />
+        {shareModal}
+      </>
+    );
+  }
+
   return (
-    <Stack gap={0} h="100%">
+    // Stable hooks (session-view, transcript, composer, question-card) for the
+    // Design pane's capture of the real UI: a selector to capture, and the layer
+    // names Kubi gives the parts.
+    <Stack gap={0} h="100%" data-testid="session-view">
       {/* One line at any width: the name side shrinks and ellipsizes, the
           trailing actions never wrap under it. */}
-      <Group px="md" py={8} justify="space-between" wrap="nowrap">
+      <Group px="md" py={8} justify="space-between" wrap="nowrap" data-testid="session-header">
         <Group gap="xs" wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
-          {/* Ahead of the name, where the path used to trail it: this is the one
-              control in the header, and a leading icon reads as one. The path itself
-              is noise — a managed work tree's is long and says nothing the branch
-              doesn't — but it stays one click away, since it is what you paste into a
-              terminal to get there. */}
-          <Tooltip
-            label={clipboard.copied ? 'Copied' : `${session.cwd} — click to copy`}
-            openDelay={200}
-            multiline
-            maw={420}
-            styles={{ tooltip: { wordBreak: 'break-all' } }}
-          >
-            <ActionIcon
-              variant="subtle"
-              color="gray"
-              size="sm"
-              aria-label="Copy working directory"
-              onClick={() => clipboard.copy(session.cwd)}
-            >
-              {clipboard.copied ? <IconCheck size={13} /> : <IconFolder size={13} />}
-            </ActionIcon>
-          </Tooltip>
-          {renaming ? (
-            <InlineSessionName
-              sessionId={sessionId}
-              name={session.name}
-              fw={600}
-              onDone={() => setRenaming(false)}
-            />
-          ) : (
-            <Text
-              fw={600}
-              size="sm"
-              truncate
-              style={{ minWidth: 0 }}
-              onDoubleClick={canRename && !isPhone ? () => setRenaming(true) : undefined}
-            >
-              {session.name}
-            </Text>
-          )}
-          {worktree && (
-            <Group gap={3} wrap="nowrap" c="dimmed" style={{ flexShrink: 0 }}>
-              <IconGitBranch size={12} />
-              <Text size="xs">{worktree.branch ?? 'detached'}</Text>
-            </Group>
-          )}
+          {headerLeft}
         </Group>
         <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
           <PresenceStack sessionId={sessionId} />
@@ -339,167 +588,14 @@ export function SessionView({ sessionId }: { sessionId: string }) {
               </Text>
             )
           )}
-          {/* Owner only: sharing somebody else's session is not a grant anyone
-              holds, and there is no storage to record a grant in a local install. */}
-          {!access && SHARING_ENABLED && (
-            <Tooltip label="Share this session" withArrow>
-              <ActionIcon
-                variant="subtle"
-                color="gray"
-                size="sm"
-                aria-label="Share this session"
-                onClick={() => setSharing(true)}
-              >
-                <IconShare size={14} />
-              </ActionIcon>
-            </Tooltip>
-          )}
+          {designAvailable && <DesignToggle open={false} onClick={() => setDesignOpen(true)} />}
+          {shareButton}
             </>
           )}
         </Group>
       </Group>
-      {/* A persistent bar, not a toast: which machine a session runs on, and what
-          you may do there, has to be true for as long as you are looking at it.
-          Deliberately not one of the global banners — those keep their own
-          "exactly one at a time" precedence for the primary machine. */}
-      {(access || remote.isRemote) && (
-        <>
-          <Divider />
-          <Group px="md" py={6} gap="xs" wrap="nowrap" bg="var(--mantine-color-default-hover)">
-            <MachineDot
-              health={linkedMachineHealth({
-                bridgeAttached: health.bridgeAttached,
-                worker: health.worker,
-                storage: health.storage,
-              })}
-            />
-            <Text size="xs" c="dimmed">
-              Running on{' '}
-              {hostMachineName ??
-                `${remote.ownerProfile?.name ?? access?.ownerProfile?.name ?? access?.ownerProfile?.email ?? 'another person'}’s machine`}
-            </Text>
-            {access && (
-              <Badge size="xs" variant="light" color="gray">
-                {presetOfCaps(access.caps, access.scope)
-                  ? PRESET_COPY[presetOfCaps(access.caps, access.scope)!].label
-                  : 'custom access'}
-              </Badge>
-            )}
-          </Group>
-        </>
-      )}
-      <Divider />
-      {/* While the picker is up the stepper rides over the picker's reserved top
-          slot instead (below), so picking a card never shoves the cards down. */}
-      {workflow && session.workflow && !showPicker && <WorkflowStepper session={session} workflow={workflow} />}
-      {session.status === 'error' && session.errorMessage && (
-        <Alert color="red" icon={<IconAlertTriangle size={16} />} m="md" py={6}>
-          <Group gap="sm" wrap="nowrap" justify="space-between">
-            <Text size="xs">{session.errorMessage}</Text>
-            <Group gap={6} wrap="nowrap" style={{ flexShrink: 0 }}>
-              {needsSignIn && (
-                <Button
-                  size="compact-xs"
-                  color="red"
-                  leftSection={<IconLogin size={12} />}
-                  onClick={openLoginModal}
-                >
-                  Sign in
-                </Button>
-              )}
-              {skipStep !== null && (
-                <Button
-                  size="compact-xs"
-                  variant="light"
-                  color="red"
-                  leftSection={<IconPlayerSkipForward size={12} />}
-                  // ws.ts silently drops non-prompt messages on a closed socket.
-                  disabled={!connected}
-                  onClick={() => send({ type: 'workflowApprove', sessionId, stepIndex: skipStep })}
-                >
-                  Skip step
-                </Button>
-              )}
-              <Button
-                size="compact-xs"
-                variant="light"
-                color="red"
-                leftSection={<IconRefresh size={12} />}
-                onClick={() => send({ type: 'retryTurn', sessionId })}
-              >
-                Retry
-              </Button>
-            </Group>
-          </Group>
-        </Alert>
-      )}
-      {session.interruptedAt && !isSessionActive(session.status) && session.status !== 'error' && (
-        <Alert color="yellow" icon={<IconPlayerPlay size={16} />} m="md" py={6}>
-          <Group gap="sm" wrap="nowrap" justify="space-between">
-            <Text size="xs">
-              This session was interrupted mid-task when the app closed. The agent can pick up where it left off.
-            </Text>
-            <Button
-              size="compact-xs"
-              variant="light"
-              color="yellow"
-              style={{ flexShrink: 0 }}
-              onClick={() => send({ type: 'continueTurn', sessionId })}
-            >
-              Continue
-            </Button>
-          </Group>
-        </Alert>
-      )}
-      {/* Only while there is nothing cached to show: a reconnect reload keeps
-          the transcript on screen. Without this gate an unloaded session claimed
-          "Send a prompt to start." — indistinguishable from a dead one. */}
-      {!loaded && !events?.length ? (
-        <TranscriptLoading
-          health={health}
-          ownerName={remote.isRemote ? (remote.ownerProfile?.name ?? null) : null}
-          requestedAt={requestedAt}
-          onRetry={retryLoad}
-        />
-      ) : showPicker ? (
-        <div className={pickerStyles.stack}>
-          <NewSessionPicker session={session} />
-          {workflow && session.workflow && (
-            <div className={pickerStyles.stepperSlot}>
-              <WorkflowStepper session={session} workflow={workflow} />
-            </div>
-          )}
-        </div>
-      ) : (
-        <Transcript sessionId={sessionId} events={events ?? []} stepCount={workflow?.steps.length} />
-      )}
-      {/* The live truth about work that outlived the turn. The transcript keeps its
-          own task rows, but those are a record — this strip is what a page reload
-          rebuilds from, and what tells you the session is not as idle as it reads.
-          A background agent can sit running for minutes before its first nested
-          message lands, so the description is the only thing to show. */}
-      {!!session.backgroundTasks?.length && (
-        <BackgroundTasksStrip sessionId={sessionId} tasks={session.backgroundTasks} />
-      )}
-      <SteeringMessages session={session} />
-      <QueuedMessages session={session} />
-      <OfflineQueuedMessages session={session} />
-      <SendingMessages session={session} />
-      {/* A read-only session keeps its composer: it shows why and offers the dev copy. */}
-      {inConversation && !session.readOnly ? (
-        <ConversationPanel session={session} />
-      ) : (
-        <Composer session={session} />
-      )}
-      {sharing && deviceId && (
-        <ShareModal
-          opened={sharing}
-          onClose={() => setSharing(false)}
-          deviceId={deviceId}
-          machineName={machineName}
-          session={{ id: session.id, name: session.name }}
-        />
-      )}
+      {conversation}
+      {shareModal}
     </Stack>
   );
 }

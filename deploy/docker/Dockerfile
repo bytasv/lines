@@ -108,14 +108,17 @@ ARG VITE_STORAGE_URL
 #   VITE_DESKTOP_DOWNLOAD_URL — direct link to the published macOS DMG. Its
 #     presence is what enables the download surface on the pairing screens.
 ARG VITE_DESKTOP_DOWNLOAD_URL
+#   VITE_KUBI_URL — Kubi's origin (https://kubi.design) for the Design pane.
+#     Optional: unset, the pane is not offered.
+ARG VITE_KUBI_URL
 
 # Written to a file rather than passed as bare environment variables: vite reads
 # the repo-root .env (envDir: '..'), and a file makes the baked-in values
 # explicit and greppable if a build ever produces a bundle without them.
 RUN test -n "$VITE_BRIDGE_WS_URL" || { echo "FATAL: --build-arg VITE_BRIDGE_WS_URL is required"; exit 1; }
-RUN printf 'VITE_BRIDGE_WS_URL=%s\nVITE_CLERK_PUBLISHABLE_KEY=%s\nVITE_STORAGE_URL=%s\nVITE_DESKTOP_DOWNLOAD_URL=%s\n' \
+RUN printf 'VITE_BRIDGE_WS_URL=%s\nVITE_CLERK_PUBLISHABLE_KEY=%s\nVITE_STORAGE_URL=%s\nVITE_DESKTOP_DOWNLOAD_URL=%s\nVITE_KUBI_URL=%s\n' \
       "$VITE_BRIDGE_WS_URL" "$VITE_CLERK_PUBLISHABLE_KEY" "$VITE_STORAGE_URL" \
-      "$VITE_DESKTOP_DOWNLOAD_URL" > .env
+      "$VITE_DESKTOP_DOWNLOAD_URL" "$VITE_KUBI_URL" > .env
 RUN npm run build -w web
 # Unset or mistyped, the build still succeeds and the app reconnects forever —
 # so fail the image instead of shipping one that cannot reach the relay.
@@ -136,23 +139,27 @@ FROM nginx:alpine AS web
 # way that looks like an app bug rather than like a policy.
 ARG VITE_BRIDGE_WS_URL
 ARG VITE_STORAGE_URL
+ARG VITE_KUBI_URL
 COPY deploy/docker/web-nginx.conf /etc/nginx/templates/default.conf.template
 # nginx's own envsubst entrypoint renders /etc/nginx/templates/*.template into
 # /etc/nginx/conf.d at container start. Restricted to these variables (the
 # filter is a regex), because the conf is full of `$uri` and `$host` that nginx
 # must receive intact.
-ENV NGINX_ENVSUBST_FILTER=^(CSP_CONNECT_SRC|CSP_IMG_SRC|DESKTOP_DOWNLOAD_URL)\$
+ENV NGINX_ENVSUBST_FILTER=^(CSP_CONNECT_SRC|CSP_IMG_SRC|CSP_FRAME_SRC|DESKTOP_DOWNLOAD_URL)\$
 # Where /download redirects. A runtime value, set by compose to the same DMG
 # alias as VITE_DESKTOP_DOWNLOAD_URL. The default keeps the template valid: an
 # unsubstituted ${DESKTOP_DOWNLOAD_URL} is an unknown nginx variable, which
 # fails the config at start.
 ENV DESKTOP_DOWNLOAD_URL=/
-ENV CSP_CONNECT_SRC="${VITE_BRIDGE_WS_URL} ${VITE_STORAGE_URL} https://*.clerk.accounts.dev https://*.clerk.com"
+ENV CSP_CONNECT_SRC="${VITE_BRIDGE_WS_URL} ${VITE_STORAGE_URL} https://*.clerk.accounts.dev https://*.clerk.com https://clerk.heylines.com"
 # Extra image origins for the enforcing CSP — in practice the recipe-image
 # bucket, set by compose from R2_PUBLIC_BASE_URL at runtime. Defined (empty) here
 # so the template always renders: an unsubstituted ${CSP_IMG_SRC} would be an
 # unknown nginx variable and fail the config at start.
 ENV CSP_IMG_SRC=""
+# Pages the app may frame beyond Clerk's: Kubi, for the Design pane (empty when
+# VITE_KUBI_URL is unset, which also leaves the pane out of the bundle).
+ENV CSP_FRAME_SRC="${VITE_KUBI_URL}"
 COPY --from=web-build /app/web/dist /usr/share/nginx/html
 EXPOSE 80
 
@@ -182,10 +189,11 @@ RUN grep -qF "$VITE_APP_URL" web/dist-landing/assets/*.js \
 # ---------- landing (runtime) ----------
 FROM nginx:alpine AS landing
 COPY deploy/docker/web-nginx.conf /etc/nginx/templates/default.conf.template
-ENV NGINX_ENVSUBST_FILTER=^(CSP_CONNECT_SRC|CSP_IMG_SRC|DESKTOP_DOWNLOAD_URL)\$
+ENV NGINX_ENVSUBST_FILTER=^(CSP_CONNECT_SRC|CSP_IMG_SRC|CSP_FRAME_SRC|DESKTOP_DOWNLOAD_URL)\$
 ENV DESKTOP_DOWNLOAD_URL=/
 # Empty: the page talks to nothing but its own origin, and shows no recipe images.
 ENV CSP_CONNECT_SRC=""
 ENV CSP_IMG_SRC=""
+ENV CSP_FRAME_SRC=""
 COPY --from=landing-build /app/web/dist-landing /usr/share/nginx/html
 EXPOSE 80

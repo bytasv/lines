@@ -60,3 +60,29 @@ export function setOwnerImageUrl(url: string | null): void {
 export function getOwnerImageUrl(): string | null {
   return ownerImageUrl;
 }
+
+/** The Clerk JWT template Lines signs Kubi tokens with (aud, verified email, name), for the Design pane. */
+export const KUBI_TOKEN_TEMPLATE = 'kubi';
+
+let kubiTokenProvider: (() => Promise<string | null>) | null = null;
+/** Registered once signed in (main.tsx `AuthedConnect`); unset without Clerk. */
+export function setKubiTokenProvider(provider: (() => Promise<string | null>) | null): void {
+  kubiTokenProvider = provider;
+}
+
+/**
+ * A fresh token for Kubi's Design pane (its API trades it for Kubi's own session), or why not.
+ * `none`: Lines runs without a sign-in (local single-user), and the frame uses Kubi's own session.
+ */
+export async function mintKubiToken(): Promise<{ token: string } | { none: true } | { error: string }> {
+  if (!CLERK_ENABLED || !kubiTokenProvider) return { none: true };
+  try {
+    const token = await kubiTokenProvider();
+    return token ? { token } : { error: 'Sign in to Lines again to use Design.' };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return /template/i.test(message)
+      ? { error: `Lines' Clerk instance has no "${KUBI_TOKEN_TEMPLATE}" JWT template, which Design signs in to Kubi with.` }
+      : { error: `Lines could not sign you in to Kubi: ${message}` };
+  }
+}

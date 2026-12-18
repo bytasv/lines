@@ -23,7 +23,7 @@ for (const envFile of [
   if (fs.existsSync(envFile)) dotenv.config({ path: envFile });
 }
 import { WebSocketServer, WebSocket } from 'ws';
-import type { Actor, ClientMessage, ServerMessage, SocketAccess, UserUiSettings } from '@lines/shared';
+import type { Actor, ClientMessage, KubiCaptureInput, ServerMessage, SocketAccess, UserUiSettings } from '@lines/shared';
 import { smartRoutingIssues } from './turnRouting.ts';
 import {
   APP_PROTOCOL_VERSION,
@@ -84,6 +84,9 @@ import {
   createMcpDispatcher,
   type McpAuthorizeOutcome,
 } from './mcpWorkflowTools.ts';
+import { KubiDesignRelay, kubiDesignEnabled, type KubiRelayOp } from './kubiDesignRelay.ts';
+import { captureForAgent, kubiRepo, kubiWebOrigin } from './kubiCapture.ts';
+import { gitToplevel, KubiRunnerManager, kubiSetupMissingText, productionRunner } from './kubiRunner.ts';
 import { AGENT_AUTH_WAIT_MS, McpAuthPending, type McpAuthSettled } from './mcpAuth.ts';
 import * as workflowCommands from './workflowCommands.ts';
 import { hasUnfinishedWorkflow } from './goals.ts';
@@ -314,6 +317,8 @@ const worker = new WorkerClient({
   }),
   // No sessionId on a cancel — only the owner's live map has the pending rpc, the rest no-op.
   onRpcCancel: (id) => devRuntime.whenActive(() => {
+    // A Lines tool call waiting on the browser (render_design) stops waiting.
+    mcpToolAborts.get(id)?.abort();
     for (const ctx of registry.all()) ctx.sessions.handleRpcCancel(id);
   }),
   onWorkerLost: () => devRuntime.whenActive(() => {
@@ -1432,9 +1437,91 @@ async function handleMcpToolRpc(ctx: UserContext, rpc: WorkerRpc): Promise<void>
   return devRuntime.run(() => handleMcpToolRpcImpl(ctx, rpc));
 }
 
+/**
+ * Each user's relay for the Kubi design tools (kubiDesignRelay.ts). Its broadcasts
+ * go through the context's own fan-out, where mayReceive keeps them from guests.
+ */
+const kubiRelays = new WeakMap<UserContext, KubiDesignRelay>();
+function kubiRelayFor(ctx: UserContext): KubiDesignRelay {
+  let relay = kubiRelays.get(ctx);
+  if (!relay) {
+    relay = new KubiDesignRelay((msg) => ctx.broadcast(msg));
+    kubiRelays.set(ctx, relay);
+  }
+  return relay;
+}
+
+/**
+ * Each user's Kubi runners (kubiRunner.ts). The processes are this machine's;
+ * their status goes to the owner's tabs only (the message has no sessionId).
+ */
+const kubiRunners = new Map<UserContext, KubiRunnerManager>();
+function kubiRunnerFor(ctx: UserContext): KubiRunnerManager {
+  let m = kubiRunners.get(ctx);
+  if (!m) {
+    m = new KubiRunnerManager((status) => ctx.broadcast({ type: 'kubiRunnerStatus', status }));
+    kubiRunners.set(ctx, m);
+  }
+  return m;
+}
+
+/**
+ * Start, stop, ensure or report Kubi's runner for the session's repo, and tell
+ * the owner's tabs. `ensure` starts it only for a repo set up for Kubi (it has
+ * `.kubi/`); the Design pane sends it on open, and the agent's list_components
+ * does too, so a fresh repo's runner comes up right after its first definitions.
+ */
+function kubiRunnerAction(ctx: UserContext, sessionId: string, action: 'start' | 'stop' | 'status' | 'ensure'): void {
+  const meta = ctx.sessions.get(sessionId);
+  if (!meta) return;
+  const root = gitToplevel(meta.cwd);
+  if (!root) {
+    ctx.broadcast({
+      type: 'kubiRunnerStatus',
+      forSession: sessionId,
+      status: { root: meta.cwd, state: 'failed', log: [], message: 'This folder is not in a git repository, which kubi-connect needs.' },
+    });
+    return;
+  }
+  const runners = kubiRunnerFor(ctx);
+  // A repo set up for Kubi (it has `.kubi/`) gets its runner as soon as the
+  // Design pane opens: islands are how design works there.
+  const configured = fs.existsSync(path.join(root, '.kubi'));
+  const current = runners.status(root).state;
+  const wantStart =
+    action === 'start' ||
+    (action === 'ensure' && configured && (current === 'off' || current === 'stopped' || current === 'failed'));
+  if (wantStart) {
+    // A Kubi dev stack on this machine (its checkout and web port) runs its own build; anywhere else the
+    // published kubi-connect runs against Kubi production (kubiRunner.ts › productionRunner).
+    const kubi = kubiRepo();
+    const web = kubiWebOrigin();
+    runners.start(root, kubi && web ? { kubiRepo: kubi, web } : productionRunner());
+  } else if (action === 'stop') {
+    runners.stop(root);
+  }
+  ctx.broadcast({ type: 'kubiRunnerStatus', forSession: sessionId, configured, status: runners.status(root) });
+}
+
+/** What the agent must set up first when the session's repo has no `.kubi/`, else null. */
+function kubiSetupMissing(ctx: UserContext, sessionId: string): string | null {
+  const meta = ctx.sessions.get(sessionId);
+  const root = meta ? gitToplevel(meta.cwd) : null;
+  if (!root || fs.existsSync(path.join(root, '.kubi'))) return null;
+  return kubiSetupMissingText(root, kubiRepo());
+}
+
+/**
+ * Lines tool calls still running, by rpc id, so a worker's `rpcCancel` (the turn
+ * was interrupted) can end one that is waiting on the browser.
+ */
+const mcpToolAborts = new Map<string, AbortController>();
+
 async function handleMcpToolRpcImpl(ctx: UserContext, rpc: WorkerRpc): Promise<void> {
   const toolName = String(rpc.payload.tool ?? '');
   const args = (rpc.payload.args ?? {}) as Record<string, unknown>;
+  const abort = new AbortController();
+  mcpToolAborts.set(rpc.id, abort);
   let result: McpToolResult;
   try {
     // Writes allowed: on this path every non-readOnly Lines tool reached the user
@@ -1444,6 +1531,27 @@ async function handleMcpToolRpcImpl(ctx: UserContext, rpc: WorkerRpc): Promise<v
       {
         sessionId: rpc.sessionId,
         authorize: (serverName) => authorizeConnectionForAgent(ctx, rpc.sessionId, serverName),
+        ...(kubiDesignEnabled()
+          ? {
+              kubiDesign: (call: KubiRelayOp) => {
+                if (call.op === 'components') {
+                  // No `.kubi/` yet: nothing to connect until the agent writes the setup, so say how.
+                  const missing = kubiSetupMissing(ctx, rpc.sessionId);
+                  if (missing) return Promise.resolve({ ok: false as const, error: missing });
+                  // Listing islands needs the repo's runner: bring it up (the pane connects it).
+                  kubiRunnerAction(ctx, rpc.sessionId, 'ensure');
+                }
+                return kubiRelayFor(ctx).request(rpc.sessionId, call, abort.signal);
+              },
+              kubiCapture: (input: KubiCaptureInput) =>
+                captureForAgent({
+                  sessionId: rpc.sessionId,
+                  input,
+                  relay: (call) => kubiRelayFor(ctx).request(rpc.sessionId, call, abort.signal),
+                  signal: abort.signal,
+                }),
+            }
+          : {}),
       },
       { allowWrites: true },
     )(toolName, args);
@@ -1453,6 +1561,8 @@ async function handleMcpToolRpcImpl(ctx: UserContext, rpc: WorkerRpc): Promise<v
       content: [{ type: 'text', text: `Lines could not run ${toolName}: ${err instanceof Error ? err.message : String(err)}` }],
       isError: true,
     };
+  } finally {
+    mcpToolAborts.delete(rpc.id);
   }
   worker.rpcResult(rpc.id, result);
 }
@@ -1783,6 +1893,22 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
       break;
     case 'setSessionGroup':
       sessions.setSessionGroup(msg.sessionId, typeof msg.groupId === 'string' ? msg.groupId : null);
+      break;
+    case 'setSessionDesign':
+      // Validated in setSessionDesign: a bad link is dropped, never stored.
+      sessions.setSessionDesign(msg.sessionId, msg.design);
+      break;
+    // Owner only (MESSAGE_AUTHZ). The relay checks the rest: a live request for
+    // this session, and only the granted tab's answer counts.
+    case 'kubiDesignClaim':
+      kubiRelayFor(ctx).claim(msg.sessionId, msg.requestId, msg.tabId);
+      break;
+    case 'kubiDesignResult':
+      kubiRelayFor(ctx).result(msg.sessionId, msg.requestId, msg.tabId, msg.ok, msg.data, msg.error);
+      break;
+    // Owner only (MESSAGE_AUTHZ): it starts a process that runs the owner's Kubi jobs.
+    case 'kubiRunner':
+      kubiRunnerAction(ctx, msg.sessionId, msg.action);
       break;
     case 'saveSessionLayout': {
       // Owner or a machine guest with manageSessions (MESSAGE_AUTHZ). Only the two
@@ -2822,6 +2948,8 @@ server.on('error', (err: NodeJS.ErrnoException) => {
 // Release the port promptly when tsx watch restarts us (SIGTERM) or on Ctrl-C.
 function shutdown() {
   clearRuntimeInfo('bridge');
+  // Kubi runners this bridge started: one SIGINT each, so their agents stop too.
+  for (const runners of kubiRunners.values()) runners.stopAll();
   tts.shutdown();
   voice.shutdown();
   whisperServer.shutdown();
