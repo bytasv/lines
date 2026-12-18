@@ -7,6 +7,7 @@ import { after, mock, test } from 'node:test';
 import type { SessionMeta, SocketAccess } from '@lines/shared';
 import { OWNER_ACCESS, capsForPreset } from '@lines/shared';
 import { handleFileRequest, MAX_MEDIA_BYTES, MEDIA_CHUNK_BYTES, trash } from './fileRoutes.ts';
+import { studioPackage } from './studioCompatibility.ts';
 import type { UserContext } from './userContext.ts';
 
 /**
@@ -42,6 +43,7 @@ function ctx(sessions: Partial<UserContext['sessions']> = {}): UserContext {
     store: { loadProjects: () => [{ path: root }], attachmentsRoot: attachments },
     sessions: {
       list: () => [] as SessionMeta[],
+      get: () => undefined,
       ...sessions,
     },
   } as unknown as UserContext;
@@ -176,10 +178,28 @@ test('attachment: a session-scope guest reads its own sessions’ attachments an
   assert.equal((await attachment('mine/../theirs/b.png', guest)).status, 403);
   fs.symlinkSync(path.join(attachments, 'theirs', 'b.png'), path.join(attachments, 'mine', 'link.png'));
   assert.equal((await attachment('mine/link.png', guest)).status, 403);
-  // A machine guest and the owner reach every session of this machine's.
+  // An ordinary session is visible to a machine guest.
   const machine = { scope: 'machine' as const, caps: OWNER_ACCESS.caps };
   assert.equal((await attachment('theirs/b.png', machine)).status, 200);
   assert.equal((await attachment('theirs/b.png', OWNER_ACCESS)).status, 200);
+});
+
+test('a guest cannot read attachments or search the transcript of a private film run', async () => {
+  const session = {
+    id: 'film',
+    workflow: { def: { packages: [studioPackage] } },
+  } as SessionMeta;
+  const context = ctx({ get: () => session, list: () => [session] });
+  fs.mkdirSync(path.join(attachments, session.id));
+  fs.writeFileSync(path.join(attachments, session.id, 'reference.png'), PNG);
+  const file = { rel: 'film/reference.png' };
+  assert.equal((await handleFileRequest(context, 'attachment', file, OWNER_ACCESS)).status, 200);
+  for (const scope of ['session', 'machine'] as const) {
+    const guest = { scope, caps: OWNER_ACCESS.caps, sessionIds: [session.id] };
+    assert.equal((await handleFileRequest(context, 'attachment', file, guest)).status, 403);
+    const search = await handleFileRequest(context, 'sessionSearch', { q: 'private', sessionIds: [session.id] }, guest);
+    assert.deepEqual(search, { status: 200, body: { sessions: [] } });
+  }
 });
 
 type MediaBody = { data: string; mediaType: string; size: number };

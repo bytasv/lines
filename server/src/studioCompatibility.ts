@@ -1,13 +1,52 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional permission under GNU AGPL v3 section 7 — see LICENSE-EXCEPTION.
 
-import type { WorkflowDef } from './types.ts';
-import { isStudio, STUDIO_ID, studioPackage } from './workflowPackages.ts';
+import { STUDIO_ID, VIDEO_FORMATS, type WorkflowPackage } from '@lines/shared';
 
-/** Match only the owner's private preset, never a similarly named shared workflow. */
-export function privateVideoStudio(owned: readonly WorkflowDef[]) {
-  return owned.find((w) => isStudio(w) && !w.published && w.name === 'Video Studio');
-}
+// Only the bridge needs the renderer manifest, legacy scene defaults and
+// replacement text for old, unedited prompts. Never construct a workflow here.
+export const STUDIO_DIGEST = 'f5e10e206d432d94d6460bf07a4b03a4ed1addb5f31ed709014dc2560ee63dc6';
+export const studioPackage: WorkflowPackage = {
+  id: STUDIO_ID,
+  version: '1.2.0',
+  ownerId: 'lines',
+  digest: STUDIO_DIGEST,
+  files: { 'studio.mjs': STUDIO_DIGEST },
+  tools: ['preview', 'final'].map((name) => ({ name, entry: 'studio.mjs', runtime: 'js' })),
+  inputs: [{ name: 'formats', label: 'Video formats', options: [...VIDEO_FORMATS], initial: ['landscape'] }],
+};
+
+/** Example and default values for the editable Desk Crew scene format. */
+export const WEATHER_SCENE = {
+  seconds: 18,
+  background: '#222221',
+  accent: '#aecba7',
+  rhythm: 'bounce',
+  transpose: 0,
+  brand: 'Lines',
+  partner: 'Kubi',
+  intro: 'Hey, I’m',
+  question: 'What should we build?',
+  answer: 'A weather app.',
+  motif: 'weather',
+  symbol: 'W',
+  design: 'You design it in Kubi.',
+  designLabel: 'Layers',
+  layers: ['Cloud', 'Sun', 'Sky'],
+  parallel: 'I run coding agents in parallel.',
+  sessions: ['Forecast', 'Location', 'Rain alerts'],
+  running: 'Running',
+  appName: 'Vilnius',
+  result: '18°C',
+  reveal: 'Your forecast is in.',
+  decision: 'You decide what ships.',
+  button: 'Ship it',
+  done: 'Shipped!',
+  outro: 'Find me at',
+  url: 'heylines.com.',
+  footer: 'Lines × Kubi   /   Concept preview',
+};
+export type StudioScene = typeof WEATHER_SCENE;
 
 const artDirection =
   'Keep the Desk Crew aesthetic with expressive cut-paper robots. Make the idea clear on mute. ' +
@@ -38,42 +77,3 @@ export const STUDIO_PREVIEW_PROMPT =
   'Frame important gestures large enough to read on a phone. Check hand contact, text clearance and hold times. ' +
   'Time the score and tactile effects to the action. Leave room for reactions. ' +
   'On revision, honor the latest feedback and return the entire updated film.{feedback}';
-
-export function videoStudioPreset(model: string): WorkflowDef & { description: string } {
-  return {
-    id: 'video-studio',
-    name: 'Video Studio',
-    description:
-      'Direct a Desk Crew film with cut-paper robots. Choose a concept, refine a preview and approve the final render.',
-    packages: [studioPackage],
-    steps: [
-      {
-        name: 'Choose a concept',
-        promptTemplate: STUDIO_PITCH_PROMPT,
-        model,
-        permissionMode: 'default',
-        autoAdvance: false,
-        freshStart: false,
-        outputName: 'pitches',
-      },
-      {
-        name: 'Review previews',
-        promptTemplate: STUDIO_PREVIEW_PROMPT,
-        model,
-        permissionMode: 'default',
-        autoAdvance: false,
-        freshStart: false,
-        packageTool: { packageId: STUDIO_ID, tool: 'preview', mode: 'transform' },
-      },
-      {
-        name: 'Render masters',
-        promptTemplate: 'Render the approved scene and score for each reviewed format.',
-        model,
-        permissionMode: 'default',
-        autoAdvance: true,
-        freshStart: false,
-        packageTool: { packageId: STUDIO_ID, tool: 'final', mode: 'run' },
-      },
-    ],
-  };
-}

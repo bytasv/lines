@@ -1,6 +1,6 @@
 import { devRuntime } from './devRuntime.ts';
 import type { ClientMessage, ServerMessage, SessionLayout, SessionMeta, SocketAccess, UsageSnapshot, UserUiSettings } from '@lines/shared';
-import { allSessionGroups, findWorktree, isSessionMuted, projectRoots, sanitizeSessionLayout } from '@lines/shared';
+import { allSessionGroups, findWorktree, isPrivateStudioWorkflow, isSessionMuted, projectRoots, sanitizeSessionLayout } from '@lines/shared';
 import { createStore, type Store } from './store.ts';
 import { AuthManager } from './auth.ts';
 import { OpenaiAuthManager } from './openaiAuth.ts';
@@ -12,6 +12,7 @@ import { SpendHistory } from './spendHistory.ts';
 import { PushNotifier } from './pushNotifier.ts';
 import { UsagePoller } from './usage.ts';
 import { WorkflowEngine } from './workflows.ts';
+import { privateWorkflowRun } from './guestWorkflows.ts';
 import { GoalEngine } from './goals.ts';
 import { RecipeEngine } from './recipes.ts';
 import { StorageSyncClient, THROTTLED } from './sync.ts';
@@ -233,6 +234,14 @@ export function guestUsage(snapshot: UsageSnapshot | null): UsageSnapshot | null
  * sent to guests unchanged.
  */
 export function guestPayloadFor(msg: ServerMessage): ServerMessage | undefined {
+  if (msg.type === 'workflows' || msg.type === 'sharedWorkflows') {
+    return { ...msg, workflows: msg.workflows.filter((w) => !isPrivateStudioWorkflow(w)) };
+  }
+  // An owner can attach a private workflow to a blank session already visible
+  // on a shared machine. Remove the old row from guest clients only.
+  if (msg.type === 'sessionUpsert' && privateWorkflowRun(msg.session)) {
+    return { type: 'sessionDeleted', sessionId: msg.session.id };
+  }
   if (msg.type === 'usage' || msg.type === 'openaiUsage') return { ...msg, usage: guestUsage(msg.usage) };
   // Never undefined for `settings`: the caller would send the whole blob instead.
   if (msg.type === 'settings') return { type: 'sessionLayout', layout: guestSessionLayout(msg.settings) };
@@ -445,6 +454,12 @@ export function buildUserContext(
     for (const [ws, access] of sockets) {
       if (ws.readyState !== LINK_OPEN) continue;
       if (!mayReceive(msg, sessionId, access)) continue;
+      if (
+        access.scope !== 'owner' &&
+        sessionId &&
+        msg.type !== 'sessionUpsert' &&
+        privateWorkflowRun(sessions.get(sessionId))
+      ) continue;
       const action = linkSendAction(msg, ws.bufferedAmount);
       if (action === 'skip') continue;
       if (action === 'close') {

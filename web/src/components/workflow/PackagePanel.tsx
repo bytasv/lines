@@ -216,7 +216,7 @@ export function PackagePanel({ session, workflow }: { session: SessionMeta; work
                   <WorkflowChoices
                     key={key}
                     multi
-                    header={p.id === STUDIO_ID ? 'Video Studio' : undefined}
+                    header={p.id === STUDIO_ID ? workflow.name : undefined}
                     question={p.id === STUDIO_ID ? 'Which video formats should I render?' : field.label}
                     options={field.options.map((value) => ({
                       value,
@@ -249,7 +249,7 @@ export function PackagePanel({ session, workflow }: { session: SessionMeta; work
                   }}
                 />
                 <Text size="xs" c="dimmed" style={{ flex: '1 1 240px' }}>
-                  Describe your idea for the Desk Crew cut-paper robots. You can change the length in chat.
+                  Describe your video idea. You can change the length in chat.
                 </Text>
               </Group>
             )}

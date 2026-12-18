@@ -1,24 +1,4 @@
-import { privateVideoStudio, videoStudioPreset, type SessionMeta, type WorkflowDef } from '@lines/shared';
-
-/** Make the starter searchable before it has a saved id or any project history.
- * The owner saves a copy on selection. A Single run can use the preset inline. */
-export function videoStudioLaunch(
-  saved: WorkflowDef[],
-  shared: WorkflowDef[],
-  model: string,
-  owner: boolean,
-  protocol: number | undefined,
-): { workflows: WorkflowDef[]; studio?: WorkflowDef; starter?: WorkflowDef } {
-  // Workflow packages and their owner controls arrived in protocol 8.
-  if (!owner || (protocol ?? 0) < 8) return { workflows: saved };
-  const existing = privateVideoStudio(saved);
-  if (existing) return { workflows: saved, studio: existing };
-  const preset = videoStudioPreset(model);
-  let id = 'builtin:' + preset.id;
-  while (saved.some((w) => w.id === id) || shared.some((w) => w.id === id)) id += ':preset';
-  const starter = { ...preset, id, published: false };
-  return { workflows: [starter, ...saved], studio: starter, starter };
-}
+import type { SessionMeta, WorkflowDef } from '@lines/shared';
 
 export interface RecentWorkflow {
   def: WorkflowDef;

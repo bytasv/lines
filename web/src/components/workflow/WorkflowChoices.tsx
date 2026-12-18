@@ -92,7 +92,7 @@ export function StudioConceptQuestion({
   const inConversation = useStore((s) => s.conversation?.sessionId === session.id);
   const requestFocus = useStore((s) => s.requestComposerFocus);
   return (
-    <QuestionCard title="Video Studio" testId="studio-concept-question">
+    <QuestionCard title={session.workflow?.def?.name || 'Choose a concept'} testId="studio-concept-question">
       <Stack gap="md">
         <WorkflowChoices
           header="Concept"

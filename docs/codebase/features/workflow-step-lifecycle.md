@@ -11,10 +11,9 @@ digest. The package manifest supplies the input fields shown before the first
 turn. The composer supplies the task. The bridge validates the inputs and
 resolves the selected tool against the pinned manifest before running it.
 
-[Video Studio](video-studio.md) uses both kinds of package steps. The first
-agent turn proposes three concepts. Once a user approves a choice, the
-**After agent** step turns the next response into previews. The **Tool only**
-step renders the approved scene without another agent turn.
+An **After agent** step can turn an agent's response into a preview. After
+approval, a **Tool only** step can export the result without another agent
+turn. The package supplies the tools for each step.
 
 `WorkflowState.packageRun` records the inputs, the current result and the
 artifacts from each revision. `packageStepReady` guards both approval and
@@ -72,8 +71,8 @@ Bridge-local artifacts and approval requests are not transferred between machine
 
 Run `node --import tsx --test server/src/workflowPackages.test.ts` from the
 repository root to check package imports, validation, execution and approval.
-See [Video Studio validation](video-studio.md#timeline-and-implementation) for
-the optional tests that encode MP4s.
+See [renderer compatibility](video-studio.md#timeline-and-implementation)
+for the optional tests that encode MP4s.
 
 ## Purpose
 
@@ -91,7 +90,7 @@ explicit intent to halt, and overrides both.
 If a turn stalls, hover over the current step and confirm **Mark as completed**.
 The workflow advances immediately, when the interrupted turn settles, or when the
 watchdog fires. The checkmark stays unavailable while a required package result
-or Video Studio concept choice is missing.
+or concept choice is missing.
 
 If an advance itself dies mid-flight (bridge restart, crash), the stepper offers two further
 recoveries — starting a step left `pending` with nothing running, or resuming one left `done`

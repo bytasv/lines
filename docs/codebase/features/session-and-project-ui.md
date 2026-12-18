@@ -274,8 +274,8 @@ covers that half with a keyboard-primer input; see mobile-client's business rule
 
 `workflowCards` fills the three slots next to Chat from the selected workflow,
 project history and remaining launchable workflows, in that order.
-[Video Studio](video-studio.md) uses the same cards and is available through
-**Browse all workflows** on a supported owner bridge. The
+**Browse all workflows** searches the same library. Private workflows appear
+only when the account has a saved record. Opening the picker never installs one. The
 [agent guide](workflow-mcp-tools.md) helps users build or edit library items.
 
 **Open in chat** in the library creates a bare session in the active project

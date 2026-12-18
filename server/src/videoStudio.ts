@@ -9,7 +9,8 @@ import path from 'node:path';
 import os from 'node:os';
 import { createRequire } from 'node:module';
 import { zipSync, strToU8 } from 'fflate';
-import { STUDIO_DIGEST, WEATHER_SCENE, VIDEO_FORMATS, type VideoFormat } from '@lines/shared';
+import { VIDEO_FORMATS, type VideoFormat } from '@lines/shared';
+import { STUDIO_DIGEST, WEATHER_SCENE } from './studioCompatibility.ts';
 import { provisionEncoder } from './packageRuntime.ts';
 import { MAX_SCENE_CHARS, parseTimeline, stageGuide, type Film } from './studioTimeline.ts';
 

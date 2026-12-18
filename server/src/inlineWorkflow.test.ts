@@ -3,6 +3,7 @@ import { describe, test } from 'node:test';
 import type { InlineStep, StepDef, WorkflowDef } from '@lines/shared';
 import { isStepRef } from '@lines/shared';
 import { inlineWorkflow } from '../../web/src/lib/machines.ts';
+import { studioPackage } from './studioCompatibility.ts';
 
 /**
  * A guest's own workflow, made self-contained before it travels to the host.
@@ -50,6 +51,15 @@ describe('inlineWorkflow', () => {
       out.steps.map((s) => (s as InlineStep).name),
       ['first', 'pinned'],
     );
+  });
+
+  test('private package prompts never travel inline, including through an exact step pin', () => {
+    const blocked = { ok: false, reason: 'private' };
+    assert.deepEqual(inlineWorkflow({ ...def, packages: [studioPackage] }, [], []), blocked);
+    const privateStep = { ...version('st-1', 1, 'film'), published: false, packages: [studioPackage] };
+    assert.deepEqual(inlineWorkflow({ ...def, steps: [privateStep] }, [], []), blocked);
+    assert.deepEqual(inlineWorkflow(def, [], [privateStep, version('st-1', 2, 'newer')]), blocked);
+    assert.equal(inlineWorkflow(def, [], [version('st-1', 1, 'ordinary')]).ok, true);
   });
 
   test('the library identity stays behind', () => {

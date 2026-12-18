@@ -16,7 +16,6 @@ import {
 import { IconCheck, IconGitBranch, IconSearch } from '@tabler/icons-react';
 import type { SessionMeta, StepContent, WorkflowDef, WorkflowStepOverride } from '@lines/shared';
 import { findWorktree } from '@lines/shared';
-import { send } from '../ws';
 import { activeGroupKey, prefsFor, projectAt, sessionsInProject, useStore } from '../store';
 import { useCanOnSession, useIsGuestOnSession } from '../lib/can';
 import { MOD } from '../lib/platform';
@@ -52,7 +51,7 @@ function ago(ms: number): string {
 export function NewSessionPicker({ session, onEditWorkflows }: { session: SessionMeta; onEditWorkflows: () => void }) {
   const canCreate = useCanOnSession(session.id, 'createSessions');
   const isGuest = useIsGuestOnSession(session.id);
-  const launchable = useLaunchableWorkflows(!isGuest);
+  const launchable = useLaunchableWorkflows();
   const sessions = useStore((s) => s.sessions);
   const projectKeys = useStore((s) => s.projectKeys);
   const projects = useStore((s) => s.projects);
@@ -90,15 +89,8 @@ export function NewSessionPicker({ session, onEditWorkflows }: { session: Sessio
     : undefined;
   const shownWorkflows = workflowCards(recent, launchable.all, selectedWorkflow);
   const lastRun = new Map(recent.map((r) => [r.def.id, r.lastRunAt]));
-  const { starter } = launchable;
 
   const pick = (def: WorkflowDef, stepOverrides?: (WorkflowStepOverride | null)[]) => {
-    if (def.id === starter?.id) {
-      if (send({ type: 'workflowPackageControl', sessionId: session.id, action: 'studio', stepOverrides })) {
-        requestComposerFocus(session.id);
-      }
-      return;
-    }
     if (setPending(session.id, def.id, stepOverrides)) requestComposerFocus(session.id);
   };
   const bare = () => {

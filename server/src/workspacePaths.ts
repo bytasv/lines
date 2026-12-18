@@ -2,6 +2,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { projectRoots, type SocketAccess } from '@lines/shared';
 import { isPlanPath, isRealInside } from './autoGuard.ts';
+import { privateWorkflowRun } from './guestWorkflows.ts';
 import type { UserContext } from './userContext.ts';
 
 /** Every directory this user may read over HTTP: all roots of every open project, plus session cwds. */
@@ -11,7 +12,7 @@ export function workspaceRoots(ctx: UserContext, access?: SocketAccess): string[
   // a project can span roots that no session of theirs is running in, and "you
   // can use my machine" is not "you can read every repo I have open".
   if (access && access.scope !== 'owner') {
-    const sessions = ctx.sessions.list();
+    const sessions = ctx.sessions.list().filter((s) => !privateWorkflowRun(s));
     const granted =
       access.scope === 'session'
         ? sessions.filter((s) => access.sessionIds?.includes(s.id))

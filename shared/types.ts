@@ -52,12 +52,6 @@
  */
 export const APP_PROTOCOL_VERSION = 8;
 export * from './workflowPackages.ts';
-export {
-  privateVideoStudio,
-  videoStudioPreset,
-  STUDIO_PITCH_PROMPT,
-  STUDIO_PREVIEW_PROMPT,
-} from './videoStudioPreset.ts';
 import type { WorkflowPackage, PackageAction, PackageRun, PackageFiles } from './workflowPackages.ts';
 
 /**
@@ -3254,7 +3248,6 @@ export type ClientMessage =
   | { type: 'planChatCancel'; sessionId: string; requestId: string }
   | { type: 'workflowApprove'; sessionId: string; stepIndex: number }
   | { type: 'workflowPackageControl'; sessionId: string; action: 'inputs'; inputs: Record<string, string[]> }
-  | { type: 'workflowPackageControl'; sessionId: string; action: 'studio'; stepOverrides?: (WorkflowStepOverride | null)[] }
   | { type: 'workflowPackageControl'; sessionId: string; action: 'pitch'; pitch: 'A' | 'B' | 'C' }
   | { type: 'workflowPackageControl'; sessionId: string; action: 'native' | 'cancel'; token?: string }
   /** Mark the current step done from the stepper, whether it is parked or still running. */

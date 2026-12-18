@@ -14,12 +14,16 @@ import type {
 } from '@lines/shared';
 import { OWNER_ACCESS, capsForPreset } from '@lines/shared';
 import { handleFileRequest } from './fileRoutes.ts';
+import { studioPackage } from './studioCompatibility.ts';
+import { guestPayloadFor } from './userContext.ts';
 import {
   clampPermissionMode,
   guestCwdAllowed,
   guestLibrary,
   permissionAnswerFor,
   prepareInlineWorkflow,
+  privateWorkflowRun,
+  targetsPrivateWorkflow,
 } from './guestWorkflows.ts';
 import { jwtSubject, tokenFitsContext, tokenRefreshAction } from './connectionPolicy.ts';
 import type { UserContext } from './userContext.ts';
@@ -240,11 +244,46 @@ const withWorkflow = (id: string, workflowId: string, def?: WorkflowDef): Sessio
 const fullMachine: SocketAccess = { scope: 'machine', caps: capsForPreset('full', 'machine') };
 
 describe('guest workflow library', () => {
-  test('a machine guest who may create sessions gets the whole library', () => {
+  test('a machine guest who may create sessions gets the ordinary library', () => {
     const lib = guestLibrary(libraryCtx(), machineGuest, []);
     assert.deepEqual(lib.workflows.map((w) => w.id), ['wf-host', 'wf-other']);
     assert.deepEqual(lib.sharedWorkflows.map((w) => w.id), ['wf-shared']);
     assert.equal(lib.pinnedSteps.length, 1);
+  });
+
+  test('private film workflows are withheld on connect, updates and direct launches', () => {
+    const context = libraryCtx();
+    const film = { ...hostWorkflow, id: 'private', name: 'Renamed', packages: [studioPackage], published: false };
+    const published = { ...film, id: 'public', published: true };
+    const ordinary = { ...hostWorkflow, name: 'Video Studio' };
+    const copied = { ...hostWorkflow, id: 'copy', steps: [step({ packages: [studioPackage] })] };
+    const workflows = [ordinary, film, published, copied];
+    context.workflows.list = () => workflows;
+    context.workflows.listSteps = () => [pin, { ...unrelatedPin, packages: [studioPackage] }];
+    const run = withWorkflow('s-shared', film.id, film);
+    context.sessions = { get: () => run } as unknown as UserContext['sessions'];
+    assert.deepEqual(guestLibrary(context, fullMachine, [run]).workflows, [ordinary, published]);
+    assert.deepEqual(guestLibrary(context, fullMachine, [run]).steps, [pin]);
+    assert.deepEqual(guestLibrary(context, sessionGuest, [withWorkflow('s-shared', film.id)]).workflows, []);
+    assert.deepEqual(guestPayloadFor({ type: 'workflows', workflows }), {
+      type: 'workflows', workflows: [ordinary, published],
+    });
+    assert.deepEqual(guestPayloadFor({ type: 'sessionUpsert', session: run }), {
+      type: 'sessionDeleted', sessionId: run.id,
+    });
+    assert.equal(workflows[1], film);
+    assert.equal(run.workflow?.def, film, 'guest filtering must leave the owner snapshot intact');
+    assert.equal(privateWorkflowRun(run), true);
+    assert.equal(privateWorkflowRun(withWorkflow('shared', published.id, published)), false);
+    assert.equal(targetsPrivateWorkflow(context, { type: 'loadTranscript', sessionId: run.id }), true);
+    const create = { type: 'createSession', name: 'New', cwd: shared, model: 'claude-sonnet-5-5', permissionMode: 'default' } as const;
+    assert.equal(targetsPrivateWorkflow(context, { ...create, workflowId: film.id }), true);
+    assert.equal(targetsPrivateWorkflow(context, { ...create, workflowId: ordinary.id }), false);
+    context.sessions = { get: () => undefined } as unknown as UserContext['sessions'];
+    assert.equal(targetsPrivateWorkflow(context, { type: 'setPendingWorkflow', sessionId: 'bare', workflowId: film.id }), true);
+    assert.equal(targetsPrivateWorkflow(context, { ...create, workflowId: published.id }), false);
+    assert.equal(prepareInlineWorkflow(context, fullMachine, published).ok, false, 'an inline flag is not an entitlement');
+    assert.equal(prepareInlineWorkflow(context, fullMachine, copied).ok, false);
   });
 
   test('a session guest gets only the workflows its sessions run, and their pins', () => {

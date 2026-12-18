@@ -13,9 +13,6 @@ import {
   STUDIO_AUTO_MIN,
   STUDIO_DURATION_INPUT,
   STUDIO_ID,
-  studioPackage,
-  STUDIO_PITCH_PROMPT,
-  STUDIO_PREVIEW_PROMPT,
   checkPins,
   isStudio,
   VIDEO_FORMATS,
@@ -29,6 +26,7 @@ import {
   type SessionMeta,
   type StudioOutline,
 } from '@lines/shared';
+import { STUDIO_PITCH_PROMPT, STUDIO_PREVIEW_PROMPT, studioPackage } from './studioCompatibility.ts';
 import { pinFiles, sha256 } from '../../shared/packageIntegrity.ts';
 import { canonicalize } from './syncSignature.ts';
 import type { StorageSyncClient } from './sync.ts';

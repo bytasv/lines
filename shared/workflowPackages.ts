@@ -227,49 +227,6 @@ export const STUDIO_AUTO_DURATION = `${STUDIO_AUTO_MIN}–${STUDIO_AUTO_MAX}`;
 export const STUDIO_DURATIONS = Array.from({ length: STUDIO_MAX_SECONDS - STUDIO_MIN_SECONDS + 1 }, (_, i) =>
   String(STUDIO_MIN_SECONDS + i),
 );
-export const STUDIO_DIGEST = 'f5e10e206d432d94d6460bf07a4b03a4ed1addb5f31ed709014dc2560ee63dc6';
-export const studioPackage: WorkflowPackage = {
-  id: STUDIO_ID,
-  version: '1.2.0',
-  ownerId: 'lines',
-  digest: STUDIO_DIGEST,
-  files: { 'studio.mjs': STUDIO_DIGEST },
-  tools: ['preview', 'final'].map((name) => ({ name, entry: 'studio.mjs', runtime: 'js' })),
-  inputs: [{ name: 'formats', label: 'Video formats', options: [...VIDEO_FORMATS], initial: ['landscape'] }],
-};
-
-/** Example and default values for the editable Desk Crew scene format. */
-export const WEATHER_SCENE = {
-  seconds: 18,
-  background: '#222221',
-  accent: '#aecba7',
-  rhythm: 'bounce',
-  transpose: 0,
-  brand: 'Lines',
-  partner: 'Kubi',
-  intro: 'Hey, I’m',
-  question: 'What should we build?',
-  answer: 'A weather app.',
-  motif: 'weather',
-  symbol: 'W',
-  design: 'You design it in Kubi.',
-  designLabel: 'Layers',
-  layers: ['Cloud', 'Sun', 'Sky'],
-  parallel: 'I run coding agents in parallel.',
-  sessions: ['Forecast', 'Location', 'Rain alerts'],
-  running: 'Running',
-  appName: 'Vilnius',
-  result: '18°C',
-  reveal: 'Your forecast is in.',
-  decision: 'You decide what ships.',
-  button: 'Ship it',
-  done: 'Shipped!',
-  outro: 'Find me at',
-  url: 'heylines.com.',
-  footer: 'Lines × Kubi   /   Concept preview',
-};
-export type StudioScene = typeof WEATHER_SCENE;
-
 export function packagePins(groups: (WorkflowPackage[] | undefined)[]) {
   const all = new Map<string, WorkflowPackage>();
   for (const pins of groups) {
@@ -285,7 +242,19 @@ export function packagePins(groups: (WorkflowPackage[] | undefined)[]) {
   return [...all.values()];
 }
 export const isStudio = (def?: { packages?: WorkflowPackage[] }) =>
-  !!def?.packages?.some((p) => p.id === STUDIO_ID && p.ownerId === 'lines');
+  Array.isArray(def?.packages) && def.packages.some((p) => p?.id === STUDIO_ID && p.ownerId === 'lines');
+
+type PackageRecord = Partial<Pick<WorkflowDef, 'packages' | 'steps' | 'published'>>;
+
+/** A copied or promoted step can carry its own pin instead of inheriting one. */
+export function usesStudioRenderer(def: PackageRecord): boolean {
+  return isStudio(def) || !!def.steps?.some((step) => 'packages' in step && isStudio(step));
+}
+
+/** Machine sharing does not publish an account's private workflow or reusable step. */
+export function isPrivateStudioWorkflow(def?: PackageRecord): boolean {
+  return !!def && def.published !== true && usesStudioRenderer(def);
+}
 
 /** Skip and approve both advance a step, so both need the same package output. */
 export function packageStepReady(state: WorkflowState, workflow: WorkflowDef, step?: StepContent) {

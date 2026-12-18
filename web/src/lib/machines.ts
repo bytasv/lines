@@ -26,7 +26,7 @@ import type {
   WorkerStatus,
   WorkflowDef,
 } from '@lines/shared';
-import { isStepRef, projectPaths } from '@lines/shared';
+import { isStepRef, isStudio, projectPaths, usesStudioRenderer } from '@lines/shared';
 
 /**
  * Per-machine state and the merge rules that keep two machines' sessions apart.
@@ -497,7 +497,8 @@ export function inlineWorkflow(
   steps: StepDef[],
   pinned: StepDef[],
   shared: StepDef[] = [],
-): { ok: true; def: WorkflowDef } | { ok: false; reason: 'unavailable' | 'unverified' } {
+): { ok: true; def: WorkflowDef } | { ok: false; reason: 'unavailable' | 'unverified' | 'private' } {
+  if (usesStudioRenderer(def)) return { ok: false, reason: 'private' };
   if (heldBack(def)) return { ok: false, reason: 'unverified' };
   const all = [...pinned, ...steps, ...shared];
   const out: InlineStep[] = [];
@@ -508,6 +509,8 @@ export function inlineWorkflow(
     }
     const found = all.find((d) => d.ownerId === step.ownerId && d.id === step.stepId && d.version === step.version);
     if (!found) return { ok: false, reason: 'unavailable' };
+    // Check the original pin before contentOf strips its package metadata.
+    if (isStudio(found)) return { ok: false, reason: 'private' };
     if (heldBack(found)) return { ok: false, reason: 'unverified' };
     out.push(contentOf(found));
   }

@@ -6,11 +6,10 @@ import {
   STUDIO_DURATIONS,
   STUDIO_MAX_SECONDS,
   STUDIO_MIN_SECONDS,
-  WEATHER_SCENE,
   type StudioOutline,
-  type StudioScene,
   type StudioRevision,
 } from '@lines/shared';
+import { WEATHER_SCENE, type StudioScene } from './studioCompatibility.ts';
 
 export const MAX_SCENE_CHARS = 48000;
 // Keep the previous worst case (64 global + 24 shots × 24 local cues), but

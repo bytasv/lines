@@ -77,6 +77,8 @@ import {
   guestLibrary,
   permissionAnswerFor,
   prepareInlineWorkflow,
+  privateWorkflowRun,
+  targetsPrivateWorkflow,
 } from './guestWorkflows.ts';
 import { reportActivity, reportRelayStatus, requestKubiWorker, UpdateManager, type RelayLinkStatus } from './updates.ts';
 import {
@@ -1203,15 +1205,14 @@ function buildHello(
     access.scope === 'session'
       ? ctx.sessions.list().filter((s) => access.sessionIds?.includes(s.id))
       : ctx.sessions.list()
-  ).map(ctx.presentSession);
+  ).filter((s) => access.scope === 'owner' || !privateWorkflowRun(s)).map(ctx.presentSession);
 
   if (access.scope !== 'owner') {
     return {
       type: 'hello',
       bridge: { version: BRIDGE_VERSION, appProtocol: APP_PROTOCOL_VERSION },
       sessions,
-      // The host's library, read only: whole for a machine guest who may start
-      // sessions, else just what their visible sessions run (see guestLibrary).
+      // Only the library entries this guest can launch or needs for visible runs.
       ...guestLibrary(ctx, access, sessions),
       // Empty, not omitted: the client's reducer expects the keys, and an empty
       // list is the honest answer — recipes stay the host's own.
@@ -1671,6 +1672,10 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
   }
   // Narrowed by the guard above: no ConnState means we already returned.
   const access = conn!.access;
+  if (access.scope !== 'owner' && targetsPrivateWorkflow(ctx, msg)) {
+    ws.send(JSON.stringify({ type: 'error', message: 'This workflow or session is unavailable.' } satisfies ServerMessage));
+    return;
+  }
   /**
    * Who is acting, for attribution. Taken from the connection's attested identity
    * — never from the message body, so a prompt cannot claim to be someone else's.

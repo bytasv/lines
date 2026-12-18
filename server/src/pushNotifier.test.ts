@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { alertBody, isAlertTransition, isSessionMuted } from '@lines/shared';
+import { studioPackage } from './studioCompatibility.ts';
 import type { GuestPushRegistration, PushRegistration, SessionMeta, WorkflowState, WorkflowStepStatus } from '@lines/shared';
 import {
   GUEST_PUSH_CAP,
@@ -445,6 +446,18 @@ describe('PushNotifier guests', () => {
     transition(n, 's1');
     await settle();
     assert.equal(rec.calls.length, 1);
+  });
+
+  test('a private film completion alerts the owner only', async () => {
+    const rec = recorder();
+    const owner = reg();
+    const n = new PushNotifier(memStore([owner]), rec.send);
+    n.registerGuest(reg('https://fcm.googleapis.com/guest'), machineGuest());
+    const def = { id: 'w1', name: 'Private film', steps: [], packages: [studioPackage] };
+    n.onSessionUpsert(session({ status: 'running', workflow: { ...wf(0, ['running']), def } }));
+    n.onSessionUpsert(session({ status: 'done', workflow: { ...wf(0, ['done']), def } }));
+    await settle();
+    assert.deepEqual(rec.calls.map((call) => call.endpoint), [owner.subscription.endpoint]);
   });
 
   test('an identical guest re-register does not rewrite the file', () => {

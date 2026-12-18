@@ -64,9 +64,6 @@ anywhere, while the agent still executes on a machine you paired, not in the clo
   or use the editor to set prompts, models, permissions and approval points.
   [Package steps](docs/codebase/features/workflow-step-lifecycle.md#package-steps)
   can process an agent response or run a tool on their own.
-- **[Video Studio](docs/codebase/features/video-studio.md)** turns a brief into a
-  cut-paper film. Choose one of three concepts, revise the preview in chat and
-  approve a local render. Download MP4s and editable source in the session.
 - **Recipes** — a shareable prompt library, independent of workflows: publish a
   versioned prompt (with tags and screenshots), browse everyone's published recipes,
   and run one standalone, inside an existing workflow, or combine several into a

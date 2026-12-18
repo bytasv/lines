@@ -766,14 +766,14 @@
     },
     {
       "id": "video-studio",
-      "name": "Video Studio",
+      "name": "Saved Video Studio workflows",
       "doc": "features/video-studio.md",
-      "purpose": "Turn a brief into a cut-paper film through concept selection, preview revisions and an approved local render.",
+      "purpose": "Run existing account-owned film workflows with private previews, revisions and approved local rendering.",
       "entryPoints": [
         "web/src/components/NewSessionPicker.tsx",
         "web/src/components/workflow/WorkflowChoices.tsx",
         "web/src/components/workflow/PackagePanel.tsx",
-        "shared/videoStudioPreset.ts",
+        "server/src/guestWorkflows.ts",
         "server/src/workflows.ts"
       ],
       "files": [
@@ -787,7 +787,9 @@
         "web/src/components/workflow/WorkflowChoices.tsx",
         "web/src/components/workflow/PackagePanel.tsx",
         "web/src/components/WorkflowStepper.tsx",
-        "shared/videoStudioPreset.ts",
+        "server/src/studioCompatibility.ts",
+        "server/src/guestWorkflows.ts",
+        "server/src/userContext.ts",
         "shared/workflowPackages.ts",
         "server/src/workflows.ts",
         "server/src/workflowPackages.ts",
@@ -799,8 +801,8 @@
         "desktop/scripts/build.mjs"
       ],
       "symbols": [
-        "videoStudioLaunch",
-        "videoStudioPreset",
+        "isPrivateStudioWorkflow",
+        "privateWorkflowRun",
         "STUDIO_PITCH_PROMPT",
         "STUDIO_PREVIEW_PROMPT",
         "studioConcepts",
@@ -815,10 +817,15 @@
         "editableSource"
       ],
       "tests": [
+        "server/src/guestAccess.test.ts",
+        "server/src/fileRoutes.test.ts",
+        "server/src/inlineWorkflow.test.ts",
+        "server/src/pushNotifier.test.ts",
         "server/src/workflowPackages.test.ts"
       ],
       "businessRules": [
-        "The built-in prompt asks for three brief-specific concepts with no fixed themes. Recent preview outlines inform creative direction. Unselected pitches are excluded from that history.",
+        "Only saved or explicitly published library records are launchable. No global preset or automatic provisioning. Unpublished workflows and their runs are excluded from guest views.",
+        "The original saved prompt asks for three brief-specific concepts with no fixed themes. Recent preview outlines inform creative direction. Unselected pitches are excluded from that history.",
         "A run defaults to landscape and 15–20 seconds. An explicit total length can be 6–30 whole seconds.",
         "Choosing a letter does not start a preview. The user approves the concept and later the latest preview. Revisions invalidate the render approval."
       ],

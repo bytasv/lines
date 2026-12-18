@@ -1,19 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import {
-  DEFAULT_MODEL,
   STUDIO_AUTO_DURATION,
   STUDIO_DURATION_INPUT,
   STUDIO_ID,
-  STUDIO_PITCH_PROMPT,
-  STUDIO_PREVIEW_PROMPT,
+  isPrivateStudioWorkflow,
   isStudio,
   packagePins,
-  privateVideoStudio,
   resolveInputs,
-  videoStudioPreset,
+  usesStudioRenderer,
   type ClientMessage,
   type PackageRun,
 } from '@lines/shared';
+import { STUDIO_PITCH_PROMPT, STUDIO_PREVIEW_PROMPT } from './studioCompatibility.ts';
 import {
   checkTool,
   priorScene,
@@ -746,7 +744,7 @@ export class WorkflowEngine {
     const approved = this.trust.approvals();
     const next = new Map(
       list
-        .filter((w) => w.id && !this.isOwnRow(w))
+        .filter((w) => w.id && !this.isOwnRow(w) && !isPrivateStudioWorkflow(w))
         .map((w) => [w.id, this.markForeign('workflow', w, `workflow:${w.ownerId ?? ''}/${w.id}`, approved)] as const),
     );
     // Compared after filtering, so a delta made up only of dropped self-owned
@@ -1142,6 +1140,7 @@ export class WorkflowEngine {
     ownerName: string | undefined,
   ): StepDef {
     checkTool(content.packages ?? [], content.packageTool);
+    this.requireExistingRenderer(content.packages);
     const id = stepId && this.steps.has(stepId) ? stepId : stepId || randomUUID();
     const head = this.steps.get(id);
     const contentChanged = !head || !sameContent(head, content);
@@ -1182,6 +1181,15 @@ export class WorkflowEngine {
     this.store.saveSteps(this.listSteps());
     // Heads alone would lose intermediate versions across a restart; persist the full history too.
     this.store.saveStepVersions(this.listOwnStepVersions());
+  }
+
+  // The retired client preset must not be a way to install the reserved
+  // renderer on another account. Existing records arrive via load or sync.
+  private requireExistingRenderer(pins: WorkflowDef['packages']) {
+    if (!isStudio({ packages: pins })) return;
+    if (this.list().some(usesStudioRenderer) || this.listShared().some(usesStudioRenderer)) return;
+    if (this.listSteps().some(isStudio) || this.listSharedSteps().some(isStudio)) return;
+    throw new Error('This renderer requires an existing workflow in your library.');
   }
 
   /** Check tool references against the versions visible to each step. */
@@ -1235,14 +1243,6 @@ export class WorkflowEngine {
 
   packageControl(message: Extract<ClientMessage, { type: 'workflowPackageControl' }>) {
     const id = message.sessionId;
-    if (message.action === 'studio') {
-      const meta = this.sessions.get(id);
-      if (!meta || this.pendingRefusal(meta)) return;
-      const model = this.preAttach.get(id)?.model || meta.model || DEFAULT_MODEL;
-      const workflow = privateVideoStudio(this.list()) ?? this.save({ ...videoStudioPreset(model), id: '', published: false });
-      this.attachPending(id, { workflowId: workflow.id }, message.stepOverrides);
-      return;
-    }
     const state = this.sessions.get(id)?.workflow;
     const wf = state && this.resolveFor(state);
     if (!state || !wf) return;
@@ -1423,7 +1423,7 @@ export class WorkflowEngine {
   }
 
   save(workflow: WorkflowDef): WorkflowDef {
-    this.validatePackages(workflow);
+    this.requireExistingRenderer(this.validatePackages(workflow));
     // A shared (foreign) workflow is read-only: saving its id would fork it under
     // this user silently. Duplicating instead arrives with a fresh (empty) id.
     // Thrown rather than returned unchanged — the caller has to be able to tell a

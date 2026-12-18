@@ -33,6 +33,7 @@ import type {
   SocketAccess,
 } from '@lines/shared';
 import { buildMatcher } from '@lines/shared';
+import { privateWorkflowRun } from './guestWorkflows.ts';
 import { isRealInside, realPathOf } from './autoGuard.ts';
 import { grepFilesAcross } from './contentSearch.ts';
 import { checkKubiGuard } from './kubiGuard.ts';
@@ -622,7 +623,7 @@ async function searchSessionsRoute(
     metas = ctx.sessions.list().filter((s) => under(s.cwd));
   }
   metas = metas
-    .filter((s) => sessionInReach(s.id, access))
+    .filter((s) => sessionInReach(s.id, access) && (access.scope === 'owner' || !privateWorkflowRun(s)))
     .sort((a, b) => (b.updatedAt ?? b.createdAt) - (a.updatedAt ?? a.createdAt));
   if (!params.q) return { status: 200, body: { sessions: [] } satisfies SessionSearchResponse };
   const deadline = Date.now() + SESSION_SEARCH_BUDGET_MS;
@@ -654,15 +655,15 @@ async function searchSessionsRoute(
  * which is already base64.
  */
 function readAttachment(ctx: UserContext, params: FileRequestParams, access: SocketAccess): FileRouteResult {
-  const own = readAttachmentUnder(ctx.store.attachmentsRoot, params, access);
+  const own = readAttachmentUnder(ctx, ctx.store.attachmentsRoot, params, access);
   // A dev store reads the installed app's attachments for sessions it only displays.
   const shared = ctx.store.sharedAttachmentsRoot;
   if (own.status === 200 || !shared) return own;
-  const fallback = readAttachmentUnder(shared, params, access);
+  const fallback = readAttachmentUnder(ctx, shared, params, access);
   return fallback.status === 200 ? fallback : own;
 }
 
-function readAttachmentUnder(attachmentsRoot: string, params: FileRequestParams, access: SocketAccess): FileRouteResult {
+function readAttachmentUnder(ctx: UserContext, attachmentsRoot: string, params: FileRequestParams, access: SocketAccess): FileRouteResult {
   const abs = path.resolve(attachmentsRoot, params.rel ?? '');
   // Through symlinks too: a link planted in the attachments directory must not
   // serve a file from anywhere else on the host. Read from where it lands, gated
@@ -674,6 +675,7 @@ function readAttachmentUnder(attachmentsRoot: string, params: FileRequestParams,
   // session's folder into another's doesn't carry the read across with it.
   const sessionId = path.relative(realRoot, real).split(path.sep)[0];
   if (!sessionId || !sessionInReach(sessionId, access)) return { status: 403 };
+  if (access.scope !== 'owner' && privateWorkflowRun(ctx.sessions.get(sessionId))) return { status: 403 };
   let buf: Buffer;
   try {
     buf = fs.readFileSync(real);

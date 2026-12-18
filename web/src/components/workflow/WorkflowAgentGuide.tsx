@@ -38,8 +38,8 @@ const libraries = {
       <>
         Start a workflow in New session. Your first message becomes <code>{'{task}'}</code>. Choose models and
         permissions per step. Pass named results like <code>{'{outputs.tests}'}</code>
-        to later steps and use <code>{'{feedback}'}</code> for retry notes. Configure packages such as Video Studio in
-        the editor for extra inputs and tools.
+        to later steps and use <code>{'{feedback}'}</code> for retry notes. Import a package in the editor to
+        add your own inputs and tools.
       </>
     ),
   },

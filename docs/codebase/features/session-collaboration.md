@@ -449,6 +449,12 @@ so the stepper renders. Step-library broadcasts stay owner-only. A session share
 and still gets none; the client derives its tabs from the shared sessions' own `cwd` instead (see
 [multi-machine-client](multi-machine-client.md)).
 
+Unpublished [film workflows](video-studio.md#account-visibility) and their runs
+stay out of guest libraries and session lists. If the owner selects one in a
+blank session, the bridge removes that session from guest clients. The owner's
+session stays intact. The same restriction applies to transcript access,
+session search, attachments and notifications.
+
 ### The authz gate and scoped broadcast
 
 `handleMessage` builds one `Actor` per connection (present for the owner too, not only guests —

@@ -1,15 +1,26 @@
-# Video Studio
+# Saved Video Studio workflows
 
-Video Studio turns a brief into a short cut-paper film. You choose the concept,
-review a preview in each requested format and approve the final render. The
-agent writes a timeline. The Lines bridge renders the pictures and sound locally.
+## Account visibility
+
+The workflow belongs to the account that saved it. Lines loads it from that
+account's workflow library and syncs it to the owner's other bridges. A new
+account gets no starter, template or prompts. Selecting **Share with everyone**
+on a saved workflow explicitly publishes it. Other accounts can then find
+that version under **Shared by others**.
+
+While unpublished, the workflow, reusable steps carrying the renderer and
+sessions started with the workflow are hidden from machine and session guests.
+A private run keeps its original snapshot when
+the library entry is renamed, published or deleted. The picker never copies
+the workflow inline to someone else's bridge. A legacy client cannot create
+another copy by requesting the old starter.
 
 ## Start a film
 
-1. Open **New session** on a machine you own. Choose **Video Studio** or search
-   for “video” under **Browse all workflows**. The starter needs a bridge with
-   app protocol 8 or later. Selecting it creates or reuses a private copy.
-   Cmd/Ctrl-click opens **Single run** for a one-off run without saving the starter.
+1. Open **New session** on your own machine with a bridge supporting app
+   protocol 8 or later. Choose the saved workflow by its current name under
+   **Browse all workflows**. Cmd/Ctrl-click opens **Single run** to adjust
+   models or effort for this run.
 2. Select one or more formats. Landscape is selected by default.
 3. Choose a duration, describe your idea in the composer and send it.
    Attach references if useful. The agent can use them to plan the film.
@@ -36,7 +47,7 @@ A useful brief names the product action, the audience and any required words.
 
 ## How Lines chooses the three options
 
-The built-in prompt always requests **three pitches labeled A, B and C**.
+The original saved prompt requests **three pitches labeled A, B and C**.
 The letters have no assigned themes. The agent invents the titles and stories
 from the brief, references, run settings and feedback. It should vary the
 action, framing, pacing, sound and payoff across all three.
@@ -122,10 +133,10 @@ seconds of audio, counting overlaps separately. Each cue can contain up to
 64 sequential notes of at least 0.02 seconds each. Keep the complete JSON
 response within 48,000 characters.
 
-- `shared/videoStudioPreset.ts` defines the prompts and three steps.
-  `shared/workflowPackages.ts` defines the format input, duration range and
-  pinned renderer. The brief comes from the first user message. The preview
-  receives the pitches through `{outputs.pitches}` and the selected letter
+- The saved definition supplies the steps and prompts. Only the bridge needs
+  the legacy prompt replacements, renderer manifest and scene defaults in
+  `server/src/studioCompatibility.ts`. The brief comes from the first user
+  message. The preview receives the pitches through `{outputs.pitches}` and the selected letter
   through `packageRun.pitch`.
 - `server/src/workflows.ts` adds run inputs, project history and revision
   context. `server/src/studioTimeline.ts` defines the schema, guide and

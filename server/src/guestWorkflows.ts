@@ -1,5 +1,6 @@
 import path from 'node:path';
 import type {
+  ClientMessage,
   InlineStep,
   PermissionMode,
   SessionMeta,
@@ -7,7 +8,15 @@ import type {
   StepDef,
   WorkflowDef,
 } from '@lines/shared';
-import { formatWorkflowIssues, isStepRef, normalizeRootPath, projectRoots, validateWorkflow } from '@lines/shared';
+import {
+  formatWorkflowIssues,
+  isPrivateStudioWorkflow,
+  isStepRef,
+  normalizeRootPath,
+  projectRoots,
+  usesStudioRenderer,
+  validateWorkflow,
+} from '@lines/shared';
 import { isRealInside } from './autoGuard.ts';
 import type { UserContext } from './userContext.ts';
 
@@ -28,38 +37,53 @@ const EMPTY_LIBRARY: GuestLibrary = {
   pinnedSteps: [],
 };
 
+// A run freezes the workflow definition, including its prompts, on the session.
+// The transcript can contain those prompts too. Protect both, even after a
+// library rename or deletion.
+export function privateWorkflowRun(session?: SessionMeta): boolean {
+  return isPrivateStudioWorkflow(session?.workflow?.def);
+}
+
+/** Recheck ids supplied by a guest independently of what the picker showed. */
+export function targetsPrivateWorkflow(ctx: UserContext, msg: ClientMessage): boolean {
+  if ('sessionId' in msg && msg.sessionId && privateWorkflowRun(ctx.sessions.get(msg.sessionId))) return true;
+  if (!('workflowId' in msg) || !msg.workflowId) return false;
+  return ctx.workflows.list().some((w) => w.id === msg.workflowId && isPrivateStudioWorkflow(w));
+}
+
 /**
  * What of the host's workflow library a guest's `hello` carries.
  *
- * A machine guest who may create sessions sees the whole library — the same
- * fields the owner gets — so they can start a session with one of the host's
- * workflows. Read only: authoring stays owner-only in MESSAGE_AUTHZ.
+ * A machine guest who may create sessions gets the host's launchable library.
+ * An unpublished film workflow and its runs stay with their owner.
  *
  * Every other guest gets only the workflows attached to sessions they can see,
  * so the stepper renders; the rest of the library is none of their business.
  */
 export function guestLibrary(ctx: UserContext, access: SocketAccess, sessions: SessionMeta[]): GuestLibrary {
   if (access.scope === 'owner') return EMPTY_LIBRARY;
+  const allowed = (record: WorkflowDef | StepDef) => !isPrivateStudioWorkflow(record);
   if (access.scope === 'machine' && access.caps.createSessions) {
     return {
-      workflows: ctx.workflows.list(),
-      sharedWorkflows: ctx.workflows.listShared(),
-      steps: ctx.workflows.listSteps(),
-      sharedSteps: ctx.workflows.listSharedSteps(),
-      pinnedSteps: ctx.workflows.listPinnedSteps(),
+      workflows: ctx.workflows.list().filter(allowed),
+      sharedWorkflows: ctx.workflows.listShared().filter(allowed),
+      steps: ctx.workflows.listSteps().filter(allowed),
+      sharedSteps: ctx.workflows.listSharedSteps().filter(allowed),
+      pinnedSteps: ctx.workflows.listPinnedSteps().filter(allowed),
     };
   }
   // A snapshot carries its own step list; only legacy library-backed runs need the row.
   const ids = new Set(sessions.filter((s) => s.workflow && !s.workflow.def).map((s) => s.workflow!.workflowId));
   // A library snapshot keeps its pinned steps as refs, so those versions are still needed.
-  const defs = sessions.flatMap((s) => (s.workflow?.def ? [s.workflow.def] : []));
-  const workflows = ids.size ? ctx.workflows.list().filter((w) => ids.has(w.id)) : [];
-  const sharedWorkflows = ids.size ? ctx.workflows.listShared().filter((w) => ids.has(w.id)) : [];
+  const defs = sessions.flatMap((s) => (s.workflow?.def && allowed(s.workflow.def) ? [s.workflow.def] : []));
+  const visible = (w: WorkflowDef) => ids.has(w.id) && allowed(w);
+  const workflows = ids.size ? ctx.workflows.list().filter(visible) : [];
+  const sharedWorkflows = ids.size ? ctx.workflows.listShared().filter(visible) : [];
   // Just the step versions those workflows pin, so their refs resolve.
   const refs = [...workflows, ...sharedWorkflows, ...defs].flatMap((w) => w.steps.filter(isStepRef));
   if (!workflows.length && !sharedWorkflows.length && !refs.length) return EMPTY_LIBRARY;
   const pinned = (s: StepDef) =>
-    refs.some((r) => r.ownerId === s.ownerId && r.stepId === s.id && r.version === s.version);
+    allowed(s) && refs.some((r) => r.ownerId === s.ownerId && r.stepId === s.id && r.version === s.version);
   return {
     workflows,
     sharedWorkflows,
@@ -138,6 +162,11 @@ export function prepareInlineWorkflow(
   }
   if (def.steps.some(isStepRef)) {
     return { ok: false, reason: 'That workflow has a shared step that could not be inlined.' };
+  }
+  // Older clients could send a complete starter, including a claimed owner or
+  // published flag. Only the bridge's own library can supply this workflow.
+  if (usesStudioRenderer(def)) {
+    return { ok: false, reason: 'Choose a saved workflow from this machine’s library.' };
   }
   // A backstop, not the gate: the guest's own machine is the one that can tell
   // whether this content was verified, and the browser refuses to send it when it

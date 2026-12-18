@@ -10,26 +10,24 @@ import { test, type TestContext } from 'node:test';
 import { unzipSync } from 'fflate';
 import {
   DEFAULT_MODEL,
+  OWNER_ACCESS,
   STUDIO_DURATION_INPUT,
   STUDIO_ID,
-  STUDIO_PITCH_PROMPT,
-  STUDIO_PREVIEW_PROMPT,
-  WEATHER_SCENE,
+  isStudio,
   VIDEO_FORMATS,
   type PackageFiles,
   type PackageRuntime,
   type SessionMeta,
   type WorkflowDef,
   type PackageRun,
-  studioPackage,
   resolveInputs,
-  videoStudioPreset,
 } from '@lines/shared';
 import { pinFiles, sha256 } from '../../shared/packageIntegrity.ts';
-import { recentWorkflows, videoStudioLaunch, workflowCards } from '../../web/src/lib/recentWorkflows.ts';
+import { recentWorkflows, workflowCards } from '../../web/src/lib/recentWorkflows.ts';
 import { studioConcepts } from '../../web/src/lib/studioConcepts.ts';
+import { WORKFLOW_PRESETS } from '../../web/src/lib/workflowPresets.ts';
+import { studioPackage, STUDIO_PITCH_PROMPT, STUDIO_PREVIEW_PROMPT, WEATHER_SCENE } from './studioCompatibility.ts';
 import { prepareInlineWorkflow } from './guestWorkflows.ts';
-import { OWNER_ACCESS } from '@lines/shared';
 import { executeTool } from './packageTools.ts';
 import {
   checkTool,
@@ -120,7 +118,7 @@ test('manifest paths, pins, formats and signature coverage', () => {
     /Incorrect Video Studio pin/,
   );
   assert.throws(() => resolveInputs([studioPackage], { [STUDIO_ID + '.formats']: ['bad'] }));
-  const preset = videoStudioPreset(DEFAULT_MODEL);
+  const preset = savedStudio();
   assert.notEqual(
     runnableDigest('workflow', preset),
     runnableDigest('workflow', { ...preset, packages: [pin] }),
@@ -246,7 +244,37 @@ test('bad scenes, changed timing and unapproved masters fail closed', async (t) 
   );
 });
 
-function harness(t: TestContext) {
+// A fixture representing an account's persisted workflow, never a production preset.
+function savedStudio(): WorkflowDef {
+  const step = { model: DEFAULT_MODEL, permissionMode: 'default' as const, freshStart: false, autoAdvance: false };
+  return {
+    id: 'my-film',
+    name: 'Video Studio',
+    ownerId: 'u',
+    published: false,
+    packages: [studioPackage],
+    steps: [
+      { ...step, name: 'Choose a concept', promptTemplate: STUDIO_PITCH_PROMPT, outputName: 'pitches' },
+      {
+        ...step, name: 'Review previews', promptTemplate: STUDIO_PREVIEW_PROMPT,
+        packageTool: { packageId: STUDIO_ID, tool: 'preview', mode: 'transform' },
+      },
+      {
+        ...step, name: 'Render masters', promptTemplate: 'Render the approved scene.', autoAdvance: true,
+        packageTool: { packageId: STUDIO_ID, tool: 'final', mode: 'run' },
+      },
+    ],
+  };
+}
+
+function studioHarness(t: TestContext) {
+  const saved = savedStudio();
+  const ctx = harness(t, saved);
+  ctx.flows.attachPending('s', { workflowId: saved.id });
+  return ctx;
+}
+
+function harness(t: TestContext, saved?: WorkflowDef, owner = 'u') {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lines-package-engine-'));
   const initial = {
     id: 's',
@@ -259,6 +287,7 @@ function harness(t: TestContext) {
   } as SessionMeta;
   fs.writeFileSync(path.join(root, 'sessions.json'), JSON.stringify([initial]));
   const store = createStore(root);
+  if (saved) store.saveWorkflows([saved]);
   const sessions = new SessionManager(store, new GuardAllowlist(store), () => {});
   t.after(() => {
     sessions.flushPersist();
@@ -275,7 +304,7 @@ function harness(t: TestContext) {
       return null;
     },
   } as never);
-  const flows = new WorkflowEngine(store, sessions, () => {}, 'u');
+  const flows = new WorkflowEngine(store, sessions, () => {}, owner);
   const meta = sessions.get('s')!;
   const state = () => meta.workflow!;
   const control = { type: 'workflowPackageControl' as const, sessionId: 's' };
@@ -296,8 +325,7 @@ async function waitFor(condition: () => boolean, ms = 3000) {
   }
 }
 test('a restart clears a live approval and parks the package for a deliberate retry', (t) => {
-  const { root, flows, state, control, sessions } = harness(t);
-  flows.packageControl({ ...control, action: 'studio' });
+  const { root, state, sessions } = studioHarness(t);
   const workflow = state();
   workflow.started = true;
   workflow.stepIndex = 2;
@@ -317,7 +345,7 @@ test('a restart clears a live approval and parks the package for a deliberate re
 });
 
 test('Video Studio uses the same three slots as other workflows, with no reserved card', () => {
-  const studio = videoStudioPreset(DEFAULT_MODEL);
+  const studio = savedStudio();
   const saved = ['a', 'b', 'c'].map((id) => ({ id, name: id, steps: [] }));
   const all = [studio, ...saved];
   const recent = saved.map((def) => ({ def }));
@@ -327,33 +355,46 @@ test('Video Studio uses the same three slots as other workflows, with no reserve
   assert.deepEqual(workflowCards([{ def: studio }], all, studio), [studio, saved[0], saved[1]]);
 });
 
-test('Video Studio is available before first use and swaps a preselected workflow for one private copy', (t) => {
-  const { flows, state, control } = harness(t);
-  const previous = flows.list()[0];
-  flows.attachPending('s', { workflowId: previous.id });
-  const saved = flows.list();
-  const launch = videoStudioLaunch(saved, [], DEFAULT_MODEL, true, 8);
-  assert.equal(launch.starter?.name, 'Video Studio');
-  assert.ok(launch.workflows.includes(launch.starter!));
-  assert.equal(recentWorkflows([], launch.workflows, 3, previous.id)[0].def.id, previous.id);
-  assert.equal(flows.list().length, saved.length, 'browsing does not save a workflow');
-  const inline = prepareInlineWorkflow({ workflows: flows } as never, OWNER_ACCESS, launch.starter!);
-  assert.ok(inline.ok, 'Single run can launch the built-in preset inline');
-  assert.equal(videoStudioLaunch(saved, [], DEFAULT_MODEL, false, 8).starter, undefined);
-  assert.equal(videoStudioLaunch(saved, [], DEFAULT_MODEL, true, 7).starter, undefined);
+test('no account receives a film starter through presets, the picker or an old client', (t) => {
+  const { flows, meta, control, store } = harness(t);
+  const initial = flows.list();
+  assert.ok(initial.length > 0);
+  assert.ok(!WORKFLOW_PRESETS.some(isStudio));
+  assert.ok(!workflowCards([], initial).some(isStudio));
+  const old = 'builtin:video-studio';
+  assert.deepEqual(recentWorkflows([], initial, 3, old), []);
+  const retired = { ...savedStudio(), id: old };
+  flows.packageControl({ ...control, action: 'studio' } as never);
+  assert.equal(meta.workflow, undefined);
+  assert.deepEqual(flows.list(), initial);
+  assert.equal(prepareInlineWorkflow({ workflows: flows } as never, OWNER_ACCESS, retired).ok, false);
+  assert.throws(() => flows.save({ ...retired, id: '' }), /existing workflow/);
+  assert.equal(store.loadWorkflows().some(isStudio), false);
+});
 
-  flows.packageControl({ ...control, action: 'studio', stepOverrides: [{ model: 'claude-sonnet-5-5' }] });
+test('a saved film launches by id only for its owner until explicitly published', (t) => {
+  const saved = { ...savedStudio(), name: 'Renamed film' };
+  const { flows, state, sessions, store } = harness(t, saved);
+  const foreign = harness(t, undefined, 'another-account').flows;
+  foreign.setShared([saved]);
+  assert.deepEqual(foreign.listShared(), []);
+  assert.throws(() => foreign.attachPending('s', { workflowId: saved.id }), /no longer exists/);
+  const rows = flows.list();
+  assert.equal(workflowCards([], rows).filter(isStudio).length, 1);
+  flows.attachPending('s', { workflowId: saved.id }, [{ model: 'claude-sonnet-5-5' }]);
   assert.equal(state().stepOverrides?.[0]?.model, 'claude-sonnet-5-5');
+  assert.equal(state().def?.name, saved.name);
   assert.equal(state().started, false);
-  const id = state().workflowId;
-  assert.notEqual(id, launch.starter?.id);
-  const next = videoStudioLaunch(flows.list(), [], DEFAULT_MODEL, true, 8);
-  assert.equal(next.studio?.id, id);
-  assert.equal(next.starter, undefined);
-  assert.equal(next.workflows.filter((w) => w.name === 'Video Studio').length, 1);
-  flows.packageControl({ ...control, action: 'studio' });
-  assert.equal(state().workflowId, id);
-  assert.equal(flows.list().length, saved.length + 1);
+  const restart = new WorkflowEngine(store, sessions, () => {}, 'u');
+  assert.deepEqual(restart.list().filter(isStudio).map((w) => w.id), [saved.id]);
+  const published = restart.save({ ...saved, published: true });
+  foreign.setShared([published]);
+  assert.equal(foreign.listShared()[0]?.id, saved.id);
+  foreign.setShared([{ ...published, published: false }]);
+  assert.deepEqual(foreign.listShared(), []);
+  restart.delete(saved.id);
+  assert.ok(!new WorkflowEngine(store, sessions, () => {}, 'u').list().some(isStudio));
+  assert.equal(state().def?.name, saved.name, 'existing snapshots survive deletion');
 });
 
 test('studio options use the latest complete A/B/C headings without changing the bridge values', () => {
@@ -407,8 +448,7 @@ test('Desk Crew is an art direction, with no stock dialogue, story beats or mand
 });
 
 test('private launch, multi-format inputs, pitch selection, failed preview and retry gates', async (t) => {
-  const { flows, state, control, meta, finish, store } = harness(t);
-  flows.packageControl({ ...control, action: 'studio' });
+  const { flows, state, control, meta, finish, store } = studioHarness(t);
   assert.equal(state().def?.published, false);
   flows.packageControl({
     ...control,
@@ -532,7 +572,7 @@ test('automatic and exact durations, directed shots and long cues validate befor
 });
 
 test('pitch and preview edits retime the same run and invalid retries retain the latest length', async (t) => {
-  const { flows, state, meta, control, store, finish } = harness(t);
+  const { flows, state, meta, control, store, finish } = studioHarness(t);
   const last = () =>
     store
       .loadTranscript('s')
@@ -541,7 +581,6 @@ test('pitch and preview edits retime the same run and invalid retries retain the
       text: string;
       step: { userText: string };
     };
-  flows.packageControl({ ...control, action: 'studio' });
   flows.packageControl({
     ...control,
     action: 'inputs',
@@ -577,8 +616,7 @@ test('pitch and preview edits retime the same run and invalid retries retain the
 });
 
 test('recent staging is local, scoped, deduplicated and free of private text at both creative steps', async (t) => {
-  const { flows, sessions, meta, root, control, store, state, finish } = harness(t);
-  flows.packageControl({ ...control, action: 'studio' });
+  const { flows, sessions, meta, root, control, store, state, finish } = studioHarness(t);
   const dir = path.join(root, 'workflow-artifacts');
   fs.mkdirSync(dir);
   const past = (data: string): SessionMeta => {
@@ -955,8 +993,7 @@ test('fresh direction rejects superficial recuts but allows targeted edits and a
 });
 
 test('a requested rethink gets the old staging to avoid and can retry a rejected near-copy', async (t) => {
-  const { root, meta, state, flows, control, store, finish } = harness(t);
-  flows.packageControl({ ...control, action: 'studio' });
+  const { root, meta, state, flows, control, store, finish } = studioHarness(t);
   const wf = state();
   const base = randomUUID();
   fs.mkdirSync(path.join(root, 'workflow-artifacts'));
@@ -1055,8 +1092,7 @@ test('1.1.0 approvals cover prior stage instructions only, including older saved
 });
 
 test('a saved preview receives the new guide and last rendered scene, including on rejected edit retries', async (t) => {
-  const { flows, state, meta, control, store, root, finish } = harness(t);
-  flows.packageControl({ ...control, action: 'studio' });
+  const { flows, state, meta, control, store, root, finish } = studioHarness(t);
   const wf = state();
   wf.def!.packages = [originalStudio];
   wf.started = true;
@@ -1141,9 +1177,8 @@ async function retrySavedPreview(
   status: string,
   expected = parseScene(text),
 ) {
-  const ctx = harness(t);
+  const ctx = studioHarness(t);
   const { flows, state, control, meta, root, sessions, store } = ctx;
-  flows.packageControl({ ...control, action: 'studio' });
   const workflow = state();
   workflow.def!.packages = [originalStudio];
   workflow.started = true;
@@ -1264,8 +1299,7 @@ test(
   'real Video Studio render, feedback invalidation and approved masters',
   { skip: !process.env.LINES_TEST_VIDEO, timeout: 600000 },
   async (t) => {
-    const { flows, state, control, meta, finish, root } = harness(t);
-    flows.packageControl({ ...control, action: 'studio' });
+    const { flows, state, control, meta, finish, root } = studioHarness(t);
     flows.packageControl({
       ...control,
       action: 'inputs',
