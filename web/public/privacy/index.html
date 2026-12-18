@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy policy — Lines</title>
+<link rel="icon" href="/favicon.png">
+<style>
+body{margin:0;font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#1d1d1f;background:#fff}
+main{max-width:760px;margin:0 auto;padding:48px 24px 80px}
+h1{font-size:2rem;line-height:1.2}h2{margin-top:2.2em}
+code{background:#f2f2f4;padding:1px 5px;border-radius:4px;font-size:.9em}
+table{border-collapse:collapse;width:100%;margin:1em 0;font-size:.95em}
+th,td{border:1px solid #ddd;padding:8px 10px;text-align:left;vertical-align:top}th{background:#f6f6f8}
+a{color:#2563eb}
+@media (prefers-color-scheme:dark){body{background:#161618;color:#e6e6e8}code{background:#26262a}th{background:#222226}th,td{border-color:#38383c}a{color:#7aa7ff}}
+</style>
+</head>
+<body><main>
+<p><a href="/">← Lines</a></p>
+<h1>Where your data goes</h1>
+<p>Lines is a web GUI for coding agents (Claude Code and Codex). The agent runs on
+your machine, with your files, git and CLI login. Nothing is executed in the
+cloud. The hosted service at heylines.com (formerly linesapp.cloud) relays live
+traffic between your browser and that machine, and keeps a synced copy of some
+metadata so every device you sign in from sees the same sessions.</p>
+<p>This page lists what goes where. It covers the hosted service. If you run Lines
+entirely locally (<code>npm run dev</code>), none of the hosted rows apply. If you
+<a href="https://github.com/bytasv/lines/blob/main/deploy/README.md#self-hosting">self-host the server side</a>, the &quot;Lines storage&quot;
+and &quot;Lines servers&quot; rows move to a server you run, but Clerk still applies.</p>
+<p>Each row is traceable to the code: <code>storage/prisma/schema.prisma</code> for what is
+stored, and <a href="https://github.com/bytasv/lines/blob/main/docs/codebase/features/end-to-end-encryption.md">end-to-end encryption</a>
+for what the relay can and cannot see.</p>
+<h2>Stays on your machine</h2>
+<p>Stored only on your machine, never on Lines servers. Anything you open in a
+browser reaches it live through the relay (next section), and the agent sends
+what it reads to your model provider (the section after).</p>
+<table>
+<thead>
+<tr>
+<th>Data</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Source files, git, terminal, the agent process</td>
+<td>Every agent turn runs on the paired machine.</td>
+</tr>
+<tr>
+<td>Full transcripts</td>
+<td>Kept in <code>~/.lines-app</code>. Storage holds session <em>metadata</em> only (below).</td>
+</tr>
+<tr>
+<td>Claude Code and Codex logins</td>
+<td>The Claude login and <code>$CODEX_HOME/auth.json</code> stay local.</td>
+</tr>
+<tr>
+<td>MCP header and environment values</td>
+<td>The synced MCP list carries header and environment variable <em>names</em> only. The values are kept in owner-only files in <code>~/.lines-app</code>. (Releases before 2026-10-06 synced stdio environment values; they have been removed from storage, but a key that was ever synced should be rotated.)</td>
+</tr>
+<tr>
+<td>Device pairing secret</td>
+<td>Generated on the machine. Storage keeps a SHA-256 hash, never the secret.</td>
+</tr>
+<tr>
+<td>End-to-end encryption keys</td>
+<td>The machine&#39;s key and the enrolled-browser list stay in <code>~/.lines-app</code>. A browser&#39;s private key stays in that browser.</td>
+</tr>
+<tr>
+<td>Guest grants</td>
+<td>When you share, your machine mints the grant and keeps it in <code>~/.lines-app</code>. The token that redeems it travels only in the invite link&#39;s fragment, which no server receives.</td>
+</tr>
+<tr>
+<td>Voice dictation audio</td>
+<td>Transcribed by whisper on your machine. From a phone, the audio reaches the machine through the relay.</td>
+</tr>
+<tr>
+<td>Web Push subscriptions</td>
+<td>Held by the bridge on each machine, not synced.</td>
+</tr>
+</tbody></table>
+<h2>Goes to your model provider</h2>
+<table>
+<thead>
+<tr>
+<th>Data</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Prompts, and the code context the agent reads</td>
+<td>Sent to Anthropic or OpenAI under your own account and their terms, the same as using the CLI directly. Lines adds nothing to this path. What the agent produces can still reach Lines storage as session metadata: compaction summaries, workflow step outputs and queued prompts (below) can quote code.</td>
+</tr>
+</tbody></table>
+<h2>Passes through the Lines relay</h2>
+<table>
+<thead>
+<tr>
+<th>Data</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Live traffic between your own enrolled browsers and your machine</td>
+<td>End-to-end encrypted. The relay forwards ciphertext it cannot read or forge.</td>
+</tr>
+<tr>
+<td>Live traffic for guests you invite into a session</td>
+<td>End-to-end encrypted too: the guest&#39;s browser holds its channel to your machine&#39;s key, which reaches it in the invite link, and is admitted only on the grant your machine minted. The relay still asserts <em>which account</em> a guest signed in with, which is what the session shows as their name.</td>
+</tr>
+<tr>
+<td>Connection metadata</td>
+<td>The relay sees which device connects, when, and how much traffic flows. It can also drop or delay traffic.</td>
+</tr>
+</tbody></table>
+<h2>Stored on Lines storage (Postgres)</h2>
+<p>Stored <strong>in plaintext</strong> today, so sessions follow you across devices. Access is
+filtered by your Clerk user id. The hosted service&#39;s database runs on
+Supabase. Encrypting these blobs client-side is a possible future change, not a
+current one.</p>
+<table>
+<thead>
+<tr>
+<th>Data</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Account identity</td>
+<td>Clerk user id; email, display name and avatar URL cached for sharing.</td>
+</tr>
+<tr>
+<td>Session list metadata</td>
+<td>Names, absolute <code>cwd</code> paths, model, cost and token counts, error messages, <strong>queued prompts</strong>, <strong>context compaction summaries</strong>, <strong>workflow step outputs</strong>, background task descriptions, and file names (attachments, @-mentioned files, untracked files). Summaries, outputs and queued prompts can quote code.</td>
+</tr>
+<tr>
+<td>Workflows, steps and recipes</td>
+<td>Your own, including every saved version. <strong>Anything you publish is readable by every signed-in user</strong>, as is its run count.</td>
+</tr>
+<tr>
+<td>Settings</td>
+<td>UI settings, the auto-mode guard allowlist, and the MCP server list (header and environment variable names, never their values).</td>
+</tr>
+<tr>
+<td>Agent memory</td>
+<td>Allowlisted <code>~/.claude</code> files, such as <code>CLAUDE.md</code> and per-project memory.</td>
+</tr>
+<tr>
+<td>Project path keys</td>
+<td>A map from absolute <code>cwd</code> paths to project keys.</td>
+</tr>
+<tr>
+<td>Paired devices</td>
+<td>Device name, platform, last seen, online state, and the pairing secret&#39;s hash.</td>
+</tr>
+<tr>
+<td>Sharing</td>
+<td>Invites (including the invitee&#39;s email), grants, the id of the grant your machine minted for each (never the token that redeems it), and your share contacts list.</td>
+</tr>
+</tbody></table>
+<h2>Stored on Cloudflare R2</h2>
+<table>
+<thead>
+<tr>
+<th>Data</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Recipe screenshots you upload</td>
+<td>Kept in a <strong>public-read</strong> bucket. Anyone with an image&#39;s URL can load it, whether or not the recipe is published.</td>
+</tr>
+<tr>
+<td>Desktop app releases</td>
+<td>The DMG and the update feed are served from a separate public bucket. Cloudflare sees the IP address of each download and of each update check the desktop app makes.</td>
+</tr>
+</tbody></table>
+<h2>Third-party services</h2>
+<table>
+<thead>
+<tr>
+<th>Service</th>
+<th>What it sees</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Clerk (sign-in)</td>
+<td>Your account identity (user id, email, profile) and sign-in sessions. Required by the hosted service, and still required when you self-host storage. The web app turns Clerk&#39;s telemetry off.</td>
+</tr>
+<tr>
+<td>Supabase (database hosting)</td>
+<td>Hosts the Lines storage database, so it holds everything listed under &quot;Stored on Lines storage&quot;.</td>
+</tr>
+<tr>
+<td>The VPS provider hosting heylines.com (and the legacy linesapp.cloud)</td>
+<td>Runs the relay, the storage server and the web servers, and holds their logs. Like any host, it has access to the machine.</td>
+</tr>
+<tr>
+<td>Your browser&#39;s push service (Apple, Google, Mozilla or Microsoft)</td>
+<td>Only if you turn on push alerts. Each alert carries the session name and a short status (&quot;Task complete&quot;, &quot;Needs approval&quot;). The payload is encrypted to your browser; the push service sees when alerts are sent.</td>
+</tr>
+<tr>
+<td>TypeSafe (smart routing)</td>
+<td>Only if you turn on smart routing in Settings (off by default) and enter your own TypeSafe key. Before each turn, your machine sends that turn&#39;s prompt, cut short if it is long, and your routing rule to TypeSafe&#39;s API, which picks the model and reasoning effort for the turn.</td>
+</tr>
+<tr>
+<td>Cloudflare R2</td>
+<td>As above.</td>
+</tr>
+<tr>
+<td>Anthropic or OpenAI</td>
+<td>As above, under your own account.</td>
+</tr>
+</tbody></table>
+<h2>Lines servers</h2>
+<table>
+<thead>
+<tr>
+<th>Data</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Web access logs</td>
+<td>IP address, URL (including any <code>?ref=</code> tag), referrer and user agent, written by nginx to the container log and dropped by log rotation. Used only for aggregate visit and download counts. There is no analytics or tracking script on any page.</td>
+</tr>
+<tr>
+<td>Connection diagnostics</td>
+<td>When a browser was stuck connecting to your machine, it uploads a record of that attempt once the link recovers, or when you press the upload button on the connecting screen: device id, user agent and timed connection events, with tokens redacted. Written to the storage log, not to the database.</td>
+</tr>
+<tr>
+<td>Layout diagnostics</td>
+<td>The installed phone app (home-screen mode only) uploads a few viewport measurements (screen and keyboard heights, safe-area insets) to debug layout, at most 20 per page load. Same storage log, same handling.</td>
+</tr>
+</tbody></table>
+<h2>Self-hosting</h2>
+<p>Self-host the server side to keep the storage, relay and log rows on
+infrastructure you control: your own server, with your own Supabase project or
+a standalone Postgres. See <a href="https://github.com/bytasv/lines/blob/main/deploy/README.md#self-hosting">Self-hosting</a>. Clerk
+still holds your account identity, because sign-in depends on it.</p>
+<h2>Deletion requests</h2>
+<p>To delete your account and everything stored for it, email
+<a href="mailto:vytautas.butkus@gmail.com">vytautas.butkus@gmail.com</a> from the address you signed in with. Data on your own
+machine is yours to delete: remove <code>~/.lines-app</code> and the desktop app.</p>
+<p>Report security issues through <a href="https://github.com/bytasv/lines/blob/main/SECURITY.md">SECURITY.md</a>, not by email.</p>
+</main></body>
+</html>
