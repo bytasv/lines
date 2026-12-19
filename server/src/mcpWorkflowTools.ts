@@ -661,7 +661,10 @@ const KUBI_INSTRUCTION =
   'property). "Design it in Kubi first" means design now, before anything else — in plan mode and in a planning step too: set up the ' +
   'islands (writing .kubi/** is allowed once the user chose this, plan mode included), compose them and iterate with the user in Kubi. ' +
   'Write the plan only after the user has picked a design there, and make the plan implement that design (the sync); never write a ' +
-  'plan that defers the design to a later step. mcp__lines__propose_ui stays for a quick pick between small variants of one control. ' +
+  'plan that defers the design to a later step. While designing, talk in the chat: no question cards (no AskUserQuestion, no ' +
+  'request_user_input), plan mode and planning steps included — draw the options as labelled frames on the canvas, say in a short ' +
+  'reply what you drew and which you would pick, then end your turn and let the user answer in their own words. That opening ' +
+  '"Design it in Kubi first" question is the only card. mcp__lines__propose_ui stays for a quick pick between small variants of one control. ' +
   "Lines connects the repo's live components by itself: list_components waits while it starts the repo's kubi-connect and links it, " +
   'and in a repo with no .kubi/ yet it answers with what to write first — write that, then call it again. Never ask the user to press ' +
   'Connect, start anything or confirm a connection; if list_components reports a failure, tell the user what failed.';

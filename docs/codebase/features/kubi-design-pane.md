@@ -107,6 +107,8 @@ runner comes from a Kubi checkout talking to a local API. Production values are 
 - Code changes only on an explicit sync. A design change edits a copy of an island, never the
   component's code.
 - Captures run only when the user explicitly asks for one.
+- Designing is a plain chat, plan mode included: the agent draws options as frames and asks in its reply, never
+  with question cards. The one card is the opening "Design it in Kubi first" / "Skip, implement".
 - Open or closed is remembered per session in this browser; a session that has never been opened
   starts closed.
 - A relayed call nobody claims within `KUBI_NUDGE_MS` (2.5 s) makes the bridge ask the desktop shell

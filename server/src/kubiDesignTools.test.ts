@@ -283,6 +283,7 @@ describe('where the tools are offered', () => {
     const ins = m.instructions ?? '';
     assert.match(ins, /mcp__lines__list_components/);
     assert.match(ins, /never capture a page unless the user explicitly asks/);
+    assert.match(ins, /While designing, talk in the chat: no question cards/, 'design iterates in plain chat, plan mode included');
     assert.match(ins, /mcp__lines__copy_island/);
     assert.match(ins, /never touch code/);
     assert.match(ins, /afterHash/);
