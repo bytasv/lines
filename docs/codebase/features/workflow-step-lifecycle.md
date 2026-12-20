@@ -837,11 +837,12 @@ step's value", and `reasoningEffort: null` means Auto even when the step sets an
   status is not `pending`, so a running or finished step keeps what it ran on, and a late edit
   racing an advance either lands before the step starts or is dropped. Before the workflow has
   started it also re-seeds step 0's session model/effort, as `attach` does.
-- **Claude only.** `sanitizeStepOverrides` (`shared/workflowValidation.ts`) drops a model that is
-  not Anthropic's and an effort outside the Claude list; invalid entries are dropped, not
-  rejected. That keeps a run from crossing providers through an override, which the
-  fresh-start rule below would otherwise have to handle, and keeps a step's `routing` rule valid
-  against its model's provider.
+- **Any provider.** `sanitizeStepOverrides` (`shared/workflowValidation.ts`) keeps any known model,
+  on either provider, and checks the effort against the chosen model's provider. Invalid entries are
+  dropped, not rejected. An override that changes a step's provider, or the provider of the step
+  before it, counts as a crossing: the step starts fresh as the fresh-start rule below describes,
+  with a hand-off summary instead of the conversation, and parks only for a crossing the stored
+  steps alone produce. A step that runs on a non-Anthropic model skips its Claude routing rule.
 - **Permissions.** `setWorkflowStepOverrides` is session-scoped and rides the `setModel`
   capability, like `setReasoningEffort`.
 

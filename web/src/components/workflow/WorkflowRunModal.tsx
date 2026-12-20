@@ -15,8 +15,8 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { IconTarget } from '@tabler/icons-react';
-import type { GoalOnMet, StepGoalSpec, WorkflowDef, WorkflowStepOverride } from '@lines/shared';
-import { GOAL_DEFAULT_MAX_TURNS, GOAL_MAX_TURNS_LIMIT } from '@lines/shared';
+import type { GoalOnMet, ModelProvider, StepGoalSpec, WorkflowDef, WorkflowStepOverride } from '@lines/shared';
+import { GOAL_DEFAULT_MAX_TURNS, GOAL_MAX_TURNS_LIMIT, providerForModel } from '@lines/shared';
 import { useStore } from '../../store';
 import {
   AUTO_EFFORT,
@@ -28,8 +28,13 @@ import {
   renderOptionWithDescription,
 } from '../../lib/modelSelect';
 import { useStepResolver } from '../../lib/useStepResolver';
+import { useModelAvailability } from '../../lib/useModelAvailability';
 import {
   type StepRowChoice,
+  crossingRows,
+  remapRows,
+  sameForAll,
+  switchTarget,
   seedStepRows,
   stepOverridesFromRows,
   stepRowDefaults,
@@ -67,8 +72,11 @@ export function useStepOverrideRows(
     rows,
     locked,
     patch,
+    /** Replace every row at once (bulk remaps); callers keep locked rows as they are. */
+    setAll: (next: (rows: StepRowChoice[]) => StepRowChoice[]) => setRows(next),
     reset,
     reseed: () => setRows(seeded()),
+    defaults,
     overrides: () => stepOverridesFromRows(rows, defaults(), locked, initialOverrides),
   };
 }
@@ -133,10 +141,52 @@ function StepGoalEditor({
   );
 }
 
+const PROVIDER_LABEL: Record<ModelProvider, string> = { anthropic: 'Claude', openai: 'OpenAI' };
+
+/**
+ * Under a row whose provider differs from the step before it: the step starts
+ * fresh, so say so, and offer to put the whole run on one provider instead.
+ */
+function CrossingWarning({ state, model: crossingModel }: { state: StepOverrideRowsState; model: string }) {
+  const models = useStore((s) => s.models);
+  // The text describes this row; the actions offer the provider the user picked.
+  const crossingName = PROVIDER_LABEL[providerForModel(crossingModel)];
+  const model = switchTarget(state.rows, state.defaults(), state.locked, crossingModel);
+  const provider = providerForModel(model);
+  const name = PROVIDER_LABEL[provider];
+  const label = models.find((m) => m.id === model)?.label ?? model;
+  return (
+    <Text size="xs" c="orange" pl={24}>
+      Switches to {crossingName} — starts fresh; only a short summary of earlier steps carries over.{' '}
+      <Anchor
+        component="button"
+        type="button"
+        size="xs"
+        onClick={() => state.setAll((rows) => remapRows(rows, provider, state.locked))}
+      >
+        Map all steps to {name} by tier
+      </Anchor>
+      {' · '}
+      <Anchor
+        component="button"
+        type="button"
+        size="xs"
+        onClick={() => state.setAll((rows) => sameForAll(rows, model, state.locked))}
+      >
+        Use {label} for all
+      </Anchor>
+    </Text>
+  );
+}
+
 /** One model + effort row per step; locked and unresolved steps render disabled. */
 export function StepOverrideRows({ state }: { state: StepOverrideRowsState }) {
   const models = useStore((s) => s.models);
+  const availability = useModelAvailability();
   const { contents, rows, locked, patch } = state;
+  // Over every row, locked ones included, so the first editable row is compared
+  // with the step that ran before it; only editable rows get the warning.
+  const crossing = new Set(crossingRows(rows, contents).filter((i) => !locked.has(i)));
   /** Opening a row's goal seeds an empty one; closing drops it. */
   const toggleGoal = (i: number, open: boolean) =>
     patch(i, { goal: open ? { condition: '', maxTurns: GOAL_DEFAULT_MAX_TURNS, onMet: 'advance' } : undefined });
@@ -166,9 +216,9 @@ export function StepOverrideRows({ state }: { state: StepOverrideRowsState }) {
                   size="xs"
                   aria-label={`Model for step ${i + 1}`}
                   comboboxProps={modelComboboxProps}
-                  // Claude only: a step that changed provider here could not carry
-                  // the run's conversation, and its routing rule is Claude's.
-                  data={modelSelectData(models, row.model || undefined, { providers: ['anthropic'] })}
+                  // Either provider: a step that crosses providers starts fresh
+                  // (warned below), and its Claude routing rule is skipped.
+                  data={modelSelectData(models, row.model || undefined, availability)}
                   renderOption={renderModelOption}
                   value={row.model || null}
                   disabled={disabled}
@@ -200,6 +250,7 @@ export function StepOverrideRows({ state }: { state: StepOverrideRowsState }) {
                   </ActionIcon>
                 </Tooltip>
               </Group>
+              {crossing.has(i) && <CrossingWarning state={state} model={row.model} />}
               {row.goal && (
                 <StepGoalEditor
                   index={i}
@@ -262,7 +313,7 @@ export function WorkflowRunModal({
     >
       <Stack gap="sm">
         <Text size="xs" c="dimmed">
-          Model, effort and goals for this run only — the workflow’s steps stay as they are.
+          Model (Claude or OpenAI), effort and goals for this run only — the workflow’s steps stay as they are.
         </Text>
         <StepOverrideRows state={rows} />
         <Group justify="space-between" mt="xs">

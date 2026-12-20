@@ -100,7 +100,7 @@ it did: a model has to be *listed* as OpenAI to be treated as one.
 `modelSelectData()` stays the single entry point, and has three options rather than letting
 call sites filter their own lists:
 
-- `providers` — which vendors this picker may offer. Only `WorkflowRunModal` narrows it today (to `['anthropic']`, for per-run step overrides). The workflow
+- `providers` — which vendors this picker may offer. No picker narrows it today. The workflow
   step pickers and the recipe run modal used to pass `['anthropic']`, on the grounds that a
   step's model is applied with `setModel` and would flip a running workflow onto a provider
   holding none of its conversation. That was the right worry attached to the wrong control —
@@ -160,8 +160,13 @@ A workflow run can pick a model (and effort) per step without editing the workfl
 `WorkflowRunModal` lists one row per step, defaulting to the step's own values, and emits only the
 rows that differ as `WorkflowState.stepOverrides`. The override layers over the stored step at
 `runStep` time and is resolved with `resolveModelId` like any step model, so a stale id in an
-override renders disabled via `ensureId` and still runs. It is Claude-only: `sanitizeStepOverrides`
-drops any other provider's model. See [workflow-step-lifecycle](workflow-step-lifecycle.md).
+override renders disabled via `ensureId` and still runs. Either provider's model is accepted.
+`sanitizeStepOverrides` drops only an unknown model and an effort the chosen model's provider does
+not offer. The run modal shows a crossing row (its step switches provider, so it starts fresh) with
+a warning and two bulk actions: map every step to the other provider by tier, or put one model on
+all steps. The bulk actions offer the provider the user picked on a row. Locked rows are never
+changed. See [workflow-step-lifecycle](workflow-step-lifecycle.md) and
+[cross-provider-model-switching](cross-provider-model-switching.md).
 
 ## Reasoning effort
 

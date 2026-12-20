@@ -19,7 +19,7 @@ import type {
   StepGoalSpec,
   WorkflowStepOverride,
 } from './types.ts';
-import { clampGoalMaxTurns, isKnownModel, LEGACY_MODEL_MAP, providerForModel } from './types.ts';
+import { clampGoalMaxTurns, isKnownModel, LEGACY_MODEL_MAP, providerForModel, resolveModelId } from './types.ts';
 // Safe despite the cycle note below: providers.ts imports only *types* from
 // './types.ts', so it holds no runtime binding that could still be uninitialized.
 import { capabilitiesFor } from './providers.ts';
@@ -256,25 +256,29 @@ export function formatWorkflowIssues(issues: WorkflowIssue[]): string {
 /**
  * Normalize client-sent per-run step overrides to at most `stepCount` entries.
  * Invalid fields are dropped rather than rejected — an override only ever falls
- * back to the step's own value. Claude models only, for the reason
- * validateStepContent refuses an OpenAI model on a step: it would carry the run
- * across providers, and a step's `routing` is validated against a Claude model.
+ * back to the step's own value. Any offered model is accepted, from either
+ * provider: the runner starts a step fresh when the override carries the run
+ * across providers, and skips a step's Claude routing rule on a non-Claude step.
+ * The effort is checked against the overriding model's provider when there is
+ * one, else against Claude's list (the step's own model is not known here).
  */
 export function sanitizeStepOverrides(
   raw: unknown,
   stepCount: number,
 ): (WorkflowStepOverride | null)[] {
   if (!Array.isArray(raw)) return [];
-  const allowed: readonly ReasoningEffort[] = capabilitiesFor('anthropic').reasoningEfforts;
   return raw.slice(0, stepCount).map((entry): WorkflowStepOverride | null => {
     if (!entry || typeof entry !== 'object') return null;
     const { model, reasoningEffort, goal } = entry as Record<string, unknown>;
     const out: WorkflowStepOverride = {};
     const cleanGoal = sanitizeStepGoal(goal);
     if (cleanGoal) out.goal = cleanGoal;
-    if (typeof model === 'string' && model && providerForModel(model) === 'anthropic') {
+    if (typeof model === 'string' && model && isKnownModel(resolveModelId(model))) {
       out.model = model;
     }
+    const allowed: readonly ReasoningEffort[] = capabilitiesFor(
+      out.model ? providerForModel(out.model) : 'anthropic',
+    ).reasoningEfforts;
     if (reasoningEffort === null) out.reasoningEffort = null;
     else if (allowed.includes(reasoningEffort as ReasoningEffort)) {
       out.reasoningEffort = reasoningEffort as ReasoningEffort;

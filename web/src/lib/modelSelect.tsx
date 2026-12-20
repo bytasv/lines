@@ -3,6 +3,7 @@ import type { ComboboxItem, SelectProps } from '@mantine/core';
 import { IconAlertTriangle } from '@tabler/icons-react';
 import type { ModelOption, ModelProvider, ReasoningEffort } from '@lines/shared';
 import { capabilitiesFor } from '@lines/shared';
+import { AUTO_EFFORT } from './autoEffort.ts';
 
 /** Any Select item that renders a dimmed second line under its label. */
 export interface DescribedItem extends ComboboxItem {
@@ -84,12 +85,8 @@ export function modelSelectData(
   return data;
 }
 
-/**
- * The "no choice made" row of an effort Select. A real option rather than an
- * empty value, because Mantine renders an unmatched value as a blank input — and
- * "unset" is the default every session starts in, so it has to read as a choice.
- */
-export const AUTO_EFFORT = 'auto';
+// Defined JSX-free so stepOverrides.ts (unit-tested from server/) can import it.
+export { AUTO_EFFORT };
 
 const EFFORT_LABELS: Record<ReasoningEffort, string> = {
   low: 'Low',

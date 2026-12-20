@@ -17,6 +17,7 @@
  * ships.
  */
 import type { ModelProvider, ReasoningEffort } from './types.ts';
+import { providerForModel, resolveModelId } from './types.ts';
 
 export interface ProviderCapabilities {
   /** Token-level deltas reach the transcript while the turn runs. */
@@ -170,4 +171,31 @@ export function capabilitiesForModel(
  */
 export function providerSwitchNeedsFreshStart(from: ModelProvider, to: ModelProvider): boolean {
   return from !== to;
+}
+
+/**
+ * Each provider's model at roughly the same tier as a model of the other, for
+ * remapping a whole run onto one provider. Keyed on current ids only; a retired
+ * id is resolved first.
+ */
+const TIER_MAP: Record<string, string> = {
+  'claude-fable-5-2': 'gpt-6.3-astra',
+  'claude-opus-5-5': 'gpt-6.3-astra',
+  'claude-sonnet-5-5': 'gpt-6.2-sol',
+  'claude-haiku-5-5': 'gpt-6-luna',
+  'gpt-6.3-astra': 'claude-opus-5-5',
+  'gpt-6.2-sol': 'claude-sonnet-5-5',
+  'gpt-6.1-terra': 'claude-sonnet-5-5',
+  'gpt-6-luna': 'claude-haiku-5-5',
+};
+
+/**
+ * The model on `provider` at the same tier as `id`. A model already on that
+ * provider comes back resolved; one the table does not map comes back unchanged.
+ */
+export function equivalentModel(id: string, provider: ModelProvider): string {
+  const resolved = resolveModelId(id);
+  if (providerForModel(resolved) === provider) return resolved;
+  const mapped = TIER_MAP[resolved];
+  return mapped && providerForModel(mapped) === provider ? mapped : id;
 }

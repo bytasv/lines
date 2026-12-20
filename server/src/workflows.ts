@@ -540,6 +540,11 @@ export class WorkflowEngine {
     const step = wf.steps[meta.workflow.stepIndex];
     const content = step && this.stepContent(step);
     if (!content) return undefined;
+    // A routing rule names Claude models; a step this run moved to another
+    // provider runs on its override as picked, with no step rule.
+    if (providerForModel(this.effectiveContent(meta.workflow, meta.workflow.stepIndex, content).model) !== 'anthropic') {
+      return undefined;
+    }
     return { rule: content.routing, stepName: content.name };
   }
 
@@ -1706,6 +1711,24 @@ export class WorkflowEngine {
   }
 
   /**
+   * Does this run's override change the provider of step `i` or of the step
+   * before it? Then a provider crossing at `i` is the run's choice, not the
+   * stored workflow's. A step whose content cannot be resolved counts as
+   * unchanged.
+   */
+  private overrideCrossesProvider(state: WorkflowState, wf: WorkflowDef, i: number): boolean {
+    const overrides = state.stepOverrides;
+    if (!overrides) return false;
+    const changes = (j: number) => {
+      const model = overrides[j]?.model;
+      const step = wf.steps[j];
+      const content = step && this.stepContent(step);
+      return !!model && !!content && providerForModel(model) !== providerForModel(content.model);
+    };
+    return changes(i) || (i > 0 && changes(i - 1));
+  }
+
+  /**
    * Replace this run's per-step overrides. Only still-pending steps take the new
    * value — a running or finished step keeps whatever it ran on, so a late edit
    * racing an advance either lands before the step starts or is ignored. Before
@@ -1967,7 +1990,12 @@ export class WorkflowEngine {
     // confirmed the switch. One-shot, and consumed whether or not it was needed.
     const switched = meta.workflow.providerSwitched === true;
     meta.workflow.providerSwitched = undefined;
-    const freshStart = content.freshStart || (crossesProvider && switched);
+    // The same goes for a crossing this run's per-step override caused: the user
+    // picked another provider for this step (or the one before it) for one run,
+    // and was told in the picker that the step starts from a hand-off summary.
+    // Only a crossing the stored steps alone produce is an authoring mistake.
+    const overrideCrossed = crossesProvider && this.overrideCrossesProvider(meta.workflow, wf, i);
+    const freshStart = content.freshStart || (crossesProvider && (switched || overrideCrossed));
     if (crossesProvider && !freshStart && content.packageTool?.mode !== 'run') {
       meta.workflow.stepStatuses[i] = 'waiting-approval';
       meta.workflow.stepFailure = 'pre-run';

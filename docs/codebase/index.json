@@ -146,7 +146,7 @@
         "an unmapped unknown model id passes through resolveModelId() unchanged rather than being forced to a default",
         "picking the other provider's model on a session that has already run opens a confirm dialog (switchProvider) rather than disabling the option; only providerSwitchBlock's own reasons (a workflow step consolidating, a pending advance, queued messages) and a missing CLI/account still disable it",
         "Overrides never mutate stored steps.",
-        "Claude-only overrides: the run modal offers Anthropic models only."
+        "Per-run overrides may use either provider: a crossing row starts fresh and the bulk remap actions offer the provider the user picked"
       ],
       "architecturalRules": [
         "all model Selects must use modelSelectData()/renderModelOption instead of inlining data mapping",
@@ -4632,7 +4632,8 @@
         "providerSwitchBlock does not refuse on a live turn or on a workflow session in any state, unlike rewindBlock -- a live turn is stopped first, and a workflow session's own advancing/advanceOnComplete state is what actually blocks",
         "the switch is one-shot on a workflow session: the next step still runs on the model that step names; providerSwitched only stops that step from parking as an authoring mistake, it does not make the switch sticky for the run",
         "CLI availability on the target provider is checked before anything destructive -- the single highest-severity ordering property in the feature; any later refusal must go above resetClaudeSession, never below it",
-        "a guest whose prompts need approval is refused outright, since the seed prompt bypasses that staging entirely"
+        "a guest whose prompts need approval is refused outright, since the seed prompt bypasses that staging entirely",
+        "an override-caused provider crossing on a workflow step starts fresh, like providerSwitched; only a crossing the stored steps alone produce still parks"
       ],
       "architecturalRules": [
         "setModel's refusal stays strict and untouched; switchProvider is a second, more deliberate entry point rather than a flag that loosens the first one",
@@ -5189,7 +5190,8 @@
         "a manual model or effort change pauses routing for that session until the composer badge resumes it or the next workflow step starts",
         "a step's own routing rule overrides the global rule for its provider while that step runs",
         "no LLM fallback: no stored key, non-2xx, malformed body or timeout all leave the turn on its current settings",
-        "only the turn's own prompt text (capped) plus a few plain-line signals are sent to JEV — never the transcript, never tool output"
+        "only the turn's own prompt text (capped) plus a few plain-line signals are sent to JEV — never the transcript, never tool output",
+        "a step's routing rule is skipped when the step runs on a non-Anthropic model (per-run override)"
       ],
       "architecturalRules": [
         "the hook lives in SessionManager.pushTurn, the single async point every turn passes through, after the intoLiveTurn early return and before the codex branch and pushWithToken",

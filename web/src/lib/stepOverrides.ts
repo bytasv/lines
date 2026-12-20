@@ -1,5 +1,6 @@
-import type { ReasoningEffort, StepGoalSpec, WorkflowStepOverride } from '@lines/shared';
-import { AUTO_EFFORT } from './modelSelect';
+import type { ModelProvider, ReasoningEffort, StepGoalSpec, WorkflowStepOverride } from '@lines/shared';
+import { capabilitiesFor, equivalentModel, providerForModel } from '@lines/shared';
+import { AUTO_EFFORT } from './autoEffort.ts';
 
 /** One step row's picks in a per-run override picker: a model id, and an effort or AUTO_EFFORT. */
 export interface StepRowChoice {
@@ -60,4 +61,60 @@ export function stepOverridesFromRows(
 /** The effort to keep after a model switch: the current one if the new model offers it, else Auto. */
 export function effortForModel(effort: string, offered: readonly ReasoningEffort[]): string {
   return effort === AUTO_EFFORT || offered.includes(effort as ReasoningEffort) ? effort : AUTO_EFFORT;
+}
+
+/**
+ * Rows whose model's provider differs from the step before them, i.e. the steps
+ * where a run would cross providers and so start fresh. A step that starts fresh
+ * anyway (`freshStart` in its content) loses nothing and is left out. Mid-run,
+ * pass every row, locked ones included: the first editable row is then compared
+ * with the step that already ran.
+ */
+export function crossingRows(
+  rows: StepRowChoice[],
+  contents: ({ freshStart?: boolean } | null | undefined)[],
+): number[] {
+  const out: number[] = [];
+  let prev: ModelProvider | undefined;
+  rows.forEach((r, i) => {
+    if (!r.model) return;
+    const provider = providerForModel(r.model);
+    if (prev && provider !== prev && !contents[i]?.freshStart) out.push(i);
+    prev = provider;
+  });
+  return out;
+}
+
+/** Every unlocked row moved to `provider` at the same tier, keeping its effort when the new model offers it. */
+export function remapRows(rows: StepRowChoice[], provider: ModelProvider, locked: ReadonlySet<number>): StepRowChoice[] {
+  return rows.map((r, i) => {
+    if (locked.has(i) || !r.model) return r;
+    const model = equivalentModel(r.model, provider);
+    return { ...r, model, effort: effortForModel(r.effort, capabilitiesFor(providerForModel(model)).reasoningEfforts) };
+  });
+}
+
+/** Every unlocked row on `model`, keeping its effort when the model offers it. */
+export function sameForAll(rows: StepRowChoice[], model: string, locked: ReadonlySet<number>): StepRowChoice[] {
+  const offered = capabilitiesFor(providerForModel(model)).reasoningEfforts;
+  return rows.map((r, i) => (locked.has(i) || !r.model ? r : { ...r, model, effort: effortForModel(r.effort, offered) }));
+}
+
+/**
+ * The model the bulk actions under a crossing warning offer: the one the user
+ * picked on a row that moved off its step's own provider (the switch they made
+ * on purpose), else the crossing row's own model. A warning under the step that
+ * crosses *back* to the workflow's provider must still offer the user's pick.
+ */
+export function switchTarget(
+  rows: StepRowChoice[],
+  defaults: StepRowChoice[],
+  locked: ReadonlySet<number>,
+  crossingModel: string,
+): string {
+  const picked = rows.find((r, i) => {
+    const base = defaults[i]?.model;
+    return !locked.has(i) && !!r.model && !!base && providerForModel(r.model) !== providerForModel(base);
+  });
+  return picked?.model ?? crossingModel;
 }

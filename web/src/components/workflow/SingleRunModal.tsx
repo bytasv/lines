@@ -14,6 +14,7 @@ import {
 } from '../../lib/modelSelect';
 import { PERMISSION_MODE_SEGMENTS } from '../../lib/permissionModes';
 import { effortForModel } from '../../lib/stepOverrides';
+import { useModelAvailability } from '../../lib/useModelAvailability';
 import { StepOverrideRows, useStepOverrideRows } from './WorkflowRunModal';
 
 /**
@@ -65,7 +66,7 @@ export function SingleRunModal({
   onClose: () => void;
 }) {
   const models = useStore((s) => s.models);
-  const openaiConnected = useStore((s) => s.openaiAuth?.loggedIn === true);
+  const availability = useModelAvailability();
 
   const seedEffort = defaults.reasoningEffort ?? AUTO_EFFORT;
   const [workflowId, setWorkflowId] = useState(initialWorkflowId);
@@ -147,11 +148,7 @@ export function SingleRunModal({
               comboboxProps={modelComboboxProps}
               // Both providers, as in the new-session defaults: a bare run may use
               // OpenAI, shown disabled while no account is connected.
-              data={modelSelectData(models, model, {
-                ...(openaiConnected
-                  ? {}
-                  : { unavailable: { openai: 'Connect an OpenAI account in Settings' } }),
-              })}
+              data={modelSelectData(models, model, availability)}
               renderOption={renderModelOption}
               value={model}
               allowDeselect={false}

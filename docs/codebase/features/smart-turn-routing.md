@@ -141,6 +141,7 @@ mistake cannot redirect a session's prompt text to an unverified endpoint.
 - **Plan mode is never routed.** Plan mode already has its own global effort
   (`UserUiSettings.planReasoningEffort`, see [reasoning-effort-selection](reasoning-effort-selection.md)),
   and that keeps winning.
+- **A step's routing rule is skipped on a non-Anthropic step.** A run override can move a step to OpenAI; that step runs on its picked model with no step rule, since the rule names Claude models.
 - **A routing rule never crosses providers.** Every model in `RoutingRule.models` must be on the
   rule's own provider (`validateRoutingRule`); a rule that somehow names another provider's model
   is treated as absent rather than applied, so routing can never hit `setModel`'s cross-provider

@@ -72,6 +72,9 @@ flag that loosens the first one.
   workflow session; consumed by `runStep` so the next step, if it would otherwise cross
   back and park as an authoring-mistake failure, starts fresh instead. Cleared on every
   step entry regardless of whether it fired.
+- An override-caused crossing also starts fresh, the same way: a per-run step override that moves
+  a step, or the step before it, to the other provider is the run's choice, so it is not parked.
+  See [workflow-step-lifecycle](workflow-step-lifecycle.md).
 - `ProviderSwitchData.fromSessionId` — the resume pointer (`claudeSessionId` or
   `codexThreadId`) the switch abandoned, captured before `resetClaudeSession` clears it.
   Lives on the transcript event, not `SessionMeta` — it names a file in this machine's

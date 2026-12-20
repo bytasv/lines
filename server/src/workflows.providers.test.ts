@@ -69,12 +69,21 @@ function harness(
   efforts: StepEfforts = {},
   stepOverrides?: (WorkflowStepOverride | null)[],
 ) {
+  return harnessFor(twoStep(secondModel, secondFreshStart, efforts), stepOverrides, efforts.first);
+}
+
+/** Any workflow, parked after its first step, with the session still on that step's Claude conversation. */
+function harnessFor(
+  def: WorkflowDef,
+  stepOverrides?: (WorkflowStepOverride | null)[],
+  firstEffort?: ReasoningEffort,
+) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lines-wf-provider-'));
   const state: WorkflowState = {
     workflowId: 'wf1',
     started: true,
     stepIndex: 0,
-    stepStatuses: ['waiting-approval', 'pending'],
+    stepStatuses: def.steps.map((_, i) => (i === 0 ? 'waiting-approval' : 'pending')),
     ...(stepOverrides ? { stepOverrides } : {}),
   };
   const session = {
@@ -88,14 +97,14 @@ function harness(
     workflow: state,
     // What step 1 left behind, so a step that sets no effort of its own can be
     // seen clearing it rather than inheriting.
-    ...(efforts.first ? { reasoningEffort: efforts.first } : {}),
+    ...(firstEffort ? { reasoningEffort: firstEffort } : {}),
     // The conversation the second step would have to strand.
     claudeSessionId: 'claude-abc',
   } as SessionMeta;
   fs.writeFileSync(path.join(root, 'sessions.json'), JSON.stringify([session]));
   fs.writeFileSync(
     path.join(root, 'workflows.json'),
-    JSON.stringify([twoStep(secondModel, secondFreshStart, efforts)]),
+    JSON.stringify([def]),
   );
 
   const broadcast = (_msg: ServerMessage) => {};
@@ -115,7 +124,9 @@ function harness(
     return realPrompt(id, text, ...(rest as []));
   }) as typeof sessions.prompt;
   const workflows = new WorkflowEngine(store, sessions, broadcast, 'u1');
-  return { workflows, sessions, prompts, s1: () => sessions.get('s1')! };
+  return { workflows, sessions, prompts, routing: () => (workflows as unknown as {
+    stepRouting(id: string): { rule?: unknown } | undefined;
+  }).stepRouting('s1'), s1: () => sessions.get('s1')! };
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -288,29 +299,115 @@ test('an absent override field falls through to the step’s value', async () =>
   assert.equal(m.reasoningEffort, 'xhigh');
 });
 
-test('the sanitizer drops an OpenAI model and an unknown effort from an override', () => {
+test('the sanitizer keeps an OpenAI model and drops an unknown effort or model', () => {
   assert.deepEqual(
     sanitizeStepOverrides(
-      [{ model: 'gpt-6.1-terra', reasoningEffort: 'high' }, { model: 'gpt-6.1-terra' }, { reasoningEffort: 'bogus' }],
-      3,
+      [
+        { model: 'gpt-6.1-terra', reasoningEffort: 'high' },
+        { model: 'gpt-6.1-terra' },
+        { reasoningEffort: 'bogus' },
+        { model: 'gpt-6.3-astra', reasoningEffort: 'bogus' },
+        { model: 'not-a-model' },
+        { model: 'gpt-6-astra' },
+      ],
+      6,
     ),
-    [{ reasoningEffort: 'high' }, null, null],
+    [
+      { model: 'gpt-6.1-terra', reasoningEffort: 'high' },
+      { model: 'gpt-6.1-terra' },
+      null,
+      { model: 'gpt-6.3-astra' },
+      null,
+      // A retired id the legacy map still resolves is kept as sent.
+      { model: 'gpt-6-astra' },
+    ],
   );
   // Extra entries past the workflow's length are cut, and junk is not an override.
   assert.deepEqual(sanitizeStepOverrides([null, 'x', { model: 'claude-opus-5-5' }], 2), [null, null]);
   assert.deepEqual(sanitizeStepOverrides('nope', 2), []);
 });
 
-test('an OpenAI override never reaches the step', async () => {
+test('an OpenAI override reaches the step, which starts fresh rather than parking', async () => {
   const h = harness('claude-opus-5-5', false);
   h.workflows.setStepOverrides('s1', [null, { model: 'gpt-6.1-terra' }]);
-  assert.equal(h.s1().workflow!.stepOverrides, undefined);
+  assert.deepEqual(h.s1().workflow!.stepOverrides, [null, { model: 'gpt-6.1-terra' }]);
   h.workflows.approve('s1', 0);
   await settle();
 
   const m = h.s1();
-  assert.equal(m.model, 'claude-opus-5-5');
-  assert.equal(m.claudeSessionId, 'claude-abc');
+  assert.notEqual(m.workflow!.stepFailure, 'pre-run');
+  assert.equal(m.workflow!.stepStatuses[1], 'running');
+  assert.equal(m.model, 'gpt-6.1-terra');
+  assert.equal(m.claudeSessionId, undefined, 'the Claude conversation was dropped');
+  await settleUntil(() => h.prompts.length > 0);
+  assert.equal(h.prompts.length, 1, 'the step really ran');
+});
+
+/** Three inheriting Claude steps, none set to start fresh. */
+const threeStep = (): WorkflowDef => ({
+  id: 'wf1',
+  name: 'three steps',
+  steps: [1, 2, 3].map((n) => ({
+    name: `Step ${n}`,
+    promptTemplate: `do step ${n}`,
+    model: 'claude-sonnet-5-5',
+    permissionMode: 'default' as const,
+    autoAdvance: false,
+    freshStart: false,
+  })),
+});
+
+test('an all-steps OpenAI override inherits step 0’s codex thread, with no crossing', async () => {
+  const h = harnessFor(threeStep(), [{ model: 'gpt-6.3-astra' }, { model: 'gpt-6.3-astra' }, { model: 'gpt-6.3-astra' }]);
+  // Step 0 ran on codex: its thread is the conversation step 1 inherits.
+  const m = h.s1();
+  m.claudeSessionId = undefined;
+  m.codexThreadId = 'th_1';
+  m.model = 'gpt-6.3-astra';
+  h.workflows.approve('s1', 0);
+  await settle();
+
+  const after = h.s1();
+  assert.equal(after.workflow!.stepStatuses[1], 'running');
+  assert.equal(after.model, 'gpt-6.3-astra');
+  assert.equal(after.codexThreadId, 'th_1', 'same provider, so the thread carries on');
+});
+
+test('a middle step overridden to OpenAI starts fresh, and so does the Claude step after it', async () => {
+  const h = harnessFor(threeStep(), [null, { model: 'gpt-6.3-astra' }, null]);
+  h.workflows.approve('s1', 0);
+  await settle();
+
+  let m = h.s1();
+  assert.notEqual(m.workflow!.stepFailure, 'pre-run');
+  assert.equal(m.workflow!.stepStatuses[1], 'running');
+  assert.equal(m.model, 'gpt-6.3-astra');
+  assert.equal(m.claudeSessionId, undefined);
+  await settleUntil(() => h.prompts.length > 0);
+
+  // Step 1 ran on codex; step 2 (stored Claude, inheriting) crosses back.
+  m.codexThreadId = 'th_1';
+  m.workflow!.stepStatuses[1] = 'waiting-approval';
+  h.sessions.setStatus('s1', 'waiting-approval');
+  h.workflows.approve('s1', 1);
+  await settle();
+
+  m = h.s1();
+  assert.notEqual(m.workflow!.stepFailure, 'pre-run');
+  assert.equal(m.workflow!.stepStatuses[2], 'running');
+  assert.equal(m.model, 'claude-sonnet-5-5');
+  assert.equal(m.codexThreadId, undefined, 'the codex thread was dropped');
+});
+
+test('step routing is skipped on a step this run moved to OpenAI', () => {
+  const def = threeStep();
+  for (const step of def.steps) {
+    (step as { routing?: unknown }).routing = { rule: 'r', models: ['claude-sonnet-5-5'], efforts: ['low'] };
+  }
+  const plain = harnessFor(def);
+  assert.equal((plain.routing() as { rule?: { rule: string } }).rule?.rule, 'r');
+  const moved = harnessFor(def, [{ model: 'gpt-6.3-astra' }]);
+  assert.equal(moved.routing(), undefined);
 });
 
 test('a picker attach seeds step 0’s provider, model and effort, as at create', () => {
