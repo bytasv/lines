@@ -22,6 +22,7 @@ import {
   renderResultText,
   type McpToolSession,
 } from './mcpWorkflowTools.ts';
+import type { KubiRenderInput } from '@lines/shared';
 import type { KubiRelayOp, KubiRelayOutcome } from './kubiDesignRelay.ts';
 import type { UserContext } from './userContext.ts';
 
@@ -529,5 +530,50 @@ describe('islands', () => {
     const failed = await d('list_components', {});
     assert.equal(failed.isError, true);
     assert.equal(m, 1);
+  });
+});
+
+describe('render_design with frames', () => {
+  test('draws every frame in one call, shared css first, and answers once', async () => {
+    const calls: KubiRelayOp[] = [];
+    let n = 0;
+    const s: McpToolSession = {
+      sessionId: 's1',
+      authorize: async () => ({ error: 'unused' }),
+      kubiDesign: async (call) => {
+        calls.push(call);
+        n++;
+        return { ok: true, data: { ...renderData(), rootId: `root-${n}` } };
+      },
+    };
+    const d = createMcpDispatcher({} as UserContext, s, { allowWrites: true });
+    const r = await d('render_design', {
+      css: '.card{padding:8px}',
+      width: 1320,
+      frames: [
+        { name: 'Alt 1', html: '<div class="card">1</div>' },
+        { name: 'Alt 2', html: '<div class="card">2</div>', css: '.card{color:red}', width: 390 },
+      ],
+    });
+    assert.equal(r.isError, undefined);
+    assert.equal(calls.length, 2);
+    const first = calls[0] as { op: 'render'; input: KubiRenderInput };
+    const second = calls[1] as { op: 'render'; input: KubiRenderInput };
+    assert.equal(first.input.css, '.card{padding:8px}');
+    assert.equal(first.input.width, 1320);
+    assert.equal(second.input.css, '.card{padding:8px}\n.card{color:red}');
+    assert.equal(second.input.width, 390);
+    assert.match(textOf(r), /2 frames/);
+    assert.match(textOf(r), /frame 2: root #root-2/);
+  });
+
+  test('a bad frame is refused before anything is drawn', async () => {
+    const calls: KubiRelayOp[] = [];
+    const s: McpToolSession = { sessionId: 's1', authorize: async () => ({ error: 'unused' }), kubiDesign: async (c) => (calls.push(c), { ok: true, data: renderData() }) };
+    const d = createMcpDispatcher({} as UserContext, s, { allowWrites: true });
+    const r = await d('render_design', { frames: [{ name: 'A', html: '<div/>' }, { name: '', html: '<div/>' }] });
+    assert.equal(r.isError, true);
+    assert.match(textOf(r), /frames\[1\]/);
+    assert.equal(calls.length, 0);
   });
 });

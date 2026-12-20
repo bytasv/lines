@@ -123,6 +123,10 @@ runner comes from a Kubi checkout talking to a local API. Production values are 
 - When the agent needs the linked document and the frame does not open it within a minute, the pane
   reloads the frame once and waits again; a second failure names where the frame stopped (page,
   Kubi's handshake, sign-in).
+- `render_design` takes several designs in one call as `frames` (at most `KUBI_FRAMES_MAX`, 8), with
+  the CSS they share written once; the bridge draws them one after another with no agent round trip
+  in between. The agent is told to keep frames lean (the app around the new part as islands) and to
+  hand bigger drawing passes to a faster sub-agent.
 - `list_components` waits for the live components as long as kubi-connect needs to build them: the pane
   waits out its relay budget, answering `KUBI_STILL_CONNECTING` if they are not up yet, and the bridge
   asks again on its own for up to `KUBI_CONNECT_WAIT_MS` (12 minutes). Only a real failure (kubi-connect

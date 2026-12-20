@@ -181,6 +181,44 @@ export function checkRenderInput(args: Record<string, unknown>): { input: KubiRe
   };
 }
 
+/** The most frames one render_design call may draw. */
+export const KUBI_FRAMES_MAX = 8;
+
+/**
+ * One render_design call, checked: a single design (`name` + `html`) or several
+ * (`frames`, each `{name, html, css?, width?, target?}`), the call's own `css`
+ * shared by all of them and its `width`, `target` and `document` the default
+ * for each. Several alternatives in one call are drawn one after another
+ * without a round trip to the agent in between.
+ */
+export function checkRenderBatch(args: Record<string, unknown>): { inputs: KubiRenderInput[] } | { error: string } {
+  if (args.frames === undefined) {
+    const one = checkRenderInput(args);
+    return 'error' in one ? one : { inputs: [one.input] };
+  }
+  if (!Array.isArray(args.frames) || !args.frames.length) return { error: '`frames` must be a non-empty list of {name, html}.' };
+  if (args.frames.length > KUBI_FRAMES_MAX) return { error: `\`frames\` holds at most ${KUBI_FRAMES_MAX} designs; split the rest into another call.` };
+  if (args.css !== undefined && typeof args.css !== 'string') return { error: '`css` must be a string of plain CSS.' };
+  const shared = (args.css as string | undefined) ?? '';
+  const inputs: KubiRenderInput[] = [];
+  for (const [i, raw] of args.frames.entries()) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: `frames[${i}] must be an object with name and html.` };
+    const frame = raw as Record<string, unknown>;
+    if (frame.css !== undefined && typeof frame.css !== 'string') return { error: `frames[${i}].css must be a string of plain CSS.` };
+    const one = checkRenderInput({
+      name: frame.name,
+      html: frame.html,
+      css: [shared, (frame.css as string | undefined) ?? ''].filter(Boolean).join('\n'),
+      width: frame.width ?? args.width,
+      target: frame.target ?? args.target,
+      document: args.document,
+    });
+    if ('error' in one) return { error: `frames[${i}]: ${one.error}` };
+    inputs.push(one.input);
+  }
+  return { inputs };
+}
+
 /** What the browser reports after Kubi drew a design. */
 export interface KubiRenderResult {
   projectId: string;
