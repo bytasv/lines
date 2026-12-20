@@ -44,7 +44,11 @@ const FORBIDDEN: { re: RegExp; what: string }[] = [
   { re: /\bfetch\b|\bXMLHttpRequest\b|\bWebSocket\b|\bEventSource\b|\bsendBeacon\b/, what: 'network access' },
   { re: /\bfromCharCode\b|\bfromCodePoint\b|\batob\b|\bbtoa\b|\bdecodeURI(Component)?\b|\bunescape\b/, what: 'decoded strings' },
   { re: /\\u[0-9a-fA-F{]|\\x[0-9a-fA-F]/, what: 'escape sequences' },
-  { re: /\[\s*`|\[[^\]\n]*['"`][^\]\n]*\+|\[[^\]\n]*\+[^\]\n]*['"`]/, what: 'a property name built from strings' },
+  // Member access only (`obj[…]`, `f()[…]`, `a[0][…]`): an array literal (`[`/x/${id}`]`) builds no name.
+  {
+    re: /[\w$)\]]\s*\[\s*`|[\w$)\]]\s*\[[^\]\n]*['"`][^\]\n]*\+|[\w$)\]]\s*\[[^\]\n]*\+[^\]\n]*['"`]/,
+    what: 'a property name built from strings',
+  },
   { re: /\bwith\s*\(/, what: 'a with statement' },
 ];
 

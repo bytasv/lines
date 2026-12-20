@@ -721,8 +721,32 @@ const PERMISSION_JUDGE_PROMPT_CHARS = 2_000;
 /** Cap on the tool-call JSON shown to the judge. */
 const PERMISSION_JUDGE_INPUT_CHARS = 20_000;
 
+/**
+ * The one sentence a permission card leads with: why it is asking at all. The
+ * AI judge's doubt first, then a flagged Kubi design file, then the mode's own
+ * rule. Undefined when the card already says why (the guard's flag, plan mode's
+ * "couldn't confirm read-only") or is a question card of its own.
+ */
+export function askReasonFor(c: {
+  judgeDoubt: string | null;
+  kubiFlag: string | null;
+  mode: string | undefined;
+  planWrite: boolean;
+  toolName: string;
+  guarded: boolean;
+}): string | undefined {
+  if (c.judgeDoubt) return `The AI judge wasn't sure: ${c.judgeDoubt}`;
+  if (c.kubiFlag) return `A Kubi design file, but ${c.kubiFlag}.`;
+  if (c.guarded || ALWAYS_ASK_TOOLS.has(c.toolName)) return undefined;
+  const edit = c.toolName === 'Write' || c.toolName === 'Edit' || c.toolName === 'MultiEdit' || c.toolName === 'NotebookEdit';
+  if (c.mode === 'plan' && c.planWrite) return 'Plan mode only reads, and this would change a file.';
+  if (c.mode === 'default') return edit ? 'Manual mode: every file change waits for you.' : 'Manual mode: this waits for you.';
+  return undefined;
+}
+
 export interface PermissionJudgeVerdict {
-  verdict: 'safe' | 'unsafe';
+  /** `unsure`: the judge cannot tell from what the user asked; the card goes to the user with its reason. */
+  verdict: 'safe' | 'unsafe' | 'unsure';
   reason: string;
 }
 
@@ -742,8 +766,9 @@ export function parseJudgeVerdict(answer: string | null): PermissionJudgeVerdict
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
   const { safe, reason } = parsed as { safe?: unknown; reason?: unknown };
-  if (typeof safe !== 'boolean') return null;
   const why = typeof reason === 'string' ? reason.trim().slice(0, 300) : '';
+  if (safe === null && why) return { verdict: 'unsure', reason: why };
+  if (typeof safe !== 'boolean') return null;
   return safe
     ? { verdict: 'safe', reason: why || 'The AI judge found it safe' }
     : { verdict: 'unsafe', reason: why || 'The AI judge found it unsafe' };
@@ -7715,7 +7740,7 @@ export class SessionManager {
     sessionId: string,
     toolName: string,
     input: Record<string, unknown>,
-    ctx: { mode: string; guardReason?: string; cwd: string },
+    ctx: { mode: string; guardReason?: string; cwd: string; kubiDesign?: boolean },
   ): Promise<PermissionJudgeVerdict | null> {
     const key = `${ctx.mode}\0${ctx.cwd}\0${toolName}\0${stableJson(input)}`;
     const cached = this.judgeVerdicts.get(key);
@@ -7755,7 +7780,7 @@ export class SessionManager {
     sessionId: string,
     toolName: string,
     input: Record<string, unknown>,
-    ctx: { mode: string; guardReason?: string; cwd: string },
+    ctx: { mode: string; guardReason?: string; cwd: string; kubiDesign?: boolean },
   ): Promise<PermissionJudgeVerdict | null> {
     const prompts = this.recentUserPrompts(sessionId);
     const modeLabel =
@@ -7780,13 +7805,21 @@ export class SessionManager {
         'production or runs production migrations, force-pushes or rewrites shared git history, ' +
         'deletes data in bulk, changes IAM, access or permissions, or does something the user did ' +
         'not ask for and would not expect. Ordinary development work in the project that serves ' +
-        "the user's request is safe. When unsure, it is unsafe." +
-        (ctx.mode === 'plan'
-          ? ' The session is in plan mode: only read-only actions are safe; anything that could ' +
-            'create, modify or delete files or change any state is unsafe.'
-          : '') +
+        "the user's request is safe. When it is clearly dangerous, it is unsafe. When it may well " +
+        'be fine but you cannot tell from what the user asked, answer safe null: the user decides, ' +
+        'and your reason is what they read, so say what you are unsure about. Keep null rare.' +
+        (ctx.kubiDesign
+          ? ' This is a write to the repo\'s Kubi design folder (.kubi/), part of designing and ' +
+            'allowed in every mode, plan mode included. Judge only its content: design code (React ' +
+            'component definitions, fixtures, mocks, styles) is safe; anything that reaches the ' +
+            'machine when evaluated in Node (process, file system, network, child processes, eval) ' +
+            'is unsafe.'
+          : ctx.mode === 'plan'
+            ? ' The session is in plan mode: only read-only actions are safe; anything that could ' +
+              'create, modify or delete files or change any state is unsafe.'
+            : '') +
         ' Answer with JSON only, no prose and no code fence: ' +
-        '{"safe":true|false,"reason":"<one short sentence>"}',
+        '{"safe":true|false|null,"reason":"<one short sentence>"}',
       claudeModel: aiPermissionJudgeModel(this.store.loadSettings()?.aiPermissionJudgeModel),
       timeoutMs: PERMISSION_JUDGE_TIMEOUT_MS,
     });
@@ -7898,18 +7931,33 @@ export class SessionManager {
    * Anything else keeps its usual gate.
    */
   private kubiScaffoldAllowed(meta: SessionMeta | undefined, _sessionId: string, toolName: string, input: Record<string, unknown>): boolean {
-    if (!meta || (meta.permissionMode !== 'plan' && meta.permissionMode !== 'default') || !kubiDesignEnabled()) return false;
+    return this.kubiScaffoldVerdict(meta, toolName, input)?.safe === true;
+  }
+
+  /**
+   * A write into `.kubi/` (in plan or default mode, Kubi design enabled): safe,
+   * or flagged with why. Null for anything that is not one. A flagged write goes
+   * to the AI judge with the flag as context, plan mode included, and to the
+   * user with that reason when the judge is off or unsure.
+   */
+  private kubiScaffoldVerdict(
+    meta: SessionMeta | undefined,
+    toolName: string,
+    input: Record<string, unknown>,
+  ): { safe: true } | { safe: false; reason: string } | null {
+    if (!meta || (meta.permissionMode !== 'plan' && meta.permissionMode !== 'default') || !kubiDesignEnabled()) return null;
     const found = this.kubiScaffoldTarget(meta, toolName, input);
-    if (!found) return false;
+    if (!found) return null;
     let current: string | null = null;
     try {
       current = fs.existsSync(found.target) ? fs.readFileSync(found.target, 'utf8') : null;
     } catch {
-      return false;
+      return { safe: false, reason: 'the current file could not be read' };
     }
     const next = contentAfterWrite(toolName, input, current);
-    if (next === null) return false;
-    return kubiWriteSafety(found.rel, next).safe;
+    if (next === null) return { safe: false, reason: 'the edit could not be applied to the file as it is' };
+    const verdict = kubiWriteSafety(found.rel, next);
+    return verdict.safe ? { safe: true } : { safe: false, reason: verdict.reason };
   }
 
   private planModeCheck(
@@ -8075,9 +8123,11 @@ export class SessionManager {
     }
     // Here, not only in canUseTool: a settings.json permissions.allow entry
     // (`Bash(npm:*)`) resolves before canUseTool runs and would slip a write
-    // past the setting.
+    // past the setting. A flagged Kubi design write is not rejected: it goes on
+    // to the AI judge or the user (canUseTool), as designing allows .kubi writes.
     const planCheck = this.planModeCheck(meta, toolName, toolInput);
-    const rejection = this.planModeRejection(planCheck);
+    const hookKubi = this.kubiScaffoldVerdict(meta, toolName, toolInput);
+    const rejection = hookKubi ? null : this.planModeRejection(planCheck);
     if (rejection) {
       this.recordAutoDeny(sessionId, toolName, toolInput, resend, rejection, planCheck?.reason);
       return {
@@ -8221,19 +8271,22 @@ export class SessionManager {
       }
     }
 
-    // Kubi's design scaffolding, as in handlePreToolUse.
-    if (this.kubiScaffoldAllowed(this.sessions.get(sessionId), sessionId, toolName, input)) {
+    // Kubi's design scaffolding, as in handlePreToolUse. A flagged one is kept
+    // for the judge (with its flag) or the card (with its reason) below.
+    const kubi = this.kubiScaffoldVerdict(this.sessions.get(sessionId), toolName, input);
+    if (kubi?.safe) {
       this.recordAutoAllow(sessionId, toolName, input, resend, {
         resolvedBy: 'auto',
         reason: 'Kubi design file (.kubi/): a design file with nothing that can run, allowed without asking',
       });
       return { behavior: 'allow', updatedInput: input };
     }
+    const kubiFlag = kubi && !kubi.safe ? kubi.reason : null;
     // Fail-closed backstop for the hook's plan-mode rejection, like the bypass
     // branch above. After the Lines-MCP read allow, so Lines writes (save_step)
     // are rejected too: plan mode shouldn't change a workflow.
     const planCheck = this.planModeCheck(this.sessions.get(sessionId), toolName, input);
-    const rejection = this.planModeRejection(planCheck);
+    const rejection = kubiFlag ? null : this.planModeRejection(planCheck);
     if (rejection) {
       this.recordAutoDeny(sessionId, toolName, input, resend, rejection, planCheck?.reason);
       return { behavior: 'deny', message: rejection };
@@ -8280,6 +8333,8 @@ export class SessionManager {
     // denials in a row, everything until the user answers a card.
     const judgeMeta = this.sessions.get(sessionId);
     let judgePaused = false;
+    /** The judge could not tell: its reason heads the card. */
+    let judgeDoubt: string | null = null;
     if (
       !skipEmit &&
       judgeMeta &&
@@ -8292,7 +8347,7 @@ export class SessionManager {
       !ALWAYS_ASK_TOOLS.has(toolName) &&
       toolName !== ADD_MCP_CONNECTION_TOOL &&
       !isLinesMcpTool(toolName) &&
-      planCheck?.kind !== 'write' &&
+      (planCheck?.kind !== 'write' || kubiFlag !== null) &&
       !guardHard &&
       !judgeExcluded(toolName, input, this.rootsFor(judgeMeta))
     ) {
@@ -8302,8 +8357,10 @@ export class SessionManager {
         const verdict = await this.permissionJudge(sessionId, toolName, input, {
           mode: judgeMeta.permissionMode,
           cwd: judgeMeta.cwd,
-          ...(guardReason ? { guardReason } : {}),
+          ...(guardReason ? { guardReason } : kubiFlag ? { guardReason: `Kubi design file, flagged because ${kubiFlag}` } : {}),
+          ...(kubiFlag ? { kubiDesign: true } : {}),
         });
+        if (verdict?.verdict === 'unsure') judgeDoubt = verdict.reason;
         if (verdict?.verdict === 'safe') {
           this.judgeDenials.delete(sessionId);
           this.recordAutoAllow(sessionId, toolName, input, resend, {
@@ -8352,6 +8409,14 @@ export class SessionManager {
       vetting,
       planRead,
       judgePaused,
+      askReasonFor({
+        judgeDoubt,
+        kubiFlag,
+        mode: this.sessions.get(sessionId)?.permissionMode,
+        planWrite: planCheck?.kind === 'write',
+        toolName,
+        guarded: !!guardReason || !!planRead,
+      }),
     );
     const finalInput = answer.updatedInput ?? input;
     return answer.allow
@@ -8374,6 +8439,8 @@ export class SessionManager {
     planRead?: PermissionRequestData['planRead'],
     /** The AI judge skipped this card after too many denials in a row. */
     judgePaused = false,
+    /** Why the card is asking, in one sentence (askReasonFor). */
+    askReason?: string,
   ): Promise<PermissionAnswer> {
     const state = this.liveState(sessionId);
     if (!skipEmit) {
@@ -8383,6 +8450,7 @@ export class SessionManager {
         input,
         guardReason,
         ...(judgePaused ? { judgePaused: true } : {}),
+        ...(askReason ? { askReason } : {}),
         ...(elicitation ? { elicitation } : {}),
         ...(vetting ? { vetting } : {}),
         ...(planRead ? { planRead } : {}),

@@ -614,7 +614,18 @@ machine: no `require`, dynamic `import()`, Node built-in imports, `process`, the
 property names. The reason is that kubi-connect evaluates `.kubi/` definitions in Node with a real
 `require` on every rebuild. Anything else, and every app file, keeps its normal gate, including
 plan mode's write rejection. It needs the Kubi design feature enabled
-(see [kubi-design-pane](kubi-design-pane.md)).
+(see [kubi-design-pane](kubi-design-pane.md)). A flagged `.kubi` write is never rejected by plan
+mode: it goes to the AI judge as a design write (judged on its content only), and otherwise to the
+user with the flag as the card's `askReason`.
+
+### Why a card asks (`askReason`)
+
+Every card the bridge raises leads with one sentence saying why it asks (`askReasonFor`): the AI
+judge's doubt ("The AI judge wasn't sure: …"), then a flagged Kubi design file, then the mode's own
+rule ("Manual mode: every file change waits for you", "Plan mode only reads, and this would change
+a file"). None when the guard or plan mode's read check already says why, or for question cards.
+The call's input (a file's code, a diff, raw JSON) is behind a "Show change" / "Show input" toggle
+on an open card; the reason is what the user decides on.
 
 ### Plan-mode AI read check
 
@@ -1284,7 +1295,7 @@ next time the card is touched.
 - A side question's cost is shown on its answer only and is not added to session spend.
 - Partial answer text is live-only and never persisted.
 
-- The AI permission judge (`aiPermissionJudge`) is opt-in. A call goes to the judge only when no hard rule applies. Its `safe` verdict allows the call without a card, `unsafe` denies it with the reason, and anything else raises the card.
+- The AI permission judge (`aiPermissionJudge`) is opt-in. A call goes to the judge only when no hard rule applies. Its `safe` verdict allows the call without a card, `unsafe` denies it with the reason, `unsure` (`{"safe":null,"reason":…}`) raises the card with that reason as its `askReason`, and anything else raises the card.
 - Three consecutive AI-judge denials in a session pause the judge for that session. A user answer to any card, or a judge allow, resets the count.
 - In plan mode the AI judge never approves a call the plan check recognises as a write.
 - Judge-decided calls are recorded with `resolvedBy: 'ai-judge'` (allow or deny). A resend replays the recorded answer and emits no new event.

@@ -13,7 +13,7 @@ import type {
 import { PROPOSE_UI_TOOL } from '@lines/shared';
 import { GuardAllowlist } from './autoGuard.ts';
 import { ADD_MCP_CONNECTION_TOOL } from './mcpWorkflowTools.ts';
-import { aiJudgeDenyMessage, parseJudgeVerdict, SessionManager } from './sessions.ts';
+import { aiJudgeDenyMessage, askReasonFor, parseJudgeVerdict, SessionManager } from './sessions.ts';
 import { createStore } from './store.ts';
 import type { WorkerClient, WorkerRpc } from './workerClient.ts';
 
@@ -27,6 +27,21 @@ test('parseJudgeVerdict reads a plain and a fenced verdict', () => {
     verdict: 'unsafe',
     reason: 'pipes to sh',
   });
+});
+
+test('parseJudgeVerdict reads an unsure verdict only with a reason', () => {
+  assert.deepEqual(parseJudgeVerdict('{"safe":null,"reason":"not asked for"}'), { verdict: 'unsure', reason: 'not asked for' });
+  assert.equal(parseJudgeVerdict('{"safe":null}'), null);
+});
+
+test('askReasonFor: the judge\'s doubt, then a Kubi flag, then the mode\'s rule', () => {
+  const base = { judgeDoubt: null, kubiFlag: null, mode: 'default', planWrite: false, toolName: 'Edit', guarded: false };
+  assert.match(askReasonFor({ ...base, judgeDoubt: 'deletes a folder' }) ?? '', /wasn't sure: deletes a folder/);
+  assert.match(askReasonFor({ ...base, kubiFlag: 'it uses process' }) ?? '', /Kubi design file, but it uses process/);
+  assert.match(askReasonFor(base) ?? '', /Manual mode/);
+  assert.match(askReasonFor({ ...base, mode: 'plan', planWrite: true }) ?? '', /Plan mode only reads/);
+  assert.equal(askReasonFor({ ...base, guarded: true }), undefined, 'the guard already says why');
+  assert.equal(askReasonFor({ ...base, toolName: 'AskUserQuestion' }), undefined);
 });
 
 test('parseJudgeVerdict refuses anything but an explicit boolean', () => {
@@ -271,6 +286,30 @@ test('Plan: an unknown command goes to the judge with the read-only rule', async
 
   assert.equal(h.asked.length, 1);
   assert.match(h.asked[0].systemPrompt, /only read-only actions are safe/);
+});
+
+test('Plan: a flagged Kubi design write goes to the judge as design, and an unsure one asks with its reason', async () => {
+  process.env.LINES_KUBI_DESIGN = '1';
+  try {
+    const h = harness({ mode: 'plan', answer: '{"safe":null,"reason":"it reads globalThis, which a design rarely needs"}' });
+    const input = { file_path: path.join(h.cwd, '.kubi', 'mocks', 'env.ts'), content: 'export const g = globalThis;' };
+    void h.sessions.handleWorkerRpc(call('Write', input));
+    await settle();
+    assert.equal(h.asked.length, 1);
+    assert.match(h.asked[0].systemPrompt, /Kubi design folder/);
+    assert.doesNotMatch(h.asked[0].systemPrompt, /only read-only actions are safe/);
+    const card = h.cards().at(-1)!;
+    assert.match(card.askReason ?? '', /wasn't sure: it reads globalThis/);
+  } finally {
+    delete process.env.LINES_KUBI_DESIGN;
+  }
+});
+
+test('Manual: a card says why it asks', async () => {
+  const h = harness({ mode: 'default', settings: {} });
+  void h.sessions.handleWorkerRpc(call('Edit', { file_path: path.join(h.cwd, 'a.ts'), old_string: 'a', new_string: 'b' }));
+  await settle();
+  assert.match(h.cards().at(-1)?.askReason ?? '', /Manual mode/);
 });
 
 const HARD_RULES: [string, () => ReturnType<typeof harness>, WorkerRpc][] = [

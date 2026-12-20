@@ -1887,6 +1887,13 @@ export interface PermissionRequestData {
    */
   judgePaused?: boolean;
   /**
+   * Why this card is asking at all, in one plain sentence, shown first on the
+   * card: the AI judge's doubt, what made a Kubi design file need a look, or the
+   * mode's own rule. The call's input (a file's code, a diff) stays behind a
+   * toggle; this line is what the user decides on.
+   */
+  askReason?: string;
+  /**
    * Set instead of a tool call when an MCP server asked the user for something
    * — in practice an OAuth authorization URL. Carried on the permission card
    * rather than in a mechanism of its own: this needs resolution provenance,

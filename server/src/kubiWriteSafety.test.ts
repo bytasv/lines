@@ -17,6 +17,8 @@ describe('kubiWriteSafety', () => {
     assert.deepEqual(kubiWriteSafety('kubi.config.tsx', "export default { decorators: [] };"), { safe: true });
     assert.deepEqual(kubiWriteSafety('proposals/SidebarModeSwitch.module.css', '.root { padding: 3px; }'), { safe: true });
     assert.deepEqual(kubiWriteSafety('scenarios/page.json', '{"a":1}'), { safe: true });
+    // Array literals of template strings are data, not computed property names.
+    assert.deepEqual(kubiWriteSafety('components/App.kubi.tsx', 'const r = { initialEntries: [`/session/${s.id}`], ids: [a + "x"] };'), { safe: true });
   });
 
   test('anything that can reach the machine is not', () => {

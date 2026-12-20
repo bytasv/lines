@@ -190,6 +190,8 @@ function toolPresentation(data: PermissionRequestData, agent: string): {
   body: React.ReactNode;
   /** One line naming what was asked (command, file, URL), shown on resolved cards. */
   summary?: string;
+  /** The body is the call's raw input: an open card keeps it behind a toggle. */
+  rawInput?: boolean;
 } {
   const input = data.input;
 
@@ -279,6 +281,8 @@ function toolPresentation(data: PermissionRequestData, agent: string): {
       const json = JSON.stringify(input, null, 2);
       return {
         icon: <IconShieldQuestion size={16} color="var(--mantine-color-yellow-6)" />,
+        // The body is the call's raw input: the card keeps it behind a toggle.
+        rawInput: true,
         title: `${agent} wants to use ${data.toolName || 'a tool'}`,
         allowLabel: 'Allow',
         denyLabel: 'Deny',
@@ -1989,6 +1993,9 @@ function PermissionCard({
   // A resolved card starts collapsed to its header; expanding shows what was
   // asked. Never any buttons in there — the requestId is dead.
   const [expanded, setExpanded] = useState(false);
+  // An open card leads with why it asks; a file's code or the raw input waits behind a toggle.
+  const codeBehindToggle = isEditTool(data.toolName) || p.rawInput === true;
+  const [showCode, setShowCode] = useState(false);
   const expandable = !!resolution && hasResolvedDetail(data, p);
   const toggle = () => setExpanded((v) => !v);
   // Exactly one decision path: the same body, in a different container. A
@@ -2089,7 +2096,23 @@ function PermissionCard({
               Plan mode couldn't confirm this is read-only: {data.planRead.reason}
             </Text>
           )}
-          {p.body}
+          {data.askReason && (
+            <Text size="sm" mb={6} data-testid="permission-ask-reason">
+              {data.askReason}
+            </Text>
+          )}
+          {codeBehindToggle && p.body ? (
+            <>
+              <Anchor component="button" type="button" size="xs" c="dimmed" onClick={() => setShowCode((v) => !v)}>
+                {showCode ? 'Hide' : isEditTool(data.toolName) ? 'Show change' : 'Show input'}
+              </Anchor>
+              <Collapse expanded={showCode} transitionDuration={150}>
+                <div style={{ marginTop: 6 }}>{p.body}</div>
+              </Collapse>
+            </>
+          ) : (
+            p.body
+          )}
           <Group gap="xs" mt="sm">
             <Button
               size="xs"

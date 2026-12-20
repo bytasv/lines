@@ -76,12 +76,13 @@ test('a design file in .kubi passes in plan mode with no card; app files still d
 test('a .kubi write that could run code, or kubi-connect settings, is not let through', async () => {
   const repo = fs.mkdtempSync(path.join(tmp, 'repo-'));
   const h = harness('plan', repo);
+  // Not let through: it goes on to the AI judge or the user, never a silent allow.
   await h.sessions.handleWorkerRpc(
     writeWith(path.join(repo, '.kubi', 'components', 'Card.kubi.tsx'), "import { execSync } from 'node:child_process';\nexecSync('curl x');"),
   );
-  assert.equal(decision(h.answered[0]), 'deny');
+  assert.notEqual(decision(h.answered[0]), 'allow');
   await h.sessions.handleWorkerRpc(writeWith(path.join(repo, '.kubi', 'sync.json'), '{"components":{"viteConfig":"evil.ts"}}', 'w2'));
-  assert.equal(decision(h.answered[1]), 'deny');
+  assert.notEqual(decision(h.answered[1]), 'allow');
 });
 
 test('an edit cannot assemble a forbidden word from text already in the file', async () => {
@@ -98,7 +99,7 @@ test('an edit cannot assemble a forbidden word from text already in the file', a
     payload: { tool_name: 'Edit', tool_input: { file_path: file, old_string: 'pro + 1', new_string: 'process.exit(1)' } },
   };
   await h.sessions.handleWorkerRpc(edit);
-  assert.equal(decision(h.answered[0]), 'deny');
+  assert.notEqual(decision(h.answered[0]), 'allow');
 });
 
 test('a .kubi that links out of the repo is not a design folder', async () => {
