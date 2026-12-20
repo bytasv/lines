@@ -1,6 +1,13 @@
 {
   "web": [
     {
+      "version": "0.1.71",
+      "date": "2026-12-20",
+      "items": [
+        "Opening Lines on your phone connects much faster when you have many sessions: the first load is about ten times smaller, and a slow connection now finishes loading instead of starting over every minute."
+      ]
+    },
+    {
       "version": "0.1.70",
       "date": "2026-12-18",
       "items": [

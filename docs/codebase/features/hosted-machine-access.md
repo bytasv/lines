@@ -895,8 +895,15 @@ refuse.
 - The connect has deadlines of its own, since a throttled network used to loop on a 10s pong
   timeout that the large `hello` frame could not beat. An encrypted socket has
   `HANDSHAKE_TIMEOUT_MS` (20s) from open to a ready channel. Once ready it has `HELLO_TIMEOUT_MS`
-  (60s) to deliver `hello`, with no pong check in that window. After `hello` the pong timeout is
-  30s. Each expiry closes the socket and redials, and is logged as `handshake-timeout` or
+  (60s) to deliver `hello`, with no pong check in that window; each `hello-timeout` in a row doubles
+  the next wait, up to `HELLO_TIMEOUT_MAX_MS` (8 min), so a slow link eventually finishes instead of
+  redialling into the same download. After `hello` the pong timeout is 30s.
+- `hello` stays small: sessions reach browsers through `sessionForClient` (`server/src/sessionWire.ts`),
+  which drops what only the bridge reads (`workflow.outputs`, `workflow.lastStepOutput`,
+  `workflow.task`, diff baselines). On one store those were 12 of 13 MB, and that frame, sent ahead of
+  `hello` over the Mac's upload, overran the 60s hello timeout on every try.
+- A diagnostics upload drops its oldest entries until it fits under storage's 128 KB limit, so a
+  stall report is never refused as too large. Each expiry closes the socket and redials, and is logged as `handshake-timeout` or
   `hello-timeout`. Neither timer runs down while the relay says no bridge is attached, tracked per
   socket, because the bridge attach closes every channel anyway.
 - The slow-connecting hint is one of two plain messages that follow the link state and refresh

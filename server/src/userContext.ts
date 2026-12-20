@@ -25,6 +25,7 @@ import type { WorkerClient } from './workerClient.ts';
 import { watchSharedTranscripts } from './transcriptWatch.ts';
 import fs from 'node:fs';
 import path from 'node:path';
+import { sessionForClient } from './sessionWire.ts';
 
 const STORAGE_URL = process.env.STORAGE_URL ?? 'http://localhost:8790';
 
@@ -389,7 +390,10 @@ export function buildUserContext(
   const remoteTurns = new Map<string, number>();
   const remoteAnnounced = new Map<string, number>();
   /** A session as this bridge's browsers see it: read only and, mid remote turn, running. */
-  const presentSession = (session: SessionMeta): SessionMeta => {
+  // As browsers see it: bridge-only fields dropped (sessionWire.ts), and a
+  // session another app drives shown read-only.
+  const presentSession = (full: SessionMeta): SessionMeta => {
+    const session = sessionForClient(full);
     if (!lockReason(session.id)) return session;
     const startedAt = remoteTurns.get(session.id);
     return startedAt !== undefined && session.status === 'idle'

@@ -169,16 +169,22 @@ export async function listDevices(): Promise<Device[]> {
  * user having to copy anything off the device.
  */
 export async function sendDiagnostics(deviceId: string | null, entries: DiagEntry[] = diagEntries()): Promise<void> {
-  await call<{ ok: true }>('/v1/diagnostics', {
-    method: 'POST',
-    body: JSON.stringify({
-      source: diagSource(),
-      deviceId,
-      userAgent: navigator.userAgent,
-      entries,
-    }),
-  });
+  const bodyOf = (list: DiagEntry[]) =>
+    JSON.stringify({ source: diagSource(), deviceId, userAgent: navigator.userAgent, entries: list });
+  // Storage refuses a body over its limit (DIAG_BODY_LIMIT, 128 KB), and the
+  // record alone may fill that: drop the oldest entries until it fits, so the
+  // newest — the stall being reported — always arrive.
+  let list = entries;
+  let body = bodyOf(list);
+  while (body.length > DIAG_UPLOAD_MAX_BYTES && list.length > 1) {
+    list = list.slice(Math.ceil(list.length / 8));
+    body = bodyOf(list);
+  }
+  await call<{ ok: true }>('/v1/diagnostics', { method: 'POST', body });
 }
+
+/** Under storage's 128 KB diagnostics limit, with room for multi-byte characters. */
+const DIAG_UPLOAD_MAX_BYTES = 100 * 1024;
 
 /**
  * Rename a machine.

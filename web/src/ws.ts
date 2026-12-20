@@ -110,6 +110,10 @@ const PONG_TIMEOUT_MS = 30_000;
 // socket at the pong timeout redialled into the same download: a loop that never
 // reached the app. The channel gets this long from ready to `hello` instead.
 const HELLO_TIMEOUT_MS = 60_000;
+// Each hello timeout in a row doubles the next wait, up to this: a link too slow
+// for 60 s gets the time it needs on a later try instead of restarting the same
+// download forever. Reset by the next `hello`.
+const HELLO_TIMEOUT_MAX_MS = 8 * 60_000;
 // From socket open to an established encrypted channel. The heartbeat only starts
 // once the channel is ready, so without this a lost handshake frame, or a bridge or
 // IndexedDB that never answers, left an open socket that never retried.
@@ -208,6 +212,8 @@ interface MachineLink {
   sending: Promise<void>;
   /** This socket has delivered its `hello`. Reset on every open. */
   greeted: boolean;
+  /** Hello timeouts in a row on this link; each doubles the next wait (HELLO_TIMEOUT_MAX_MS). */
+  helloTimeouts: number;
   /**
    * The machine's `hello` said this browser is a guest there. A guest link never
    * relays its Clerk token: the host's bridge has no use for it, and it is a
@@ -398,6 +404,7 @@ function linkFor(deviceId: string): MachineLink {
       outbox: [],
       sending: Promise.resolve(),
       greeted: false,
+      helloTimeouts: 0,
       guest: false,
       away: false,
       enrollWaiter: null,
@@ -867,8 +874,9 @@ function startHeartbeat(link: MachineLink) {
     if (!link.greeted) {
       if (link.away) {
         helloSince = now;
-      } else if (now - helloSince > HELLO_TIMEOUT_MS) {
-        diag('hello-timeout', { device: link.deviceId, attempt: link.attempts });
+      } else if (now - helloSince > Math.min(HELLO_TIMEOUT_MS * 2 ** link.helloTimeouts, HELLO_TIMEOUT_MAX_MS)) {
+        diag('hello-timeout', { device: link.deviceId, attempt: link.attempts, waitedMs: now - helloSince });
+        link.helloTimeouts += 1;
         link.socket.close();
       }
       return;
@@ -1380,6 +1388,7 @@ function handleServerMessage(link: MachineLink, msg: ServerMessage | RelayContro
     link.attempts = 0;
     link.refusals = 0;
     link.greeted = true;
+    link.helloTimeouts = 0;
     // A hello means this browser is admitted: over an enrolled channel the pin
     // already cleared it, and a plaintext one means the machine no longer
     // requires a key — a remembered requirement would only hold the next dial.
