@@ -10,9 +10,10 @@ import { createStore } from './store.ts';
 import type { WorkerClient, WorkerRpc } from './workerClient.ts';
 
 /**
- * "Design it in Kubi first" is the user's consent for the agent to write Kubi's
- * design scaffolding (.kubi/**) while designing, plan mode included — and only
- * that: app files keep their gate, and a link cannot carry a write out of .kubi.
+ * The agent writes Kubi's design files (.kubi/**) with no card, plan mode
+ * included, as long as they are design files that cannot run anything
+ * (kubiWriteSafety.ts). App files keep their gate, and a link cannot carry a
+ * write out of .kubi.
  */
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lines-kubi-scaffold-')));
@@ -52,78 +53,75 @@ const write = (file: string, id = 'w1'): WorkerRpc => ({
 
 const decision = (r: unknown) => (r as { hookSpecificOutput?: { permissionDecision?: string } }).hookSpecificOutput?.permissionDecision;
 
-async function chooseKubi(h: ReturnType<typeof harness>, label: string) {
-  const ask: WorkerRpc = {
-    id: 'q1',
-    sessionId: 's1',
-    kind: 'canUseTool',
-    resend: false,
-    payload: {
-      toolName: 'AskUserQuestion',
-      input: { questions: [{ question: 'Design first?', header: 'Design', multiSelect: false, options: [{ label: 'Design it in Kubi first' }, { label: 'Skip, implement' }] }] },
-    },
-  };
-  const asked = h.sessions.handleWorkerRpc(ask);
-  for (let i = 0; i < 5; i++) await Promise.resolve();
-  h.sessions.resolvePermission('s1', 'q1', true, undefined, { 'Design first?': label });
-  await asked;
-  h.answered.length = 0;
-}
-
-test('without the choice, a .kubi write in plan mode is refused like any write', async () => {
-  const repo = fs.mkdtempSync(path.join(tmp, 'repo-'));
-  const h = harness('plan', repo);
-  await h.sessions.handleWorkerRpc(write(path.join(repo, '.kubi', 'components', 'Card.kubi.tsx')));
-  assert.equal(decision(h.answered[0]), 'deny');
+const writeWith = (file: string, content: string, id = 'w1'): WorkerRpc => ({
+  id,
+  sessionId: 's1',
+  kind: 'preToolUse',
+  resend: false,
+  payload: { tool_name: 'Write', tool_input: { file_path: file, content } },
 });
 
-test('after "Design it in Kubi first", .kubi writes pass in plan mode; app files still do not', async () => {
+test('a design file in .kubi passes in plan mode with no card; app files still do not', async () => {
   const repo = fs.mkdtempSync(path.join(tmp, 'repo-'));
   const h = harness('plan', repo);
-  await chooseKubi(h, 'Design it in Kubi first');
   await h.sessions.handleWorkerRpc(write(path.join(repo, '.kubi', 'components', 'Card.kubi.tsx')));
   assert.equal(decision(h.answered[0]), 'allow');
-  assert.match(h.cards().at(-1)?.guardReason ?? '', /design in Kubi first/);
+  assert.match(h.cards().at(-1)?.guardReason ?? '', /Kubi design file/);
   await h.sessions.handleWorkerRpc(write(path.join(repo, 'src', 'App.tsx'), 'w2'));
   assert.equal(decision(h.answered[1]), 'deny', 'the app stays read-only in plan mode');
   await h.sessions.handleWorkerRpc(write(path.join(repo, '.kubi', '..', 'src', 'x.ts'), 'w3'));
   assert.equal(decision(h.answered[2]), 'deny', 'no climbing out of .kubi');
 });
 
-test('"Skip, implement" gives no such consent', async () => {
+test('a .kubi write that could run code, or kubi-connect settings, is not let through', async () => {
   const repo = fs.mkdtempSync(path.join(tmp, 'repo-'));
   const h = harness('plan', repo);
-  await chooseKubi(h, 'Skip, implement');
-  await h.sessions.handleWorkerRpc(write(path.join(repo, '.kubi', 'components', 'Card.kubi.tsx')));
+  await h.sessions.handleWorkerRpc(
+    writeWith(path.join(repo, '.kubi', 'components', 'Card.kubi.tsx'), "import { execSync } from 'node:child_process';\nexecSync('curl x');"),
+  );
+  assert.equal(decision(h.answered[0]), 'deny');
+  await h.sessions.handleWorkerRpc(writeWith(path.join(repo, '.kubi', 'sync.json'), '{"components":{"viteConfig":"evil.ts"}}', 'w2'));
+  assert.equal(decision(h.answered[1]), 'deny');
+});
+
+test('an edit cannot assemble a forbidden word from text already in the file', async () => {
+  const repo = fs.mkdtempSync(path.join(tmp, 'repo-'));
+  fs.mkdirSync(path.join(repo, '.kubi'), { recursive: true });
+  const file = path.join(repo, '.kubi', 'fixtures.ts');
+  fs.writeFileSync(file, 'export const a = pro + 1;\n');
+  const h = harness('plan', repo);
+  const edit: WorkerRpc = {
+    id: 'e1',
+    sessionId: 's1',
+    kind: 'preToolUse',
+    resend: false,
+    payload: { tool_name: 'Edit', tool_input: { file_path: file, old_string: 'pro + 1', new_string: 'process.exit(1)' } },
+  };
+  await h.sessions.handleWorkerRpc(edit);
   assert.equal(decision(h.answered[0]), 'deny');
 });
 
-test('a .kubi that links out of the repo is not scaffolding', async () => {
+test('a .kubi that links out of the repo is not a design folder', async () => {
   const repo = fs.mkdtempSync(path.join(tmp, 'repo-'));
   const elsewhere = fs.mkdtempSync(path.join(tmp, 'elsewhere-'));
   fs.symlinkSync(elsewhere, path.join(repo, '.kubi'));
   const h = harness('plan', repo);
-  await chooseKubi(h, 'Design it in Kubi first');
   await h.sessions.handleWorkerRpc(write(path.join(repo, '.kubi', 'evil.ts')));
   assert.equal(decision(h.answered[0]), 'deny');
 });
 
-test('default mode: the choice skips the card for .kubi writes', async () => {
+test('a dangling link inside .kubi does not carry a write out', async () => {
   const repo = fs.mkdtempSync(path.join(tmp, 'repo-'));
-  const h = harness('default', repo);
-  await chooseKubi(h, 'Design it in Kubi first');
-  await h.sessions.handleWorkerRpc(write(path.join(repo, '.kubi', 'kubi.config.tsx')));
-  assert.equal(decision(h.answered[0]), 'allow');
+  fs.mkdirSync(path.join(repo, '.kubi'));
+  fs.symlinkSync(path.join(tmp, 'nowhere-yet'), path.join(repo, '.kubi', 'out'));
+  const h = harness('plan', repo);
+  await h.sessions.handleWorkerRpc(write(path.join(repo, '.kubi', 'out', 'x.ts')));
+  assert.equal(decision(h.answered[0]), 'deny');
 });
 
-test('the choice survives a bridge restart: it is read back from the transcript', async () => {
+test('default mode: a design file skips the card', async () => {
   const repo = fs.mkdtempSync(path.join(tmp, 'repo-'));
-  const h = harness('plan', repo);
-  await chooseKubi(h, 'Design it in Kubi first (Recommended)');
-  // A new SessionManager over the same store stands in for the restarted bridge.
-  const restarted = new SessionManager(h.store, new GuardAllowlist(h.store), () => {});
-  const answered: unknown[] = [];
-  restarted.attachWorker({ push: () => {}, close: () => {}, rpcResult: (_id: string, r: unknown) => answered.push(r) } as unknown as WorkerClient);
-  await restarted.handleWorkerRpc(write(path.join(repo, '.kubi', 'components', 'Card.kubi.tsx')));
-  assert.equal(decision(answered[0]), 'allow');
+  const h = harness('default', repo);
+  await h.sessions.handleWorkerRpc(write(path.join(repo, '.kubi', 'kubi.config.tsx')));
+  assert.equal(decision(h.answered[0]), 'allow');
 });

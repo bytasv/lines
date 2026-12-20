@@ -90,11 +90,10 @@ import {
 } from '@lines/shared';
 import { LINES_MCP_SERVER } from './mcpWorkflowTools.ts';
 import { kubiDesignEnabled } from './kubiDesignRelay.ts';
+import { contentAfterWrite, kubiWriteSafety } from './kubiWriteSafety.ts';
 
-/** The file tools whose writes into `.kubi/` count as Kubi design scaffolding. */
-const KUBI_SCAFFOLD_WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
-/** The answer to the "design first?" question that chooses Kubi. */
-const KUBI_FIRST_ANSWER = /design it in kubi first/i;
+/** The file tools whose writes into `.kubi/` count as Kubi design files. */
+const KUBI_SCAFFOLD_WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit']);
 import { decideTurn } from './jev.ts';
 import { acceptPick, resolveRule } from './turnRouting.ts';
 import { linesMcpServerConfig } from './linesMcpStdio.ts';
@@ -1673,15 +1672,6 @@ export class SessionManager {
   private judgeVerdicts = new Map<string, string>();
   /** In-flight AI permission judge queries, so the same call asked twice waits on one. */
   private judgeJudging = new Map<string, Promise<PermissionJudgeVerdict | null>>();
-  /**
-   * Sessions where the user answered "Design it in Kubi first": their consent
-   * for the agent to write Kubi's design scaffolding (`.kubi/**`, component
-   * definitions, fixtures, mocks) without a card while designing, in plan mode
-   * too. Rebuilt from the transcript after a restart (see kubiDesignChosen).
-   */
-  private kubiDesignSessions = new Set<string>();
-  /** Sessions whose transcript kubiDesignChosen already searched, so each is read once per process. */
-  private kubiConsentScanned = new Set<string>();
   /** Consecutive AI-judge denials per session; reset by a judge allow or a user answer. */
   private judgeDenials = new Map<string, number>();
   /** Pending debounced sessions.json write, if any (see persist/flushPersist). */
@@ -5848,9 +5838,6 @@ export class SessionManager {
             )
           : undefined;
     answers = answered;
-    if (allow && asked?.toolName === 'AskUserQuestion' && answered && Object.values(answered).some((a) => KUBI_FIRST_ANSWER.test(a))) {
-      this.kubiDesignSessions.add(sessionId);
-    }
     // A proposal's answer replaces whatever `answer` the agent put on its own input.
     updatedInput =
       answered && asked
@@ -7864,63 +7851,65 @@ export class SessionManager {
    */
   /**
    * A file write that lands in a session root's `.kubi/` (Kubi's component
-   * definitions, fixtures, mocks), checked where it really lands so a symlink
-   * cannot carry it out. Only these writes ride the "Design it in Kubi first"
-   * consent; everything else keeps its usual gate.
+   * definitions, fixtures, mocks, proposals), checked where it really lands so a
+   * symlink cannot carry it out: the file and its path inside `.kubi/`, or null.
    */
-  private isKubiScaffoldWrite(meta: SessionMeta, toolName: string, input: Record<string, unknown>): boolean {
-    if (!KUBI_SCAFFOLD_WRITE_TOOLS.has(toolName)) return false;
-    const raw = String(input.file_path ?? input.notebook_path ?? '');
-    if (!raw) return false;
+  private kubiScaffoldTarget(meta: SessionMeta, toolName: string, input: Record<string, unknown>): { target: string; rel: string } | null {
+    if (!KUBI_SCAFFOLD_WRITE_TOOLS.has(toolName)) return null;
+    const raw = String(input.file_path ?? '');
+    if (!raw) return null;
     const target = path.resolve(meta.cwd, raw);
     for (const root of this.rootsFor(meta).length ? this.rootsFor(meta) : [meta.cwd]) {
       const kubiDir = path.join(path.resolve(root), '.kubi');
       if (!target.startsWith(kubiDir + path.sep)) continue;
+      // lstat, not exists: a dangling link reads as missing to existsSync, yet a write follows it out.
+      const present = (p: string) => {
+        try {
+          fs.lstatSync(p);
+          return true;
+        } catch {
+          return false;
+        }
+      };
       try {
         // The folder itself must not be a link elsewhere, nor any existing part of the path below it.
         const realKubi = fs.realpathSync(kubiDir);
-        if (realKubi !== kubiDir) return false;
+        if (realKubi !== kubiDir) return null;
         let probe = path.dirname(target);
-        while (probe.startsWith(kubiDir) && !fs.existsSync(probe)) probe = path.dirname(probe);
+        while (probe.startsWith(kubiDir) && !present(probe)) probe = path.dirname(probe);
         const realProbe = fs.realpathSync(probe);
-        if (realProbe !== kubiDir && !realProbe.startsWith(kubiDir + path.sep)) return false;
-        if (fs.existsSync(target) && !fs.realpathSync(target).startsWith(kubiDir + path.sep)) return false;
+        if (realProbe !== kubiDir && !realProbe.startsWith(kubiDir + path.sep)) return null;
+        if (present(target) && (fs.lstatSync(target).isSymbolicLink() || !fs.realpathSync(target).startsWith(kubiDir + path.sep))) {
+          return null;
+        }
       } catch {
         // No `.kubi` yet: a fresh repo's first definitions create it, inside the root.
-        if (fs.existsSync(kubiDir)) return false;
+        if (present(kubiDir)) return null;
       }
-      return true;
+      return { target, rel: path.relative(kubiDir, target) };
     }
-    return false;
-  }
-
-  /** The user chose Kubi design for this session, and this write is its scaffolding: allowed with no card. */
-  private kubiScaffoldAllowed(meta: SessionMeta | undefined, sessionId: string, toolName: string, input: Record<string, unknown>): boolean {
-    return (
-      !!meta &&
-      (meta.permissionMode === 'plan' || meta.permissionMode === 'default') &&
-      kubiDesignEnabled() &&
-      this.isKubiScaffoldWrite(meta, toolName, input) &&
-      this.kubiDesignChosen(sessionId)
-    );
+    return null;
   }
 
   /**
-   * Whether the user answered "Design it in Kubi first" in this session. The
-   * answer is in the transcript's resolved question cards, so a bridge restart
-   * mid-design keeps the consent instead of refusing the next `.kubi` write.
+   * A design write into `.kubi/` that is safe to let through with no card, in
+   * plan mode too: inside `.kubi/` for real, a design file type, and nothing in it
+   * that could run anything when kubi-connect evaluates it (kubiWriteSafety.ts).
+   * Anything else keeps its usual gate.
    */
-  private kubiDesignChosen(sessionId: string): boolean {
-    if (this.kubiDesignSessions.has(sessionId)) return true;
-    if (this.kubiConsentScanned.has(sessionId)) return false;
-    this.kubiConsentScanned.add(sessionId);
-    const chosen = this.store.loadTranscript(sessionId).some((e) => {
-      if (e.kind !== 'permission') return false;
-      const d = e.data as PermissionRequestData;
-      return d.resolution === 'allow' && !!d.answers && Object.values(d.answers).some((a) => typeof a === 'string' && KUBI_FIRST_ANSWER.test(a));
-    });
-    if (chosen) this.kubiDesignSessions.add(sessionId);
-    return chosen;
+  private kubiScaffoldAllowed(meta: SessionMeta | undefined, _sessionId: string, toolName: string, input: Record<string, unknown>): boolean {
+    if (!meta || (meta.permissionMode !== 'plan' && meta.permissionMode !== 'default') || !kubiDesignEnabled()) return false;
+    const found = this.kubiScaffoldTarget(meta, toolName, input);
+    if (!found) return false;
+    let current: string | null = null;
+    try {
+      current = fs.existsSync(found.target) ? fs.readFileSync(found.target, 'utf8') : null;
+    } catch {
+      return false;
+    }
+    const next = contentAfterWrite(toolName, input, current);
+    if (next === null) return false;
+    return kubiWriteSafety(found.rel, next).safe;
   }
 
   private planModeCheck(
@@ -8074,13 +8063,13 @@ export class SessionManager {
         },
       };
     }
-    // Kubi's design scaffolding, once the user chose to design in Kubi first:
-    // definitions are how the canvas shows the real components, so writing them
-    // is part of designing, plan mode included.
+    // Kubi's design files: definitions are how the canvas shows the real
+    // components, so writing them is part of designing, plan mode included,
+    // as long as the content cannot run anything (kubiWriteSafety.ts).
     if (this.kubiScaffoldAllowed(meta, sessionId, toolName, toolInput)) {
       this.recordAutoAllow(sessionId, toolName, toolInput, resend, {
         resolvedBy: 'auto',
-        reason: 'Kubi design files (.kubi/): the user chose to design in Kubi first',
+        reason: 'Kubi design file (.kubi/): a design file with nothing that can run, allowed without asking',
       });
       return { continue: true, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' } };
     }
@@ -8236,7 +8225,7 @@ export class SessionManager {
     if (this.kubiScaffoldAllowed(this.sessions.get(sessionId), sessionId, toolName, input)) {
       this.recordAutoAllow(sessionId, toolName, input, resend, {
         resolvedBy: 'auto',
-        reason: 'Kubi design files (.kubi/): the user chose to design in Kubi first',
+        reason: 'Kubi design file (.kubi/): a design file with nothing that can run, allowed without asking',
       });
       return { behavior: 'allow', updatedInput: input };
     }

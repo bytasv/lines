@@ -659,7 +659,7 @@ const KUBI_INSTRUCTION =
   'layers with mcp__lines__delete_design. Before implementing a bigger visual change nobody has designed yet, ask once with ' +
   'AskUserQuestion: "Design it in Kubi first" or "Skip, implement". No question for tweaks (colour, spacing, size, copy, a single ' +
   'property). "Design it in Kubi first" means design now, before anything else — in plan mode and in a planning step too: set up the ' +
-  'islands (writing .kubi/** is allowed once the user chose this, plan mode included), compose them and iterate with the user in Kubi. ' +
+  'islands (.kubi/** design files are written with no permission card, plan mode included, as long as they stay plain design code: no require, Node modules, process, network or eval — those ask), compose them and iterate with the user in Kubi. ' +
   'Write the plan only after the user has picked a design there, and make the plan implement that design (the sync); never write a ' +
   'plan that defers the design to a later step. While designing, talk in the chat: no question cards (no AskUserQuestion, no ' +
   'request_user_input), plan mode and planning steps included — draw the options as labelled frames on the canvas, say in a short ' +

@@ -600,14 +600,20 @@ original request (command, edit preview, JSON). An auto-denied card adds a note 
 read-only and names the setting that turns the rejection off. The expanded view never carries
 action buttons, and an item persisted without its input has nothing to expand.
 
-### Kubi design files after "Design it in Kubi first"
+### Kubi design files
 
-Answering an `AskUserQuestion` with "Design it in Kubi first" is the user's consent for the
-session's agent to write Kubi's setup under the repo's `.kubi/` folder, in plan and default mode,
-without a card. Only the file tools (`Write`, `Edit`, `MultiEdit`, `NotebookEdit`) qualify, and
-only for paths that stay inside `.kubi/` after resolving links. App files keep their normal gate,
-including plan mode's write rejection. The consent is kept per session in the bridge and rebuilt
-from the transcript after a restart. It needs the Kubi design feature enabled
+The agent writes Kubi's design files under the repo's `.kubi/` folder (component definitions,
+fixtures, mocks, proposals) in plan and default mode without a card, when the write is safe
+(`server/src/kubiWriteSafety.ts`). Only `Write`, `Edit` and `MultiEdit` qualify. The path must stay
+inside `.kubi/` after resolving links, dangling links included. The file must be a design type
+(`.tsx`, `.ts`, `.jsx`, `.js`, `.css`, `.scss`, `.json`, `.svg`, `.md`), not hidden, and not a
+settings file (`sync.json`, `package.json`, `tsconfig*.json`, build tool configs). For code types,
+the file as the write would leave it (an edit applied to the current file) must not reach the
+machine: no `require`, dynamic `import()`, Node built-in imports, `process`, the global object,
+`eval`/`Function`/prototype access, network APIs, decoded or escaped strings, or string-built
+property names. The reason is that kubi-connect evaluates `.kubi/` definitions in Node with a real
+`require` on every rebuild. Anything else, and every app file, keeps its normal gate, including
+plan mode's write rejection. It needs the Kubi design feature enabled
 (see [kubi-design-pane](kubi-design-pane.md)).
 
 ### Plan-mode AI read check

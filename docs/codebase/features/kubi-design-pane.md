@@ -57,7 +57,7 @@ work stays in Kubi; code changes only when the user asks to sync. The pane is de
 - `server/src/kubiDesignRelay.ts` — request, claim and result flow between the bridge and the pane.
 - `server/src/kubiGuard.ts` — the no-file-changes check; `.kubi/**` reported as design files.
 - `server/src/kubiCapture.ts` — headless and in-tab capture plumbing.
-- `server/src/sessions.ts` — `.kubi/**` consent after "Design it in Kubi first".
+- `server/src/sessions.ts`, `server/src/kubiWriteSafety.ts` — safe `.kubi/**` design writes pass with no card.
 - `server/src/userContext.ts` — relay messages are withheld from guests.
 
 ## Important symbols
@@ -154,5 +154,5 @@ runner comes from a Kubi checkout talking to a local API. Production values are 
 ## Related decisions
 
 - [workflow-mcp-tools](workflow-mcp-tools.md) — the in-process tool surface the design tools join.
-- [permissions-and-plan-mode](permissions-and-plan-mode.md) — `.kubi/**` consent in plan mode.
+- [permissions-and-plan-mode](permissions-and-plan-mode.md) — which `.kubi/**` writes pass with no card.
 - [session-and-project-ui](session-and-project-ui.md) — where the pane sits beside the session.
