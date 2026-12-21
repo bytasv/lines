@@ -5758,6 +5758,7 @@
         "web/src/components/SessionView.tsx",
         "web/src/lib/kubiEmbed.ts",
         "web/src/lib/kubiHosts.ts",
+        "web/src/lib/kubiConnectRetry.ts",
         "web/src/lib/kubiWorker.ts",
         "desktop/src/main.ts",
         "web/src/lib/kubiPrep.ts",
@@ -5798,7 +5799,8 @@
         "KUBI_DONE_MS",
         "mintKubiToken",
         "KUBI_TOKEN_TEMPLATE",
-        "setKubiTokenProvider"
+        "setKubiTokenProvider",
+        "connectRetryDelay"
       ],
       "tests": [
         "server/src/kubiDesignRelay.test.ts",
@@ -5809,6 +5811,7 @@
         "server/src/kubiRunner.test.ts",
         "server/src/kubiSelection.test.ts",
         "server/src/kubiPrep.test.ts",
+        "server/src/kubiConnectRetry.test.ts",
         "server/src/sessions.design.test.ts",
         "server/src/sessions.kubiScaffold.test.ts"
       ],
@@ -5822,6 +5825,7 @@
         "panels start hidden unless the user last left them shown",
         "a pane claims a relayed agent call within 20 seconds and answers within 4 minutes, else the agent is told nobody has the pane up",
         "the runner is started by the bridge for repos with .kubi/, and its login is approved, linked and trusted in Kubi with no user click",
+        "a failed live-components connect is retried by the pane itself after 5, 15 and 30 seconds; while a retry is pending the agent is told to keep waiting, and after the retries the agent gets Kubi's error",
         "Kubi signs in with a token from this Clerk instance's kubi JWT template, minted fresh on each needsAuth and posted only to Kubi's exact origin; Kubi's API trades it for its own session by verified email; without Clerk the pane answers token null"
       ],
       "architecturalRules": [

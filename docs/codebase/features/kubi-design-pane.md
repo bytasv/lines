@@ -129,8 +129,10 @@ runner comes from a Kubi checkout talking to a local API. Production values are 
   hand bigger drawing passes to a faster sub-agent.
 - `list_components` waits for the live components as long as kubi-connect needs to build them: the pane
   waits out its relay budget, answering `KUBI_STILL_CONNECTING` if they are not up yet, and the bridge
-  asks again on its own for up to `KUBI_CONNECT_WAIT_MS` (12 minutes). Only a real failure (kubi-connect
-  stopped, Kubi refused the link) reaches the agent.
+  asks again on its own for up to `KUBI_CONNECT_WAIT_MS` (12 minutes). A failed connect (kubi-connect
+  stopped, Kubi refused the link, Kubi's API stalled) is retried by the pane itself after 5, 15 and 30
+  seconds; while a retry is pending the agent is told to keep waiting, and only once the retries are used
+  up does the failure reach the agent.
 - The runner counts as connected once kubi-connect prints `Connected as …`, before its preview
   build finishes, so the pane links it to the document without waiting for the build.
 - The splash lifts when the agent hands the design over, or on "Show canvas", or when Kubi reports

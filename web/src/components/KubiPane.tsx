@@ -115,6 +115,7 @@ import { buildExpandedPrompt } from '../lib/mentions';
 import { fileRequest, send } from '../ws';
 import { CAPTURE_MODE } from '../lib/captureMode';
 import { captureLinesPage } from '../lib/linesCapture';
+import { connectRetryDelay } from '../lib/kubiConnectRetry';
 import classes from './KubiPane.module.css';
 
 /** How long closing waits for Kubi to confirm its last save. */
@@ -404,6 +405,14 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
   /** What Lines already asked Kubi for: the login code it approved, and the document it linked the runner to. */
   const approvedCode = useRef<string | null>(null);
   const usedFor = useRef<string | null>(null);
+  /** The automatic retries of a connect Kubi failed (kubiConnectRetry): how many ran, and the pending one. */
+  const connectAttempts = useRef(0);
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stopConnectRetry = useCallback(() => {
+    connectAttempts.current = 0;
+    if (retryTimer.current) clearTimeout(retryTimer.current);
+    retryTimer.current = null;
+  }, []);
 
   const post = useCallback(
     (msg: LinesToKubi) => {
@@ -529,6 +538,7 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
   useEffect(() => {
     frameState.current = { ...frameState.current, ready: false, loadedProjectId: null, needsProject: false, problem: null };
     usedFor.current = null;
+    stopConnectRetry();
     authTrail.current = 'not asked';
     setKubiSelection(sessionId, null);
     setReady(false);
@@ -539,7 +549,7 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     setPageId(null);
     setProblem(null);
     notify();
-  }, [src, frameKey, notify, sessionId]);
+  }, [src, frameKey, notify, sessionId, stopConnectRetry]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -912,7 +922,8 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     if (r?.state === 'failed') return `kubi-connect stopped for ${r.root}: ${r.message ?? 'its log is under the Live badge in the Design pane'}.`;
     if (connectErrorRef.current) return connectErrorRef.current;
     const e = editorRunnerRef.current;
-    if (e?.error && !(e.linked && e.trusted)) return e.error;
+    // A retry is still coming: keep waiting rather than report the failure it may heal.
+    if (e?.error && !(e.linked && e.trusted) && !retryTimer.current) return e.error;
     return null;
   }, []);
 
@@ -1102,13 +1113,37 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     usedFor.current = key;
     post({ type: 'useRunner', repoRoot: runner.root, trust: true });
   }, [runner, ready, editorRunner, ask, post, connectTry]);
+  // A connect Kubi failed (its API stalled, say) is tried again by itself a few
+  // times, so a transient failure heals without the user pressing Retry.
+  useEffect(() => {
+    const e = editorRunner;
+    if (e?.linked && e.trusted && e.serving) {
+      stopConnectRetry();
+      return;
+    }
+    if (!usedFor.current || !e?.error || (e.linked && e.trusted) || retryTimer.current) return;
+    const delay = connectRetryDelay(connectAttempts.current);
+    if (delay === null) {
+      notify(); // retries used up: the waits now see the error
+      return;
+    }
+    connectAttempts.current += 1;
+    retryTimer.current = setTimeout(() => {
+      retryTimer.current = null;
+      if (closed.current) return;
+      usedFor.current = null;
+      setConnectTry((n) => n + 1);
+    }, delay);
+  }, [editorRunner, runner, connectTry, notify, stopConnectRetry]);
+  useEffect(() => stopConnectRetry, [stopConnectRetry]);
   const retryConnect = useCallback(() => {
+    stopConnectRetry();
     approvedCode.current = null;
     usedFor.current = null;
     setConnectError(null);
     send({ type: 'kubiRunner', sessionId, action: 'ensure', web: origin });
     setConnectTry((n) => n + 1);
-  }, [sessionId]);
+  }, [sessionId, stopConnectRetry]);
 
   const [unlinked, setUnlinked] = useState(false);
   const link = useCallback(
