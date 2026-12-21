@@ -83,6 +83,7 @@ import {
   themeTokensFrom,
   writeKubiChromePref,
   type KubiErrorCode,
+  type KubiFeature,
   type KubiMode,
   type KubiPage,
   type KubiSaveState,
@@ -116,6 +117,9 @@ import { fileRequest, send } from '../ws';
 import { CAPTURE_MODE } from '../lib/captureMode';
 import { captureLinesPage } from '../lib/linesCapture';
 import { connectRetryDelay } from '../lib/kubiConnectRetry';
+import { useIsGuestOnSession, useSessionMachine } from '../lib/can';
+import { listShares, SHARES_CHANGED_EVENT, SHARING_ENABLED } from '../lib/shares';
+import { fullGuestEmails, membersAfter, membersDiff, readSentMembers, writeSentMembers } from '../lib/kubiMembers';
 import classes from './KubiPane.module.css';
 
 /** How long closing waits for Kubi to confirm its last save. */
@@ -274,6 +278,12 @@ export interface KubiDesign {
   mode: KubiMode;
   saveState: KubiSaveState | null;
   problem: 'signedOut' | KubiErrorCode | null;
+  /**
+   * Set on a Full-access guest's pane: the document is the owner's. It only
+   * opens the linked one (never creates, links or unlinks), runs none of the
+   * agent's calls and none of the runner (both are the owner's).
+   */
+  guest: DesignGuest | null;
   guard: GuardView | null;
   ready: boolean;
   /** A document is being created here. */
@@ -310,6 +320,26 @@ export interface KubiDesign {
   /** Show or hide Kubi's panels, as Cmd/Ctrl + `.` does. */
   toggleChrome: () => void;
 }
+
+/** Who owns the session a guest's pane shows, by name for its notices. */
+export interface DesignGuest {
+  ownerName: string;
+}
+
+/** A guest's pane (null on your own session): the session's host is somebody else's machine. */
+function useDesignGuest(sessionId: string): DesignGuest | null {
+  const guest = useIsGuestOnSession(sessionId);
+  const remote = useSessionMachine(sessionId);
+  const access = useStore((s) => s.access);
+  const owner = remote.ownerProfile ?? access?.ownerProfile ?? null;
+  const ownerName = owner?.name ?? owner?.email ?? 'The owner';
+  return useMemo(() => (guest || remote.ownerProfile ? { ownerName } : null), [guest, remote.ownerProfile, ownerName]);
+}
+
+/** How often the owner's pane re-reads its shares for the document's members (new grants arrive without an event here). */
+const MEMBERS_SYNC_MS = 60_000;
+/** A `members` Kubi never answered stops blocking the next one after this long. */
+const MEMBERS_REPLY_MS = 30_000;
 
 /**
  * Everything the header controls and the frame share. Runs in the session's
@@ -367,6 +397,16 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
   const [liveComponents, setLiveComponents] = useState<{ hash: string; count: number; failed: number } | null>(null);
   const [connectError, setConnectError] = useState<string | null>(null);
   const runner = useKubiRunner(sessionId);
+  // A Full-access guest's pane: the owner's document, none of the owner's machinery.
+  const guest = useDesignGuest(sessionId);
+  const isGuest = guest !== null;
+  const guestRef = useRef(isGuest);
+  guestRef.current = isGuest;
+  // What the open document's Kubi handles beyond the base protocol (`ready.features`).
+  const [features, setFeatures] = useState<KubiFeature[]>([]);
+  const [openProjectId, setOpenProjectId] = useState<string | null>(null);
+  /** A `members` sent and not yet answered: what it asked, and what was recorded before it. */
+  const membersPending = useRef<{ projectId: string; diff: { add: string[]; remove: string[] }; sent: string[]; at: number } | null>(null);
   const flushWaiter = useRef<((ok: boolean) => void) | null>(null);
 
   /**
@@ -497,9 +537,11 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     runGuard(true);
   }, [runGuard]);
   // Which repo this session is in, and whether its runner is up (kubiRunner.ts).
+  // The runner is the owner's (`needs: 'owner'`): a guest's pane never asks for it.
   useEffect(() => {
+    if (isGuest) return;
     send({ type: 'kubiRunner', sessionId, action: 'ensure', web: origin });
-  }, [sessionId]);
+  }, [sessionId, isGuest]);
   const recheck = useCallback(() => runGuard(false), [runGuard]);
   // Each save settles into a re-check, once things go quiet.
   useEffect(() => {
@@ -515,8 +557,12 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
 
   // Persist the link once Kubi names the document. The bridge ignores an
   // unchanged link, so a reload of the same document writes nothing.
+  // A guest's pane only opens the owner's link, never writes it.
   const persist = useCallback(
-    (id: string, name: string) => send({ type: 'setSessionDesign', sessionId, design: { projectId: id, name } }),
+    (id: string, name: string) => {
+      if (guestRef.current) return;
+      send({ type: 'setSessionDesign', sessionId, design: { projectId: id, name } });
+    },
     [sessionId],
   );
 
@@ -548,6 +594,9 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     setPages([]);
     setPageId(null);
     setProblem(null);
+    setFeatures([]);
+    setOpenProjectId(null);
+    membersPending.current = null;
     notify();
   }, [src, frameKey, notify, sessionId, stopConnectRetry]);
 
@@ -572,9 +621,20 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
           setPages(msg.pages);
           setPageId(msg.pageId);
           setMode(msg.mode);
+          setFeatures(msg.features ?? []);
+          setOpenProjectId(msg.projectId);
           persist(msg.projectId, msg.projectName);
           sendTheme();
           break;
+        case 'membersResult': {
+          const pending = membersPending.current;
+          membersPending.current = null;
+          if (!pending) break;
+          writeSentMembers(localStorage, pending.projectId, membersAfter(pending.sent, pending.diff, msg.failed));
+          // A guest with no Kubi account yet (`no-account`) is added the next time this pane is ready.
+          if (msg.failed.length) console.warn('[kubi] document members not updated', msg.failed);
+          break;
+        }
         case 'needsProject':
           frameState.current = { ...frameState.current, needsProject: true, problem: null };
           sendTheme();
@@ -1027,6 +1087,8 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
   // The desktop Design worker leaves a new call to a window the user sees for a moment.
   const [claimTick, setClaimTick] = useState(0);
   useEffect(() => {
+    // The agent's calls are the owner's (`kubiDesignClaim` is owner-only): a guest's pane never claims one.
+    if (isGuest) return;
     let recheck: number | null = null;
     for (const q of requests) {
       if (q.claimed) continue;
@@ -1081,7 +1143,7 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
       }
     })();
     return cleanup;
-  }, [requests, sessionId, runRender, runRead, runCapture, runCaptureLines, runDelete, runComponents, runCopyIsland, runSetIslandProps, claimTick]);
+  }, [requests, sessionId, runRender, runRead, runCapture, runCaptureLines, runDelete, runComponents, runCopyIsland, runSetIslandProps, claimTick, isGuest]);
 
   /**
    * Lines connects the repo's live components by itself — no click, no browser
@@ -1092,7 +1154,7 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
    */
   const [connectTry, setConnectTry] = useState(0);
   useEffect(() => {
-    if (!runner || !ready) return;
+    if (isGuest || !runner || !ready) return;
     if (runner.state === 'login' && runner.loginCode) {
       if (approvedCode.current === runner.loginCode) return;
       const code = runner.loginCode;
@@ -1112,7 +1174,7 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     if (usedFor.current === key) return;
     usedFor.current = key;
     post({ type: 'useRunner', repoRoot: runner.root, trust: true });
-  }, [runner, ready, editorRunner, ask, post, connectTry]);
+  }, [runner, ready, editorRunner, ask, post, connectTry, isGuest]);
   // A connect Kubi failed (its API stalled, say) is tried again by itself a few
   // times, so a transient failure heals without the user pressing Retry.
   useEffect(() => {
@@ -1137,6 +1199,7 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
   }, [editorRunner, runner, connectTry, notify, stopConnectRetry]);
   useEffect(() => stopConnectRetry, [stopConnectRetry]);
   const retryConnect = useCallback(() => {
+    if (guestRef.current) return;
     stopConnectRetry();
     approvedCode.current = null;
     usedFor.current = null;
@@ -1148,6 +1211,7 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
   const [unlinked, setUnlinked] = useState(false);
   const link = useCallback(
     (id: string) => {
+      if (guestRef.current) return;
       setProblem(null);
       setCreateError(null);
       setUnlinked(false);
@@ -1156,6 +1220,7 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     [persist],
   );
   const unlink = useCallback(() => {
+    if (guestRef.current) return;
     setUnlinked(true);
     send({ type: 'setSessionDesign', sessionId, design: null });
     frameState.current = { ...frameState.current, ready: false, loadedProjectId: null, projectName: null };
@@ -1167,6 +1232,7 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     setSaveState(null);
   }, [sessionId]);
   const createDocument = useCallback(() => {
+    if (guestRef.current) return;
     setCreateError(null);
     setUnlinked(false);
     ensureProject(defaultDocumentName(cwd, session.name)).catch((err: unknown) => {
@@ -1177,11 +1243,46 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
   // Opening the pane with no document makes the session's one, behind the splash: the pane never
   // opens on an empty screen. Not after the user unlinked it (they pick another), nor after a failure.
   useEffect(() => {
-    if (projectId || unlinked || createError || creation.current) return;
+    if (isGuest || projectId || unlinked || createError || creation.current) return;
     createDocument();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
   const reload = useCallback(() => setFrameKey((k) => k + 1), []);
+
+  /**
+   * The owner's pane keeps the open document's members in step with the Full
+   * grants on this session or its machine (lib/kubiMembers.ts): on `ready`, on
+   * every grant change made here, and every so often for grants claimed since.
+   * Only with a Kubi that announced `members`; an older one is skipped.
+   */
+  const ownerDeviceId = useStore((s) => s.sessionMachine[sessionId] ?? s.primaryDeviceId ?? null);
+  const membersOn = features.includes('members');
+  useEffect(() => {
+    if (isGuest || !SHARING_ENABLED || !membersOn || !openProjectId || !ownerDeviceId) return;
+    let cancelled = false;
+    const sync = () => {
+      listShares()
+        .then(({ granted }) => {
+          if (cancelled) return;
+          const pending = membersPending.current;
+          if (pending && Date.now() - pending.at < MEMBERS_REPLY_MS) return;
+          const sent = readSentMembers(localStorage, openProjectId);
+          const diff = membersDiff(fullGuestEmails(granted, ownerDeviceId, sessionId), sent);
+          if (!diff) return;
+          membersPending.current = { projectId: openProjectId, diff, sent, at: Date.now() };
+          post({ type: 'members', projectId: openProjectId, ...diff });
+        })
+        .catch((err: unknown) => console.warn('[kubi] could not read shares for the document members', err));
+    };
+    sync();
+    const timer = window.setInterval(sync, MEMBERS_SYNC_MS);
+    window.addEventListener(SHARES_CHANGED_EVENT, sync);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener(SHARES_CHANGED_EVENT, sync);
+    };
+  }, [isGuest, membersOn, openProjectId, ownerDeviceId, sessionId, post]);
 
   /** Kubi's panels: Kubi answers with `chrome`, which is what the header shows and Lines remembers. */
   const toggleChrome = useCallback(() => {
@@ -1212,6 +1313,7 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     mode,
     saveState,
     problem,
+    guest,
     guard,
     ready,
     creating,
@@ -1302,10 +1404,12 @@ export function KubiHeaderControls({ design }: { design: KubiDesign }) {
                 {p.name}
               </Menu.Item>
             ))}
-            {design.pages.length > 0 && <Menu.Divider />}
-            <Menu.Item leftSection={<IconUnlink size={14} />} onClick={design.unlink}>
-              Link another document
-            </Menu.Item>
+            {design.pages.length > 0 && !design.guest && <Menu.Divider />}
+            {!design.guest && (
+              <Menu.Item leftSection={<IconUnlink size={14} />} onClick={design.unlink}>
+                Link another document
+              </Menu.Item>
+            )}
           </Menu.Dropdown>
         </Menu>
       ) : (
@@ -1369,7 +1473,7 @@ export function KubiHeaderControls({ design }: { design: KubiDesign }) {
         )
       )}
       <GuardBadge guard={design.guard} />
-      <LiveComponentsControl design={design} />
+      {!design.guest && <LiveComponentsControl design={design} />}
       <BuildInCode sessionId={design.sessionId} />
       {fullUrl && (
         <Tooltip label="Open in Kubi" withArrow>
@@ -1457,6 +1561,33 @@ function EmptyPane({ design }: { design: KubiDesign }) {
         <Anchor size="sm" href={new URL('/projects', design.origin).toString()} target="_blank" rel="noopener noreferrer">
           Open Kubi ↗
         </Anchor>
+      )}
+    </Stack>
+  );
+}
+
+/**
+ * A Full-access guest's pane when the owner's document is not theirs to open
+ * yet: the owner has not opened Design here, or has not since sharing (their
+ * pane is what makes the guest a member of the document).
+ */
+function GuestPane({ design }: { design: KubiDesign }) {
+  const owner = design.guest?.ownerName ?? 'The owner';
+  const notMember = !!design.projectId;
+  return (
+    <Stack className={classes.link} gap="sm" data-testid="kubi-guest-pane">
+      <Text fw={600}>{notMember ? `${owner}’s Kubi document` : 'No design yet'}</Text>
+      <Text size="sm" c="dimmed">
+        {notMember
+          ? `Ask ${owner} to open Design in this session once, so you're added to the document. You need a Kubi account with the same email you use here.`
+          : `${owner} hasn't opened Design for this session yet.`}
+      </Text>
+      {notMember && (
+        <Group gap="xs">
+          <Button size="sm" variant="light" leftSection={<IconRefresh size={14} />} onClick={design.reload}>
+            Try again
+          </Button>
+        </Group>
       )}
     </Stack>
   );
@@ -1728,6 +1859,9 @@ export function KubiFrame({ design }: { design: KubiDesign }) {
   const designedBefore = designedAt !== null && prep.startedAt !== null && designedAt < prep.startedAt;
   const holding = prep.preparing && !designedBefore;
   const empty = !design.src && (design.unlinked || !!design.createError);
+  // A guest's pane with nothing it may open: no link yet, or Kubi says they are not a member yet.
+  const guestBlocked =
+    !!design.guest && (!design.projectId || design.problem === 'forbidden' || design.problem === 'not-found');
   const instant = lifted || !!design.problem;
   const wanted = !empty && !instant && (!design.src || !design.ready || holding);
   const splash = <KubiSplash design={design} prep={prep} wanted={wanted} instant={instant} onLift={() => setLifted(true)} />;
@@ -1750,8 +1884,16 @@ export function KubiFrame({ design }: { design: KubiDesign }) {
             allow="clipboard-read; clipboard-write; local-network-access"
             referrerPolicy="strict-origin-when-cross-origin"
           />
-          {splash}
+          {guestBlocked ? (
+            <div className={classes.guestCover}>
+              <GuestPane design={design} />
+            </div>
+          ) : (
+            splash
+          )}
         </div>
+      ) : guestBlocked ? (
+        <GuestPane design={design} />
       ) : empty ? (
         <EmptyPane design={design} />
       ) : (
@@ -2339,7 +2481,7 @@ function LiveComponentsControl({ design }: { design: KubiDesign }) {
  */
 function LiveStatusBanner({ design }: { design: KubiDesign }) {
   const runner = useKubiRunner(design.sessionId);
-  if (!design.ready || !runner || !isKubiConfigured(runner.root)) return null;
+  if (design.guest || !design.ready || !runner || !isKubiConfigured(runner.root)) return null;
   const editor = design.editorRunner;
   const used = !!editor && editor.linked && editor.trusted;
   if ((used && editor.serving) || runner.state === 'off' || runner.state === 'stopped') return null;

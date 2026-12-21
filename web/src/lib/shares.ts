@@ -112,19 +112,31 @@ export function claimInvite(code: string): Promise<{
 
 /** Narrow or widen a live grant, so access can change without a re-invite. */
 export function setGrantPreset(grant: ShareGrant, preset: SharePreset): Promise<{ ok: true }> {
-  return storageCall(`/v1/shares/${grant.kind}/${encodeURIComponent(grant.deviceId)}`, {
+  return storageCall<{ ok: true }>(`/v1/shares/${grant.kind}/${encodeURIComponent(grant.deviceId)}`, {
     method: 'PATCH',
     body: JSON.stringify({ preset, userId: grant.userId, sessionId: grant.sessionId }),
-  });
+  }).then(sharesChanged);
 }
 
 export function revokeGrant(grant: ShareGrant): Promise<{ ok: true }> {
   const query = new URLSearchParams({ userId: grant.userId });
   if (grant.sessionId) query.set('sessionId', grant.sessionId);
-  return storageCall(
+  return storageCall<{ ok: true }>(
     `/v1/shares/${grant.kind}/${encodeURIComponent(grant.deviceId)}?${query.toString()}`,
     { method: 'DELETE' },
-  );
+  ).then(sharesChanged);
+}
+
+/**
+ * Fired on this window after the owner narrows, widens or revokes a grant, so an
+ * open Design pane updates its document's members at once (kubiMembers.ts)
+ * rather than at its next periodic check.
+ */
+export const SHARES_CHANGED_EVENT = 'lines:shares-changed';
+
+function sharesChanged<T>(result: T): T {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(SHARES_CHANGED_EVENT));
+  return result;
 }
 
 /**

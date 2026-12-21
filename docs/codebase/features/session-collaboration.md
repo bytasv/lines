@@ -611,7 +611,8 @@ resolves a person through — so they can never disagree about who somebody is.
   machine scope), `full` (collaborator plus `setPermissionMode`, archive/unarchive/complete via
   `manageSessions`, and `deleteSession` via `deleteSessions`). Below `full`, a guest cannot change
   a session's permission mode — it is the guard around every other capability — and the
-  denial names the "Full access" preset. A grant written before `manageSessions`/`deleteSessions`
+  denial names the "Full access" preset. `full` also gives Design access to the owner's Kubi
+  document (see kubi-design-pane); the document's membership follows the grant. A grant written before `manageSessions`/`deleteSessions`
   existed parses them as false.
 - A guest without `setPermissionMode` cannot pick a mode at session creation either: the
   requested mode (and each inline workflow step's mode) is clamped to the host's

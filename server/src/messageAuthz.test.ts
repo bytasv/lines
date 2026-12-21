@@ -331,6 +331,25 @@ describe('a refreshed token on a guest link', () => {
   });
 });
 
+describe('the Design pane for a Full-access guest', () => {
+  // A Full guest opens the owner's Kubi document in their own pane, but the
+  // agent's design calls and the runner stay the owner's: the guest's tab is
+  // signed in to the guest's Kubi account, and the runner takes the owner's jobs.
+  test('a Full guest still cannot claim or answer a design call, or touch the runner', () => {
+    for (const scope of ['machine', 'session'] as const) {
+      const full = guest('full', { scope, sessionIds: ['s1'] });
+      for (const type of ['kubiDesignClaim', 'kubiDesignResult', 'kubiRunner'] as const) {
+        assert.equal(authorizeMessage(msg(type), full).ok, false, `${type} for a ${scope} Full guest`);
+      }
+    }
+  });
+
+  test('only Full access may link a document; the collaborator preset may not', () => {
+    assert.equal(authorizeMessage(msg('setSessionDesign'), guest('full')).ok, true);
+    assert.equal(authorizeMessage(msg('setSessionDesign'), guest('collaborator')).ok, false);
+  });
+});
+
 describe('saveSessionLayout', () => {
   test('a machine guest who may manage sessions can save the layout; view-only and session guests cannot', () => {
     const save = { type: 'saveSessionLayout', layout: {} } as ClientMessage;

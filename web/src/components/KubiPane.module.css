@@ -101,6 +101,15 @@
   background: var(--mantine-color-default);
 }
 
+/* A guest's notice over Kubi's own "no access" screen (KubiFrame's GuestPane). */
+.guestCover {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  background: var(--mantine-color-body);
+}
+
 /* The frame and, over it while Kubi boots, the splash. */
 .stage {
   flex: 1;

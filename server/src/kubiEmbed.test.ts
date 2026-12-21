@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
+import { capsForPreset, type SharePreset } from '@lines/shared';
 import {
   KUBI_EMBED_PROTOCOL,
   designPaneAvailable,
@@ -152,17 +153,58 @@ describe('theme', () => {
 });
 
 describe('designPaneAvailable', () => {
-  const open = { kubiOrigin: KUBI, isPhone: false, guest: false, othersMachine: false, canManage: true };
-  test('offered on the owner\'s own desktop session with Kubi configured', () => {
-    assert.equal(designPaneAvailable(open), true);
+  // `canManage` is the session's `manageSessions` cap (and not read-only): true
+  // for the owner, and for a guest only with the Full preset.
+  const caps = (preset: SharePreset) => capsForPreset(preset, 'machine').manageSessions;
+  const open = { kubiOrigin: KUBI, isPhone: false, canManage: true };
+  test('offered to the owner and to a Full-access guest, with Kubi configured', () => {
+    assert.equal(designPaneAvailable(open), true, 'owner');
+    assert.equal(designPaneAvailable({ ...open, canManage: caps('full') }), true, 'Full guest');
   });
-  test('hidden for unset env, phones, guests, others\' machines and read-only sessions', () => {
+  test('hidden for unset env, phones, guests short of Full and read-only sessions', () => {
     assert.equal(designPaneAvailable({ ...open, kubiOrigin: null }), false);
     assert.equal(designPaneAvailable({ ...open, kubiOrigin: kubiOrigin(LINES, LINES) }), false, 'same origin');
     assert.equal(designPaneAvailable({ ...open, isPhone: true }), false);
-    assert.equal(designPaneAvailable({ ...open, guest: true }), false);
-    assert.equal(designPaneAvailable({ ...open, othersMachine: true }), false);
-    assert.equal(designPaneAvailable({ ...open, canManage: false }), false);
+    assert.equal(designPaneAvailable({ ...open, isPhone: true, canManage: caps('full') }), false, 'Full guest on a phone');
+    for (const preset of ['view', 'prompt', 'collaborator'] as const) {
+      assert.equal(designPaneAvailable({ ...open, canManage: caps(preset) }), false, preset);
+    }
+    assert.equal(designPaneAvailable({ ...open, canManage: false }), false, 'read-only');
+  });
+});
+
+describe('members', () => {
+  test('ready says which additions Kubi handles; an older Kubi says none', () => {
+    const withMembers = parseKubiMessage(ready({ features: ['members', 'somethingNew', 3] }));
+    assert.deepEqual(withMembers?.type === 'ready' && withMembers.features, ['members']);
+    const old = parseKubiMessage(ready());
+    assert.equal(old?.type === 'ready' && 'features' in old, false);
+    const junk = parseKubiMessage(ready({ features: 'members' }));
+    assert.equal(junk?.type === 'ready' && 'features' in junk, false);
+  });
+  test('membersResult parses its failures and drops anything malformed', () => {
+    assert.deepEqual(
+      parseKubiMessage(frame({ type: 'membersResult', ok: false, failed: [{ email: 'a@x.io', code: 'no-account' }] })),
+      { type: 'membersResult', ok: false, failed: [{ email: 'a@x.io', code: 'no-account' }] },
+    );
+    assert.deepEqual(parseKubiMessage(frame({ type: 'membersResult', ok: true, failed: [] })), {
+      type: 'membersResult',
+      ok: true,
+      failed: [],
+    });
+    assert.equal(parseKubiMessage(frame({ type: 'membersResult', ok: 'yes', failed: [] })), null);
+    assert.equal(parseKubiMessage(frame({ type: 'membersResult', ok: true })), null);
+    assert.equal(parseKubiMessage(frame({ type: 'membersResult', ok: false, failed: [{ email: 'a@x.io', code: 'odd' }] })), null);
+    assert.equal(parseKubiMessage(frame({ type: 'membersResult', ok: false, failed: [{ code: 'failed' }] })), null);
+  });
+  test('members goes out stamped like every other frame', () => {
+    assert.deepEqual(kubiFrame({ type: 'members', projectId: ID, add: ['a@x.io'], remove: [] }), {
+      protocol: KUBI_EMBED_PROTOCOL,
+      type: 'members',
+      projectId: ID,
+      add: ['a@x.io'],
+      remove: [],
+    });
   });
 });
 

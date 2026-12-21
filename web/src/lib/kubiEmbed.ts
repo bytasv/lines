@@ -20,6 +20,21 @@ export const KUBI_EMBED_PARAM = 'lines';
 export type KubiMode = 'design' | 'preview';
 export type KubiSaveState = 'saving' | 'saved' | 'error';
 export type KubiErrorCode = 'forbidden' | 'not-found' | 'load-failed';
+/** Protocol additions a Kubi announces in `ready.features`. */
+export type KubiFeature = 'members';
+const KUBI_FEATURES: readonly KubiFeature[] = ['members'];
+
+/**
+ * One email a `members` could not apply: `no-account` (no Kubi account with that verified email
+ * yet: retried the next time the owner's pane is ready), `ambiguous`, `forbidden` or `failed`.
+ */
+export interface KubiMemberFailure {
+  email: string;
+  code: 'no-account' | 'ambiguous' | 'forbidden' | 'failed';
+}
+const MEMBER_FAILURE_CODES = new Set<KubiMemberFailure['code']>(['no-account', 'ambiguous', 'forbidden', 'failed']);
+/** Most emails one `members` lists on each side (Kubi's own cap). */
+export const MAX_MEMBER_EMAILS = 50;
 
 export interface KubiPage {
   id: string;
@@ -43,6 +58,11 @@ export type KubiToLines =
       pageId: string;
       pages: KubiPage[];
       mode: KubiMode;
+      /**
+       * Additions to `kubi-embed/1` this Kubi handles (`members`). Absent from an older Kubi: the
+       * pane then skips what needs them rather than waiting on answers that never come.
+       */
+      features?: KubiFeature[];
     }
   | { type: 'page'; pageId: string }
   | { type: 'pages'; pages: KubiPage[] }
@@ -75,6 +95,8 @@ export type KubiToLines =
       repo?: string;
       error?: string;
     }
+  /** The answer to `members`: the emails that could not be added or removed, each with why. */
+  | { type: 'membersResult'; ok: boolean; failed: KubiMemberFailure[] }
   /** The one answer to a `createProject`, `renderDesign` or `getCanvas`. `data` is checked by its reader. */
   | { type: 'reply'; requestId: string; ok: boolean; data?: unknown; error?: string };
 
@@ -157,7 +179,13 @@ export type LinesToKubi =
    * with `trust`, trust it in this browser (renders the repo's components live).
    * The user's click in Lines is the gesture. Answered by `runnerStatus`.
    */
-  | { type: 'useRunner'; repoRoot: string; trust: boolean };
+  | { type: 'useRunner'; repoRoot: string; trust: boolean }
+  /**
+   * Only from the owner's pane, only where `ready.features` has `members`: make these emails members
+   * of the open document and stop these being members (Full-access guests, see kubiMembers.ts).
+   * Answered by `membersResult`.
+   */
+  | { type: 'members'; projectId: string; add: string[]; remove: string[] };
 
 export type KubiFrame<T> = T & { protocol: typeof KUBI_EMBED_PROTOCOL };
 
@@ -220,7 +248,18 @@ export function parseKubiMessage(data: unknown): KubiToLines | null {
       const ps = pages(m.pages);
       const md = mode(m.mode);
       if (projectName === null || !pid || !ps || !md) return null;
-      return { type: 'ready', projectId: m.projectId, projectName: projectName || 'Untitled', pageId: pid, pages: ps, mode: md };
+      const features = Array.isArray(m.features)
+        ? KUBI_FEATURES.filter((f) => (m.features as unknown[]).includes(f))
+        : [];
+      return {
+        type: 'ready',
+        projectId: m.projectId,
+        projectName: projectName || 'Untitled',
+        pageId: pid,
+        pages: ps,
+        mode: md,
+        ...(features.length ? { features } : {}),
+      };
     }
     case 'page': {
       const pid = pageId(m.pageId);
@@ -297,6 +336,18 @@ export function parseKubiMessage(data: unknown): KubiToLines | null {
         ...(m.ok && m.data !== undefined ? { data: m.data } : {}),
         ...(error !== undefined ? { error } : {}),
       };
+    }
+    case 'membersResult': {
+      if (typeof m.ok !== 'boolean' || !Array.isArray(m.failed) || m.failed.length > MAX_MEMBER_EMAILS * 2) return null;
+      const failed: KubiMemberFailure[] = [];
+      for (const f of m.failed) {
+        if (!f || typeof f !== 'object') return null;
+        const email = str((f as { email?: unknown }).email, 320);
+        const code = (f as { code?: unknown }).code;
+        if (!email || !MEMBER_FAILURE_CODES.has(code as KubiMemberFailure['code'])) return null;
+        failed.push({ email, code: code as KubiMemberFailure['code'] });
+      }
+      return { type: 'membersResult', ok: m.ok, failed };
     }
     case 'error':
       return m.code === 'forbidden' || m.code === 'not-found' || m.code === 'load-failed'
@@ -460,16 +511,12 @@ export function themeTokensFrom(vars: Record<string, string>): KubiThemeTokens {
 
 /**
  * Whether the session offers the Design pane. Not without a configured Kubi
- * origin (see {@link kubiOrigin}), not on a phone (no room for a split), not for
- * a guest or on somebody else's machine (the link and the files check are the
- * owner's), and not where the session cannot be managed (read-only sessions).
+ * origin (see {@link kubiOrigin}), not on a phone (no room for a split), and not
+ * where the session cannot be managed: read-only sessions, and every guest
+ * short of Full access. `canManage` is the `manageSessions` cap, which only the
+ * Full preset carries, so a Full guest qualifies: their pane opens the owner's
+ * document, which the owner's pane made them a member of (kubiMembers.ts).
  */
-export function designPaneAvailable(gate: {
-  kubiOrigin: string | null;
-  isPhone: boolean;
-  guest: boolean;
-  othersMachine: boolean;
-  canManage: boolean;
-}): boolean {
-  return gate.kubiOrigin !== null && !gate.isPhone && !gate.guest && !gate.othersMachine && gate.canManage;
+export function designPaneAvailable(gate: { kubiOrigin: string | null; isPhone: boolean; canManage: boolean }): boolean {
+  return gate.kubiOrigin !== null && !gate.isPhone && gate.canManage;
 }

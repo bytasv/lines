@@ -249,16 +249,9 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
     },
     [sessionId],
   );
-  // canRename already folds in read-only sessions.
-  const designAvailable =
-    !!session &&
-    designPaneAvailable({
-      kubiOrigin: kubi,
-      isPhone,
-      guest: !!access,
-      othersMachine: !!remote.ownerProfile,
-      canManage: canRename,
-    });
+  // canRename already folds in read-only sessions, and is the `manageSessions`
+  // cap a guest has only with Full access: theirs is the owner's document.
+  const designAvailable = !!session && designPaneAvailable({ kubiOrigin: kubi, isPhone, canManage: canRename });
   // The agent asked to draw or read here: the pane opens itself, and its hook
   // claims the request (lib/kubiRequests.ts). Without the pane nothing claims it,
   // and the bridge tells the agent so.

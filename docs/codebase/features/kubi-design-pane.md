@@ -101,7 +101,13 @@ runner comes from a Kubi checkout talking to a local API. Production values are 
 ## Business rules
 
 - The pane exists only when the bridge enables Kubi and the web app knows Kubi's address. It is
-  hidden on phones, for guests, and for another user's machine.
+  hidden on phones and wherever the session cannot be managed. A guest sees it only with Full
+  access; the guest's pane opens the owner's linked document and never creates, links or unlinks
+  it, and runs none of the owner's agent calls or runner. Without a link, or when Kubi refuses
+  the guest, it says to ask the owner to open Design once.
+- The owner's pane keeps the document's members in step with the Full grants on the session or its
+  machine (on open, on grant changes, and periodically). A member's removal or downgrade removes
+  them from the document; a guest with no Kubi account yet is retried on the next sync.
 - Agent design calls write into the user's open document without a permission card. The user's
   control is the document itself, and the no-file-changes check keeps `.kubi/**` out of "changed".
 - Code changes only on an explicit sync. A design change edits a copy of an island, never the
