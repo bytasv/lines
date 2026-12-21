@@ -23,6 +23,14 @@ export const WorkflowRunSelected = {
 export const OtherProject = {
   parameters: { store: { activeProject: FIXTURE_PROJECTS[1].path, selectedSessionId: 'kubi-session-other-project' } },
 };
+// Sidebar search open on "All sessions": the scope switcher under the field.
+export const Searching = {
+  parameters: {
+    store: {
+      sidebarSearch: { query: 'reconnect', scope: 'all', results: null, resultsFor: '', loading: false, error: null },
+    },
+  },
+};
 export const EmptyProject = {
   parameters: { store: { activeProject: FIXTURE_PROJECTS[2].path, selectedSessionId: null } },
 };

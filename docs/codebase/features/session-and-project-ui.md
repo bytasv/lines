@@ -106,6 +106,7 @@ and how status is surfaced in the sidebar row and the project tab.
 - `web/src/components/ProjectTabs.tsx` — `ProjectTab` folder/dot swap and tooltip
 - `server/src/sessions.ts` — `askPermission`, `setStatus`, `reconcileWithWorker`, `adoptSynced`
 - `web/src/components/Sidebar.tsx` — badge label/color lookup; session groups (sections, phone
+- Sidebar's Sessions | Files toggle and the search scope use the shared `web/src/components/PillSwitch.tsx`, the same switch as the composer's permission mode.
   row "Move to group", drag between sections, manual order prompt)
 - `web/src/components/SessionGroupSection.tsx` — the shared collapsible section header (used for
   user groups and Archived), its urgent-dot and mute indicator, and the name popover

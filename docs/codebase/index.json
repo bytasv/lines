@@ -196,6 +196,7 @@
         "server/src/planSideChat.ts"
       ],
       "files": [
+        "web/src/components/PillSwitch.tsx",
         "web/src/App.tsx",
         "web/src/index.css",
         "shared/types.ts",
@@ -1324,6 +1325,7 @@
         "web/src/components/MachineAppearance.tsx"
       ],
       "files": [
+        "web/src/components/PillSwitch.tsx",
         "web/src/components/QueuedMessages.tsx",
         "web/src/store.ts",
         "web/src/ws.ts",

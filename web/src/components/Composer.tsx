@@ -18,7 +18,6 @@ import {
   Tooltip as MantineTooltip,
   UnstyledButton,
   type MantineTransition,
-  type TooltipProps,
 } from '@mantine/core';
 import { useHover } from '@mantine/hooks';
 import {
@@ -88,6 +87,8 @@ import { GoalChip } from './GoalChip';
 import { ContextWindowIndicator } from './ContextWindowIndicator';
 import { SettingsModal, type SettingsSection } from './SettingsModal';
 import { MentionInput, spliceTranscript, type MentionInputHandle } from './MentionInput';
+import { PressTooltip as Tooltip } from './PressTooltip';
+import { PILL_SWITCH_NEUTRAL_DOT, PillSwitch } from './PillSwitch';
 import { VoiceWaveform } from './VoiceWaveform';
 import { send } from '../ws';
 import { formatElapsed, useVoiceDictation } from '../lib/useVoiceDictation';
@@ -292,33 +293,11 @@ const TOOLTIP_OPEN_DELAY = 900;
 /** Why a dev bridge's read-only session's controls are disabled. */
 const READ_ONLY_REASON = 'This session runs in the installed Lines app. Continue here to work on a dev copy.';
 
-/**
- * Mantine's Tooltip, except that pressing the control hides it: once you have
- * clicked, the label has done its job, so it stays hidden while the pointer
- * rests there and comes back only after the pointer leaves and re-enters.
- *
- * The press forces the tooltip closed (`opened={false}`) rather than just
- * hiding it with `disabled`. A disabled tooltip still counts as open in the
- * delay group, which would show the next control's tooltip with no delay.
- * Closing it resets the group, so the neighbour waits the full open delay.
- */
-function Tooltip({ opened, onPointerDown, onPointerEnter, ...props }: TooltipProps) {
-  const [pressed, setPressed] = useState(false);
-  return (
-    <MantineTooltip
-      {...props}
-      opened={pressed ? false : opened}
-      onPointerDown={(e) => {
-        setPressed(true);
-        onPointerDown?.(e);
-      }}
-      onPointerEnter={(e) => {
-        setPressed(false);
-        onPointerEnter?.(e);
-      }}
-    />
-  );
-}
+/** The modes whose dot has a colour of its own when active; the rest are grey. */
+const MODE_DOTS: Partial<Record<PermissionMode, string>> = {
+  plan: 'rgb(182, 174, 247)',
+  bypassPermissions: 'rgb(111, 211, 189)',
+};
 
 /** How many of the effort menu's five meter bars each level lights. Auto has no meter. */
 const EFFORT_LEVEL: Record<string, number | undefined> = {
@@ -471,28 +450,6 @@ export function Composer({ session }: { session: SessionMeta }) {
    * replaces what the dropdown renders with and the picker stops opening.
    */
   const [modelDropdownOpen, setModelDropdownOpen] = useState(false);
-  /**
-   * The mode switch's glass pill: measured off the active mode button, so it
-   * slides between segments of different widths. Null for a legacy mode
-   * outside the switch (and on phone, where there is no switch).
-   */
-  const modesRef = useRef<HTMLDivElement>(null);
-  const [modePill, setModePill] = useState<{ left: number; width: number } | null>(null);
-  useLayoutEffect(() => {
-    const track = modesRef.current;
-    if (!track) {
-      setModePill(null);
-      return;
-    }
-    const measure = () => {
-      const active = track.querySelector<HTMLElement>('[data-active]');
-      setModePill(active ? { left: active.offsetLeft, width: active.offsetWidth } : null);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(track);
-    return () => observer.disconnect();
-  }, [session.permissionMode]);
   /** A model's display label, falling back to its id for one no longer offered. */
   const modelLabel = (id: string): string => models.find((m) => m.id === id)?.label ?? id;
   /**
@@ -1011,35 +968,17 @@ export function Composer({ session }: { session: SessionMeta }) {
     setSettingsSection('updates');
   };
   const modeSwitch = (
-    <div ref={modesRef} className={styles.modes} role="radiogroup" aria-label="Permission mode">
-      {modePill && (
-        <span
-          className={styles.modePill}
-          style={{ width: modePill.width, transform: `translateX(${modePill.left}px)` }}
-          aria-hidden
-        />
-      )}
-      {SEGMENT_MODES.map((value) => {
+    <PillSwitch
+      items={SEGMENT_MODES.map((value) => {
         const mode = PERMISSION_MODES.find((m) => m.value === value)!;
-        const active = session.permissionMode === value;
-        return (
-          <Tooltip key={value} label={mode.description} withArrow disabled={!caps.approvals}>
-            <UnstyledButton
-              className={styles.mode}
-              role="radio"
-              aria-checked={active}
-              data-active={active || undefined}
-              data-mode={value}
-              disabled={!canSetMode || !caps.approvals}
-              onClick={() => !active && setPermissionMode(value)}
-            >
-              <span className={styles.modeDot} aria-hidden />
-              {mode.label}
-            </UnstyledButton>
-          </Tooltip>
-        );
+        return { value, label: mode.label, tooltip: mode.description, dot: MODE_DOTS[value] ?? PILL_SWITCH_NEUTRAL_DOT };
       })}
-    </div>
+      value={session.permissionMode}
+      onChange={setPermissionMode}
+      aria-label="Permission mode"
+      disabled={!canSetMode || !caps.approvals}
+      tooltipsDisabled={!caps.approvals}
+    />
   );
   const modelMenu = (
     <Menu

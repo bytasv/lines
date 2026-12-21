@@ -12,7 +12,6 @@ import {
   Menu,
   Popover,
   ScrollArea,
-  SegmentedControl,
   Stack,
   Switch,
   Text,
@@ -94,7 +93,6 @@ import { useLaunchableWorkflows } from '../lib/useLaunchableWorkflows';
 import { useCreateSession, useNewSessionChoice, useSetPendingWorkflow, type CreateSessionOptions } from '../lib/useCreateSession';
 import { isUnstarted } from '../lib/recentWorkflows';
 import { useIdentityResolver } from '../lib/identity';
-import type { SidebarMode, SidebarSearchScope } from '../store';
 import {
   activeGroupKey,
   groupKeyOf,
@@ -112,6 +110,7 @@ import { InlineSessionName } from './InlineSessionName';
 import { OpenProjectButton, ProjectActionsMenu } from './ProjectTabs';
 import { FileSearchResults, FlagToggle } from './FileSearchPanel';
 import { FileTree } from './FileTree';
+import { PillSwitch } from './PillSwitch';
 import { SearchPlaceholder, SessionSearchResults } from './SessionSearchResults';
 import { GroupNamePopover, MUTE_TOOLTIP, SessionGroupSection } from './SessionGroupSection';
 
@@ -2143,20 +2142,37 @@ export function Sidebar({
               }
             }}
           />
-          <SegmentedControl
-            size="xs"
-            fullWidth
-            value={searchScope}
-            onChange={(v) => {
-              setSidebarSearch({ scope: v as SidebarSearchScope });
-              searchInput.current?.focus();
-            }}
-            data={[
-              { value: 'all', label: 'All sessions' },
-              { value: 'session', label: 'This session', disabled: !selectedSessionId },
-              { value: 'files', label: 'Files', disabled: roots.length === 0 },
-            ]}
-          />
+          {/* A little air between the field and the scope switch. */}
+          <Box mt={4}>
+            <Tooltip.Group openDelay={600} closeDelay={100}>
+              <PillSwitch
+                fullWidth
+                aria-label="Search scope"
+                value={searchScope}
+                onChange={(scope) => {
+                  setSidebarSearch({ scope });
+                  searchInput.current?.focus();
+                }}
+                items={[
+                  { value: 'all', label: 'All', tooltip: 'All sessions', 'aria-label': 'All sessions' },
+                  {
+                    value: 'session',
+                    label: 'Current',
+                    tooltip: 'This session',
+                    'aria-label': 'This session',
+                    disabled: !selectedSessionId,
+                  },
+                  {
+                    value: 'files',
+                    label: 'Files',
+                    tooltip: 'Files in this project',
+                    'aria-label': 'Files in this project',
+                    disabled: roots.length === 0,
+                  },
+                ]}
+              />
+            </Tooltip.Group>
+          </Box>
           {searchScope !== 'files' && sidebarSearch.error && (
             <Text size="xs" c="red">
               {sidebarSearch.error}
@@ -2331,12 +2347,12 @@ export function Sidebar({
       </ScrollArea>
       )}
       <Box px="sm" py={6} style={{ borderTop: '1px solid var(--mantine-color-default-border)' }}>
-        <SegmentedControl
+        <PillSwitch
           fullWidth
-          size="xs"
+          aria-label="Sidebar view"
           value={sidebarMode}
-          onChange={(v) => setSidebarMode(v as SidebarMode)}
-          data={[
+          onChange={setSidebarMode}
+          items={[
             { value: 'sessions', label: 'Sessions' },
             { value: 'files', label: 'Files' },
           ]}

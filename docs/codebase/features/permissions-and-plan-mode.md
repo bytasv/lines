@@ -195,7 +195,7 @@ deliverable is written and reviewed.
   value outside them
 - `PERMISSION_MODE_SEGMENTS` — a subset of `PERMISSION_MODES` (`plan`, `auto`, `bypassPermissions`,
   in that order — an escalating scale, not `PERMISSION_MODES`' own order) mapped to Mantine
-  `SegmentedControl` data, each label wrapped in a `Tooltip` showing the description
+  `PillSwitch` items (the shared switch in [session-and-project-ui](session-and-project-ui.md)), each with the description as its tooltip
 - `permissionModeLabel()` — label lookup by value, raw value fallback (used by the collapsed
   step card)
 - `renderPermissionModeOption` — alias of `renderOptionWithDescription`, used as the workflow
@@ -1310,12 +1310,10 @@ next time the card is touched.
   that mapping) is exported too, so the phone composer's mode `Menu`
   ([mobile-client](mobile-client.md)) offers the exact same three modes in the same order without
   a second hand-written list.
-- Mantine `SegmentedControl` has no per-segment tooltip prop, so per-item tooltips are attached
-  by wrapping each segment's `label` in a `Tooltip`-wrapped `span` (`display:block; width:100%`
-  so the hover target fills the segment instead of shrinking to the text). The composer's
-  control-level `Tooltip` (wrapping the whole `SegmentedControl`) only renders when the session is
-  disabled (a Codex session, explaining the reduced surface) — a generic "how calls are approved"
-  tooltip on top of it would fight the per-pill ones.
+- The composer's mode switch is `PillSwitch`, not Mantine `SegmentedControl`: each segment takes
+  its own tooltip, and the switch is gated as a whole (disabled, or tooltips off for a Codex
+  session that explains the reduced surface). A generic "how calls are approved" tooltip on top
+  of it would fight the per-pill ones.
 - `resolvedBy` is optional and every reader treats a missing value as `'user'` — the only source
   that existed for any card a user could have seen before this field was added.
 - `resolvedActor` sits **alongside** `resolvedBy`, never folded into it: `resolvedBy` is
