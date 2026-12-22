@@ -107,7 +107,8 @@ runner comes from a Kubi checkout talking to a local API. Production values are 
   the guest, it says to ask the owner to open Design once.
 - The owner's pane keeps the document's members in step with the Full grants on the session or its
   machine (on open, on grant changes, and periodically). A member's removal or downgrade removes
-  them from the document; a guest with no Kubi account yet is retried on the next sync.
+  them from the document. A guest with no Kubi account yet gets one when they are added, so
+  nobody signs up first.
 - Agent design calls write into the user's open document without a permission card. The user's
   control is the document itself, and the no-file-changes check keeps `.kubi/**` out of "changed".
 - Code changes only on an explicit sync. A design change edits a copy of an island, never the

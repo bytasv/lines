@@ -5817,7 +5817,7 @@
       ],
       "businessRules": [
         "the pane exists only when the bridge enables Kubi and the web app knows Kubi's address; hidden on phones and where the session cannot be managed; a guest sees it only with Full access and then opens the owner's linked document without creating, linking, unlinking or running the owner's agent calls or runner",
-        "the owner's pane keeps the document's members in step with the session's or machine's Full grants (on open, on grant changes, periodically); a removal or downgrade removes the member, and a guest without a Kubi account yet is retried on the next sync",
+        "the owner's pane keeps the document's members in step with the session's or machine's Full grants (on open, on grant changes, periodically); a removal or downgrade removes the member, and a guest without a Kubi account gets one when added",
         "agent design calls write into the user's open document without a permission card; the no-file-changes check keeps .kubi/** out of changed files",
         "code changes only on an explicit sync; a design change edits a copy of an island, never the component's code",
         "captures run only when the user explicitly asks for one",

@@ -1579,7 +1579,7 @@ function GuestPane({ design }: { design: KubiDesign }) {
       <Text fw={600}>{notMember ? `${owner}’s Kubi document` : 'No design yet'}</Text>
       <Text size="sm" c="dimmed">
         {notMember
-          ? `Ask ${owner} to open Design in this session once, so you're added to the document. You need a Kubi account with the same email you use here.`
+          ? `Ask ${owner} to open Design in this session once, so you're added to the document.`
           : `${owner} hasn't opened Design for this session yet.`}
       </Text>
       {notMember && (
