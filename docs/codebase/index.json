@@ -3524,20 +3524,24 @@
         "storage/prisma/migrations/20261006010000_mcp_env_names_only/migration.sql",
         "storage/prisma/migrations/20261006020000_share_grant_ids/migration.sql",
         "web/public/html-preview.html",
-        "web/public/html-preview.js"
+        "web/public/html-preview.js",
+        "web/src/lib/chunkReload.ts"
       ],
       "symbols": [
         "isServedRecipeImage",
         "resolveWhere",
         "resolveStepVersions",
-        "RESOLVE_MAX_REFS"
+        "RESOLVE_MAX_REFS",
+        "reloadOnMissingChunk",
+        "shouldReload"
       ],
       "tests": [
         "server/src/oss-safety.test.ts",
         "storage/src/rls.test.ts",
         "storage/src/recipeImages.test.ts",
         "storage/src/steps.resolve.test.ts",
-        "storage/src/schema.credentials.test.ts"
+        "storage/src/schema.credentials.test.ts",
+        "server/src/chunkReload.test.ts"
       ],
       "businessRules": [
         "the web build stage also bakes VITE_DESKTOP_DOWNLOAD_URL; unlike the other three VITE_* args it may legitimately be empty (no desktop release yet), so its build-time assertion only fires when the value is set",
@@ -3550,6 +3554,7 @@
         "check-migration-safety.sh gates on added migration files (--diff-filter=A) between the push's before/after SHAs; editing an already-applied migration to add something destructive bypasses it — accepted because Prisma migrations are append-only by convention",
         "images are pinned to the pushing commit's SHA: build pushes :latest and :<sha>, deploy-lines.sh exports TAG=<sha> from the third stdin line, and compose.yml reads ${TAG:-latest}; rollback is `TAG=<old-sha> docker compose --env-file lines.env up -d` with no rebuild, and an old two-line stdin caller still works and falls back to latest",
         "Monaco's four editor surfaces are React.lazy-loaded rather than statically imported from the entry chunk, so their chunks are never named in index.html and carry no SRI hash — same-origin script-src is what still gates them; deliberate, since bundling Monaco into the entry chunk delayed first paint on every screen, including ones with no editor on them",
+        "a deploy invalidates the lazy chunks of pages already open: a missing chunk reloads the page once (not offline, not over unsaved edits, at most once per 30 s), and any further failure shows an error in the affected view with a Reload button instead of blanking the app",
         "the production database is hosted Supabase; any standalone Postgres is a drop-in alternative with DATABASE_URL and DIRECT_URL set to the same string and no pgbouncer param, including the optional bundled postgres service under the db compose profile",
         "web and landing answer /download with a 302 to the runtime DESKTOP_DOWNLOAD_URL (compose passes VITE_DESKTOP_DOWNLOAD_URL, defaulting to /), so download clicks are counted from the access log",
         "neither origin serves analytics JS or third-party embeds; growth metrics are the nginx access log (?ref= tags, /download 302s) plus read-only SQL",

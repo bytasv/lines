@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Route, Routes, useNavigate, useParams } from 'react-router-dom';
-import { AppShell, Box, Burger, Button, Center, Loader, Stack, Text, Title } from '@mantine/core';
+import { AppShell, Box, Burger, Button, Center, Loader, Modal, Stack, Text, Title } from '@mantine/core';
 import { useDisclosure, useHotkeys } from '@mantine/hooks';
 import { IconCloudOff, IconMessageChatbot } from '@tabler/icons-react';
 import { selectSidebarMode, useStore } from './store';
@@ -49,6 +49,8 @@ const SearchPreviewView = lazy(() =>
 const MonacoPreviewModal = lazy(() =>
   import('./components/MonacoPreviewModal').then((m) => ({ default: m.MonacoPreviewModal })),
 );
+/** Shown when one of the above cannot be fetched or fails to render. */
+const FILE_VIEW_FAILED = 'This file view failed to load';
 
 // The visible bar, and the header box it sits in: in a standalone iOS app the
 // header also reaches up under the status bar.
@@ -118,9 +120,11 @@ export function App() {
       {/* A desktop update that arrived mid-session; one at boot shows on the splash (main.tsx). */}
       <DesktopUpdateWhatsNew />
       {previewOpen && (
-        <Suspense fallback={null}>
-          <MonacoPreviewModal />
-        </Suspense>
+        <ErrorBoundary fallback={<PreviewFailedModal />}>
+          <Suspense fallback={null}>
+            <MonacoPreviewModal />
+          </Suspense>
+        </ErrorBoundary>
       )}
       <LoginModal />
       <OpenaiLoginModal />
@@ -128,6 +132,23 @@ export function App() {
       <McpConnectionsReviewModal />
       <MemoryReviewModal />
     </>
+  );
+}
+
+/** Stands in for the preview modal, so whatever is open behind it stays mounted. */
+function PreviewFailedModal() {
+  const closeFilePreview = useStore((s) => s.closeFilePreview);
+  return (
+    <Modal opened onClose={closeFilePreview} title={FILE_VIEW_FAILED} centered>
+      <Stack align="flex-start" gap="sm">
+        <Text size="sm" c="dimmed">
+          Reload to continue.
+        </Text>
+        <Button variant="light" size="xs" onClick={() => window.location.reload()}>
+          Reload
+        </Button>
+      </Stack>
+    </Modal>
   );
 }
 
@@ -446,37 +467,44 @@ function Shell() {
               <ProjectPicker />
             )
           ) : activeFileTab ? (
-            // A file tab: its own pane, keyed so switching files remounts the editor.
-            <Suspense
-              fallback={
-                <Center h="100%">
-                  <Loader />
-                </Center>
-              }
-            >
-              <FileTabPane key={activeFileTab} path={activeFileTab} />
-            </Suspense>
+            // A file tab: its own pane, keyed so switching files remounts the editor
+            // and clears a failed one.
+            <ErrorBoundary key={activeFileTab} title={FILE_VIEW_FAILED}>
+              <Suspense
+                fallback={
+                  <Center h="100%">
+                    <Loader />
+                  </Center>
+                }
+              >
+                <FileTabPane path={activeFileTab} />
+              </Suspense>
+            </ErrorBoundary>
           ) : sidebarMode === 'files' && isPhone ? (
-            <Suspense
-              fallback={
-                <Center h="100%">
-                  <Loader />
-                </Center>
-              }
-            >
-              <FilesView />
-            </Suspense>
+            <ErrorBoundary key="files" title={FILE_VIEW_FAILED}>
+              <Suspense
+                fallback={
+                  <Center h="100%">
+                    <Loader />
+                  </Center>
+                }
+              >
+                <FilesView />
+              </Suspense>
+            </ErrorBoundary>
           ) : hasSearchPreview ? (
             // A file-search hit: shown here so the sidebar keeps the results.
-            <Suspense
-              fallback={
-                <Center h="100%">
-                  <Loader />
-                </Center>
-              }
-            >
-              <SearchPreviewView />
-            </Suspense>
+            <ErrorBoundary key="search" title={FILE_VIEW_FAILED}>
+              <Suspense
+                fallback={
+                  <Center h="100%">
+                    <Loader />
+                  </Center>
+                }
+              >
+                <SearchPreviewView />
+              </Suspense>
+            </ErrorBoundary>
           ) : selectedSessionId && selectedSession ? (
             <ErrorBoundary key={selectedSessionId}>
               <SessionView sessionId={selectedSessionId} onEditWorkflows={() => openWorkflowEditor('workflows')} />

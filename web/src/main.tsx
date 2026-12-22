@@ -52,6 +52,8 @@ import {
   takePairCodeFromUrl,
 } from './lib/e2ee';
 import { registerServiceWorker } from './lib/push';
+import { reloadOnMissingChunk } from './lib/chunkReload';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { ConnectMachine, ConnectMachineError } from './components/ConnectMachine';
 import { ChooseMachine } from './components/ChooseMachine';
 import { ConnectingMachine } from './components/ConnectingMachine';
@@ -78,6 +80,7 @@ import { LOCAL_SHELL, stashBridgeTokenFromUrl, useAutoReturnToCloud } from './li
 // First of all, before anything reads or logs the URL: the desktop app's local
 // window carries the bridge's runtime token in its fragment (lib/localShell.ts).
 stashBridgeTokenFromUrl();
+reloadOnMissingChunk(() => Object.keys(useStore.getState().dirtyFiles).length > 0);
 noteDesktopWindow(location.hash);
 // First line of every page load: a reload, a PWA relaunch and a discarded tab
 // all look alike from inside the connect path, and this is what tells them apart.
@@ -411,7 +414,7 @@ function AppWhenReady() {
   // One element for good, so following the splash through its fade never
   // re-renders the app under it.
   // The desktop app's hidden Design worker runs only the Design panes (lib/kubiWorker.ts).
-  const app = useMemo(() => (KUBI_WORKER ? <KubiWorker /> : <App />), []);
+  const app = useMemo(() => (KUBI_WORKER ? <KubiWorker /> : <ErrorBoundary title="Lines hit an error"><App /></ErrorBoundary>), []);
   return (
     <>
       {mounted ? app : null}

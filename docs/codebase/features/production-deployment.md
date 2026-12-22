@@ -249,6 +249,13 @@ are tagged with the pushed commit SHA).
   hash at all — same-origin `script-src` is what still gates them. Deliberate: bundling Monaco into
   the entry chunk delayed first paint on every screen, including ones with no editor on them.
 
+A deploy replaces the hashed chunks, so a page opened before it cannot fetch a lazy chunk it has not
+loaded yet, and the failed import stays failed until the page reloads. `web/src/lib/chunkReload.ts`
+reloads the page once on that first failure, unless the browser is offline, a file has unsaved edits,
+or it already reloaded within the last 30 seconds. Otherwise the failure reaches the nearest error
+boundary: each main-pane file view and the preview modal has one, showing its own message with a
+Reload button, while the sidebar and tabs keep working.
+
 The same shell is also used for the mocks in transcript UI proposals (`HtmlFrame`, see
 [transcript-rendering](transcript-rendering.md)). It reports the page's height with a
 `lines-html-preview-size` message. No policy changes: the CSP, the sandbox and the nginx and
