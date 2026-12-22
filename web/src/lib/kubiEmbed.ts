@@ -79,6 +79,12 @@ export type KubiToLines =
   | { type: 'needsAuth' }
   /** The live catalogue changed: how many islands, how many failed to build. */
   | { type: 'components'; hash: string; count: number; failed: number }
+  /**
+   * How many root layers the current page holds: after `ready`, and when it
+   * crosses zero. An untouched seed frame counts as none. Lines covers an empty
+   * canvas with its own empty state.
+   */
+  | { type: 'content'; pageId: string; layers: number }
   /** What is selected on the canvas, on every change (empty when nothing is). */
   | { type: 'selection'; pageId: string; items: KubiSelectionItem[] }
   /**
@@ -295,6 +301,11 @@ export function parseKubiMessage(data: unknown): KubiToLines | null {
       const count = typeof m.count === 'number' && Number.isInteger(m.count) && m.count >= 0 ? m.count : null;
       const failed = typeof m.failed === 'number' && Number.isInteger(m.failed) && m.failed >= 0 ? m.failed : 0;
       return hash !== null && count !== null ? { type: 'components', hash, count, failed } : null;
+    }
+    case 'content': {
+      const pid = pageId(m.pageId);
+      const layers = typeof m.layers === 'number' && Number.isInteger(m.layers) && m.layers >= 0 ? m.layers : null;
+      return pid && layers !== null ? { type: 'content', pageId: pid, layers } : null;
     }
     case 'runnerStatus': {
       const flags = ['linked', 'online', 'serving', 'trusted'] as const;

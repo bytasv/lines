@@ -7,6 +7,7 @@ import { theme } from '../web/src/theme';
 import { SESSION_SORT_KEY } from '../web/src/lib/format';
 import { AccountOverride } from './mocks/clerk';
 import { StoreOverrides } from './mocks/store';
+import { ROOT_VARIABLES } from './rootVariables';
 import * as pageLinesTest from './scenarios/page-lines-test';
 import * as page17919581889488394 from './scenarios/page-17919581889488394';
 import * as page17919650064905394 from './scenarios/page-17919650064905394';
@@ -122,6 +123,8 @@ function scopeContainer(el: unknown) {
   el.setAttribute('data-mantine-color-scheme', 'dark');
   // light-dark() follows `color-scheme`, which Mantine sets on <html>, outside the shadow root.
   el.style.colorScheme = 'dark';
+  // The app's :root variables, as on the island's own wrapper below: a menu opened here is styled too.
+  for (const [name, value] of Object.entries(ROOT_VARIABLES)) el.style.setProperty(name, value);
 }
 
 export default {
@@ -131,6 +134,7 @@ export default {
     '../web/src/ws': './mocks/ws',
     '../web/src/store': './mocks/store',
     '../web/src/lib/clerk': './mocks/clerkConfig',
+    '../web/src/lib/layout': './mocks/layout',
     '../web/src/lib/shares': './mocks/shares',
     '../web/src/lib/monacoSetup': './mocks/monacoSetup',
     '../web/src/lib/whatsNew': './mocks/whatsNew',
@@ -168,7 +172,9 @@ export default {
               fontFamily: 'var(--mantine-font-family)',
               fontSize: 'var(--mantine-font-size-md)',
               // index.css sets these on :root, which does not match inside the
-              // shadow root; without them every calc() that uses one is invalid.
+              // shadow root; without them every calc() that uses one is invalid,
+              // and the transcript and composer lose their 920px column.
+              ...ROOT_VARIABLES,
               ['--lines-safe-top' as string]: '0px',
               ['--lines-keyboard' as string]: '0px',
             }}

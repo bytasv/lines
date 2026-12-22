@@ -23,6 +23,7 @@ import { useHover } from '@mantine/hooks';
 import {
   IconAdjustmentsHorizontal,
   IconAlertTriangle,
+  IconBrush,
   IconCheck,
   IconChevronDown,
   IconClock,
@@ -100,8 +101,9 @@ import { prepareAttachment } from '../lib/imageDownscale';
 import { useWindowFileDrop } from '../lib/useWindowFileDrop';
 import { FileDropPanel, FileDropScrim } from './FileDrop';
 import styles from './Composer.module.css';
-import { KubiSelectionChip } from './KubiPane';
-import { attachedKubiSelection, kubiSelectionMention } from '../lib/kubiSelection';
+import { KubiNoteChips, KubiSelectionChip, useKubiOrigin } from './KubiPane';
+import { attachedKubiSelection, dismissKubiSelection, kubiSelectionMention, useKubiSelection } from '../lib/kubiSelection';
+import { addKubiNote, foldKubiNotes, kubiNotes, takeKubiNotes, useKubiNotes } from '../lib/kubiNotes';
 
 /**
  * Read a File into a raw-base64 PromptAttachment, downscaling large photos
@@ -124,10 +126,18 @@ function sendPromptMessage(
   // The Kubi canvas selection rides along like a mention (lib/kubiSelection.ts):
   // read at send time, so a dictated Send carries what is selected then.
   const kubi = attachedKubiSelection(sessionId);
-  const mentions = kubi ? [...value.ranges, kubiSelectionMention(kubi)] : value.ranges;
+  // Canvas notes (lib/kubiNotes.ts) fold into one numbered message; the
+  // attached selection with what was typed is the last note.
+  const folded = foldKubiNotes(kubiNotes(sessionId), value.text, kubi);
+  if (folded) takeKubiNotes(sessionId);
+  const mentions = folded
+    ? [...value.ranges, ...folded.mentions]
+    : kubi
+      ? [...value.ranges, kubiSelectionMention(kubi)]
+      : value.ranges;
   // Bake the @mention expansions into the text (so workflow-first-prompt and
   // offline queueing see it too); `mentions` rides along display-only.
-  const expanded = buildExpandedPrompt(value.text.trim(), mentions);
+  const expanded = buildExpandedPrompt(folded ? folded.text : value.text.trim(), mentions);
   const wireMentions = uniqueMentions(mentions).map(({ kind, id, label, detail }) => ({
     kind,
     id,
@@ -146,7 +156,8 @@ function sendPromptMessage(
     mentions: wireMentions.length ? wireMentions : undefined,
     // Kept only if the server queues this prompt, so the queue row can be
     // re-opened in a composer with its pills instead of the expanded text.
-    draft: value.ranges.length ? value : undefined,
+    // Not for folded notes: the sent text is no longer what the composer held.
+    draft: value.ranges.length && !folded ? value : undefined,
     // "Do this after": hold until the turn settles instead of steering into it.
     queue: opts?.queue || undefined,
   });
@@ -585,7 +596,18 @@ export function Composer({ session }: { session: SessionMeta }) {
 
   // While dictating, Send finishes the recording and sends with the transcript,
   // so there is always something on its way.
-  const nothingToSend = voice === 'idle' && !prompt.text.trim() && attachments.length === 0;
+  const notes = useKubiNotes(session.id);
+  const kubiSelected = useKubiSelection(session.id);
+  const nothingToSend = voice === 'idle' && !prompt.text.trim() && attachments.length === 0 && notes.length === 0;
+  // "Add note": pin the typed text on the attached Kubi selection, then clear
+  // both, so the next selection and text make the next note.
+  const canAddNote = !!kubiSelected?.attached && !!prompt.text.trim() && canPrompt;
+  const addNote = () => {
+    if (!kubiSelected?.attached || !prompt.text.trim()) return;
+    addKubiNote(session.id, kubiSelected.selection, prompt.text);
+    setPrompt({ text: '', ranges: [] });
+    dismissKubiSelection(session.id);
+  };
   const preparing = pendingFiles.length > 0;
   const cannotSend = nothingToSend || preparing || machineBlock !== null || !canPrompt;
 
@@ -802,6 +824,41 @@ export function Composer({ session }: { session: SessionMeta }) {
   const setPermissionMode = (mode: PermissionMode) =>
     send({ type: 'setPermissionMode', sessionId: session.id, mode });
 
+  // Design mode, Plan's Kubi sub-mode: offered in plan on a Claude session when
+  // this browser has Kubi; Settle stays reachable while designing either way.
+  const kubiOrigin = useKubiOrigin();
+  const designing = session.permissionMode === 'plan' && session.planDesign === true;
+  const designOffered =
+    canSetMode && provider !== 'openai' && session.permissionMode === 'plan' && (designing || kubiOrigin !== null);
+  const setPlanDesign = (on: boolean) => send({ type: 'setPlanDesign', sessionId: session.id, on });
+  const settlePlanDesign = () => send({ type: 'settlePlanDesign', sessionId: session.id });
+  const designControl = !designOffered ? null : designing ? (
+    <Tooltip label="Designing in Kubi: app code stays read-only. Settle to have the agent write the plan for the chosen design.">
+      <Button
+        size="compact-xs"
+        variant="light"
+        leftSection={<IconBrush size={12} />}
+        onClick={settlePlanDesign}
+        aria-label="Settle plan"
+      >
+        Settle plan
+      </Button>
+    </Tooltip>
+  ) : (
+    <Tooltip label="Design in Kubi first: talk the design through on the canvas, with no question or plan cards, then settle the plan.">
+      <Button
+        size="compact-xs"
+        variant="subtle"
+        color="gray"
+        leftSection={<IconBrush size={12} />}
+        onClick={() => setPlanDesign(true)}
+        aria-label="Design mode"
+      >
+        Design
+      </Button>
+    </Tooltip>
+  );
+
   // Phone twin of the pills: the same three modes, with the description each
   // pill carries in its tooltip spelled out under the label instead.
   const permissionModeMenu = (
@@ -814,7 +871,11 @@ export function Composer({ session }: { session: SessionMeta }) {
           rightSection={caps.approvals ? <IconChevronDown size={14} /> : undefined}
           aria-label="Permission mode"
         >
-          {caps.approvals ? permissionModeLabel(session.permissionMode) : 'Sandboxed'}
+          {caps.approvals
+            ? designing
+              ? `${permissionModeLabel(session.permissionMode)} · Design`
+              : permissionModeLabel(session.permissionMode)
+            : 'Sandboxed'}
         </Button>
       </Menu.Target>
       <Menu.Dropdown>
@@ -833,6 +894,22 @@ export function Composer({ session }: { session: SessionMeta }) {
             </Menu.Item>
           );
         })}
+        {designOffered && (
+          <>
+            <Menu.Divider />
+            <Menu.Item
+              leftSection={<IconBrush size={14} />}
+              onClick={designing ? settlePlanDesign : () => setPlanDesign(true)}
+            >
+              <Text size="sm">{designing ? 'Settle plan' : 'Design in Kubi'}</Text>
+              <Text size="xs" c="dimmed">
+                {designing
+                  ? 'Leave Design mode and have the agent write the plan for the chosen design.'
+                  : 'Plan sub-mode: design on the canvas with no question or plan cards.'}
+              </Text>
+            </Menu.Item>
+          </>
+        )}
       </Menu.Dropdown>
     </Menu>
   );
@@ -1236,7 +1313,8 @@ export function Composer({ session }: { session: SessionMeta }) {
           onClear={() => send({ type: 'clearGoal', sessionId: session.id })}
         />
       )}
-      <KubiSelectionChip sessionId={session.id} />
+      <KubiNoteChips sessionId={session.id} />
+      <KubiSelectionChip sessionId={session.id} onAddNote={canAddNote ? addNote : undefined} />
       {!isPhone && (attachments.length > 0 || pendingFiles.length > 0) && (
         <div className={styles.attachments}>
           {attachments.map((att, i) => (
@@ -1373,7 +1451,16 @@ export function Composer({ session }: { session: SessionMeta }) {
       />
       {/* Positioned so the recording overlay can sit exactly over the input,
           which stays mounted underneath — its caret is where the text lands. */}
-      <Box style={{ position: 'relative' }}>
+      <Box
+        style={{ position: 'relative' }}
+        // ⌘/Ctrl+Enter: "Add note" while a Kubi selection is attached (the input itself leaves it unbound).
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || !canAddNote) return;
+          if (e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          addNote();
+        }}
+      >
         <MentionInput
           value={prompt}
           onChange={setPrompt}
@@ -1523,6 +1610,7 @@ export function Composer({ session }: { session: SessionMeta }) {
                 <span className={styles.anchor}>{modeSwitch}</span>
               </Tooltip>
             )}
+            {designControl}
             {modelMenu}
             {effortMenu}
             {routingBadge}

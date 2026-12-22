@@ -1,6 +1,24 @@
 {
   "web": [
   {
+    "version": "0.1.77",
+    "date": "2026-12-22",
+    "items": [
+      {
+        "text": "While you design in Kubi, Plan mode is now a plain conversation without question or plan cards; press Settle plan when you want the plan written.",
+        "image": "web-0.1.77-design-mode.png"
+      },
+      {
+        "text": "The Design pane no longer opens on a blank page with an empty frame: it says nothing is designed yet, and your first design lands on a clean canvas.",
+        "image": "web-0.1.77-design-empty-canvas.png"
+      },
+      {
+        "text": "Pin notes on several layers in the Design pane with Add note, then send them all to the agent as one message.",
+        "image": "web-0.1.77-canvas-notes.png"
+      }
+    ]
+  },
+  {
     "version": "0.1.76",
     "date": "2026-12-22",
     "items": [

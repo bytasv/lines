@@ -652,6 +652,11 @@ installed icon, no new package). No other new dependencies.
 - Plain Stop during a running workflow step always parks it at `waiting-approval`; it never
   advances. Advancing requires an explicit action: Approve (once parked) or the stepper's
   "Mark as completed" checkmark (while still running).
+- A plan step in Design mode (see [permissions-and-plan-mode](permissions-and-plan-mode.md#design-mode-plan-sub-mode))
+  parks on a plain reply: its turn ends without ExitPlanMode, so the step stays `waiting-approval`
+  and the next prompt iterates the same step. The stepper then offers Settle plan in place of
+  Approve, since Approve would advance with chat text and no plan. Settle sends the plan prompt to
+  the same step, and approving that plan advances as usual.
 - A step configured with `autoAdvance: true` still parks after Stop — Stop overrides the
   step's own auto-advance configuration, since Stop is explicit intent to halt. A failed turn
   (`failed = true`) overrides `autoAdvance` the same way, for the same reason: there's no

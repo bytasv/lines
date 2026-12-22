@@ -14,7 +14,7 @@
  * than Lines' own, and only on `localhost`-to-`localhost` does Kubi's sign-in
  * work inside the frame.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ActionIcon,
   Anchor,
@@ -98,7 +98,15 @@ import {
   useKubiRequestSessionIds,
 } from '../lib/kubiRequests';
 import { KUBI_WORKER, KUBI_WORKER_CLAIM_DELAY_MS } from '../lib/kubiWorker';
-import { dismissKubiSelection, kubiSelectionMention, setKubiSelection, useKubiSelection } from '../lib/kubiSelection';
+import {
+  dismissKubiSelection,
+  kubiSelectionMention,
+  focusKubiLayers,
+  setKubiLayerFocus,
+  setKubiSelection,
+  useKubiSelection,
+} from '../lib/kubiSelection';
+import { kubiNoteLabel, removeKubiNote, useKubiNotes } from '../lib/kubiNotes';
 import { isKubiConfigured, useKubiRunner } from '../lib/kubiRunner';
 import {
   attachKubiSlot,
@@ -110,6 +118,7 @@ import {
   useKubiHostIds,
 } from '../lib/kubiHosts';
 import { kubiDesignedAt, kubiPrep, markKubiDesigned, NOT_PREPARING, type KubiPrep } from '../lib/kubiPrep';
+import { kubiCover } from '../lib/kubiCover';
 import { buildTranscript } from '../lib/transcript';
 import { useStore } from '../store';
 import { buildExpandedPrompt } from '../lib/mentions';
@@ -121,6 +130,7 @@ import { useIsGuestOnSession, useSessionMachine } from '../lib/can';
 import { listShares, SHARES_CHANGED_EVENT, SHARING_ENABLED } from '../lib/shares';
 import { fullGuestEmails, membersAfter, membersDiff, readSentMembers, writeSentMembers } from '../lib/kubiMembers';
 import classes from './KubiPane.module.css';
+import { PanelEdge } from './PanelEdge';
 
 /** How long closing waits for Kubi to confirm its last save. */
 const FLUSH_TIMEOUT_MS = 5000;
@@ -296,6 +306,11 @@ export interface KubiDesign {
   unlinked: boolean;
   /** The editor's view of the repo's runner (linked, trusted, live), once Kubi reports it. */
   editorRunner: EditorRunnerView | null;
+  /**
+   * The current page has nothing on it (an untouched seed frame counts as
+   * nothing). Null until Kubi reports it: an older Kubi keeps today's cover.
+   */
+  empty: boolean | null;
   /** The live catalogue as Kubi last reported it. */
   liveComponents: { hash: string; count: number; failed: number } | null;
   /** Why connecting the live components failed, until a retry. */
@@ -395,6 +410,10 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
   const [createError, setCreateError] = useState<string | null>(null);
   const [editorRunner, setEditorRunner] = useState<EditorRunnerView | null>(null);
   const [liveComponents, setLiveComponents] = useState<{ hash: string; count: number; failed: number } | null>(null);
+  const [content, setContent] = useState<{ pageId: string; layers: number } | null>(null);
+  /** The page Kubi last reported, and a canvas note's layers waiting for theirs to open. */
+  const pageIdRef = useRef<string | null>(null);
+  const pendingFocus = useRef<{ pageId: string; nodeIds: string[] } | null>(null);
   const [connectError, setConnectError] = useState<string | null>(null);
   const runner = useKubiRunner(sessionId);
   // A Full-access guest's pane: the owner's document, none of the owner's machinery.
@@ -460,6 +479,22 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     },
     [origin],
   );
+
+  // A canvas note's chip selects its layers again (lib/kubiSelection.ts › focusKubiLayers): page
+  // first, the layers once Kubi says that page is open.
+  useEffect(() => {
+    setKubiLayerFocus(sessionId, (selection) => {
+      const nodeIds = selection.items.map((i) => i.id);
+      if (pageIdRef.current === selection.pageId) {
+        pendingFocus.current = null;
+        post({ type: 'selectLayers', nodeIds });
+        return;
+      }
+      pendingFocus.current = { pageId: selection.pageId, nodeIds };
+      post({ type: 'selectPage', pageId: selection.pageId });
+    });
+    return () => setKubiLayerFocus(sessionId, null);
+  }, [sessionId, post]);
 
   /** Resolve once `done()` holds; reject on timeout, on a signed-out Kubi, or when the pane closes. */
   const waitFor = useCallback(
@@ -593,6 +628,8 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     setSaveState(null);
     setPages([]);
     setPageId(null);
+    pageIdRef.current = null;
+    setContent(null);
     setProblem(null);
     setFeatures([]);
     setOpenProjectId(null);
@@ -620,6 +657,7 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
           setProjectName(msg.projectName);
           setPages(msg.pages);
           setPageId(msg.pageId);
+          pageIdRef.current = msg.pageId;
           setMode(msg.mode);
           setFeatures(msg.features ?? []);
           setOpenProjectId(msg.projectId);
@@ -656,6 +694,9 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
         case 'components':
           setLiveComponents({ hash: msg.hash, count: msg.count, failed: msg.failed });
           break;
+        case 'content':
+          setContent({ pageId: msg.pageId, layers: msg.layers });
+          break;
         case 'runnerStatus': {
           const { type: _type, ...view } = msg;
           setEditorRunner(view);
@@ -675,6 +716,12 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
           break;
         case 'page':
           setPageId(msg.pageId);
+          pageIdRef.current = msg.pageId;
+          // A canvas note's layers, waiting for their page to open.
+          if (pendingFocus.current?.pageId === msg.pageId) {
+            post({ type: 'selectLayers', nodeIds: pendingFocus.current.nodeIds });
+            pendingFocus.current = null;
+          }
           break;
         case 'pages':
           setPages(msg.pages);
@@ -1228,6 +1275,8 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     setReady(false);
     setPages([]);
     setPageId(null);
+    pageIdRef.current = null;
+    setContent(null);
     setProjectName(null);
     setSaveState(null);
   }, [sessionId]);
@@ -1321,6 +1370,7 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     createError,
     unlinked,
     editorRunner,
+    empty: content && content.pageId === pageId ? content.layers === 0 : null,
     liveComponents,
     connectError,
     retryConnect,
@@ -1849,11 +1899,31 @@ function KubiSplash({
   );
 }
 
+/** Over a canvas with nothing on it: Lines' empty state, never a blank Kubi page or an empty frame. */
+function EmptyCanvas({ onOpenBlank }: { onOpenBlank: () => void }) {
+  return (
+    <div className={classes.emptyCanvas}>
+      <Stack className={classes.link} gap="sm" align="center">
+        <Text fw={600}>Nothing designed yet</Text>
+        <Text size="sm" c="dimmed" ta="center">
+          Ask in the chat — “redesign the settings page” — and the agent draws it here, as layers you can edit.
+        </Text>
+        <Button size="compact-xs" variant="subtle" color="gray" onClick={onOpenBlank}>
+          Open blank canvas
+        </Button>
+      </Stack>
+    </div>
+  );
+}
+
 /** The pane body: the Kubi frame under its splash, or the empty pane after an unlink or a failed create. */
 export function KubiFrame({ design }: { design: KubiDesign }) {
   const prep = useKubiPrep(design.sessionId);
   const [lifted, setLifted] = useState(false);
   useEffect(() => setLifted(false), [design.src, design.frameKey, prep.startedAt]);
+  // "Open blank canvas": the user wants the empty canvas, to draw by hand.
+  const [blankOpened, setBlankOpened] = useState(false);
+  useEffect(() => setBlankOpened(false), [design.src, design.frameKey]);
   // A document designed in an earlier turn keeps its canvas in view; the turn that designs it holds.
   const designedAt = kubiDesignedAt(design.projectId);
   const designedBefore = designedAt !== null && prep.startedAt !== null && designedAt < prep.startedAt;
@@ -1862,8 +1932,10 @@ export function KubiFrame({ design }: { design: KubiDesign }) {
   // A guest's pane with nothing it may open: no link yet, or Kubi says they are not a member yet.
   const guestBlocked =
     !!design.guest && (!design.projectId || design.problem === 'forbidden' || design.problem === 'not-found');
-  const instant = lifted || !!design.problem;
-  const wanted = !empty && !instant && (!design.src || !design.ready || holding);
+  // An empty canvas skips the splash's "ready" completion: there is no design to hand over.
+  const instant = lifted || !!design.problem || design.empty === true;
+  const wanted = !empty && !(lifted || !!design.problem) && (!design.src || !design.ready || holding);
+  const cover = kubiCover({ splashWanted: wanted, empty: design.empty, problem: !!design.problem, blankOpened });
   const splash = <KubiSplash design={design} prep={prep} wanted={wanted} instant={instant} onLift={() => setLifted(true)} />;
   return (
     <div className={classes.pane}>
@@ -1891,6 +1963,7 @@ export function KubiFrame({ design }: { design: KubiDesign }) {
           ) : (
             splash
           )}
+          {!guestBlocked && cover === 'empty' && <EmptyCanvas onOpenBlank={() => setBlankOpened(true)} />}
         </div>
       ) : guestBlocked ? (
         <GuestPane design={design} />
@@ -1904,59 +1977,59 @@ export function KubiFrame({ design }: { design: KubiDesign }) {
 }
 
 /**
- * The 12px track between the conversation and the pane: a hairline with a pill
- * that drags to resize the conversation and, clicked, folds it away.
+ * The edge between the conversation and the pane: the shared panel edge
+ * (PanelEdge), the same control as the projects panel's. A click folds the
+ * conversation away or brings it back, a drag resizes it, and dragging far
+ * enough left folds it. Its line stays up while open: here it is the only thing
+ * between the conversation and the canvas.
  */
 export function DesignEdge({
   width,
   folded,
   onWidth,
-  onToggleFold,
+  onFolded,
   containerRef,
 }: {
   width: number;
   folded: boolean;
   onWidth: (px: number) => void;
-  onToggleFold: () => void;
+  onFolded: (folded: boolean) => void;
   containerRef: React.RefObject<HTMLDivElement | null>;
 }) {
-  const drag = useRef<{ x: number; w: number; moved: boolean } | null>(null);
-  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { x: e.clientX, w: folded ? 0 : width, moved: false };
+  /** The widest the conversation may be: the pane keeps its minimum. Unknown before the body is laid out. */
+  const maxWidth = () => {
+    const body = containerRef.current;
+    return body ? Math.max(CONVERSATION_MIN_PX, body.clientWidth - PANE_MIN_PX) : null;
   };
-  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    const d = drag.current;
-    if (!d || folded) return;
-    const dx = e.clientX - d.x;
-    if (Math.abs(dx) > 3) d.moved = true;
-    if (!d.moved) return;
-    const total = containerRef.current?.clientWidth ?? Infinity;
-    onWidth(Math.round(Math.min(Math.max(d.w + dx, CONVERSATION_MIN_PX), total - PANE_MIN_PX)));
-  };
-  const onPointerUp = () => {
-    const d = drag.current;
-    drag.current = null;
-    if (d && !d.moved) onToggleFold();
-  };
+  const clamp = (w: number) =>
+    Math.round(Math.min(Math.max(w, CONVERSATION_MIN_PX), maxWidth() ?? Number.POSITIVE_INFINITY));
   return (
-    <div
+    <PanelEdge
       className={classes.edge}
-      role="separator"
-      aria-orientation="vertical"
-      aria-label={folded ? 'Show conversation' : 'Resize conversation, click to hide it'}
-      tabIndex={0}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') onToggleFold();
+      divider
+      collapsed={folded}
+      width={width}
+      // For assistive tech only, so read as the body stands at this render.
+      max={maxWidth() ?? width}
+      labels={{
+        open: 'Conversation edge: click to hide the conversation, drag to resize',
+        collapsed: 'Show the conversation',
       }}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={() => (drag.current = null)}
-    >
-      <span className={classes.pill} />
-    </div>
+      testId="design-edge"
+      onToggle={() => onFolded(!folded)}
+      // The edge's left side is the conversation's right one. Dragged well past
+      // the narrowest width it folds away, and dragged back out it unfolds.
+      onDrag={(left) => {
+        const w = left - (containerRef.current?.getBoundingClientRect().left ?? 0);
+        if (w < CONVERSATION_MIN_PX / 2) {
+          onFolded(true);
+          return;
+        }
+        onFolded(false);
+        onWidth(clamp(w));
+      }}
+      onNudge={(delta) => onWidth(clamp(width + delta))}
+    />
   );
 }
 
@@ -2058,13 +2131,7 @@ export function KubiSplit({
             {conversation}
           </Stack>
         )}
-        <DesignEdge
-          width={width}
-          folded={folded}
-          onWidth={setWidth}
-          onToggleFold={() => setFolded((f) => !f)}
-          containerRef={bodyRef}
-        />
+        <DesignEdge width={width} folded={folded} onWidth={setWidth} onFolded={setFolded} containerRef={bodyRef} />
         <div ref={setSlot} className={classes.pane} data-testid="kubi-slot" />
       </div>
     </Stack>
@@ -2237,7 +2304,14 @@ function KubiHostFrame({
  * @mention (see lib/kubiSelection.ts). Clicking it points the canvas back at
  * those layers; × leaves them out until the selection changes.
  */
-export function KubiSelectionChip({ sessionId }: { sessionId: string }) {
+export function KubiSelectionChip({
+  sessionId,
+  onAddNote,
+}: {
+  sessionId: string;
+  /** Pin the typed text as a note on this selection (lib/kubiNotes.ts); shown when set. */
+  onAddNote?: () => void;
+}) {
   const view = useKubiSelection(sessionId);
   if (!view || !view.attached) return null;
   const { items } = view.selection;
@@ -2272,6 +2346,49 @@ export function KubiSelectionChip({ sessionId }: { sessionId: string }) {
           Kubi: {label}
         </Badge>
       </Tooltip>
+      {onAddNote && (
+        <Tooltip label={`Pin what you typed as a note on this selection; Send sends every note as one message (${IS_MAC ? '⌘↵' : 'Ctrl+Enter'})`}>
+          <Button size="compact-xs" variant="subtle" color="violet" leftSection={<IconPlus size={11} />} onClick={onAddNote}>
+            Add note
+          </Button>
+        </Tooltip>
+      )}
+    </Group>
+  );
+}
+
+/**
+ * The canvas notes waiting for Send (lib/kubiNotes.ts): numbered, truncated,
+ * each with an ×. A click selects the note's layers in the pane again.
+ */
+export function KubiNoteChips({ sessionId }: { sessionId: string }) {
+  const notes = useKubiNotes(sessionId);
+  if (!notes.length) return null;
+  return (
+    <Group gap={6} px={10} pt={8} data-testid="kubi-note-chips">
+      {notes.map((n, i) => (
+        <Tooltip key={i} label={`${kubiNoteLabel(n.selection)}: ${n.note}`} multiline maw={360} withArrow>
+          <Badge
+            variant="light"
+            color="violet"
+            leftSection={<span>{i + 1}</span>}
+            rightSection={
+              <CloseButton
+                size="xs"
+                aria-label={`Remove note ${i + 1}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  removeKubiNote(sessionId, i);
+                }}
+              />
+            }
+            style={{ textTransform: 'none', cursor: 'pointer', maxWidth: 240 }}
+            onClick={() => focusKubiLayers(sessionId, n.selection)}
+          >
+            {kubiNoteLabel(n.selection)}: {n.note}
+          </Badge>
+        </Tooltip>
+      ))}
     </Group>
   );
 }

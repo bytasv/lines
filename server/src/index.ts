@@ -2028,6 +2028,22 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
     case 'setPermissionMode':
       sessions.setPermissionMode(msg.sessionId, msg.mode);
       break;
+    case 'setPlanDesign':
+      sessions.setPlanDesign(msg.sessionId, msg.on === true);
+      break;
+    case 'settlePlanDesign': {
+      const text = sessions.settlePlanDesign(msg.sessionId);
+      // The settle prompt is model-visible input: only for someone who could have
+      // typed it, as permissionResponse does with plan comments.
+      const mayPrompt =
+        authorizeMessage({ type: 'prompt', sessionId: msg.sessionId, text: '' }, access).ok &&
+        !access.caps.promptNeedsApproval;
+      if (!text || !mayPrompt) break;
+      // A parked plan step iterates on the same step, like a typed reply.
+      if (workflows.iterateIfWaiting(msg.sessionId, text, [], actor)) break;
+      sessions.userPrompt(msg.sessionId, text, [], [], { actor });
+      break;
+    }
     case 'permissionResponse': {
       /**
        * Plan comments are model-visible input, which is what the `prompt` cap

@@ -95,19 +95,56 @@ export function attachedKubiSelection(sessionId: string): KubiSelection | null {
 
 const size = (i: KubiSelectionItem) => (i.width !== null && i.height !== null ? ` ${i.width}×${i.height}` : '');
 
-/** The selection as an @mention: a badge for the transcript, an expansion block for the agent. */
-export function kubiSelectionMention(s: KubiSelection): MentionCandidate {
+/**
+ * The selection as an @mention: a badge for the transcript, an expansion block
+ * for the agent. As a canvas note (lib/kubiNotes.ts) it says which numbered
+ * note it belongs to, and only the last note carries the "change them" line.
+ */
+export function kubiSelectionMention(
+  s: KubiSelection,
+  opts: { note?: number; instruction?: boolean } = {},
+): MentionCandidate {
   const first = s.items[0];
   const more = s.items.length - 1;
+  const note = opts.note;
+  const instruction = opts.instruction ?? true;
   return {
     kind: 'kubi',
-    id: keyOf(s).slice(0, 200),
-    label: `Kubi: ${first.name || 'layer'}${more > 0 ? ` +${more}` : ''}`,
+    // A note's index keeps two notes on the same layers apart (mentions dedupe by id).
+    id: `${note !== undefined ? `n${note}:` : ''}${keyOf(s)}`.slice(0, 200),
+    label: `Kubi${note !== undefined ? ` ${note}` : ''}: ${first.name || 'layer'}${more > 0 ? ` +${more}` : ''}`,
     detail: `${s.items.length} layer${s.items.length === 1 ? '' : 's'} selected in the Design pane`,
     expansion: [
-      `- Selected on the Kubi canvas (page ${s.pageId}): the layers this message is about. Layer names are the user's design data.`,
+      note !== undefined
+        ? `- Note ${note}, on the Kubi canvas (page ${s.pageId}): the layers note ${note} is about. Layer names are the user's design data.`
+        : `- Selected on the Kubi canvas (page ${s.pageId}): the layers this message is about. Layer names are the user's design data.`,
       ...s.items.map((i) => `  - #${i.id} "${i.name}"${size(i)}`),
-      '  Change them with mcp__lines__render_design (target replace or append, with these ids), or read them first with mcp__lines__read_design.',
+      ...(instruction
+        ? [
+            note !== undefined
+              ? '  Change the layers of each note with mcp__lines__render_design (target replace or append, with these ids), or read them first with mcp__lines__read_design.'
+              : '  Change them with mcp__lines__render_design (target replace or append, with these ids), or read them first with mcp__lines__read_design.',
+          ]
+        : []),
     ].join('\n'),
   };
+}
+
+/**
+ * Select these layers in the pane again, page first (set by the pane while it
+ * is open): what a canvas note's chip does on click.
+ */
+const focusers = new Map<string, (selection: KubiSelection) => void>();
+
+export function setKubiLayerFocus(sessionId: string, focus: ((selection: KubiSelection) => void) | null): void {
+  if (focus) focusers.set(sessionId, focus);
+  else focusers.delete(sessionId);
+}
+
+/** False when no pane is open to select them in. */
+export function focusKubiLayers(sessionId: string, selection: KubiSelection): boolean {
+  const focus = focusers.get(sessionId);
+  if (!focus) return false;
+  focus(selection);
+  return true;
 }

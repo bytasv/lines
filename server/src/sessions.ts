@@ -153,10 +153,51 @@ import {
   type TokenRejection,
 } from './auth.ts';
 
-/** 'auto' is our guard layer on top of the SDK's acceptEdits mode. */
-function sdkPermissionMode(mode: PermissionMode): string {
-  return mode === 'auto' ? 'acceptEdits' : mode;
+/**
+ * Design mode is on: Plan with the user designing in Kubi (see SessionMeta.planDesign).
+ * Only in plan, only with Kubi design enabled, never for Codex.
+ */
+export function planDesignActive(meta: Pick<SessionMeta, 'permissionMode' | 'planDesign' | 'model'> | undefined): boolean {
+  return (
+    !!meta &&
+    meta.permissionMode === 'plan' &&
+    meta.planDesign === true &&
+    !isCodexSession(meta) &&
+    kubiDesignEnabled()
+  );
 }
+
+/**
+ * The SDK mode a session's Lines mode runs as. 'auto' is our guard layer on top
+ * of the SDK's acceptEdits mode. Design mode (Plan's Kubi sub-mode) runs the CLI
+ * in 'default': its own plan-mode reminder forces every turn to end on a
+ * question or plan card, which designing must not. Lines' hook keeps app files
+ * read-only instead (see handlePreToolUse).
+ */
+export function sdkPermissionMode(meta: Pick<SessionMeta, 'permissionMode' | 'planDesign' | 'model'>): string {
+  if (planDesignActive(meta)) return 'default';
+  return meta.permissionMode === 'auto' ? 'acceptEdits' : meta.permissionMode;
+}
+
+/**
+ * Rides every prompt pushed while Design mode is on, the way VOICE_PROMPT does:
+ * the agent sees it, the transcript does not.
+ */
+export const PLAN_DESIGN_PROMPT = `(Lines Design mode: you are designing with the user in Kubi, a sub-mode of Plan.)
+App code is read-only until a plan is approved, whatever any "exited plan mode" note says. Change designs on the canvas, or in .kubi/ design files.
+End each turn with a short plain reply in the chat. Never use AskUserQuestion or ExitPlanMode while designing.
+When the user says to settle or write the plan, call EnterPlanMode, then write the plan that implements the chosen design and call ExitPlanMode.`;
+
+/** The settle prompt "Settle plan" sends. */
+export const PLAN_DESIGN_SETTLE_PROMPT =
+  'Write the plan that implements the design we picked in Kubi, then call ExitPlanMode.';
+
+/** The deny message for an app-file write while designing. */
+export const PLAN_DESIGN_WRITE_DENY =
+  "Designing in Kubi: app files don't change until a plan is approved. Keep the change on the canvas or in `.kubi/` design files.";
+
+/** An AskUserQuestion answer that means "design it in Kubi first". */
+const DESIGN_IN_KUBI_ANSWER = /design (it )?in kubi/i;
 
 /**
  * The mode an approved plan is implemented in: the one the user picked while
@@ -1654,7 +1695,7 @@ export class SessionManager {
    * the rpc result goes out a few microtasks later; a mode pushed inline would
    * reach the CLI while its request is still pending.
    */
-  private modeAfterAnswer = new Map<string, { sessionId: string; mode: string }>();
+  private modeAfterAnswer = new Map<string, { sessionId: string; mode?: string }>();
   /**
    * Sessions whose query must survive idle recycling, and when the hold started.
    *
@@ -2397,7 +2438,7 @@ export class SessionManager {
       // Absent, not null, when unset: an untouched session's serialized options
       // stay byte-identical to what they were before effort existed.
       ...(effort ? { effort } : {}),
-      permissionMode: sdkPermissionMode(meta.permissionMode),
+      permissionMode: sdkPermissionMode(meta),
       // Only *permits* bypassPermissions to be selected — the bridge's own
       // permission handlers are the real gate, and they keep the always-ask
       // tools and Lines workflow writes prompting even under bypass. Set
@@ -3286,7 +3327,7 @@ export class SessionManager {
     }
     this.pushTurnSafely(meta, {
       type: 'user',
-      message: { role: 'user', content: this.promptContent(last.text, last.attachments) },
+      message: { role: 'user', content: this.promptContent(last.text, last.attachments, false, planDesignActive(meta)) },
       parent_tool_use_id: null,
     });
   }
@@ -3459,7 +3500,7 @@ export class SessionManager {
       ) {
         this.modeAfterAnswer.set(planReply.requestId, {
           sessionId,
-          mode: sdkPermissionMode(meta.permissionMode),
+          mode: sdkPermissionMode(meta),
         });
       }
       // With attachments the deny only unblocks the query; fall through so the
@@ -3846,7 +3887,11 @@ export class SessionManager {
         type: 'user',
         message: {
           role: 'user',
-          content: [{ type: 'text', text }, ...(voice ? [{ type: 'text', text: VOICE_PROMPT }] : [])],
+          content: [
+            { type: 'text', text },
+            ...(voice ? [{ type: 'text', text: VOICE_PROMPT }] : []),
+            ...(planDesignActive(meta) ? [{ type: 'text', text: PLAN_DESIGN_PROMPT }] : []),
+          ],
         },
         parent_tool_use_id: null,
         // Echoed back on the CLI's replay ack, which is how ackSteer finds it.
@@ -4391,7 +4436,7 @@ export class SessionManager {
 
     this.openTurn(meta, { text, source, attachments: stored, mentions, actor, step, voice });
 
-    const content = this.promptContent(text, attachments, voice);
+    const content = this.promptContent(text, attachments, voice, planDesignActive(meta));
     this.pushTurnSafely(
       meta,
       { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null },
@@ -4413,7 +4458,13 @@ export class SessionManager {
    * so an ordinary turn carries nothing extra (see mcpDirectory.ts for why this
    * rides the prompt and not the system prompt).
    */
-  private promptContent(text: string, attachments: PromptAttachment[], voice?: boolean): unknown[] {
+  private promptContent(
+    text: string,
+    attachments: PromptAttachment[],
+    voice?: boolean,
+    /** Design mode is on: {@link PLAN_DESIGN_PROMPT} rides with the text. */
+    planDesign?: boolean,
+  ): unknown[] {
     const blocks: unknown[] = [];
     for (const att of attachments) {
       const kind = attachmentKind(att.mediaType);
@@ -4432,6 +4483,7 @@ export class SessionManager {
       ...(text ? [{ type: 'text', text }] : []),
       ...(mcpHint ? [{ type: 'text', text: mcpHint }] : []),
       ...(voice ? [{ type: 'text', text: VOICE_PROMPT }] : []),
+      ...(planDesign ? [{ type: 'text', text: PLAN_DESIGN_PROMPT }] : []),
     ];
   }
 
@@ -5804,6 +5856,8 @@ export class SessionManager {
       this.store.loadSettings()?.planReasoningEffort !== undefined &&
       (mode === 'plan') !== (meta.permissionMode === 'plan');
     meta.permissionMode = mode;
+    // Design mode is a Plan sub-mode: any other mode ends it.
+    if (mode !== 'plan') meta.planDesign = undefined;
     this.upsert(meta);
     if (planEffortMoves && !isCodexSession(meta)) this.markQueryStale(sessionId);
     // Codex binds its sandbox at thread creation, so there is nothing live to
@@ -5815,7 +5869,52 @@ export class SessionManager {
     // spinning; the CLI stays in plan mode and the answer to the card — approve,
     // typed reply, Keep planning — decides what the pick becomes.
     if (this.pendingPlanRequestId(sessionId)) return;
-    this.worker.setPermissionMode(sessionId, sdkPermissionMode(mode));
+    this.worker.setPermissionMode(sessionId, sdkPermissionMode(meta));
+  }
+
+  /**
+   * Turn Design mode on or off. On only in plan, with Kubi enabled, never for
+   * Codex. The SDK mode follows, never under a live permission request.
+   */
+  setPlanDesign(sessionId: string, on: boolean) {
+    const meta = this.sessions.get(sessionId);
+    if (!meta) return;
+    if (on && (meta.permissionMode !== 'plan' || isCodexSession(meta) || !kubiDesignEnabled())) return;
+    if ((meta.planDesign === true) === on) return;
+    meta.planDesign = on ? true : undefined;
+    this.upsert(meta);
+    this.pushSdkModeWhenFree(sessionId);
+  }
+
+  /**
+   * "Settle plan": leave Design mode for plain plan mode. Returns the prompt
+   * that asks for the plan, for the caller to send through the normal prompt
+   * path (it queues or steers while a turn runs), or null when the session
+   * was not designing.
+   */
+  settlePlanDesign(sessionId: string): string | null {
+    const meta = this.sessions.get(sessionId);
+    if (!meta?.planDesign) return null;
+    meta.planDesign = undefined;
+    this.upsert(meta);
+    this.pushSdkModeWhenFree(sessionId);
+    return PLAN_DESIGN_SETTLE_PROMPT;
+  }
+
+  /**
+   * Push the session's SDK mode now, or, while any permission request is live,
+   * once the last one has been answered (see flushModeAfterAnswer): a mode
+   * pushed under a pending request left the turn spinning.
+   */
+  private pushSdkModeWhenFree(sessionId: string) {
+    const meta = this.sessions.get(sessionId);
+    if (!meta || isCodexSession(meta)) return;
+    const live = [...(this.live.get(sessionId)?.pendingPermissions.keys() ?? [])];
+    if (!live.length) {
+      this.worker.setPermissionMode(sessionId, sdkPermissionMode(meta));
+      return;
+    }
+    for (const id of live) this.modeAfterAnswer.set(id, { sessionId });
   }
 
   /**
@@ -6016,6 +6115,7 @@ export class SessionManager {
     );
 
     if (planStepGate) {
+      meta0!.planDesign = undefined;
       meta0!.workflow!.advanceOnComplete = true;
       meta0!.workflow!.advanceOnCompleteStep = meta0!.workflow!.stepIndex;
       this.upsert(meta0!);
@@ -6033,6 +6133,29 @@ export class SessionManager {
     }
 
     resolve({ allow, updatedInput, denyMessage, answers });
+
+    // "Design it in Kubi first" on the opening question: switch to Design mode.
+    // The SDK mode follows once this answer has gone out (flushModeAfterAnswer),
+    // never under the live request.
+    if (allow && original?.toolName === 'AskUserQuestion' && answers) {
+      const meta = this.sessions.get(sessionId);
+      if (
+        meta &&
+        !meta.planDesign &&
+        meta.permissionMode === 'plan' &&
+        !isCodexSession(meta) &&
+        kubiDesignEnabled() &&
+        Object.values(answers).some((a) => DESIGN_IN_KUBI_ANSWER.test(a))
+      ) {
+        meta.planDesign = true;
+        this.upsert(meta);
+        // This request is already off the live map, so it is held here by id;
+        // any other live request holds the push too, and the last answer sends it.
+        for (const id of [requestId, ...(state?.pendingPermissions.keys() ?? [])]) {
+          this.modeAfterAnswer.set(id, { sessionId });
+        }
+      }
+    }
 
     // Approving a plan exits plan mode inside the CLI — mirror that in our
     // session meta so the composer's mode control stays truthful.
@@ -7571,7 +7694,7 @@ export class SessionManager {
         !isCodexSession(meta) &&
         this.findPermissionRequest(sessionId, id)?.toolName === 'ExitPlanMode'
       ) {
-        this.worker.setPermissionMode(sessionId, sdkPermissionMode(meta.permissionMode));
+        this.worker.setPermissionMode(sessionId, sdkPermissionMode(meta));
       }
     }
   }
@@ -7605,7 +7728,15 @@ export class SessionManager {
     const pending = this.modeAfterAnswer.get(rpcId);
     if (!pending) return;
     this.modeAfterAnswer.delete(rpcId);
-    this.worker.setPermissionMode(pending.sessionId, pending.mode);
+    if (pending.mode !== undefined) {
+      this.worker.setPermissionMode(pending.sessionId, pending.mode);
+      return;
+    }
+    // No fixed mode: the session's own, once no other request is still pending
+    // (each of those holds an entry and the last one answered pushes).
+    const meta = this.sessions.get(pending.sessionId);
+    if (!meta || this.live.get(pending.sessionId)?.pendingPermissions.size) return;
+    this.worker.setPermissionMode(pending.sessionId, sdkPermissionMode(meta));
   }
 
   /**
@@ -7999,8 +8130,15 @@ export class SessionManager {
    * rejected: an unrecognised call is usually research the classifier can't
    * prove, and rejecting those starved planning agents of the reads they needed.
    */
-  private planModeRejection(check: ReturnType<SessionManager['planModeCheck']>): string | null {
-    if (check?.kind !== 'write' || this.store.loadSettings()?.planModeRejectWrites !== true) return null;
+  private planModeRejection(
+    check: ReturnType<SessionManager['planModeCheck']>,
+    meta: SessionMeta | undefined,
+  ): string | null {
+    if (check?.kind !== 'write') return null;
+    // Design mode runs the CLI in 'default', so nothing below Lines blocks the
+    // write: reject it whatever planModeRejectWrites says.
+    if (planDesignActive(meta)) return PLAN_DESIGN_WRITE_DENY;
+    if (this.store.loadSettings()?.planModeRejectWrites !== true) return null;
     return planModeRejectMessage(check.reason);
   }
 
@@ -8050,6 +8188,18 @@ export class SessionManager {
     // restart (worker restart, compression toggle) would respawn out of plan mode with
     // edits no longer gated. Mirror it, the inverse of the approval-side mirroring
     // in resolvePermission.
+    // While designing, the agent entering plan mode is how it settles: leave
+    // Design mode and let the call through. The CLI's own tool moves it from
+    // 'default' into plan, so no mode is pushed here (a push under this hook's
+    // pending call would race the tool).
+    if (toolName === 'EnterPlanMode' && meta && (planDesignActive(meta) || (meta.planDesign && resend))) {
+      if (meta.planDesign) {
+        meta.planDesign = undefined;
+        this.upsert(meta);
+      }
+      this.recordAutoAllow(sessionId, toolName, toolInput, resend);
+      return { continue: true, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' } };
+    }
     if (toolName === 'EnterPlanMode' && meta && meta.permissionMode !== 'plan') {
       meta.permissionMode = 'plan';
       this.upsert(meta);
@@ -8145,7 +8295,7 @@ export class SessionManager {
     // to the AI judge or the user (canUseTool), as designing allows .kubi writes.
     const planCheck = this.planModeCheck(meta, toolName, toolInput);
     const hookKubi = this.kubiScaffoldVerdict(meta, toolName, toolInput);
-    const rejection = hookKubi ? null : this.planModeRejection(planCheck);
+    const rejection = hookKubi ? null : this.planModeRejection(planCheck, meta);
     if (rejection) {
       this.recordAutoDeny(sessionId, toolName, toolInput, resend, rejection, planCheck?.reason);
       return {
@@ -8157,7 +8307,10 @@ export class SessionManager {
         },
       };
     }
-    if (planCheck?.kind === 'unknown' && this.store.loadSettings()?.planModeRejectWrites === true) {
+    if (
+      planCheck?.kind === 'unknown' &&
+      (this.store.loadSettings()?.planModeRejectWrites === true || planDesignActive(meta))
+    ) {
       // Unrecognised, so the user decides — 'ask', not a bare continue, for the
       // same settings.json reason as the rejection above.
       return {
@@ -8184,6 +8337,19 @@ export class SessionManager {
           hookEventName: 'PreToolUse',
           permissionDecision: 'ask',
           permissionDecisionReason: persistent,
+        },
+      };
+    }
+    // Design mode runs the CLI in 'default', which would let a settings.json
+    // allow rule settle whatever reaches here (a flagged .kubi write, say):
+    // never a bare continue while designing.
+    if (planDesignActive(meta)) {
+      return {
+        continue: true,
+        hookSpecificOutput: {
+          hookEventName: 'PreToolUse',
+          permissionDecision: 'ask',
+          permissionDecisionReason: hookKubi && !hookKubi.safe ? hookKubi.reason : 'Designing in Kubi: this call needs your OK.',
         },
       };
     }
@@ -8304,7 +8470,7 @@ export class SessionManager {
     // branch above. After the Lines-MCP read allow, so Lines writes (save_step)
     // are rejected too: plan mode shouldn't change a workflow.
     const planCheck = this.planModeCheck(this.sessions.get(sessionId), toolName, input);
-    const rejection = kubiFlag ? null : this.planModeRejection(planCheck);
+    const rejection = kubiFlag ? null : this.planModeRejection(planCheck, this.sessions.get(sessionId));
     if (rejection) {
       this.recordAutoDeny(sessionId, toolName, input, resend, rejection, planCheck?.reason);
       return { behavior: 'deny', message: rejection };

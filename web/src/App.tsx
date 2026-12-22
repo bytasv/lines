@@ -176,13 +176,14 @@ function Shell() {
     });
   }, []);
 
-  // The panel edge's drag (SidebarEdge). The rail and the gutter sit left of the
-  // panel, so its width is the pointer less both. Dragged well past the narrowest
-  // width it folds away, and dragged back out it unfolds: the same edge serves an
-  // open panel and a folded one.
+  // The panel edge's drag (SidebarEdge): where the edge's left side, the panel's
+  // right one, should be. The rail and the gutter sit left of the panel, so its
+  // width is that less both. Dragged well past the narrowest width it folds
+  // away, and dragged back out it unfolds: the same edge serves an open panel
+  // and a folded one.
   const dragEdge = useCallback(
-    (clientX: number) => {
-      const w = clientX - (RAIL_WIDTH + PANEL_GUTTER);
+    (left: number) => {
+      const w = left - (RAIL_WIDTH + PANEL_GUTTER);
       if (w < SIDEBAR_MIN / 2) {
         setCollapsedTo(true);
         return;

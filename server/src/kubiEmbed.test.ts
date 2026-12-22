@@ -331,3 +331,21 @@ describe('live components event', () => {
     assert.equal(parseKubiMessage(frame({ type: 'components', hash: 'h1', count: -1, failed: 0 })), null);
   });
 });
+
+describe('content', () => {
+  const PAGE = '7b1e2d3c-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
+  test('parses the page and its root layer count', () => {
+    assert.deepEqual(parseKubiMessage(frame({ type: 'content', pageId: PAGE, layers: 0 })), {
+      type: 'content',
+      pageId: PAGE,
+      layers: 0,
+    });
+    assert.deepEqual(parseKubiMessage(frame({ type: 'content', pageId: PAGE, layers: 3 }))?.type, 'content');
+  });
+  test('rejects a bad page id and a negative or fractional count', () => {
+    assert.equal(parseKubiMessage(frame({ type: 'content', pageId: '../x', layers: 1 })), null);
+    assert.equal(parseKubiMessage(frame({ type: 'content', pageId: PAGE, layers: -1 })), null);
+    assert.equal(parseKubiMessage(frame({ type: 'content', pageId: PAGE, layers: 1.5 })), null);
+    assert.equal(parseKubiMessage(frame({ type: 'content', pageId: PAGE })), null);
+  });
+});

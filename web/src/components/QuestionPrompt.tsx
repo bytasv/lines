@@ -322,10 +322,13 @@ export function QuestionPrompt({
     if (resolution || questions.length === 0) return;
     if (autoFocused.has(data.requestId)) return;
     const active = document.activeElement as HTMLElement | null;
-    // Mid-sentence in the composer outranks a card that just appeared.
+    // Mid-sentence in the composer outranks a card that just appeared, and so
+    // does work inside an embedded frame (the Kubi canvas): its typing must
+    // never be interrupted.
     if (
       active &&
-      (active.tagName === 'INPUT' ||
+      (active.tagName === 'IFRAME' ||
+        active.tagName === 'INPUT' ||
         active.tagName === 'TEXTAREA' ||
         active.tagName === 'SELECT' ||
         active.isContentEditable)

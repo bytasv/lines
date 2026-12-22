@@ -129,6 +129,16 @@ describe('MESSAGE_AUTHZ', () => {
     assert.equal(authorizeMessage(msg('setPermissionMode'), guest('full')).ok, true);
   });
 
+  test('Design mode and Settle plan ride the permission-mode cap', () => {
+    for (const type of ['setPlanDesign', 'settlePlanDesign'] as const) {
+      assert.deepEqual(MESSAGE_AUTHZ[type], { needs: 'session', cap: 'setPermissionMode' });
+      for (const preset of ['view', 'prompt', 'collaborator'] as const) {
+        assert.equal(authorizeMessage(msg(type), guest(preset)).ok, false, `${type} ${preset}`);
+      }
+      assert.equal(authorizeMessage(msg(type), guest('full')).ok, true, type);
+    }
+  });
+
   test('archive, complete and delete need Full access, not collaborator', () => {
     const lifecycle = ['archiveSession', 'unarchiveSession', 'renameSession', 'completeSession', 'deleteSession'] as const;
     assert.deepEqual(MESSAGE_AUTHZ.archiveSession, { needs: 'session', cap: 'manageSessions' });

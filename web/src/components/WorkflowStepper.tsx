@@ -419,6 +419,10 @@ export function WorkflowStepper({
     state.stepIndex + 1 < workflow.steps.length &&
     !advancing &&
     !stopping;
+  /** A plan step parked in Design mode (Plan's Kubi sub-mode): its primary
+   *  action settles the plan instead of approving chat text as the output. */
+  const settleDesign =
+    waiting && session.permissionMode === 'plan' && session.planDesign === true && !stalled && !resumable;
   const connected = useStore((s) => s.connectionStatus === 'connected');
   /** The in-flight turn's live estimate; only the running step is charged it,
    *  since steps are billed when their turn completes. */
@@ -812,7 +816,11 @@ export function WorkflowStepper({
               // next step, so it asks first.
               stalled || backgroundBusy
                 ? setConfirmIndex(state.stepIndex)
-                : send({
+                : settleDesign
+                  ? // Approve would hand the next step chat text and no plan:
+                    // settling asks for the plan, and its card is the gate.
+                    send({ type: 'settlePlanDesign', sessionId: session.id })
+                  : send({
                     // A resumable step is already approved and done; re-approving it
                     // would be refused, so the resume goes through forceAdvance.
                     type: resumable ? 'workflowForceAdvance' : 'workflowApprove',
@@ -821,7 +829,7 @@ export function WorkflowStepper({
                   })
             }
           >
-            {stalled ? 'Start step' : resumable ? 'Continue' : isStudio(workflow) && state.stepIndex===1 ? 'Approve & render' : 'Approve'}
+            {stalled ? 'Start step' : resumable ? 'Continue' : settleDesign ? 'Settle plan' : isStudio(workflow) && state.stepIndex===1 ? 'Approve & render' : 'Approve'}
           </Button>
         </Group>
       )}

@@ -613,10 +613,44 @@ machine: no `require`, dynamic `import()`, Node built-in imports, `process`, the
 `eval`/`Function`/prototype access, network APIs, decoded or escaped strings, or string-built
 property names. The reason is that kubi-connect evaluates `.kubi/` definitions in Node with a real
 `require` on every rebuild. Anything else, and every app file, keeps its normal gate, including
-plan mode's write rejection. It needs the Kubi design feature enabled
+plan mode's write rejection (and, while designing, the refusal of app writes in Design mode). It needs the Kubi design feature enabled
 (see [kubi-design-pane](kubi-design-pane.md)). A flagged `.kubi` write is never rejected by plan
 mode: it goes to the AI judge as a design write (judged on its content only), and otherwise to the
 user with the flag as the card's `askReason`.
+
+### Design mode (Plan sub-mode)
+
+Design mode is a sub-mode of plan for designing in Kubi (see [kubi-design-pane](kubi-design-pane.md))
+before any plan exists. It is a flag on the session, meaningful only in plan mode with Kubi enabled,
+and never on Codex. The session's mode stays `plan`, so every Lines gate keyed on the mode keeps
+working. The CLI runs in its default mode instead, so its plan-mode reminder no longer forces a
+question or plan card at the end of each turn.
+
+Without the CLI's plan-mode block, Lines' own hook decides while designing:
+
+- an app-file write is refused with the design message, whatever `planModeRejectWrites` says;
+- an unrecognised call asks the user;
+- a safe `.kubi/**` design write, a plan-file write and reads pass as before; a flagged `.kubi/**`
+  write goes to the judge or the user;
+- no path ends in a bare continue, so a `settings.json` allow rule cannot pass a write.
+
+Design mode starts when the answer to the opening "Design it in Kubi first" question resolves, or
+from the composer's Design toggle. The mode change reaches the CLI only after that answer has been
+sent, and waits while another permission card is open. Matching is on the answer text, so a
+reworded option does not start it; the toggle is the fallback.
+
+It ends on Settle plan (composer toolbar, phone mode menu, or a parked workflow plan step), when the
+agent calls EnterPlanMode, when the session moves to another mode, and when a plan is approved.
+Settle sends a prompt asking for the plan that implements the chosen design; the prompt queues or
+steers like any other.
+
+While designing, every prompt carries a design note that the transcript does not show, and a plan
+card does not open full screen by itself (its inline card and maximize button stay). In a workflow
+plan step, a reply parks the step rather than advancing it; see
+[workflow-step-lifecycle](workflow-step-lifecycle.md).
+
+Separately, a question card does not take keyboard focus while an iframe (the Kubi canvas) has
+focus, so typing on the canvas is not interrupted.
 
 ### Why a card asks (`askReason`)
 
@@ -1299,6 +1333,19 @@ next time the card is touched.
 - Three consecutive AI-judge denials in a session pause the judge for that session. A user answer to any card, or a judge allow, resets the count.
 - In plan mode the AI judge never approves a call the plan check recognises as a write.
 - Judge-decided calls are recorded with `resolvedBy: 'ai-judge'` (allow or deny). A resend replays the recorded answer and emits no new event.
+- Design mode exists only on a Claude plan session with Kubi enabled. A Codex session never enters
+  it, and leaving plan mode clears it.
+- While designing, an app-file write is refused whatever `planModeRejectWrites` says; an
+  unrecognised call asks; a `.kubi/**` write passes only when it is a safe design file.
+- Answering "Design it in Kubi first" turns Design mode on once the answer has resolved, and only
+  that answer does. Design mode ends on Settle plan, on the agent's EnterPlanMode, on any non-plan
+  mode, and when a plan is approved, including a workflow plan step's approval.
+- A mode change made while Design mode starts or ends reaches the CLI only after the pending
+  permission answer, never under a live request.
+- Every prompt sent while designing carries the design note; the transcript never shows it.
+- A plan card never opens full screen on its own while the session is designing. The inline card
+  and its maximize button are unchanged.
+- A question card does not take keyboard focus while an iframe has focus, in every mode.
 
 ## Architectural rules
 
@@ -1431,6 +1478,9 @@ next time the card is touched.
   `handleWorkerEvent`; a side chat on that path would touch turns and cost lineage.
 - `forkSession` now has two callers: rewind and the plan side-chat. Both reach it through an injected
   field so tests can stand in for it.
+- Design mode keeps the session's `permissionMode` at `plan` and derives the SDK mode in one place,
+  so the plan gates, the plan-file and `.kubi/` rules and the workflow plan-step gate read the same
+  mode in both states.
 
 ## Related decisions
 

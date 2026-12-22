@@ -1383,3 +1383,37 @@ test('a stale persisted background-task list does not hold autoAdvance', async (
 
   assert.equal(h.s1().workflow?.stepIndex, 1);
 });
+
+test('a plan step in Design mode parks without a plan, and Settle then approval advances', async () => {
+  const h = running(2, { workflow: { stepPermissionMode: 'plan' } });
+  const m = h.s1();
+  m.permissionMode = 'plan';
+  m.planDesign = true;
+  // A design turn ends with a plain reply: no ExitPlanMode, so the step parks.
+  h.sessions.handleWorkerEvent('s1', { type: 'result', subtype: 'success' });
+  await settle();
+  assert.deepEqual(h.s1().workflow?.stepStatuses, ['waiting-approval', 'pending']);
+  assert.equal(h.s1().workflow?.advanceOnComplete, undefined);
+
+  // Settle: Design mode ends and the settle prompt iterates the same step.
+  const text = h.sessions.settlePlanDesign('s1');
+  assert.ok(text);
+  assert.equal(h.s1().planDesign, undefined);
+  assert.equal(h.workflows.iterateIfWaiting('s1', text!, [], undefined), true);
+  assert.equal(h.s1().workflow?.stepStatuses[0], 'running');
+
+  // The plan card arrives and is approved: the workflow moves on when the turn ends.
+  void h.sessions.handleWorkerRpc({
+    id: 'p1',
+    sessionId: 's1',
+    kind: 'canUseTool',
+    resend: false,
+    payload: { toolName: 'ExitPlanMode', input: { plan: '# plan' } },
+  });
+  await settle();
+  h.sessions.resolvePermission('s1', 'p1', true);
+  assert.equal(h.s1().workflow?.advanceOnComplete, true);
+  h.sessions.handleWorkerEvent('s1', { type: 'result', subtype: 'success' });
+  await settle();
+  assert.equal(h.s1().workflow?.stepIndex, 1);
+});

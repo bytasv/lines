@@ -17,6 +17,10 @@ work stays in Kubi; code changes only when the user asks to sync. The pane is de
 - **Preparing splash.** While the agent prepares a design, the pane shows a staged splash
   (Kubi, document, components, live, islands, frames) instead of an empty or half-built canvas.
   It lifts when the agent hands the design over: a question, a plan, a pick, or the turn ending.
+- **Empty documents.** A document Lines creates starts blank. Until the agent draws, the pane shows
+  Lines' own empty state instead of Kubi's empty page.
+- **Canvas notes.** Select a layer, type a note and pin it. Notes collect across layers and go out
+  as one message with Send.
 - **Panels.** Kubi's side panels start hidden. The pane header toggles them, and Cmd/Ctrl+`.`
   works from Lines too. The choice is remembered per browser.
 - **Pane state.** Open or closed is remembered per session in this browser.
@@ -52,6 +56,8 @@ work stays in Kubi; code changes only when the user asks to sync. The pane is de
 - `web/src/lib/kubiRequests.ts` — relayed agent calls waiting for a pane to claim them.
 - `web/src/lib/kubiRunner.ts` — runner status per repo root.
 - `web/src/lib/kubiSelection.ts` — canvas selection attached to the next message.
+- `web/src/lib/kubiCover.ts` — which cover sits over the frame: splash, Lines' empty state, or none.
+- `web/src/lib/kubiNotes.ts` — canvas notes per session: pinned, shown as chips, folded into one message on send.
 - `web/src/lib/linesCapture.ts` — in-tab capture of Lines pages for `capture_ui`.
 - `shared/kubiDesign.ts` — relay request/result shapes, input and result narrowers, tool names.
 - `server/src/kubiDesignRelay.ts` — request, claim and result flow between the bridge and the pane.
@@ -59,6 +65,7 @@ work stays in Kubi; code changes only when the user asks to sync. The pane is de
 - `server/src/kubiCapture.ts` — headless and in-tab capture plumbing.
 - `server/src/sessions.ts`, `server/src/kubiWriteSafety.ts` — safe `.kubi/**` design writes pass with no card.
 - `server/src/userContext.ts` — relay messages are withheld from guests.
+- `.kubi/rootVariables.ts` — the app's dark page variables, carried onto every island's wrapper by `.kubi/kubi.config.tsx`.
 
 ## Important symbols
 
@@ -77,7 +84,7 @@ work stays in Kubi; code changes only when the user asks to sync. The pane is de
    approves the runner's login inside Kubi, links it to the document and trusts it in this browser.
    Nothing asks the user to click. A repo with no `.kubi/` gets the setup it needs written out as
    the tool result.
-4. Kubi reports its state over `kubi-embed/1` (ready, pages, mode, selection, runner status,
+4. Kubi reports its state over `kubi-embed/1` (ready, pages, mode, selection, content, runner status,
    components, errors). Lines posts requests and theme changes back to Kubi's exact origin.
 
 ## Dependencies
@@ -96,7 +103,8 @@ runner comes from a Kubi checkout talking to a local API. Production values are 
 - `server/src/kubiDesignRelay.test.ts`, `kubiDesignTools.test.ts`, `kubiEmbed.test.ts`,
   `kubiGuard.test.ts`, `kubiCapture.test.ts`, `kubiRunner.test.ts`, `kubiSelection.test.ts`,
   `kubiPrep.test.ts`, `sessions.design.test.ts`, `sessions.kubiScaffold.test.ts`.
-- Kubi's embed tests live in the Kubi repo under `apps/web/utils/embed/`.
+- `server/src/kubiCover.test.ts`, `server/src/kubiNotes.test.ts`, `server/src/kubiRootVariables.test.ts`.
+- Kubi's embed and drawn-size tests live in the Kubi repo under `apps/web/utils/embed/` and `apps/web/utils/agentChat/`.
 
 ## Business rules
 
@@ -115,7 +123,7 @@ runner comes from a Kubi checkout talking to a local API. Production values are 
   component's code.
 - Captures run only when the user explicitly asks for one.
 - Designing is a plain chat, plan mode included: the agent draws options as frames and asks in its reply, never
-  with question cards. The one card is the opening "Design it in Kubi first" / "Skip, implement".
+  with question cards. The one card is the opening "Design it in Kubi first" / "Skip, implement". Answering "Design it in Kubi first" switches the session into Design mode (see [permissions-and-plan-mode](permissions-and-plan-mode.md#design-mode-plan-sub-mode)).
 - Open or closed is remembered per session in this browser; a session that has never been opened
   starts closed.
 - A relayed call nobody claims within `KUBI_NUDGE_MS` (2.5 s) makes the bridge ask the desktop shell
@@ -145,6 +153,21 @@ runner comes from a Kubi checkout talking to a local API. Production values are 
 - The splash lifts when the agent hands the design over, or on "Show canvas", or when Kubi reports
   a problem (for example, signed out). A document designed in an earlier turn opens straight to its
   canvas.
+- A document with nothing on its page shows Lines' empty state, "Nothing designed yet", in place of
+  the splash or Kubi's blank page: on a plain open, when a turn ends or hands over without drawing,
+  and on Show canvas before anything was drawn. It has an "Open blank canvas" link for drawing by
+  hand, and the frame stays mounted beneath it. Kubi reports whether its page has anything on it;
+  an untouched starter frame counts as nothing. Until Kubi reports, the splash behaves as before.
+- The "Your design is ready" finish plays only over a canvas with content.
+- Canvas notes: "Add note" (or ⌘/Ctrl+Enter) pins the typed text on the attached selection. Notes
+  stay above the composer as numbered chips, and a chip selects its layers again, changing page
+  first if needed. Send folds them into one numbered message: each note's layers go in as a Kubi
+  mention, and the change instruction is written once. Sending clears them. Until then they are
+  kept per session in this browser, and nothing goes out before Send.
+- A live component that the design stretches across its column fills that width when its new
+  parent is an auto-layout frame, a slot or a static layout; otherwise it hugs its content.
+- `read_design` and the design outline in chat report the size a hugging or filling layer draws at;
+  a fixed layer reports its set size.
 - Panels start hidden unless the user last left them shown.
 - Signing in to Kubi: when Kubi's frame asks (`needsAuth`), the pane answers (`auth`) with a fresh
   token from this Clerk instance's `kubi` JWT template, sent only to Kubi's exact origin. Kubi's API
@@ -163,6 +186,11 @@ runner comes from a Kubi checkout talking to a local API. Production values are 
 - Relay messages carry the session id, so they are never sent to guests.
 - Tool names, descriptions and schemas live in `mcpWorkflowTools.ts`, and the Design-pane behaviour
   they depend on lives in the pane hook.
+- The empty state is a cover over the mounted frame, decided by one pure helper; the frame is never
+  unmounted or moved to show or hide it.
+- Islands draw with the app's dark page variables. `.kubi/rootVariables.ts` carries them onto the
+  island wrapper, and a test keeps them in step with `web/src/index.css`. Without them the 920px
+  transcript column and the shell surfaces do not draw in Kubi. This is dev-only.
 
 ## Related decisions
 

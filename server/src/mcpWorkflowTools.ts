@@ -685,7 +685,9 @@ const KUBI_INSTRUCTION =
   'plan that defers the design to a later step. While designing, talk in the chat: no question cards (no AskUserQuestion, no ' +
   'request_user_input), plan mode and planning steps included — draw the options as labelled frames on the canvas, say in a short ' +
   'reply what you drew and which you would pick, then end your turn and let the user answer in their own words. That opening ' +
-  '"Design it in Kubi first" question is the only card. mcp__lines__propose_ui stays for a quick pick between small variants of one control. ' +
+  '"Design it in Kubi first" question is the only card. Answering it puts a plan-mode session into Design mode (a sub-mode of Plan ' +
+  'where app code stays read-only and turns end with a plain reply); the user leaves it with "Settle plan", which asks you for the plan. ' +
+  'mcp__lines__propose_ui stays for a quick pick between small variants of one control. ' +
   "Lines connects the repo's live components by itself: list_components waits while it starts the repo's kubi-connect and links it, " +
   'and in a repo with no .kubi/ yet it answers with what to write first — write that, then call it again. Never ask the user to press ' +
   'Connect, start anything or confirm a connection; if list_components reports a failure, tell the user what failed.';

@@ -246,34 +246,32 @@
   border-top-left-radius: 0;
 }
 
-/* The projects panel's edge (SidebarEdge.tsx): the gap between the panel (or,
-   folded, the rail) and the card, the window's full height. Open, the pointer
-   on the edge lights a 1px line at once, and resting there brings up a round
-   pill on the line; pressed, the line takes the accent. Folded, no line, and a
-   tab grown from the rail stays put. Pill and tab are dressed alike. */
-.lines-sidebar-edge {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 100%;
-  width: var(--lines-card-gap);
-  z-index: 12;
+/* A panel's edge (PanelEdge.tsx): the projects panel's, in the gap between the
+   panel (or, folded, the rail) and the card (SidebarEdge.tsx), and the
+   conversation's, beside the Design pane (KubiPane.tsx). Open, the pointer on
+   the edge lights a 1px line at once (a divider edge keeps it up all the time),
+   and resting there brings up a round pill on the line; pressed, the line takes
+   the accent. Folded, no line, and a tab grown from the edge's left side stays
+   put. Pill and tab are dressed alike. A placement class positions the edge and
+   makes it var(--lines-card-gap) wide. */
+.lines-panel-edge {
   cursor: pointer;
   outline: none;
+  touch-action: none;
 }
 
-.lines-sidebar-edge[data-pressed] {
+.lines-panel-edge[data-pressed] {
   cursor: ew-resize;
 }
 
 /* Open, once its pill is up the pill is the pointer: it sits where the cursor
    is (and, pressed, shows the drag), so the cursor itself steps aside. */
-.lines-sidebar-edge[data-shown]:not([data-collapsed]) {
+.lines-panel-edge[data-shown]:not([data-collapsed]) {
   cursor: none;
 }
 
 /* Whole pixels, so the 1px line stays crisp. */
-.lines-sidebar-edge::before {
+.lines-panel-edge::before {
   content: '';
   position: absolute;
   top: 0;
@@ -285,19 +283,20 @@
   transition: opacity 80ms ease, background 150ms ease;
 }
 
-.lines-sidebar-edge[data-hover]::before,
-.lines-sidebar-edge:focus-visible::before {
+.lines-panel-edge[data-hover]::before,
+.lines-panel-edge[data-divider]::before,
+.lines-panel-edge:focus-visible::before {
   opacity: 1;
 }
 
-.lines-sidebar-edge[data-pressed]::before {
+.lines-panel-edge[data-pressed]::before {
   background: var(--mantine-color-blue-5);
 }
 
 /* What the two handles share: the rail's colour, its faint edge line, a soft
    shadow. */
-.lines-sidebar-edge-tab,
-.lines-sidebar-edge-pill {
+.lines-panel-edge-tab,
+.lines-panel-edge-pill {
   position: absolute;
   top: 50%;
   display: flex;
@@ -308,9 +307,10 @@
   pointer-events: none;
 }
 
-/* Folded: a tab grown from the rail's edge. It covers the rail's hairline
-   where it sits, so the line runs round its right side instead. */
-.lines-sidebar-edge-tab {
+/* Folded: a tab grown from the edge's left side (the rail's, for the projects
+   panel). It covers the rail's hairline where it sits, so the line runs round
+   its right side instead. */
+.lines-panel-edge-tab {
   left: 0;
   width: 14px;
   height: 44px;
@@ -323,13 +323,13 @@
 
 /* While hovered it sits exactly at the pointer: no easing on its position, or
    it trails behind every move. */
-.lines-sidebar-edge[data-hover] .lines-sidebar-edge-tab {
+.lines-panel-edge[data-hover] .lines-panel-edge-tab {
   transition: color 120ms ease, width 120ms ease;
 }
 
 /* Open: a round pill centred on the line, the edge line all the way round. As
    tall as the folded tab. */
-.lines-sidebar-edge-pill {
+.lines-panel-edge-pill {
   left: calc(var(--lines-card-gap) / 2);
   width: 18px;
   height: 44px;
@@ -341,26 +341,37 @@
   transition: opacity 120ms ease, transform 120ms ease, color 120ms ease;
 }
 
-.lines-sidebar-edge[data-shown] .lines-sidebar-edge-pill,
-.lines-sidebar-edge:focus-visible .lines-sidebar-edge-pill {
+.lines-panel-edge[data-shown] .lines-panel-edge-pill,
+.lines-panel-edge:focus-visible .lines-panel-edge-pill {
   opacity: 1;
   transform: none;
 }
 
-.lines-sidebar-edge[data-pressed] .lines-sidebar-edge-pill {
+.lines-panel-edge[data-pressed] .lines-panel-edge-pill {
   color: var(--mantine-color-text);
 }
 
 /* Folded, the tab is the whole affordance: no hairline beside it. */
-.lines-sidebar-edge[data-collapsed]::before {
+.lines-panel-edge[data-collapsed]::before {
   display: none;
 }
 
-.lines-sidebar-edge:hover .lines-sidebar-edge-tab,
-.lines-sidebar-edge:focus-visible .lines-sidebar-edge-tab,
-.lines-sidebar-edge[data-pressed] .lines-sidebar-edge-tab {
+.lines-panel-edge:hover .lines-panel-edge-tab,
+.lines-panel-edge:focus-visible .lines-panel-edge-tab,
+.lines-panel-edge[data-pressed] .lines-panel-edge-tab {
   width: 16px;
   color: var(--mantine-color-text);
+}
+
+/* The projects panel's edge: the gap before the card, the window's full
+   height, over the card's border. */
+.lines-sidebar-edge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 100%;
+  width: var(--lines-card-gap);
+  z-index: 12;
 }
 
 /* Machine rail. Stacked above the panel beside it, so its edge shadow falls

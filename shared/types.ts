@@ -1491,6 +1491,14 @@ export interface SessionMeta {
   routingPaused?: boolean;
   permissionMode: PermissionMode;
   /**
+   * Design mode, a sub-mode of Plan: the user is designing in Kubi before any
+   * plan is written. Meaningful only while `permissionMode === 'plan'`, Kubi
+   * design is enabled and the session is not Codex. The SDK runs in `default`
+   * meanwhile (so the CLI's plan-mode reminder does not force a question or plan
+   * card each turn); Lines' own hook keeps app files read-only.
+   */
+  planDesign?: boolean;
+  /**
    * The most an approved plan may resume this session in. Legacy: older foreign
    * recipe runs set it to `default` when {@link FOREIGN_RECIPE_MODES} excluded
    * `auto`; new runs no longer write it, since plan approval resumes in `auto`,
@@ -2845,6 +2853,10 @@ export const MESSAGE_AUTHZ: Record<ClientMessage['type'], MessageAuthz> = {
   setRoutingPaused: { needs: 'session', cap: 'setModel' },
   // Only Full access grants this: permission mode is the guard around everything else.
   setPermissionMode: { needs: 'session', cap: 'setPermissionMode' },
+  // Design mode is a Plan sub-mode: the same guard as the mode itself. Settle
+  // also sends a prompt; the handler checks the prompt cap before sending it.
+  setPlanDesign: { needs: 'session', cap: 'setPermissionMode' },
+  settlePlanDesign: { needs: 'session', cap: 'setPermissionMode' },
 
   // --- watching a session. `cap: null` = any grant, including View only.
   loadTranscript: { needs: 'session', cap: null },
@@ -3200,6 +3212,10 @@ export type ClientMessage =
       updates: { stepIndex: number; expected: WorkflowStep }[];
     }
   | { type: 'setPermissionMode'; sessionId: string; mode: PermissionMode }
+  /** Turn Design mode (Plan's Kubi sub-mode) on or off for a plan-mode session. */
+  | { type: 'setPlanDesign'; sessionId: string; on: boolean }
+  /** Leave Design mode and ask the agent to write the plan for the chosen design. */
+  | { type: 'settlePlanDesign'; sessionId: string }
   /** Ask-mode routing answer for the held turn: `accept` switches to the
    *  suggestion first, otherwise the turn is sent on its current settings. */
   | { type: 'routingChoice'; sessionId: string; accept: boolean }

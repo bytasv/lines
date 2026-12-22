@@ -34,41 +34,13 @@
   background: var(--mantine-color-default-hover);
 }
 
+/* The conversation's edge (PanelEdge; its line and handles are .lines-panel-edge
+   in index.css). Above the Kubi frame, which KubiHosts draws over the pane from
+   outside the card, so the pill and the folded tab can reach over its border. */
 .edge {
-  flex: 0 0 12px;
   position: relative;
-  cursor: col-resize;
-  touch-action: none;
-  outline: none;
-}
-
-/* The hairline. */
-.edge::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  width: 1px;
-  background: var(--mantine-color-default-border);
-}
-
-.pill {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 4px;
-  height: 32px;
-  transform: translate(-50%, -50%);
-  border-radius: 2px;
-  background: var(--mantine-color-default-border);
-  transition: background 120ms, height 120ms;
-}
-
-.edge:hover .pill,
-.edge:focus-visible .pill {
-  background: var(--mantine-color-dimmed);
-  height: 44px;
+  z-index: 2;
+  flex: 0 0 var(--lines-card-gap);
 }
 
 .body {
@@ -101,6 +73,14 @@
   background: var(--mantine-color-default);
 }
 
+/* The frame and, over it while Kubi boots, the splash. */
+.stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+}
+
 /* A guest's notice over Kubi's own "no access" screen (KubiFrame's GuestPane). */
 .guestCover {
   position: absolute;
@@ -110,12 +90,13 @@
   background: var(--mantine-color-body);
 }
 
-/* The frame and, over it while Kubi boots, the splash. */
-.stage {
-  flex: 1;
-  min-height: 0;
-  position: relative;
+/* Over a canvas with nothing on it (KubiFrame's `empty` cover); the frame stays mounted beneath. */
+.emptyCanvas {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
   display: flex;
+  background: var(--mantine-color-body);
 }
 
 .splash {

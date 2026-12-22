@@ -164,7 +164,7 @@
       "id": "permissions-and-plan-mode",
       "name": "Permissions and plan mode",
       "doc": "features/permissions-and-plan-mode.md",
-      "purpose": "What decides whether a tool call runs, who decided it, and how plan mode's deliverable is written and reviewed: mode pickers, resolution provenance, the synced auto-mode allowlist (what an entry covers, and the exact entry \"Always allow\" saves), symlink-aware path checks, files that run code later always asking, plan-file auto-approval, the reopenable plan card, a typed reply counting as \"keep planning\" (or a decline after leaving plan mode), and a mode switch deferred while a plan is pending. Plan side-chat: questions about a pending plan card answered by a forked copy of the conversation, streamed live and saved to the transcript; the fork is read-only except that it may revise the card's own plan file when asked, and the live turn is told to re-read it on resolution.",
+      "purpose": "What decides whether a tool call runs, who decided it, and how plan mode's deliverable is written and reviewed: mode pickers, resolution provenance, the synced auto-mode allowlist (what an entry covers, and the exact entry \"Always allow\" saves), symlink-aware path checks, files that run code later always asking, plan-file auto-approval, the reopenable plan card, a typed reply counting as \"keep planning\" (or a decline after leaving plan mode), and a mode switch deferred while a plan is pending. Plan side-chat: questions about a pending plan card answered by a forked copy of the conversation, streamed live and saved to the transcript; the fork is read-only except that it may revise the card's own plan file when asked, and the live turn is told to re-read it on resolution. Design mode: a plan sub-mode for designing in Kubi, where the CLI runs in its default mode and Lines' own hooks keep app files read-only.",
       "covers": [
         "permission-mode-selector",
         "permission-resolution-provenance",
@@ -178,7 +178,8 @@
         "plan-mode-ai-read-check",
         "plan-side-chat",
         "ai-permission-judge",
-        "kubi-design-scaffold-writes"
+        "kubi-design-scaffold-writes",
+        "plan-design-mode"
       ],
       "entryPoints": [
         "web/src/components/Composer.tsx",
@@ -222,7 +223,8 @@
         "web/src/lib/can.ts",
         "server/src/planSideChat.ts",
         "web/src/components/PlanChat.tsx",
-        "web/src/components/UiProposal.tsx"
+        "web/src/components/UiProposal.tsx",
+        "web/src/lib/planFocus.ts"
       ],
       "symbols": [
         "PermissionMode",
@@ -317,7 +319,14 @@
         "judgeExcluded",
         "GuardVerdict.hard",
         "aiPermissionJudge",
-        "aiPermissionJudgeModel"
+        "aiPermissionJudgeModel",
+        "planDesignActive",
+        "sdkPermissionMode",
+        "PLAN_DESIGN_PROMPT",
+        "PLAN_DESIGN_WRITE_DENY",
+        "setPlanDesign",
+        "settlePlanDesign",
+        "shouldAutoOpenPlanFocus"
       ],
       "tests": [
         "server/src/autoGuard.plan.test.ts",
@@ -332,7 +341,9 @@
         "server/src/guestAccess.test.ts",
         "server/src/planSideChat.test.ts",
         "server/src/sessions.aiJudge.test.ts",
-        "server/src/autoGuard.judge.test.ts"
+        "server/src/autoGuard.judge.test.ts",
+        "server/src/sessions.planDesign.test.ts",
+        "server/src/planFocus.test.ts"
       ],
       "businessRules": [
         "desktop plan focus mode fills only the session card (rail, projects panel and tab strip stay usable); phone plan focus stays full screen; a plan whose focus mode the user closed stays closed across tab switches and window refocus until focus is reopened by the user",
@@ -403,7 +414,14 @@
         "propose_ui is always-ask: no mode, guard or allowlist auto-allows it, and a restart or interrupt never expires its card",
         "the plan card shows the design picked on a propose_ui card earlier in the session (the latest pick per title, before the plan's own request)",
         "the AI permission judge (aiPermissionJudge, off unless true) decides a card-raising call only when no hard rule applies (always-ask tools, MCP elicitations, add_mcp_connection, Lines MCP writes, persistent-file and credential calls, permissionCeiling sessions, codex sessions, a card already on screen, plan-mode writes); safe allows with resolvedBy 'ai-judge', unsafe denies with the reason, anything unparseable or failed raises the card; three consecutive judge denials pause it until a user answers a card",
-        "after the user answers \"Design it in Kubi first\", the file tools may write under the repo's .kubi/ folder in plan and default mode without a card; only paths that stay inside .kubi/ after resolving links; app files keep their gate"
+        "after the user answers \"Design it in Kubi first\", the session is in Design mode: the file tools may write under the repo's .kubi/ folder without a card only where the write is a safe design file (paths that stay inside .kubi/ after resolving links); app-file writes are refused, and Settle plan, EnterPlanMode, a non-plan mode or an approved plan ends the mode",
+        "Design mode exists only on a Claude plan session with Kubi enabled; a Codex session never enters it, and leaving plan mode clears it",
+        "while designing, an app-file write is refused whatever planModeRejectWrites says; an unrecognised call asks; a .kubi/** write passes only when it is a safe design file",
+        "Design mode turns on only when the answer to the opening \"Design it in Kubi first\" question resolves, or from the composer's Design toggle; it ends on Settle plan, on the agent's EnterPlanMode, on any non-plan mode, and when a plan is approved",
+        "a mode change made while Design mode starts or ends reaches the CLI only after the pending permission answer, never under a live request",
+        "every prompt sent while designing carries the design note, which the transcript never shows",
+        "a plan card never opens full screen on its own while the session is designing; the inline card and its maximize button are unchanged",
+        "a question card does not take keyboard focus while an iframe has focus, in every mode"
       ],
       "architecturalRules": [
         "single shared PERMISSION_MODES list — no component defines its own label/description array; PERMISSION_MODE_SEGMENTS is a three-item, independently-ordered subset (plan, auto, bypassPermissions) built by mapping over that subset, not by filtering PERMISSION_MODES",
@@ -438,7 +456,8 @@
         "plan-comment drafts follow the composer-draft localStorage pattern, keyed by session id and requestId",
         "the highlight paint uses the CSS Custom Highlight API rather than DOM mutation, since the plan markdown re-renders on mount and on every live re-read of the plan file",
         "the plan side-chat runs on the bridge via the SDK query(), never through the worker, so the worker's per-session query map and handleWorkerEvent are untouched",
-        "the plan side-chat forks before the pending ExitPlanMode tool_use (upToMessageId is inclusive), so the dangling call is excluded from the fork"
+        "the plan side-chat forks before the pending ExitPlanMode tool_use (upToMessageId is inclusive), so the dangling call is excluded from the fork",
+        "Design mode keeps the session's permissionMode at plan and derives the SDK mode in one place (sdkPermissionMode), so the plan gates, the plan-file and .kubi/ rules and the workflow plan-step gate read the same mode in both states"
       ],
       "relatedDecisions": [
         "session-collaboration",
@@ -849,7 +868,8 @@
         "workflow-approve-loader",
         "workflow-step-output-consolidation",
         "workflow-done-session-indicator",
-        "workflow-step-prompt-display"
+        "workflow-step-prompt-display",
+        "workflow-plan-design-settle"
       ],
       "entryPoints": [
         "web/src/components/Composer.tsx",
@@ -1011,7 +1031,8 @@
         "a clean park (waiting-approval, no stepFailure) presents like done: green, non-pulsing 'step finished', actionable false — project tab shows a steady green dot only while recent and unseen (see session-and-project-ui), not in the machine 'needs you' count, sorted above done and below anything needing the user; the stored status stays waiting-approval and approval lives on the stepper; a failed park stays a red actionable error",
         "WorkflowState.iteratedStep is set when iterateStep re-runs a clean park (free-text iterate, a queued/held follow-up drained into the step); never by a Retry of a failed turn or a background-task reopen; keyed by index so it self-invalidates once stepIndex moves on; its only effect is that later parks of that step do not alert",
         "a running session takes a library change to a pending step only by an explicit Update or Update all; the server re-derives the candidate and applies an entry only if it matches what the client displayed, and never changes step count or order",
-        "an implicit advance (autoAdvance, a plan approved mid-step, a goal met with onMet advance) is held while the session has live background tasks: the step parks and the notification turn settle decides again; explicit Approve and force-advance are not held"
+        "an implicit advance (autoAdvance, a plan approved mid-step, a goal met with onMet advance) is held while the session has live background tasks: the step parks and the notification turn settle decides again; explicit Approve and force-advance are not held",
+        "a plan step in Design mode parks on a plain reply (its turn ends without ExitPlanMode, so the step stays waiting-approval and the next prompt iterates it); the stepper offers Settle plan in place of Approve, since Approve would advance with chat text and no plan; approving the plan Settle asks for advances as usual"
       ],
       "architecturalRules": [
         "interrupt() stays intent-free — no caller may infer \"advance\" from \"stop\"",
@@ -5743,8 +5764,11 @@
       "id": "kubi-design-pane",
       "name": "Kubi design pane (Lines × Kubi)",
       "doc": "features/kubi-design-pane.md",
-      "covers": [],
-      "purpose": "A Design pane beside a session's chat, framing a Kubi document: the session's agent draws, reads and changes designs built from the repo's live components (islands), with a staged preparing splash, panels toggle, and the runner connected by the bridge. Dev-only today.",
+      "covers": [
+        "kubi-empty-canvas",
+        "kubi-canvas-notes"
+      ],
+      "purpose": "A Design pane beside a session's chat, framing a Kubi document: the session's agent draws, reads and changes designs built from the repo's live components (islands), with a staged preparing splash, panels toggle, and the runner connected by the bridge. Dev-only today. Empty documents show Lines' own empty state; canvas notes collect comments on layers into one message.",
       "entryPoints": [
         "web/src/components/SessionView.tsx",
         "web/src/components/KubiPane.tsx",
@@ -5775,7 +5799,10 @@
         "server/src/sessions.ts",
         "server/src/index.ts",
         "server/src/userContext.ts",
-        "web/src/lib/clerk.ts"
+        "web/src/lib/clerk.ts",
+        "web/src/lib/kubiCover.ts",
+        "web/src/lib/kubiNotes.ts",
+        ".kubi/rootVariables.ts"
       ],
       "symbols": [
         "KubiDesignRelay",
@@ -5800,7 +5827,12 @@
         "mintKubiToken",
         "KUBI_TOKEN_TEMPLATE",
         "setKubiTokenProvider",
-        "connectRetryDelay"
+        "connectRetryDelay",
+        "kubiCover",
+        "kubiNotes",
+        "addKubiNote",
+        "foldKubiNotes",
+        "ROOT_VARIABLES"
       ],
       "tests": [
         "server/src/kubiDesignRelay.test.ts",
@@ -5813,7 +5845,10 @@
         "server/src/kubiPrep.test.ts",
         "server/src/kubiConnectRetry.test.ts",
         "server/src/sessions.design.test.ts",
-        "server/src/sessions.kubiScaffold.test.ts"
+        "server/src/sessions.kubiScaffold.test.ts",
+        "server/src/kubiCover.test.ts",
+        "server/src/kubiNotes.test.ts",
+        "server/src/kubiRootVariables.test.ts"
       ],
       "businessRules": [
         "the pane exists only when the bridge enables Kubi and the web app knows Kubi's address; hidden on phones and where the session cannot be managed; a guest sees it only with Full access and then opens the owner's linked document without creating, linking, unlinking or running the owner's agent calls or runner",
@@ -5822,17 +5857,24 @@
         "code changes only on an explicit sync; a design change edits a copy of an island, never the component's code",
         "captures run only when the user explicitly asks for one",
         "open or closed is remembered per session in this browser; a never-opened session starts closed",
-        "the splash lifts when the agent hands the design over (question, plan, pick, or turn end), on Show canvas, or on a Kubi problem",
+        "the splash lifts when the agent hands the design over (question, plan, pick, or turn end), on Show canvas, or on a Kubi problem; a document with nothing on its page shows Lines' empty state (\"Nothing designed yet\", with an \"Open blank canvas\" link) instead, on a plain open, when a turn ends without drawing, and on Show canvas before anything was drawn; the frame stays mounted beneath it; Kubi's content report decides, an untouched starter frame counts as nothing, and until Kubi reports the splash behaves as before",
         "panels start hidden unless the user last left them shown",
         "a pane claims a relayed agent call within 20 seconds and answers within 4 minutes, else the agent is told nobody has the pane up",
         "the runner is started by the bridge for repos with .kubi/, and its login is approved, linked and trusted in Kubi with no user click",
         "a failed live-components connect is retried by the pane itself after 5, 15 and 30 seconds; while a retry is pending the agent is told to keep waiting, and after the retries the agent gets Kubi's error",
-        "Kubi signs in with a token from this Clerk instance's kubi JWT template, minted fresh on each needsAuth and posted only to Kubi's exact origin; Kubi's API trades it for its own session by verified email; without Clerk the pane answers token null"
+        "Kubi signs in with a token from this Clerk instance's kubi JWT template, minted fresh on each needsAuth and posted only to Kubi's exact origin; Kubi's API trades it for its own session by verified email; without Clerk the pane answers token null",
+        "a document Lines creates starts with one empty page and no starter frame; the \"Your design is ready\" finish plays only over a canvas with content",
+        "canvas notes: Add note (or ⌘/Ctrl+Enter) pins the typed text on the attached selection; notes show as numbered chips above the composer, and a chip re-selects its layers, changing page first if needed; Send folds them into one numbered message with each note's layers as a kubi mention and the change instruction written once; sending clears them; until then they are kept per session in this browser, and nothing is sent before Send",
+        "a live component the design stretches across its column fills that width when its new parent is an auto-layout frame, a slot or a static layout; otherwise it hugs its content",
+        "read_design and the design outline in chat report the size a hugging or filling layer draws at; a fixed layer reports its set size",
+        "designing is a plain chat, plan mode included: the agent draws options as frames and asks in its reply, never with question cards; answering \"Design it in Kubi first\" switches the session into Design mode"
       ],
       "architecturalRules": [
         "Kubi is a separate app inside an iframe; Lines talks to it only over postMessage with the exact Kubi origin, and the frame is sandboxed without top-level navigation",
         "the bridge owns the runner process; the web app asks the bridge and never starts one",
-        "relay messages carry the session id and are withheld from guests"
+        "relay messages carry the session id and are withheld from guests",
+        "the empty state is a cover over the mounted frame, decided by one pure helper (kubiCover); the frame is never unmounted or moved to show or hide it",
+        "islands draw with the app's dark page variables: .kubi/rootVariables.ts carries them onto the island wrapper, and a test keeps them in step with web/src/index.css; without them the 920px transcript column and shell surfaces do not draw in Kubi (dev-only)"
       ],
       "relatedDecisions": [
         "workflow-mcp-tools",

@@ -66,6 +66,7 @@ import { PlanChat } from './PlanChat';
 import { Markdown } from './Markdown';
 import { computeDiff, isEditTool, type ToolBlock } from '../lib/transcript';
 import { useFileContent } from '../lib/files';
+import { shouldAutoOpenPlanFocus } from '../lib/planFocus';
 
 // See ToolCallCard: lazy and mounted only while open, so Monaco stays out of
 // the entry chunk. The module pulls in `lib/monacoSetup` itself.
@@ -1253,8 +1254,17 @@ function PlanApproval({
   // Auto-open fullscreen only if this tab is focused now; a background tab must not steal focus
   // when the user later switches to it (precedent: alerts.ts document.hasFocus() guard).
   // A dismissal outlives the remount a tab switch causes, so a closed plan stays closed.
-  const [focus, setFocus] = useState(
-    () => document.hasFocus() && !dismissedPlanFocus.has(data.requestId),
+  // Design mode (Plan's Kubi sub-mode) never auto-opens it: see shouldAutoOpenPlanFocus.
+  const designing = useStore((s) => {
+    const meta = s.sessions[sessionId];
+    return meta?.permissionMode === 'plan' && meta.planDesign === true;
+  });
+  const [focus, setFocus] = useState(() =>
+    shouldAutoOpenPlanFocus({
+      tabFocused: document.hasFocus(),
+      dismissed: dismissedPlanFocus.has(data.requestId),
+      designing,
+    }),
   );
   // Pending cards render open as before; one loaded from history renders collapsed.
   const [expanded, setExpanded] = useState(!resolution);
@@ -1289,13 +1299,15 @@ function PlanApproval({
   // If the plan arrived while this tab was in the background, open focus mode once when the tab
   // regains focus — unless the user has already dismissed it.
   useEffect(() => {
-    if (focus || resolution) return;
+    if (focus || resolution || designing) return;
     const onFocus = () => {
-      if (!dismissedPlanFocus.has(data.requestId)) setFocus(true);
+      if (shouldAutoOpenPlanFocus({ tabFocused: true, dismissed: dismissedPlanFocus.has(data.requestId), designing })) {
+        setFocus(true);
+      }
     };
     window.addEventListener('focus', onFocus, { once: true });
     return () => window.removeEventListener('focus', onFocus);
-  }, [focus, resolution, data.requestId]);
+  }, [focus, resolution, data.requestId, designing]);
 
   // Resolving closes focus mode and collapses the card in place, so an approved plan stops
   // dominating live scrollback. Also fires when another client resolves it. Deps are
