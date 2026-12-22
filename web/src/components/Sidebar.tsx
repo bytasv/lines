@@ -1760,16 +1760,14 @@ export function Sidebar({
   const hotkey = newSessionHotkey();
   const canHotkeyCreate = !isPhone && canCreate && !!activeProject && !worktreePending;
   useHotkeys(
-    [
-      [
-        hotkey.key,
-        () => {
-          if (!canHotkeyCreate || overlayOpen()) return;
-          openNewSession();
-        },
-        { preventDefault: canHotkeyCreate },
-      ],
-    ],
+    hotkey.keys.map((key) => [
+      key,
+      () => {
+        if (!canHotkeyCreate || overlayOpen()) return;
+        openNewSession();
+      },
+      { preventDefault: canHotkeyCreate },
+    ]),
     [], // like Cmd+F below: it has to work from the composer textarea too
     true,
   );

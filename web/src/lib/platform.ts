@@ -11,11 +11,14 @@ export const MOD =
 export const isDesktop = (): boolean => diagSource() === 'desktop-window';
 
 /**
- * The new-session shortcut, as a `useHotkeys` key and its hint label. Browsers
- * reserve Cmd/Ctrl+N for a new window, so a tab falls back to Shift+O.
+ * The new-session shortcut, as its `useHotkeys` keys and one hint label. Browsers
+ * reserve Cmd/Ctrl+N (new window) and Cmd/Ctrl+T (new tab), so those two are
+ * desktop only and a tab falls back to Shift+O.
  */
-export function newSessionHotkey(): { key: string; label: string } {
-  return isDesktop() ? { key: 'mod+N', label: `${MOD}N` } : { key: 'mod+shift+O', label: `${MOD}⇧O` };
+export function newSessionHotkey(): { keys: string[]; label: string } {
+  return isDesktop()
+    ? { keys: ['mod+N', 'mod+T'], label: `${MOD}N` }
+    : { keys: ['mod+shift+O'], label: `${MOD}⇧O` };
 }
 
 /**

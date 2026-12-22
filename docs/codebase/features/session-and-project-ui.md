@@ -450,6 +450,9 @@ first and a tab on another machine switches machine. The keys are ignored while 
 any other overlay is open. In a browser tab only ⌘⇧] and ⌘⇧[ are bound, and only where the browser
 passes them to the page.
 
+On the desktop app, ⌘N and ⌘T both open a new session in the active project, the same as the
+New session button. In a browser tab ⌘⇧O does that instead, because browsers reserve ⌘N and ⌘T.
+
 Completing a session (row menu "Mark completed"), archiving it (row menu "Archive", or dragging its row into Archived) closes its tab, the same as a manual close: the view lands on the previously visible tab, and only when none is left, or the session had none open while selected, does it fall back to the new-session view. An active file tab stays in front. Delete is unchanged. This is a UI action only: a completion or archive that arrives from another device or the server closes no tab locally.
 
 A tab whose machine is offline stays open and says so in the card; it is never closed for being

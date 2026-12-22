@@ -1,6 +1,16 @@
 {
   "web": [
   {
+    "version": "0.1.79",
+    "date": "2026-12-22",
+    "items": [
+      {
+        "text": "In the desktop app, ⌘T now opens a new session, just like ⌘N.",
+        "image": "web-0.1.79-cmd-t-new-session.png"
+      }
+    ]
+  },
+  {
     "version": "0.1.77",
     "date": "2026-12-22",
     "items": [
