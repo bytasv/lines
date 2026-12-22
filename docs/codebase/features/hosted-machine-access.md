@@ -134,8 +134,8 @@ relay pipes frames between them, and the UI that gates all of it.
 - `web/src/components/ChooseMachine.tsx` — the first-visit machine list, shown before anything
   connects
 - `web/src/components/ConnectingMachine.tsx` — shown between "device chosen" and the bridge's
-  first `hello`; holds the boot splash with a caption and, once that takes too long or the relay
-  says the machine is offline, portals the escalating way out into the splash
+  first `hello`; holds the boot splash on its connecting step and, once that takes too long or the
+  relay says the machine is offline, portals the escalating way out into the splash
   A held enrollment (a machine that needs an enrolled browser, silent until one enrols) never
   waits on the splash: the enroll gate shows once the slow timer fires
 - `web/src/lib/splash.ts` — the boot splash controller; see [brand-logo](brand-logo.md)
@@ -590,8 +590,9 @@ used because these responses carry Clerk-authenticated user data.
      `chosen` can disagree, and a left-connected wrong guess would retry on every `1008` and
      re-read the device list each time.
 5. Between the socket opening and its first `hello`, `bootstrapped` is false —
-   `ConnectingMachine` holds the splash instead of showing the app, naming the chosen machine in
-   the caption. Its help appears under the caption either
+   `ConnectingMachine` holds the splash on its connecting step instead of showing the app, naming
+   the chosen machine in the step's caption. Its segment turns orange with "<machine> is not
+   connected" when the relay reports it offline, and the help appears under the steps either
    after 6s with no `hello` **or** immediately on a `deviceOffline` frame, which is a fact where
    the 6s timer is only a guess. Waiting alone is not a recoverable state here — the socket
    reaches the relay fine and simply finds no agent attached, so the reconnect loop by itself

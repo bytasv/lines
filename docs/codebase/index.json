@@ -2472,8 +2472,10 @@
         "web/src/assets/logo-mark-solid.png",
         "web/public/favicon.png",
         "web/src/index.css",
-        "web/src/loader.css",
-        "web/public/splash-guard.js"
+        "web/public/splash-guard.js",
+        "web/src/lib/splashLine.ts",
+        "web/src/lib/splashSteps.ts",
+        "web/src/loader.css"
       ],
       "symbols": [
         "FAVICON_SRC",
@@ -2487,21 +2489,29 @@
         "useSplashState",
         "splashSkippedAtBoot",
         "holdApp",
-        "splashSlot"
+        "splashSlot",
+        "createLine",
+        "stepsFor",
+        "nextMove",
+        "turnsBack",
+        "SplashClaim"
       ],
-      "tests": [],
+      "tests": [
+        "server/src/splashSteps.test.ts"
+      ],
       "businessRules": [
         "the header, favicon, and notification icon all use the same mark art now - no separate lockup - logo-mark.png for the header, logo-mark-solid.png/favicon.png for the other two",
         "favicon.png and logo-mark-solid.png are the same art at two paths because index.html needs a /public URL while alerts.ts wants a Vite asset import",
         "the header <img> is height-driven (height 24, width auto) inside a plate with padding 4 and borderRadius 6",
         "alt=\"Lines\" on the header <img> is the only accessible name for the brand",
-        "the boot splash is static HTML in index.html outside #root, one persistent element that React never renders or remounts, so its loop does not restart between boot steps or machine switches; lib/splash.ts only changes the caption and its state (shown, finishing, finished, leaving, hidden)",
         "the splash is skipped before first paint (web/public/splash-guard.js, loaded synchronously from index.html — a file, not an inline script, because the CSP allows no inline script) when Clerk is configured and the route is /welcome or /join/:code or there is no signed-in Clerk cookie; splashSkippedAtBoot exposes this; a wrong guess for a signed-in user is corrected when the app's first claim shows the splash again; builds without Clerk always keep it",
         "the splash layer scrolls only while shown (connecting help panel); in finishing, finished and leaving it clips, so the hand-over scale and the app mounting beneath cannot produce scrollbars",
-        "each boot step holds the splash with its own caption (Starting Lines, Signing you in, Finding your machines, Connecting to <machine>, Loading your sessions and projects, Opening your session); the splash has no header",
         "the app is not rendered until the mark has finished drawing onto the static logo; it then mounts hidden under the splash, the splash fades out, and the app fades in the moment the splash is gone, with a 4s fallback if an expected app never mounts",
         "when the app opens on a session with no transcript loaded, the splash waits for it (capped at 6s) once per page load; a machine switch remounts the app and replays the sequence",
-        "the What's new card can hold the hand-over: holdApp keeps the splash at the finished mark and suspends the 4s fallback while the card shows in the splash slot, the mark and card are centred as one group and glide when the card changes size, and the release runs the usual fade (see whats-new)"
+        "the What's new card can hold the hand-over: holdApp keeps the splash at the finished mark and suspends the 4s fallback while the card shows in the splash slot, the mark and card are centred as one group and glide when the card changes size, and the release runs the usual fade (see whats-new)",
+        "the boot splash is static HTML in index.html outside #root, one persistent element that React never renders or remounts, so its loop does not restart between boot steps or machine switches; lib/splash.ts drives its state (shown, finishing, finished, leaving, hidden) and moves the steps line in lib/splashLine.ts",
+        "each boot step claims the splash with a step (signin, machines, connect, load, open) and its caption; a hosted start shows all five segments, and local, a machine switch, or a start past a gate shows the last three with Step n of 3",
+        "the steps line fills a step only once it is done and never for a start that did not finish; a step that ends meanwhile is caught up in one move, and going back does not fill"
       ],
       "architecturalRules": [
         "the white plate in ProjectTabs is load-bearing: logo-mark.png is transparent with no background of its own, so without the plate the art would sit directly on the dark header; the plate also supplies the header's corner rounding since that asset carries no baked mask",

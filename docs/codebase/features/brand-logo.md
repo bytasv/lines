@@ -14,6 +14,8 @@ no wordmark baked into the art.
 - `web/src/lib/favicon.ts` — favicon canvas with the attention/running badge overlay
 - `web/src/lib/alerts.ts` — desktop notification icon
 - `web/src/lib/splash.ts` — controller for the boot splash declared in `web/index.html`
+- `web/src/lib/splashLine.ts` — the steps line under the mark: runs its segments, caption and count
+- `web/src/lib/splashSteps.ts` — the steps of a start and the rules that move the line (no DOM)
 
 ## Important files
 
@@ -23,8 +25,8 @@ no wordmark baked into the art.
   rounded-rect corner mask; notification icon
 - `web/public/favicon.png` — same bytes as `logo-mark-solid.png`, served from `/public` so
   `index.html` can reference it by URL
-- `web/src/loader.css` — the splash layer, the animated mark's keyframes, and the fades; linked
-  straight from `index.html` so it paints before any script runs
+- `web/src/loader.css` — the splash layer, the animated mark's keyframes, the steps line, and the
+  fades; linked straight from `index.html` so it paints before any script runs
 - `web/src/index.css` — the `.brand-wordmark` rules are gone along with the DOM wordmark. The
   `.brand-separator` dot this file used to note is gone too, replaced in the header by
   [`MachineSwitcher`](multi-machine-client.md)
@@ -40,10 +42,11 @@ at the plain PNG.
 ## Boot splash
 
 `web/index.html` holds the splash markup outside `#root`: a vector copy of the mark that loops at
-0.5× speed over a faint copy of `logo-mark.png`, with a caption beneath. It paints before any
-script runs (unless skipped, see below) and is one persistent element, so the loop never restarts between boot steps. React
-never renders it; `lib/splash.ts` only swaps the caption and drives its state
-(`shown` → `finishing` → `finished` → `leaving` → `hidden`). There is no header on it. The
+0.5× speed over a faint copy of `logo-mark.png`, with a line of steps beneath: a segment per step,
+a caption and "Step n of N". It paints before any script runs (unless skipped, see below) and is one
+persistent element, so the loop never restarts between boot steps. React never renders it;
+`lib/splash.ts` drives its state (`shown` → `finishing` → `finished` → `leaving` → `hidden`) and
+moves the line (`lib/splashLine.ts`). There is no header on it. The
 account menu appears top-right only while the connecting help is showing.
 
 The splash is for the app only. A small synchronous script right after the markup
@@ -56,10 +59,17 @@ the landing page appears immediately.
 a signed-in user is taken for a guest, the app's first claim brings the splash back over the
 landing page. Builds without Clerk always keep the splash.
 
-Each boot step holds the splash with its own caption: "Starting Lines…" (static HTML),
-"Signing you in…", "Finding your machines…", "Connecting to <machine>…", "Loading your sessions
-and projects…", "Opening your session…". The connecting help panel (see
-[hosted-machine-access](hosted-machine-access.md)) is portalled into the splash slot.
+Each boot step claims the splash with its step and caption: "Signing you in…", "Finding your
+machines…", "Connecting to <machine>…", "Loading sessions and projects…", "Opening your session…".
+A hosted start shows all five segments; local, a machine switch, and a start that continues after
+a gate show the last three, with "Step n of 3". The line follows the newest claim and only moves
+to a step once the one before has played out, so a step that ends just as the line moves is
+caught up after it. The caption is the screen-reader live region; the visible words turn as the
+line reaches each step. An offline machine turns its segment orange with "<machine> is not
+connected". The connecting help panel (see [hosted-machine-access](hosted-machine-access.md)) is
+portalled into the splash slot below the steps. A start that did not finish (a gate, an error, or
+the 6s cap with no machine answering) fades the steps without filling them, so it never reads as
+done; a finished start fills the last segment and draws the line in before the splash fades.
 
 Hand-over to the app is sequential, so nothing heavy runs while the loop is on screen: the mark
 finishes drawing onto the static logo, the app mounts hidden beneath it, the splash fades out,
@@ -80,6 +90,7 @@ and fade.
   mark means changing that markup as well as the PNGs.
 - The splash is skipped before first paint for landing routes and signed-out visitors (Clerk cookie
   heuristic); a later app claim shows it again.
+- The line never fills for a start that did not finish: the steps fade instead.
 - The splash layer scrolls only while `shown` (the connecting help panel); in every later state it
   clips, so the hand-over scale and the app mounting beneath cannot produce scrollbars.
 - The splash is never rendered by React and is never remounted, so animation state survives every
@@ -120,9 +131,11 @@ re-tone should start from the original source, not from these derivatives.
 
 ## Tests
 
-None. Every failure mode here is visual (crop margins, mark legibility at small sizes, badge
-overlap on the favicon); `npm run build` and `npm run typecheck` in `web/` catch a broken asset
-import, which is the only mechanical risk.
+`server/src/splashSteps.test.ts` covers the steps each first claim shows, the segment widths read
+from `loader.css` against the line's length for three and five steps, and the move rules: a step
+fills before the next opens, steps that end meanwhile are one move, going back does not fill,
+offline and back, and offline during a fill. The visual behaviour (timing, hand-over, offline,
+phone width, reduced motion) is checked by hand in a browser, not by tests.
 
 ## Related decisions
 

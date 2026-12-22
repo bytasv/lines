@@ -74,6 +74,7 @@ import {
   useSplash,
   useSplashState,
 } from './lib/splash';
+import { stepText } from './lib/splashSteps';
 import { useStore } from './store';
 import { LOCAL_SHELL, stashBridgeTokenFromUrl, useAutoReturnToCloud } from './lib/localShell';
 
@@ -209,7 +210,7 @@ function DeviceGate({ children }: { children: React.ReactNode }) {
   // Only a failure with nothing cached is fatal — a refresh that fails while a
   // machine is already chosen leaves the app running on it.
   if (error && !devices) return <ConnectMachineError error={error} onRetry={() => void refresh()} />;
-  if (!devices) return <SplashStep caption="Finding your machines…" />;
+  if (!devices) return <SplashStep step="machines" text={stepText('machines')} />;
   // Nothing paired at all, or the user asked for the pairing form.
   if (devices.length === 0 || pairingNew) return <ConnectMachine />;
   // Paired, but this browser has never chosen — or chose a machine that has
@@ -354,15 +355,8 @@ function AppWhenReady() {
     if (lifted || !bootstrapped || !opening) return;
     send({ type: 'loadTranscript', sessionId: opening, page: {} });
   }, [lifted, bootstrapped, opening, status]);
-  useSplash(
-    !waiting
-      ? null
-      : !bootstrapped
-        ? status === 'connected'
-          ? 'Loading your sessions and projects…'
-          : 'Connecting to your machine…'
-        : 'Opening your session…',
-  );
+  const step = bootstrapped ? 'open' : status === 'connected' ? 'load' : 'connect';
+  useSplash(waiting ? { step, text: stepText(step) } : null);
 
   const splash = useSplashState();
   // Decided once, at lift, against the first `hello`'s bridge version. In a ref
@@ -375,7 +369,8 @@ function AppWhenReady() {
   // `finished` and waits for the app. Never re-run: `waiting` does not come back.
   useLayoutEffect(() => {
     if (waiting) return;
-    const withdraw = awaitApp();
+    // Past the cap with no machine heard from, the start has not finished.
+    const withdraw = awaitApp(bootstrapped);
     if (news.current === undefined) {
       const { access, bridge } = useStore.getState();
       const bridgeVersion = bridge?.version ?? null;
@@ -443,7 +438,7 @@ function SplashSettle() {
  */
 function Home() {
   const { isLoaded, isSignedIn } = useAuth();
-  if (!isLoaded) return splashSkippedAtBoot ? <LandingPage /> : <SplashStep caption="Signing you in…" />;
+  if (!isLoaded) return splashSkippedAtBoot ? <LandingPage /> : <SplashStep step="signin" text={stepText('signin')} />;
   return isSignedIn ? <AuthedConnect /> : <LandingPage />;
 }
 

@@ -53,9 +53,13 @@
     <!-- The boot splash (#lines-splash, below). It is static, and skipped only
          by the inline check right after it, so the page paints from the HTML itself, before the module graph is
          parsed and long before Clerk has answered. It lives outside #root and
-         React never renders it: lib/splash.ts only swaps its caption and fades
-         it out, so the loop that starts here runs unbroken through every boot
-         step and into the app.
+         React never renders it: lib/splash.ts only moves its line of steps on
+         and fades it out, so the loop that starts here runs unbroken through
+         every boot step and into the app.
+
+         The steps are painted as the first of a hosted start; splash-guard.js
+         changes them to the first of three on a build without Clerk.
+         lib/splashLine.ts runs them, finding its parts by data-part.
 
          The mark is a vector redraw of src/assets/logo-mark.png, animated by
          src/loader.css (linked here so it does not wait on the script). A
@@ -114,9 +118,31 @@
             </svg>
             <img class="lines-loader-reference" src="/src/assets/logo-mark.png" alt="" width="88" height="92.33" />
           </div>
-          <p id="lines-splash-caption" class="lines-splash-caption" role="status">Starting Lines…</p>
         </div>
-        <div id="lines-splash-slot" class="lines-splash-slot"></div>
+        <div class="lines-splash-below">
+          <div id="lines-splash-steps" class="lines-splash-steps" data-steps="5">
+            <div class="lines-splash-line" data-part="track" aria-hidden="true">
+              <i class="lines-splash-bar lines-splash-ahead" data-part="ahead"></i>
+              <i class="lines-splash-bar lines-splash-warn" data-part="warn"></i>
+              <i class="lines-splash-bar lines-splash-fill" data-part="fill">
+                <i class="lines-splash-head"></i>
+                <i class="lines-splash-bright" data-part="bright"></i>
+              </i>
+              <i class="lines-splash-box" data-part="box"><i class="lines-splash-light" data-part="light"></i></i>
+              <i class="lines-splash-gap" data-part="gap" style="--i: 0"><svg width="9" height="5" viewBox="0 0 9 5"><path d="M0 0H9V1A1.5 1.5 0 0 0 9 4V5H0V4A1.5 1.5 0 0 0 0 1Z" /></svg></i>
+              <i class="lines-splash-gap" data-part="gap" style="--i: 1"><svg width="9" height="5" viewBox="0 0 9 5"><path d="M0 0H9V1A1.5 1.5 0 0 0 9 4V5H0V4A1.5 1.5 0 0 0 0 1Z" /></svg></i>
+              <i class="lines-splash-gap" data-part="gap" style="--i: 2"><svg width="9" height="5" viewBox="0 0 9 5"><path d="M0 0H9V1A1.5 1.5 0 0 0 9 4V5H0V4A1.5 1.5 0 0 0 0 1Z" /></svg></i>
+              <i class="lines-splash-gap" data-part="gap" style="--i: 3"><svg width="9" height="5" viewBox="0 0 9 5"><path d="M0 0H9V1A1.5 1.5 0 0 0 9 4V5H0V4A1.5 1.5 0 0 0 0 1Z" /></svg></i>
+            </div>
+            <div class="lines-splash-words" data-part="words" aria-hidden="true">
+              <span id="lines-splash-said" class="lines-splash-roll lines-splash-said" data-part="caption"><span data-place="now">Signing in…</span></span>
+              <span class="lines-splash-count">Step <span class="lines-splash-roll lines-splash-digit" data-part="digit"><span data-place="now">1</span></span> of <span id="lines-splash-total" data-part="total">5</span></span>
+            </div>
+            <!-- What a screen reader hears: the caption alone, without the words turning. -->
+            <p id="lines-splash-caption" class="lines-splash-caption" role="status">Signing in…</p>
+          </div>
+          <div id="lines-splash-slot" class="lines-splash-slot"></div>
+        </div>
       </div>
     </div>
     <!-- Before first paint: the splash is for the app, not the landing page. With
@@ -124,7 +150,8 @@
          Clerk cookie (__client_uat is 0 once signed out, a timestamp once signed
          in) never see it. A wrong guess is harmless: the app's first claim brings
          the splash back (lib/splash.ts). Vite leaves the literal %…% in place
-         when the key is unset, so a build without Clerk keeps the splash.
+         when the key is unset, so a build without Clerk keeps the splash, and
+         gets the first of its three steps instead of signing in.
 
          A file rather than an inline script: the deployed CSP allows scripts
          from this origin only, with no 'unsafe-inline', and the key it reads

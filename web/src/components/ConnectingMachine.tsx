@@ -38,6 +38,7 @@ import { diag, diagReport, markDiagSent } from '../lib/diag';
 import { unlinkedMachineHealth } from '../lib/machineHealth';
 import { ENROLL_REQUIRED_REASON, refusalFor } from '../lib/connectRefusal';
 import { useSplash } from '../lib/splash';
+import { stepText } from '../lib/splashSteps';
 import { useStore } from '../store';
 import { MachineDot } from './MachineDot';
 import { GateHint, GateShell } from './GateShell';
@@ -134,10 +135,10 @@ export function ConnectingMachine({
     refusal
       ? null
       : offline
-        ? `${name} is not connected right now`
+        ? { step: 'connect', text: `${name} is not connected`, stuck: true }
         : status === 'connected'
-          ? 'Loading your sessions and projects…'
-          : `Connecting to ${name}…`,
+          ? { step: 'load', text: stepText('load') }
+          : { step: 'connect', text: stepText('connect', name) },
   );
 
   const reconnect = async () => {
@@ -180,7 +181,7 @@ export function ConnectingMachine({
 
   if (!offline && !slow) return null;
 
-  // Only the escalation is React's, rendered into the slot under the caption.
+  // Only the escalation is React's, rendered into the slot under the steps.
   const help = (
     <>
       {/* The splash has no header, and without the account menu this screen is

@@ -214,14 +214,18 @@
   transition: opacity 320ms ease-out;
 }
 
-/* Mark and caption sit dead centre. The help panel hangs below them, and only
-   pushes them up once it no longer fits in the lower half. */
+/* The mark sits dead centre, with the steps and the help hanging below it. A
+   height rather than a minimum: with only a minimum the two 1fr rows grow
+   together, and help taller than the lower half would push the mark down instead
+   of up. */
 .lines-splash-content {
+  --edge: max(24px, env(safe-area-inset-top, 0px), env(safe-area-inset-bottom, 0px));
   box-sizing: border-box;
-  min-height: 100%;
-  padding: max(24px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+  height: 100%;
+  padding: 0 16px;
   display: grid;
-  grid-template-rows: 1fr auto 1fr;
+  grid-template-rows: minmax(var(--edge), 1fr) auto 1fr;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   transition:
     opacity 320ms ease-out,
@@ -233,12 +237,20 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 20px;
+}
+
+.lines-splash-below {
+  grid-row: 3;
+  align-self: start;
+  box-sizing: border-box;
+  width: 100%;
+  padding-bottom: var(--edge);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
 }
 
 .lines-splash-slot {
-  grid-row: 3;
-  align-self: start;
   width: 100%;
   max-width: 460px;
 }
@@ -272,20 +284,43 @@
 
 /* Held for the What's new card (lib/splash.ts `holdApp`): the mark and the card
    are centred as one group rather than the card hanging in the half below the
-   mark, and the caption, blank meanwhile, steps out of the way. */
+   mark, and the steps, all done by then, step out of the way. */
 .lines-splash[data-held] .lines-splash-content {
-  grid-template-rows: 1fr auto auto 1fr;
+  grid-template-rows: minmax(var(--edge), 1fr) auto auto minmax(var(--edge), 1fr);
 }
 
-.lines-splash[data-held] .lines-splash-caption {
+.lines-splash[data-held] .lines-splash-below {
+  padding-bottom: 0;
+}
+
+.lines-splash[data-held] .lines-splash-steps {
   display: none;
 }
 
-/* Fades in whenever its text changes (lib/splash.ts replays it), so a step
-   change reads as progress rather than a flicker. */
-.lines-splash-caption {
-  margin: 0;
-  min-height: 20px;
+/* The steps of a start: a line with a segment for each, a caption, and a count.
+   lib/splashLine.ts runs them, and reads the line's measures from here, so what
+   is painted first and what the script does cannot disagree. The segments and
+   their gaps add up to the length (server/src/splashSteps.test.ts).
+
+   Colours are literals: Mantine's stylesheet defines its dark shades with other
+   values until the app mounts, and they would shift. */
+.lines-splash-steps {
+  --line-length: 264px;
+  --line-gap: 6px;
+  --line-narrow: 36px;
+  --line-wide: 96px;
+  --line-light: 53px;
+  --splash-bright: #fff;
+  --splash-text: #d4d4d4;
+  --splash-dim: #767676;
+  --splash-track: #3a3a3a;
+  --splash-ahead: #4c4c4c;
+  --splash-warn: #eca072;
+  width: 100%;
+  padding-top: 26px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   font-family: var(
     --mantine-font-family,
     -apple-system,
@@ -299,9 +334,220 @@
   font-size: 13px;
   line-height: 20px;
   letter-spacing: 0.01em;
+  color: var(--splash-dim);
+  animation: lines-splash-steps-in 600ms cubic-bezier(0.22, 1, 0.36, 1) 140ms backwards;
+}
+
+.lines-splash-steps[data-steps='3'] {
+  --line-narrow: 54px;
+  --line-wide: 144px;
+  --line-light: 79px;
+}
+
+:root[data-mantine-color-scheme='light'] .lines-splash-steps {
+  --splash-bright: #000;
+  --splash-text: #4f4f4f;
+  --splash-dim: #737373;
+  --splash-track: #e1e1e1;
+  --splash-ahead: #c8c8c8;
+  --splash-warn: #b05f28;
+}
+
+/* One bar under gaps in the splash's own colour. Only transforms move. */
+.lines-splash-line {
+  position: relative;
+  width: var(--line-length);
+  height: 3px;
+  margin: 8px 0 16px;
+  border-radius: 1.5px;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--splash-track);
+}
+
+.lines-splash-bar {
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  will-change: transform;
+}
+
+.lines-splash-ahead {
+  background: var(--splash-ahead);
+  transform: translateX(calc(var(--line-wide) + var(--line-gap) / 2 - var(--line-length)));
+}
+
+.lines-splash-warn {
+  background: var(--splash-warn);
+}
+
+.lines-splash-steps[data-stuck] .lines-splash-warn {
+  animation: lines-splash-breathe 2s ease-in-out 800ms infinite;
+}
+
+.lines-splash-fill {
+  background: var(--splash-text);
+}
+
+/* The light the fill carries at its front, gone once it has arrived. */
+.lines-splash-head {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 54px;
+  background: linear-gradient(90deg, transparent, var(--splash-bright));
+  opacity: 0;
+  transition: opacity 460ms ease-out;
+}
+
+.lines-splash-steps[data-filling] .lines-splash-head {
+  opacity: 1;
+  transition: opacity 120ms ease-out;
+}
+
+/* All of it lights up as the gaps close at the end. */
+.lines-splash-bright {
+  position: absolute;
+  inset: 0;
+  background: var(--splash-bright);
+  opacity: 0;
+}
+
+/* Keeps the light inside the segment it belongs to. */
+.lines-splash-box {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--line-wide);
+  overflow: hidden;
+  border-radius: 1.5px;
+}
+
+/* The first passes, until the script takes them over where they are: its timing
+   is repeated in lib/splashLine.ts. */
+.lines-splash-light {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--line-light);
+  background: linear-gradient(90deg, transparent, var(--splash-bright), transparent);
+  transform: translateX(-100%);
+  will-change: transform;
+  animation: lines-splash-pass 1500ms cubic-bezier(0.45, 0, 0.55, 1) 320ms infinite backwards;
+}
+
+/* 1.5px over the segment at either side, to cut its rounded end. */
+.lines-splash-gap {
+  position: absolute;
+  left: 0;
+  top: -1px;
+  width: 9px;
+  height: 5px;
+  transform: translateX(calc(var(--line-wide) + var(--i) * (var(--line-gap) + var(--line-narrow)) - 1.5px));
+  will-change: transform;
+}
+
+.lines-splash-gap svg {
+  display: block;
+  fill: var(--mantine-color-body, #1e1e1e);
+}
+
+.lines-splash-steps[data-steps='3'] .lines-splash-gap:nth-last-child(-n + 2) {
+  display: none;
+}
+
+.lines-splash-words {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+/* Words that turn as one roller, on the clock and curve of the line's own move.
+   Only the ones in place take room. */
+.lines-splash-roll {
+  position: relative;
+  display: block;
   text-align: center;
-  color: var(--mantine-color-dimmed, #999);
-  animation: lines-splash-caption-in 0.6s ease-out both;
+}
+
+.lines-splash-roll > span {
+  position: absolute;
+  inset: 0 0 auto;
+  opacity: 0;
+  filter: blur(3px);
+  transition:
+    opacity 200ms ease-in,
+    transform 620ms cubic-bezier(0.45, 0, 0.1, 1),
+    filter 200ms ease-in;
+}
+
+.lines-splash-roll > [data-place='past'] {
+  transform: translateY(-16px);
+}
+
+.lines-splash-roll > [data-place='ahead'] {
+  transform: translateY(16px);
+}
+
+.lines-splash-roll > [data-place='now'] {
+  position: relative;
+  display: block;
+  opacity: 1;
+  filter: none;
+  transition:
+    opacity 320ms ease-out 190ms,
+    transform 620ms cubic-bezier(0.45, 0, 0.1, 1),
+    filter 320ms ease-out 190ms;
+}
+
+.lines-splash-roll > [data-warn] {
+  color: var(--splash-warn);
+}
+
+/* Wraps, for a long machine name on a phone. */
+.lines-splash-said {
+  width: 100%;
+  max-width: 460px;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  color: var(--splash-bright);
+}
+
+.lines-splash-digit {
+  display: inline-block;
+}
+
+.lines-splash-digit > [data-place='past'] {
+  transform: translateY(-9px);
+}
+
+.lines-splash-digit > [data-place='ahead'] {
+  transform: translateY(9px);
+}
+
+.lines-splash-count {
+  margin-top: 2px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  transition: opacity 260ms ease-out 200ms;
+}
+
+/* Gives up its room at once, for the help to take, but fades where it is. */
+.lines-splash-steps[data-away] .lines-splash-count {
+  margin-bottom: -20px;
+  opacity: 0;
+  transition: opacity 160ms ease-in;
+}
+
+/* For screen readers only. */
+.lines-splash-caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* What the connecting step adds once it is slow or the machine is offline. */
@@ -318,10 +564,25 @@
   animation: lines-splash-fade 500ms ease-out both;
 }
 
-@keyframes lines-splash-caption-in {
+@keyframes lines-splash-steps-in {
   from {
     opacity: 0;
-    transform: translateY(3px);
+    transform: translateY(8px);
+  }
+}
+
+@keyframes lines-splash-pass {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(var(--line-wide));
+  }
+}
+
+@keyframes lines-splash-breathe {
+  50% {
+    opacity: 0.5;
   }
 }
 
@@ -341,9 +602,19 @@
 /* Static full mark, only a slow opacity pulse. The fades stay: they are not motion. */
 @media (prefers-reduced-motion: reduce) {
   .lines-loader-anim,
-  .lines-splash-caption,
+  .lines-splash-steps,
+  .lines-splash-light,
   .lines-splash-panel {
     animation: none;
+  }
+
+  /* No travel: the words fade into each other, and the segment under way breathes. */
+  .lines-splash-roll > [data-place] {
+    transform: none;
+  }
+
+  .lines-splash-ahead {
+    animation: lines-splash-breathe 2s ease-in-out infinite;
   }
 
   .lines-loader-body {

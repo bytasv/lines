@@ -40,8 +40,9 @@ Architectural rules), and the page follows it.
   Open Graph / Twitter card tags (both pages carry the same set); `web/index.html` also loads the
   check that skips the boot splash for landing routes and signed-out visitors
 - `web/public/splash-guard.js` — that check: a classic, synchronous script that runs before first
-  paint and reads the Clerk key from `#lines-splash`'s `data-clerk`. A file rather than an inline
-  script, because the deployed CSP allows scripts from the page's origin only
+  paint and reads the Clerk key from `#lines-splash`'s `data-clerk`. On a build without Clerk it
+  also sets the splash's steps to the three-step start, so the first paint matches. A file rather
+  than an inline script, because the deployed CSP allows scripts from the page's origin only
 - `web/public/og.png` (1200×630 share image) and `web/public/demo.mp4` (hero loop) — static
   assets, served same-origin from both builds' `publicDir`
 - `deploy/docker/web-nginx.conf` — the `/download` 302 every download button links to

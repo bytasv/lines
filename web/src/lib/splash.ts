@@ -1,12 +1,18 @@
 import { useLayoutEffect, useSyncExternalStore } from 'react';
+import { createLine, type Line } from './splashLine';
+import { stepsFor, type StepId } from './splashSteps';
 
 /**
  * The boot splash: `#lines-splash` in index.html. The HTML paints it before any
  * script runs, and it stays that same element until something the user has to
  * see takes over. React never re-renders it, so the loop that starts at first
- * paint runs straight through every boot step. Only the caption changes.
+ * paint runs straight through every boot step. Only the steps under the mark move
+ * on: a line with a segment per step, a caption and a count (lib/splashLine.ts).
  *
- * A screen holds the splash with `useSplash` while it waits. Once nothing holds
+ * A screen holds the splash with `useSplash` while it waits, and names the step it
+ * waits for. The line follows the newest claim, a moment behind where a step is
+ * still playing out, and the caption follows the line. The app waits for neither,
+ * until the hand-over. Once nothing holds
  * it, the mark finishes drawing and the splash fades out over whatever rendered
  * beneath: the landing page, or a gate that needs input.
  *
@@ -14,7 +20,9 @@ import { useLayoutEffect, useSyncExternalStore } from 'react';
  * thing boot does, and doing that under the running loop stalled both the loop
  * and the fade. So the app mounts only once the mark has finished and stands
  * still, kept out of sight; the splash fades once the app has painted, and the
- * app fades in the moment the splash is gone.
+ * app fades in the moment the splash is gone. A start that really finished fills
+ * the line and draws it in; anything else that takes over fades the steps, so it
+ * never looks like one.
  *
  * The hand-over can be held (`holdApp`): the "What's new" card shows in the
  * splash's slot over the finished mark, with the app mounted unseen beneath it,
@@ -24,9 +32,8 @@ import { useLayoutEffect, useSyncExternalStore } from 'react';
  */
 
 const root = document.getElementById('lines-splash');
-const caption = document.getElementById('lines-splash-caption');
+const steps = document.getElementById('lines-splash-steps');
 const slot = document.getElementById('lines-splash-slot');
-const content = root?.querySelector<HTMLElement>('.lines-splash-content') ?? null;
 const hero = root?.querySelector<HTMLElement>('.lines-splash-hero') ?? null;
 const appRoot = document.getElementById('root');
 
@@ -43,8 +50,22 @@ export const splashSkippedAtBoot = root?.dataset.state === 'hidden';
  */
 export type SplashState = 'shown' | 'finishing' | 'finished' | 'leaving' | 'hidden';
 
-/** Live claims in mount order. The newest one's caption is shown. */
-const claims = new Map<symbol, string>();
+/** What a screen holding the splash is waiting for. */
+export interface SplashClaim {
+  step: StepId;
+  /** The step's caption, or why it is stuck. */
+  text: string;
+  /** Nothing is coming until the user, or the machine, does something. */
+  stuck?: boolean;
+}
+
+/** Live claims in mount order. The newest one is shown. */
+const claims = new Map<symbol, SplashClaim>();
+let line: Line | null = null;
+/** The steps the line has a segment for. */
+let order: readonly StepId[] = [];
+/** The line's way out, which the hand-over waits for. */
+let lineGone: Promise<unknown> = Promise.resolve();
 let settleFrame = 0;
 let hideTimer = 0;
 let appTimer = 0;
@@ -55,15 +76,18 @@ let settling: Animation[] = [];
 /** The app ready to take over and not yet mounted, by token; 0 for none. */
 let appExpected = 0;
 let appTokens = 0;
+/** That app comes at the end of a start, rather than because the wait for one ran out. */
+let appComplete = false;
 /** The fade under way ends by fading the app in. */
 let revealOnHide = false;
 /** Something is showing over the finished mark, and the app's hand-over waits for it. */
 let held = false;
-/** While held: the slot's last height, where the mark last rested, and the glide between the two. */
+/** The slot's last height, where the mark last rested in a window how tall, and the glide between two such places. */
 let slotWatch: ResizeObserver | null = null;
 let slotHeight = 0;
+let rootHeight = 0;
 let heroTop = 0;
-let gliding: Animation | null = null;
+let gliding: Animation[] = [];
 const listeners = new Set<() => void>();
 
 /** How long each part of the mark takes to settle, and the step between parts in reading order. */
@@ -77,7 +101,7 @@ const LEAVE_FALLBACK_MS = 1000;
 const APP_MOUNT_FALLBACK_MS = 4000;
 /** The app's own fade-in, once the splash has gone. */
 const APP_FADE_MS = 500;
-/** The mark and a held card gliding to their new places when the card changes size. */
+/** The mark and what hangs under it gliding to their new places when the slot changes size. */
 const GLIDE_MS = 650;
 
 function setState(state: SplashState) {
@@ -86,13 +110,14 @@ function setState(state: SplashState) {
   for (const listener of listeners) listener();
 }
 
-function show(text: string) {
+function show(claim: SplashClaim) {
   cancelAnimationFrame(settleFrame);
   settleFrame = 0;
   clearTimeout(hideTimer);
   clearTimeout(appTimer);
-  if (!root || !caption) return;
-  if (root.dataset.state !== 'shown') {
+  if (!root) return;
+  const back = root.dataset.state !== 'shown';
+  if (back) {
     leaveRun++;
     unwatchSlot();
     restartMark();
@@ -100,10 +125,23 @@ function show(text: string) {
     appRoot?.style.removeProperty('opacity');
   }
   setState('shown');
-  if (caption.textContent === text) return;
-  caption.textContent = text;
-  // Replay the caption's fade, so a new step reads as progress rather than a swap.
-  for (const animation of caption.getAnimations()) animation.currentTime = 0;
+  watchSlot();
+  follow(claim, back);
+}
+
+/** Send the line to the claim's step. `anew` when the splash comes up again, for a start of its own. */
+function follow({ step, text, stuck = false }: SplashClaim, anew: boolean) {
+  if (!steps) return;
+  if (!line || anew) {
+    const set = stepsFor(step);
+    order = set.steps;
+    const count = order.length;
+    // At boot the page has painted the line already, on its first step.
+    const painted = !anew && Number(steps.dataset.steps) === count;
+    line?.stop();
+    line = createLine(steps, painted ? { count } : { count, at: set.at, text });
+  }
+  line?.follow({ at: Math.max(0, order.indexOf(step)), stuck, text });
 }
 
 /** What the properties the loop animates are right now, for one part of the mark. */
@@ -134,7 +172,9 @@ function completeMark(): Promise<unknown> {
         duration: MARK_SETTLE_MS,
         delay: (Number(el.style.getPropertyValue('--i')) || 0) * MARK_STAGGER_MS,
         easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-        fill: 'forwards',
+        // Both: a part still waiting its turn would rest on the finished logo,
+        // then vanish and be drawn again.
+        fill: 'both',
       },
     ),
   );
@@ -174,6 +214,8 @@ function leave() {
   if (!root || root.dataset.state !== 'shown') return;
   const run = ++leaveRun;
   setState('finishing');
+  // Held, the steps have made way for the card already.
+  lineGone = (!held && (appExpected && appComplete ? line?.finish() : line?.fade())) || Promise.resolve();
   void completeMark()
     // Cancelled because the splash was shown again; `run` below says so.
     .catch(() => undefined)
@@ -225,29 +267,30 @@ export function settleSplash() {
 }
 
 /**
- * Holds the splash up with `text` as its caption while mounted. `null` holds
- * nothing. Returns the slot under the caption, for a portal, while claiming.
+ * Holds the splash up on the claim's step while mounted. `null` holds nothing.
+ * Returns the slot under the steps, for a portal, while claiming.
  *
  * A layout effect, not a passive one: the claim has to land in the same commit
  * that unmounts the previous step, or the splash starts leaving in between.
  */
-export function useSplash(text: string | null): HTMLElement | null {
+export function useSplash(claim: SplashClaim | null): HTMLElement | null {
+  const { step, text = '', stuck = false } = claim ?? {};
   useLayoutEffect(() => {
-    if (text === null) return;
-    const key = Symbol(text);
-    claims.set(key, text);
+    if (!step) return;
+    const key = Symbol(step);
+    claims.set(key, { step, text, stuck });
     settle();
     return () => {
       claims.delete(key);
       settle();
     };
-  }, [text]);
-  return text === null ? null : slot;
+  }, [step, text, stuck]);
+  return claim === null ? null : slot;
 }
 
-/** A boot step with nothing to show but its caption. */
-export function SplashStep({ caption: text }: { caption: string }) {
-  useSplash(text);
+/** A boot step with nothing to show but itself. */
+export function SplashStep(claim: SplashClaim) {
+  useSplash(claim);
   return null;
 }
 
@@ -257,10 +300,14 @@ export function SplashStep({ caption: text }: { caption: string }) {
  * `appMounted` instead of fading over an empty page. The disposer withdraws an
  * app that unmounts before it ever rendered, and the splash then leaves as it
  * would for any other screen.
+ *
+ * `complete` says whether every step of the start is behind it. Without, the app
+ * comes up because the wait for a machine ran out, and the line does not fill.
  */
-export function awaitApp(): () => void {
+export function awaitApp(complete: boolean): () => void {
   const token = ++appTokens;
   appExpected = token;
+  appComplete = complete;
   return () => {
     if (appExpected !== token) return;
     appExpected = 0;
@@ -286,12 +333,17 @@ export function appMounted() {
   handOver();
 }
 
-/** Two frames for the app's first paint, then the splash fades and the app fades in after it. */
+/**
+ * Two frames for the app's first paint, and whatever is left of the line's way
+ * out, then the splash fades and the app fades in after it.
+ */
 function handOver() {
   const run = leaveRun;
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
-      if (run === leaveRun) fadeOut(true);
+      void lineGone.then(() => {
+        if (run === leaveRun) fadeOut(true);
+      });
     }),
   );
 }
@@ -300,8 +352,8 @@ function handOver() {
  * Hold the app's hand-over at the finished mark while something shows in the
  * splash's slot (`splashSlot`). Called in the same commit as `awaitApp`. The
  * app still mounts beneath, out of sight; the release starts the usual fade
- * once it has. The caption is blanked meanwhile: what the slot shows has its own
- * heading.
+ * once it has. The steps are hidden meanwhile (`data-held`, loader.css): what the
+ * slot shows has its own heading.
  *
  * Null when there is no splash up to hold (skipped at boot, or already gone).
  */
@@ -309,8 +361,6 @@ export function holdApp(): (() => void) | null {
   if (!root || root.dataset.state === 'hidden' || root.dataset.state === 'leaving') return null;
   held = true;
   clearTimeout(appTimer);
-  if (caption) caption.textContent = '';
-  watchSlot();
   root.dataset.held = '';
   return () => {
     if (!held) return;
@@ -322,51 +372,64 @@ export function holdApp(): (() => void) | null {
 }
 
 /**
- * While held, the mark and the slot are centred as one group (`data-held`,
- * loader.css), so a tall card is not squeezed into the half below the mark.
- * When the slot changes height the group glides to its new place rather than
- * jumping there: a ResizeObserver reports after layout and before paint, so the
- * move can be played back from where the mark was.
+ * Help taller than the room under the steps pushes the mark up, and while held the
+ * mark and the slot are centred as one group (`data-held`, loader.css). When the
+ * slot changes height they glide to their new place rather than jumping there: a
+ * ResizeObserver reports after layout and before paint, so the move can be played
+ * back from where the mark was.
  */
 function watchSlot() {
-  if (!slot || !hero || typeof ResizeObserver === 'undefined') return;
-  slotWatch?.disconnect();
-  heroTop = hero.getBoundingClientRect().top;
+  if (slotWatch || !root || !slot || !hero || typeof ResizeObserver === 'undefined') return;
+  heroTop = hero.offsetTop;
   slotHeight = slot.offsetHeight;
+  rootHeight = root.offsetHeight;
   slotWatch = new ResizeObserver(() => {
-    if (slot.offsetHeight === slotHeight) return;
-    slotHeight = slot.offsetHeight;
-    glide();
+    if (slot.offsetHeight !== slotHeight) {
+      slotHeight = slot.offsetHeight;
+      glide();
+    } else if (root.offsetHeight !== rootHeight) {
+      // The window changed, not what is in it: nothing to glide from.
+      heroTop = hero.offsetTop;
+    }
+    rootHeight = root.offsetHeight;
   });
   slotWatch.observe(slot);
+  slotWatch.observe(root);
 }
 
 function glide() {
-  if (!hero || !content) return;
+  if (!hero || !steps || !slot) return;
   // Where the mark shows right now: where it last rested, plus a glide still under way.
-  const transform = getComputedStyle(content).transform;
+  const transform = getComputedStyle(hero).transform;
   const offset = transform && transform !== 'none' ? new DOMMatrixReadOnly(transform).m42 : 0;
-  gliding?.cancel();
-  gliding = null;
-  const top = hero.getBoundingClientRect().top;
+  stopGlide();
+  const top = hero.offsetTop;
   const from = heroTop + offset - top;
   heroTop = top;
   if (Math.abs(from) < 1 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  gliding = content.animate([{ transform: `translateY(${from}px)` }, { transform: 'none' }], {
-    duration: GLIDE_MS,
-    easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-  });
+  // Not the content as a whole: the account menu in the help is `position: fixed`
+  // and would move with it. The help itself comes in by its own animation.
+  gliding = [hero, held ? slot : steps].map((el) =>
+    el.animate([{ transform: `translateY(${from}px)` }, { transform: 'none' }], {
+      duration: GLIDE_MS,
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+    }),
+  );
+}
+
+function stopGlide() {
+  for (const animation of gliding) animation.cancel();
+  gliding = [];
 }
 
 function unwatchSlot() {
   slotWatch?.disconnect();
   slotWatch = null;
-  gliding?.cancel();
-  gliding = null;
+  stopGlide();
   if (root) delete root.dataset.held;
 }
 
-/** The slot under the caption, for a portal that is not a claim (`useSplash(null)` returns none). */
+/** The slot under the steps, for a portal that is not a claim (`useSplash(null)` returns none). */
 export function splashSlot(): HTMLElement | null {
   return slot;
 }

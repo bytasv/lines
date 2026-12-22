@@ -140,7 +140,8 @@ pending notes into a new `desktop` release when it commits a version bump, in th
 - The card is not a gate: the app mounts and loads behind it exactly as it does without one.
 - While held, the splash's fallback timer is suspended, so an open card is never faded away.
 - While held, the splash centres the mark and the card as one group, and glides them when the card
-  changes size (`data-held` in `loader.css`, a `ResizeObserver` in `splash.ts`). The splash layer
+  changes size (`data-held` in `loader.css`, a `ResizeObserver` in `splash.ts`). The steps line is
+  hidden while held, rather than its caption blanked. The splash layer
   clips outside `shown`, so the card caps its height and scrolls its list internally.
 - `compareVersions` lives in `shared/changelog.ts`; `server/src/claudeCli.ts` re-exports it so
   `codexCli.ts` and the existing tests are unchanged.
