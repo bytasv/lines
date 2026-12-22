@@ -13,7 +13,7 @@ Two ways in, one delivery:
 - **Queue on request.** Alt/Opt+Enter, or the clock button beside Send, sets `queue: true` on the
   `prompt` message: "do this after". The prompt lands in the queue, renders as a row in
   `QueuedMessages.tsx`, and can still be edited or cancelled.
-- **Send now.** Each queued row keeps its lightning icon, which lifts that one item out of the
+- **Send now.** Each queued row has a lightning action (shown on hover or focus, or on the open row on a phone), which lifts that one item out of the
   queue and pushes it into the live turn.
 
 The design rests on an empirically established CLI behaviour, not a documented SDK contract —
@@ -26,7 +26,7 @@ see [Data flow](#data-flow) for the measurement and its result. `SDKUserMessage.
   `web/src/components/MentionInput.tsx`, the clock button in `web/src/components/Composer.tsx`
 - `{ type: 'prompt', …, queue? }` client message (`server/src/index.ts` `handleMessage`), into
   `SessionManager.userPrompt`
-- The lightning `ActionIcon` on a queued-prompt row, before Edit and the cancel X
+- The lightning `ActionIcon` in a queued-prompt row's action group, before Edit and the cancel X; the group shows on hover or focus, or on the open row on touch
   (`web/src/components/QueuedMessages.tsx`)
 - `{ type: 'interjectQueued', sessionId, queuedId }` client message
   (`server/src/index.ts` `handleMessage`)
@@ -48,7 +48,9 @@ see [Data flow](#data-flow) for the measurement and its result. `SDKUserMessage.
 - `web/src/lib/transcript.ts` — the `'interject'` `TranscriptItem` case in `buildTranscript`,
   `reuseItem`, `foldAgentTurns`'s boundary list
 - `web/src/components/Transcript.tsx` — `InterjectionRow` (outlined, not `UserBubble`)
-- `web/src/components/QueuedMessages.tsx` — the Send now action, its disabled states and tooltips
+- `web/src/components/QueuedMessages.tsx` — the Send now action, its disabled states and tooltips, the queue card (`QueueCard`) that caps and folds the list
+- `web/src/lib/queueFold.ts` — the card's fold rule and wheel boundary check (pure)
+- `web/src/components/QueuedMessages.module.css` — the card's cap, fold transition and row actions
 - `server/scripts/spike-interject.ts` — the throwaway measurement harness this feature's `priority`
   choice came from; kept as living evidence, not wired into any build
 
@@ -90,6 +92,7 @@ see [Data flow](#data-flow) for the measurement and its result. `SDKUserMessage.
   interjection is always human-authored
 - `WorkerClient.linkOpen` — `this.ready && ws.readyState === OPEN`, deliberately not
   `status.connected` (which stays optimistic for `WORKER_LOST_MS` after a real disconnect)
+- `isQueueFolded`, `wheelLeavesList`, `QUEUE_FOLD_AT` (`web/src/lib/queueFold.ts`) — the card's fold rule and the wheel boundary check
 
 ## Data flow
 
@@ -233,6 +236,7 @@ message with the streamed text.
   a step slice containing one is still a single turn; `scanTurnActivity` is unchanged by one
 - `server/src/messageAuthz.test.ts` — `interjectQueued` follows `prompt` (denied at `view`, allowed
   at `prompt`); the `promptNeedsApproval` refusal itself is asserted in the queue test, not here
+- `server/src/queueFold.test.ts` — the fold rule (open up to four, folded from five, the user's choice both ways, never folded while editing) and the wheel boundary at the top, middle and bottom of a list, and for a list shorter than its cap
 
 ## Business rules
 
@@ -263,6 +267,10 @@ message with the streamed text.
   across runs.
 - No `MIN_INTERJECT_VERSION`: the measured behaviour for `priority: 'next'` and for an absent
   `priority` is identical, so there is no version floor to gate on.
+- The queue card folds itself from five queued messages and shows up to four open. A click on its header is the user's choice and holds until the queue empties. It never folds while a row is being edited.
+- The queue card's list has a fixed maximum height and scrolls inside it. A wheel over the card that its own list cannot take moves the transcript instead.
+- A newly queued message scrolls into view, unless an editor is open.
+- On a phone, a queued row opens on tap, and its actions show on the open row.
 
 ## Architectural rules
 

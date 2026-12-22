@@ -144,6 +144,7 @@ now paged: the recent tail first, then older history in the background.
 - Every insert above the viewport keeps the first visible row where it was: a window growth, a
   backfill page or a search-driven rest fetch does not move the reader's view. Following the stream
   takes precedence, so a pinned view stays at the bottom.
+- A wheel over the queue card that its own list cannot take is forwarded to the transcript as a wheel event and a scroll (see [turn-interjection](turn-interjection.md)). The event matters: follow-the-stream holds only for wheel input inside the transcript shell, so a bare scroll up would be pulled back to the bottom while a turn streams.
 - Windowing applies to workflow sessions too, not just plain ones; the progress bar and the
   stepper's jump-to-step both stay correct against a clipped list — see
   [transcript-rendering](transcript-rendering.md) and

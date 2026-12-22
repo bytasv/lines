@@ -156,6 +156,7 @@ an iPad in landscape is neither.
 - On a coarse pointer, hover-revealed actions are shown outright. They were previously
   unreachable on touch: `hovered` is never true, and the controls were gated by inline
   `opacity`/`pointerEvents`, which no CSS override can beat.
+- A queued message on a phone opens on tap, and its actions (send now, edit, remove) show on the open row. Closed rows show their attachment count instead. Rows are at least 40px tall.
 - `PermissionPrompt` becomes a bottom sheet on a phone. Dismissing it **denies** — a swipe is a
   decision, and the safe reading of it is "no", which the sheet's title says.
 - On a phone, an open plan side-chat takes over the whole focus body. The plan and the approve footer

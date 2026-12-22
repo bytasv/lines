@@ -4188,7 +4188,9 @@
         "web/src/components/Composer.tsx",
         "web/src/components/MentionInput.tsx",
         "server/src/workerCodex.ts",
-        "server/scripts/spike-interject-ack.ts"
+        "server/scripts/spike-interject-ack.ts",
+        "web/src/lib/queueFold.ts",
+        "web/src/components/QueuedMessages.module.css"
       ],
       "symbols": [
         "SessionManager.interjectQueued",
@@ -4204,7 +4206,10 @@
         "SessionManager.openTurn",
         "SessionMeta.steering",
         "PendingSteer",
-        "CODEX_LIVE_STEER_MIN_VERSION"
+        "CODEX_LIVE_STEER_MIN_VERSION",
+        "isQueueFolded",
+        "wheelLeavesList",
+        "QUEUE_FOLD_AT"
       ],
       "dependencies": [],
       "tests": [
@@ -4212,7 +4217,8 @@
         "server/src/sessions.compact.test.ts",
         "server/src/sessions.turns.test.ts",
         "server/src/messageAuthz.test.ts",
-        "server/src/sessions.codex.test.ts"
+        "server/src/sessions.codex.test.ts",
+        "server/src/queueFold.test.ts"
       ],
       "businessRules": [
         "a composer send while a turn runs steers into it by default; it queues on Alt/Opt+Enter or the queue button (queue: true), or when steering is unsafe: attachments, a promptNeedsApproval guest, an existing queue (FIFO), or any canInterject refusal",
@@ -4228,7 +4234,9 @@
         "no MIN_INTERJECT_VERSION: priority 'next' and an absent priority measured identically",
         "a steered message is pending until the engine acks it (Claude replay echo, codex userMessage item) and lands in the transcript at the ack",
         "a steer Claude runs after its answer ends opens a turn of its own; one never acked goes back to the queue (codex at turn end, Claude after a 30s grace, any engine on failure or restart)",
-        "a codex answer abandoned for a steer keeps its streamed text, persisted before the steer"
+        "a codex answer abandoned for a steer keeps its streamed text, persisted before the steer",
+        "the queue card folds itself from five queued messages; a header click is the user's choice until the queue empties; never folded while a row is being edited",
+        "the queue card's list is height-capped and scrolls; a wheel it cannot take moves the transcript"
       ],
       "architecturalRules": [
         "separate TranscriptEvent kind ('interject') rather than a flag on 'user', so every turn-boundary scan keyed on kind === 'user' stays correct untouched",

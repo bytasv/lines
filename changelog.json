@@ -1,5 +1,15 @@
 {
   "web": [
+    {
+      "version": "0.1.82",
+      "date": "2026-12-22",
+      "items": [
+        {
+          "text": "A long queue of messages no longer crowds out the conversation: from five messages it folds to one line, and scrolling over it scrolls the chat.",
+          "image": "web-0.1.82-queue-folds.png"
+        }
+      ]
+    },
   {
     "version": "0.1.81",
     "date": "2026-12-22",

@@ -127,6 +127,46 @@ export const SESSION_QUEUE_PAUSED: SessionMeta = {
   ],
 };
 
+/** Enough messages for the queue card to fold itself. Not in ALL_SESSIONS: only the queue stories use it. */
+export const SESSION_QUEUE_LONG: SessionMeta = {
+  ...SESSION_RUNNING,
+  id: 'kubi-session-queue-long',
+  name: 'Plan card polish',
+  queued: [
+    {
+      id: 'ql1',
+      ts: T0 + 180_000,
+      text: 'Fix the padding around plan elements, they are not balanced',
+      attachments: [
+        { name: 'plan-padding.png', mediaType: 'image/png', kind: 'image', url: '/attachments/kubi/plan-padding.png' },
+      ],
+    },
+    { id: 'ql2', ts: T0 + 190_000, text: 'Remove "Select plan text to comment", it makes no sense in this context' },
+    {
+      id: 'ql3',
+      ts: T0 + 200_000,
+      text: 'The icon is too small, find a better way to communicate this. Bump the icon size? Maybe even change the copy if it makes sense, and check how it reads next to the title on a narrow window.',
+      actor: ADA,
+    },
+    {
+      id: 'ql4',
+      ts: T0 + 210_000,
+      text: 'Unify this look with answered questions, also fix the hover effect',
+      attachments: [
+        { name: 'answered.png', mediaType: 'image/png', kind: 'image', url: '/attachments/kubi/answered.png' },
+        { name: 'hover.png', mediaType: 'image/png', kind: 'image', url: '/attachments/kubi/hover.png' },
+      ],
+    },
+    {
+      id: 'ql5',
+      ts: T0 + 220_000,
+      text: 'Then update docs/relay.md with the new backoff table.',
+      mentions: [{ kind: 'file', id: 'docs/relay.md', label: 'relay.md' }],
+    },
+    { id: 'ql6', ts: T0 + 230_000, text: 'Check the same card in light theme' },
+  ],
+};
+
 export const SESSION_STEERING: SessionMeta = {
   ...SESSION_RUNNING,
   id: 'kubi-session-steering',

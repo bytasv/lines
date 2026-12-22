@@ -1,0 +1,313 @@
+/*
+ * The cards between the transcript and the composer: queued, steering, unsent
+ * and uploading messages. Drawn on the composer's card skin and tokens
+ * (`.palette` from Composer.module.css), and capped, so a long queue never
+ * takes the transcript's height.
+ */
+
+.slot {
+  flex-shrink: 0;
+}
+
+.card {
+  /* Lined up with the composer card under it: see `.wrap` in Composer.module.css. */
+  margin: 4px -2px;
+  padding: 6px 7px;
+  border-radius: 10px;
+  background: var(--composer-card);
+  box-shadow:
+    inset 0 0 2px 1px var(--composer-card-inset),
+    inset 0 1px 0 var(--composer-card-top);
+  color: var(--composer-text);
+  /* The header moves its badge to a line of its own when the card is narrow. */
+  container-type: inline-size;
+}
+
+/* Header */
+
+.head {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 4px 8px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 28px;
+  margin: 0;
+  padding: 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  text-align: left;
+  color: var(--composer-muted);
+}
+
+button.head {
+  cursor: pointer;
+}
+
+button.head[aria-disabled] {
+  cursor: default;
+}
+
+.icon {
+  flex-shrink: 0;
+  /* With the header's 8px gap, the title starts where the messages do. */
+  margin-right: 2px;
+}
+
+.title {
+  flex-shrink: 0;
+  font-weight: 600;
+  color: var(--composer-strong);
+}
+
+.next {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note {
+  flex: 1;
+  min-width: 0;
+}
+
+.toggle {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+button.head:hover:not([aria-disabled]) :is(.title, .next, .toggle) {
+  color: var(--composer-text);
+}
+
+:is(button.head, .text):focus-visible {
+  outline: 2px solid var(--composer-border);
+  outline-offset: 1px;
+}
+
+.badgeSlot {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+/* Says who the queue is waiting for, so it wraps and is never cut. */
+.badge {
+  height: auto;
+  min-height: 16px;
+  max-width: 100%;
+}
+
+.badgeLabel {
+  white-space: normal;
+  text-align: left;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 560px) {
+  .head:has(.badgeSlot) {
+    flex-wrap: wrap;
+  }
+
+  .badgeSlot {
+    order: 1;
+    flex: 1 0 100%;
+    box-sizing: border-box;
+    padding-left: 24px;
+  }
+}
+
+/* List */
+
+.fold {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 150ms ease;
+}
+
+.fold[data-folded] {
+  grid-template-rows: 0fr;
+}
+
+/* Four rows and half of the fifth: the cut row says there is more. */
+.list {
+  min-height: 0;
+  max-height: 154px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+/* Room for the editor and its mention pills, attachments and buttons. */
+.list[data-editing] {
+  max-height: min(50vh, 360px);
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 7px 6px;
+  border-radius: 6px;
+}
+
+.row:is(:hover, :focus-within) {
+  background: light-dark(rgba(0, 0, 0, 0.035), rgba(255, 255, 255, 0.035));
+}
+
+.lead {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 18px;
+  flex-shrink: 0;
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--composer-faint);
+}
+
+.author {
+  flex-shrink: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.body {
+  flex: 1;
+  min-width: 0;
+}
+
+.text {
+  appearance: none;
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 18px;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+
+.words {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row[data-open] .words {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.details {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 0 2px;
+}
+
+.status {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--composer-muted);
+}
+
+.status[data-failed] {
+  color: var(--mantine-color-red-text);
+}
+
+.progress {
+  margin-top: 6px;
+}
+
+/* The count and the actions share one spot at the row's end. */
+.end {
+  display: grid;
+  flex-shrink: 0;
+  align-items: start;
+  justify-items: end;
+}
+
+.end > * {
+  grid-area: 1 / 1;
+}
+
+.count {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+  color: var(--composer-muted);
+}
+
+.actions {
+  display: flex;
+  gap: 2px;
+  margin-block: -2px;
+}
+
+@media (hover: hover) {
+  .actions {
+    opacity: 0;
+  }
+
+  .row:is(:hover, :focus-within) .actions {
+    opacity: 1;
+  }
+
+  .row:is(:hover, :focus-within) .end[data-actions] .count {
+    visibility: hidden;
+  }
+}
+
+/* No hover to reveal them on: a tap opens the row, and the open row has them. */
+@media (hover: none) {
+  .row {
+    min-height: 40px;
+    padding-block: 11px;
+  }
+
+  .row:not([data-open]) .actions,
+  .row[data-open] .end[data-actions] .count {
+    display: none;
+  }
+
+  .actions {
+    gap: 8px;
+  }
+}
+
+.editor {
+  padding: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fold {
+    transition: none;
+  }
+}

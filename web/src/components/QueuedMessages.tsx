@@ -1,4 +1,12 @@
-import { useRef, useState } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+  type WheelEvent as ReactWheelEvent,
+} from 'react';
 import {
   ActionIcon,
   Avatar,
@@ -6,7 +14,7 @@ import {
   Button,
   Group,
   Loader,
-  Paper,
+  Modal,
   Progress,
   Stack,
   Text,
@@ -19,6 +27,7 @@ import {
   IconCloudOff,
   IconPaperclip,
   IconPencil,
+  IconSend,
   IconWifiOff,
   IconX,
 } from '@tabler/icons-react';
@@ -40,12 +49,215 @@ import { agentLabel, sessionCaps } from '../lib/capabilities';
 import { buildExpandedPrompt, mentionKindMeta, uniqueMentions } from '../lib/mentions';
 import { useCan } from '../lib/can';
 import { useIdentityResolver } from '../lib/identity';
+import { isQueueFolded, wheelLeavesList } from '../lib/queueFold';
 import { useStore } from '../store';
 import type { SendingPrompt } from '../lib/sendingPrompts';
 import type { QueuedPrompt as LocalQueuedPrompt } from '../store';
 import { send } from '../ws';
 import { fileToAttachment } from './Composer';
 import { MentionInput } from './MentionInput';
+import { AttachmentTile } from './Transcript';
+import cs from './Composer.module.css';
+import styles from './QueuedMessages.module.css';
+
+/** Pixels per line for a wheel that reports lines (Firefox with a mouse). */
+const WHEEL_LINE_PX = 16;
+
+/** The transcript above a queue card: the nearest one going up from the card. */
+function transcriptViewport(card: HTMLElement): HTMLElement | null {
+  for (let el = card.parentElement; el; el = el.parentElement) {
+    const viewport = el.querySelector<HTMLElement>('.lines-transcript-viewport');
+    if (viewport) return viewport;
+  }
+  return null;
+}
+
+/**
+ * Over a part of the card with nothing left to scroll, the wheel moves the
+ * transcript instead of doing nothing.
+ */
+function forwardWheel(e: ReactWheelEvent<HTMLElement>) {
+  // Ctrl-wheel is zoom, and a sideways swipe is not ours to turn into a scroll.
+  if (e.ctrlKey || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+  const card = e.currentTarget;
+  const target = e.target as HTMLElement;
+  // React bubbles events out of portals: the mention list and the image modal
+  // are children here, but not on the card.
+  if (!card.contains(target)) return;
+  for (let el: HTMLElement | null = target; el && el !== card; el = el.parentElement) {
+    const { overflowY } = getComputedStyle(el);
+    if ((overflowY === 'auto' || overflowY === 'scroll') && !wheelLeavesList(e.deltaY, el)) return;
+  }
+  const viewport = transcriptViewport(card);
+  if (!viewport) return;
+  const unit =
+    e.deltaMode === WheelEvent.DOM_DELTA_LINE
+      ? WHEEL_LINE_PX
+      : e.deltaMode === WheelEvent.DOM_DELTA_PAGE
+        ? viewport.clientHeight
+        : 1;
+  const deltaY = e.deltaY * unit;
+  // Transcript stops following the stream only for a wheel inside its own
+  // shell; a bare scrollBy would be pulled back to the bottom mid-turn.
+  viewport.dispatchEvent(new WheelEvent('wheel', { deltaY }));
+  viewport.scrollBy({ top: deltaY });
+}
+
+/**
+ * The card every list here is drawn in: an optional header over rows that
+ * scroll inside a fixed height. With `onToggle` the whole header is a button
+ * that folds the list away; folded, the list stays mounted.
+ */
+function QueueCard({
+  header,
+  folded = false,
+  onToggle,
+  editing = false,
+  listRef,
+  children,
+}: {
+  header?: ReactNode;
+  folded?: boolean;
+  onToggle?: () => void;
+  /** A row is an open editor: more height, and the header cannot fold it away. */
+  editing?: boolean;
+  listRef?: RefObject<HTMLDivElement | null>;
+  children: ReactNode;
+}) {
+  return (
+    <div className={`${cs.palette} ${styles.slot} lines-transcript-column`}>
+      <div className={styles.card} onWheel={forwardWheel}>
+        {onToggle ? (
+          <button
+            type="button"
+            className={styles.head}
+            aria-expanded={!folded}
+            aria-disabled={editing || undefined}
+            onClick={editing ? undefined : onToggle}
+          >
+            {header}
+          </button>
+        ) : (
+          header && <div className={styles.head}>{header}</div>
+        )}
+        <div className={styles.fold} data-folded={folded || undefined} inert={folded}>
+          <div
+            ref={listRef}
+            className={styles.list}
+            data-queue-list
+            data-editing={editing || undefined}
+          >
+            {children}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Bring the whole of a row that just grew into its list, its top edge first. */
+function revealInList(row: HTMLElement | null) {
+  const list = row?.closest<HTMLElement>('[data-queue-list]');
+  if (!row || !list) return;
+  const box = row.getBoundingClientRect();
+  const frame = list.getBoundingClientRect();
+  if (box.top < frame.top) list.scrollTop += box.top - frame.top;
+  else if (box.bottom > frame.bottom) {
+    list.scrollTop += Math.min(box.bottom - frame.bottom, box.top - frame.top);
+  }
+}
+
+/** One message on one line; clicking its text opens the whole of it. */
+function QueueRow({
+  lead,
+  author,
+  status,
+  text,
+  open,
+  onToggle,
+  details,
+  progress,
+  badge,
+  count,
+  actions,
+}: {
+  /** The row's number, or its state while it is on its way. */
+  lead: ReactNode;
+  author?: ReactNode;
+  status?: ReactNode;
+  text: string;
+  open: boolean;
+  onToggle: () => void;
+  /** Shown under the text while open. Outside its button: tiles are controls. */
+  details?: ReactNode;
+  progress?: ReactNode;
+  badge?: ReactNode;
+  count?: ReactNode;
+  actions?: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (open) revealInList(ref.current);
+  }, [open]);
+  return (
+    <div ref={ref} className={styles.row} data-open={open || undefined}>
+      <span className={styles.lead}>{lead}</span>
+      {author}
+      <div className={styles.body}>
+        {status}
+        {text && (
+          <button type="button" className={styles.text} aria-expanded={open} onClick={onToggle}>
+            <span className={styles.words}>{text}</span>
+          </button>
+        )}
+        {open && details && <div className={styles.details}>{details}</div>}
+        {progress}
+      </div>
+      {badge}
+      {(count || actions) && (
+        <div className={styles.end} data-actions={actions ? true : undefined}>
+          {count && <span className={styles.count}>{count}</span>}
+          {actions && <div className={styles.actions}>{actions}</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The row under edit, brought into view as it grows into an editor. */
+function EditorRow({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => revealInList(ref.current), []);
+  return (
+    <div ref={ref} className={styles.editor}>
+      {children}
+    </div>
+  );
+}
+
+/** Which row of a list is open, one at a time. */
+function useOpenRow() {
+  const [openId, setOpenId] = useState<string | null>(null);
+  return {
+    isOpen: (id: string) => openId === id,
+    toggle: (id: string) => setOpenId((current) => (current === id ? null : id)),
+    close: () => setOpenId(null),
+  };
+}
+
+type NamedFile = Pick<Attachment, 'name' | 'mediaType'>;
+
+/** "2 images", or "2 files" as soon as one of them is something else. */
+function attachmentCount(attachments: NamedFile[] | undefined): string | null {
+  if (!attachments?.length) return null;
+  const noun = attachments.every((a) => a.mediaType.startsWith('image/')) ? 'image' : 'file';
+  return `${attachments.length} ${noun}${attachments.length === 1 ? '' : 's'}`;
+}
+
+/** A message can be attachments alone; the row still needs something to click. */
+function rowText(item: { text: string; attachments?: NamedFile[] }): string {
+  return item.text || (item.attachments ?? []).map((a) => a.name).join(', ');
+}
 
 /**
  * The author of one queued prompt.
@@ -284,6 +496,7 @@ export function SteeringMessages({ session }: { session: SessionMeta }) {
   const identify = useIdentityResolver();
   const agent = agentLabel(session);
   const codexVersion = useStore((s) => s.codexCli?.version);
+  const rows = useOpenRow();
   const steering = session.steering;
   if (!steering?.length) return null;
   // An older codex can only read it after the whole response, which is the wait
@@ -293,54 +506,53 @@ export function SteeringMessages({ session }: { session: SessionMeta }) {
     !!codexVersion &&
     compareVersions(codexVersion, CODEX_LIVE_STEER_MIN_VERSION) < 0;
   return (
-    <Stack gap={6} maw={920} mx="auto" w="100%" px="md" pb={4}>
-      <Group gap="xs">
-        <Text size="xs" c="dimmed" fw={600}>
-          Sending · {steering.length}
-        </Text>
-        {oldCodex && (
-          <Text size="xs" c="dimmed">
-            Codex {codexVersion} reads it after its current response — update the Codex CLI to{' '}
-            {CODEX_LIVE_STEER_MIN_VERSION} or newer to have it read mid-response.
-          </Text>
-        )}
-      </Group>
+    <QueueCard
+      header={
+        <>
+          <IconSend size={14} className={styles.icon} aria-hidden />
+          <span className={styles.title}>Sending · {steering.length}</span>
+          {oldCodex && (
+            <span className={styles.note}>
+              Codex {codexVersion} reads it after its current response — update the Codex CLI to{' '}
+              {CODEX_LIVE_STEER_MIN_VERSION} or newer to have it read mid-response.
+            </span>
+          )}
+        </>
+      }
+    >
       {steering.map((item: PendingSteer) => {
         const who = identify(item.actor?.userId, item.actor);
         return (
-          <Paper
+          <QueueRow
             key={item.id}
-            p="xs"
-            radius="md"
-            style={{ border: '1px dashed var(--mantine-color-default-border)' }}
-          >
-            <Group gap={6} wrap="nowrap">
+            lead={
               <Tooltip
                 label={`${agent} reads it once its current step finishes`}
                 withArrow
                 openDelay={200}
               >
-                <Loader size={12} style={{ flexShrink: 0 }} />
+                <Loader size={12} />
               </Tooltip>
-              {!who.self && (
-                <Text size="xs" fw={600} style={{ flexShrink: 0 }}>
-                  {who.name}
-                </Text>
-              )}
-              <Text size="sm" c="dimmed" lineClamp={2}>
-                {item.text}
-              </Text>
-            </Group>
-            <MentionBadges mentions={item.mentions} />
-          </Paper>
+            }
+            author={!who.self && <span className={styles.author}>{who.name}</span>}
+            text={item.text}
+            open={rows.isOpen(item.id)}
+            onToggle={() => rows.toggle(item.id)}
+            details={!!item.mentions?.length && <MentionBadges mentions={item.mentions} />}
+          />
         );
       })}
-    </Stack>
+    </QueueCard>
   );
 }
 
 /** Prompts held server-side while the session is busy; sent FIFO after each turn. */
 export function QueuedMessages({ session }: { session: SessionMeta }) {
+  // Keyed, so the fold choice, the open row and an editor stay with their session.
+  return <SessionQueue key={session.id} session={session} />;
+}
+
+function SessionQueue({ session }: { session: SessionMeta }) {
   const queued = session.queued;
   const identify = useIdentityResolver();
   const canPrompt = useCan('prompt');
@@ -358,6 +570,34 @@ export function QueuedMessages({ session }: { session: SessionMeta }) {
   // The item under edit, with a snapshot so a flush mid-edit can keep the
   // editor on screen instead of yanking it away.
   const [editing, setEditing] = useState<{ id: string; snapshot: QueuedPrompt } | null>(null);
+  // What the header was last clicked to; null leaves it to the queue's length.
+  const [foldChoice, setFoldChoice] = useState<boolean | null>(null);
+  const [lightbox, setLightbox] = useState<string | null>(null);
+  const openRow = useOpenRow();
+  const listRef = useRef<HTMLDivElement>(null);
+  const count = queued?.length ?? 0;
+  const folded = isQueueFolded({ count, choice: foldChoice, editing: editing !== null });
+
+  useEffect(() => {
+    if (count === 0) setFoldChoice(null);
+  }, [count]);
+
+  // A newly queued message is the one to see land, unless that would scroll an
+  // open editor away.
+  const knownIds = useRef(queued?.map((q) => q.id) ?? []);
+  useEffect(() => {
+    const ids = queued?.map((q) => q.id) ?? [];
+    const last = ids.at(-1);
+    const landed = last !== undefined && !knownIds.current.includes(last);
+    knownIds.current = ids;
+    if (!landed || editing) return;
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    listRef.current?.scrollTo({
+      top: listRef.current.scrollHeight,
+      behavior: still ? 'auto' : 'smooth',
+    });
+  }, [queued, editing]);
+
   // Distinct names of everyone other than you with a prompt in this queue.
   const othersWaiting = [
     ...new Set(
@@ -374,111 +614,130 @@ export function QueuedMessages({ session }: { session: SessionMeta }) {
   if (!rows.length) return null;
 
   return (
-    <Stack gap={6} maw={920} mx="auto" w="100%" px="md" pb={4}>
-      <Group gap="xs">
-        <Text size="xs" c="dimmed" fw={600}>
-          Queued · {queued?.length ?? 0}
-        </Text>
-        {session.queuePaused && (
-          <Badge size="xs" color="yellow" variant="light">
-            {/* Named when somebody else is waiting on you: "paused" alone does not
-                say that a colleague's prompt is sitting there, unable to run
-                until you send something. */}
-            {needsApproval
-              ? // A guest whose prompts land paused: sending another one does NOT
-                // resume the queue, so promising that would have them typing into
-                // a queue that never moves.
-                `waiting for ${ownerName} to send it`
-              : othersWaiting.length
-                ? `waiting for you · from ${othersWaiting.join(', ')}`
-                : 'paused — sending a message resumes'}
-          </Badge>
-        )}
-      </Group>
-      {rows.map((item) => {
-        const who = identify(item.actor?.userId, item.actor);
-        // Yours to fix, or the owner's to review. The cap is `prompt`, not the
-        // `interrupt` the X uses — see MESSAGE_AUTHZ.editQueued.
-        const canEdit = canPrompt && (who.self || isOwnerView);
-        const editor = identify(item.editedBy?.userId, item.editedBy);
-        // Only while a turn is actually running: with nothing to interject into,
-        // a button that silently degraded into an ordinary send would be worse
-        // than no button. The two near-miss cases are disabled rather than
-        // hidden, so the rule is learnable from the tooltip.
-        // Only where the engine can be steered mid-turn. Hidden, not disabled:
-        // with no steering there is no state the user could reach that would
-        // enable it.
-        const showSendNow = canPrompt && session.status === 'running' && caps.interject;
-        const sendNowBlocked = item.attachments?.length
-          ? // Refused server-side in v1: the staged files would have to be
-            // re-read into a multi-block content array mid-turn.
-            'Attachments send after this turn.'
-          : needsApproval
-            ? `Only ${ownerName} can send this now.`
-            : null;
-        return (
-          <Paper
-            key={item.id}
-            p="xs"
-            radius="md"
-            style={{ border: '1px dashed var(--mantine-color-default-border)' }}
-          >
-            {editing?.id === item.id ? (
-              <QueuedEditor
-                session={session}
-                item={item}
-                gone={item === orphaned}
-                onClose={() => setEditing(null)}
-              />
+    <>
+      <QueueCard
+        folded={folded}
+        onToggle={() => setFoldChoice(!folded)}
+        editing={editing !== null}
+        listRef={listRef}
+        header={
+          <>
+            <IconSend size={14} className={styles.icon} aria-hidden />
+            <span className={styles.title}>Queued messages</span>
+            {session.queuePaused ? (
+              <span className={styles.badgeSlot}>
+                <Badge
+                  component="span"
+                  size="xs"
+                  color="yellow"
+                  variant="light"
+                  classNames={{ root: styles.badge, label: styles.badgeLabel }}
+                >
+                  {/* Named when somebody else is waiting on you: "paused" alone does not
+                      say that a colleague's prompt is sitting there, unable to run
+                      until you send something. */}
+                  {needsApproval
+                    ? // A guest whose prompts land paused: sending another one does NOT
+                      // resume the queue, so promising that would have them typing into
+                      // a queue that never moves.
+                      `waiting for ${ownerName} to send it`
+                    : othersWaiting.length
+                      ? `waiting for you · from ${othersWaiting.join(', ')}`
+                      : 'paused — sending a message resumes'}
+                </Badge>
+              </span>
             ) : (
-              <Group justify="space-between" wrap="nowrap" gap="xs">
-                <Stack gap={4} style={{ minWidth: 0 }}>
-                  <Group gap={6} wrap="nowrap">
-                    {/* Who wrote it, not who releases it. With `promptNeedsApproval`
-                        this list is somebody else's work waiting on your approval to
-                        run on your machine, as you — so the author is the first thing
-                        you need, before the text. */}
-                    <QueuedAuthor item={item} identify={identify} />
-                    <Text size="sm" c="dimmed" lineClamp={2}>
-                      {item.text}
-                    </Text>
-                    {item.editedAt && (
-                      // Only stamped when somebody other than the author rewrote
-                      // it — the prompt still runs as the author, so the rewrite
-                      // must not be invisible.
-                      <Tooltip
-                        label={`Edited by ${editor.name}`}
-                        withArrow
-                        openDelay={200}
-                      >
-                        <Badge size="xs" variant="light" color="gray" style={{ flexShrink: 0 }}>
-                          edited
-                        </Badge>
-                      </Tooltip>
+              folded && <span className={styles.next}>Next: {rowText(rows[0])}</span>
+            )}
+            {!editing && (
+              <span className={styles.toggle}>{folded ? `Show all ${count}` : 'Show less'}</span>
+            )}
+          </>
+        }
+      >
+        {rows.map((item, index) => {
+          const who = identify(item.actor?.userId, item.actor);
+          // Yours to fix, or the owner's to review. The cap is `prompt`, not the
+          // `interrupt` the X uses — see MESSAGE_AUTHZ.editQueued.
+          const canEdit = canPrompt && (who.self || isOwnerView);
+          const editor = identify(item.editedBy?.userId, item.editedBy);
+          // Only while a turn is actually running: with nothing to interject into,
+          // a button that silently degraded into an ordinary send would be worse
+          // than no button. The two near-miss cases are disabled rather than
+          // hidden, so the rule is learnable from the tooltip.
+          // Only where the engine can be steered mid-turn. Hidden, not disabled:
+          // with no steering there is no state the user could reach that would
+          // enable it.
+          const showSendNow = canPrompt && session.status === 'running' && caps.interject;
+          const sendNowBlocked = item.attachments?.length
+            ? // Refused server-side in v1: the staged files would have to be
+              // re-read into a multi-block content array mid-turn.
+              'Attachments send after this turn.'
+            : needsApproval
+              ? `Only ${ownerName} can send this now.`
+              : null;
+          if (editing?.id === item.id) {
+            return (
+              <EditorRow key={item.id}>
+                <QueuedEditor
+                  session={session}
+                  item={item}
+                  gone={item === orphaned}
+                  onClose={() => setEditing(null)}
+                />
+              </EditorRow>
+            );
+          }
+          return (
+            <QueueRow
+              key={item.id}
+              lead={index + 1}
+              // Who wrote it, not who releases it. With `promptNeedsApproval`
+              // this list is somebody else's work waiting on your approval to
+              // run on your machine, as you — so the author is the first thing
+              // you need, before the text.
+              author={<QueuedAuthor item={item} identify={identify} />}
+              text={rowText(item)}
+              open={openRow.isOpen(item.id)}
+              onToggle={() => openRow.toggle(item.id)}
+              details={
+                (!!item.mentions?.length || !!item.attachments?.length) && (
+                  <>
+                    <MentionBadges mentions={item.mentions} />
+                    {!!item.attachments?.length && (
+                      <Group gap={6}>
+                        {item.attachments.map((att) => (
+                          <AttachmentTile key={att.url} att={att} onImage={setLightbox} />
+                        ))}
+                      </Group>
                     )}
-                  </Group>
-                  <MentionBadges mentions={item.mentions} />
-                  {!!item.attachments?.length && (
-                    <Group gap={4}>
-                      {item.attachments.map((att) => (
-                        <Badge key={att.url} size="xs" variant="light" color="gray">
-                          {att.name}
-                        </Badge>
-                      ))}
-                    </Group>
-                  )}
-                </Stack>
-                {/* Order is the danger ranking: Send now is the only one of the
-                    three that reaches the model, so it leads. */}
-                <Group gap={2} wrap="nowrap">
+                  </>
+                )
+              }
+              badge={
+                item.editedAt && (
+                  // Only stamped when somebody other than the author rewrote
+                  // it — the prompt still runs as the author, so the rewrite
+                  // must not be invisible.
+                  <Tooltip label={`Edited by ${editor.name}`} withArrow openDelay={200}>
+                    <Badge size="xs" variant="light" color="gray" mt={1} style={{ flexShrink: 0 }}>
+                      edited
+                    </Badge>
+                  </Tooltip>
+                )
+              }
+              count={attachmentCount(item.attachments)}
+              actions={
+                // Order is the danger ranking: Send now is the only one of the
+                // three that reaches the model, so it leads.
+                <>
                   {showSendNow && (
                     <Tooltip
                       label={
                         // Measured latency, not a promise of instant delivery: the
                         // model picks it up on its next inference, once the step
                         // that is already running finishes.
-                        sendNowBlocked ??
-                        `Send now — ${agent} reads it once the current step finishes`
+                        sendNowBlocked ?? `Send now — ${agent} reads it once the current step finishes`
                       }
                       withArrow
                       openDelay={300}
@@ -513,7 +772,11 @@ export function QueuedMessages({ session }: { session: SessionMeta }) {
                         variant="subtle"
                         color="gray"
                         size="sm"
-                        onClick={() => setEditing({ id: item.id, snapshot: item })}
+                        aria-label="Edit this prompt"
+                        onClick={() => {
+                          openRow.close();
+                          setEditing({ id: item.id, snapshot: item });
+                        }}
                       >
                         <IconPencil size={14} />
                       </ActionIcon>
@@ -523,19 +786,42 @@ export function QueuedMessages({ session }: { session: SessionMeta }) {
                     variant="subtle"
                     color="gray"
                     size="sm"
+                    aria-label="Remove from the queue"
                     onClick={() =>
                       send({ type: 'cancelQueued', sessionId: session.id, queuedId: item.id })
                     }
                   >
                     <IconX size={14} />
                   </ActionIcon>
-                </Group>
-              </Group>
-            )}
-          </Paper>
-        );
-      })}
-    </Stack>
+                </>
+              }
+            />
+          );
+        })}
+      </QueueCard>
+      <Modal
+        opened={lightbox !== null}
+        onClose={() => setLightbox(null)}
+        withCloseButton={false}
+        centered
+        padding={0}
+        size="auto"
+        styles={{ content: { background: 'transparent', boxShadow: 'none' } }}
+      >
+        {lightbox && (
+          <img
+            src={lightbox}
+            alt=""
+            style={{
+              maxWidth: '90vw',
+              maxHeight: 'calc(var(--lines-viewport) - var(--lines-safe-top) - 2rem)',
+              display: 'block',
+              borderRadius: 8,
+            }}
+          />
+        )}
+      </Modal>
+    </>
   );
 }
 
@@ -550,53 +836,61 @@ export function OfflineQueuedMessages({ session }: { session: SessionMeta }) {
   const allQueued = useStore((s) => s.queuedPrompts);
   const offline = useStore((s) => s.connectionStatus === 'offline');
   const removeQueuedPrompt = useStore((s) => s.removeQueuedPrompt);
+  const openRow = useOpenRow();
   const rows: LocalQueuedPrompt[] = allQueued.filter((q) => q.sessionId === session.id);
   if (!rows.length) return null;
   const StatusIcon = offline ? IconWifiOff : IconCloudOff;
 
   return (
-    <Stack gap={6} maw={920} mx="auto" w="100%" px="md" pb={4}>
-      <Group gap="xs">
-        <Text size="xs" c="dimmed" fw={600}>
-          Not sent · {rows.length}
-        </Text>
-        <Badge
-          size="xs"
-          color="yellow"
-          variant="light"
-          leftSection={<StatusIcon size={10} />}
-          style={{ textTransform: 'none' }}
-        >
-          {offline
-            ? "You're offline — sends when you're back online"
-            : 'Waiting for connection — sends automatically when reconnected'}
-        </Badge>
-      </Group>
-      {rows.map((item) => (
-        <Paper
+    <QueueCard
+      header={
+        <>
+          <IconSend size={14} className={styles.icon} aria-hidden />
+          <span className={styles.title}>Not sent · {rows.length}</span>
+          <span className={styles.badgeSlot}>
+            <Badge
+              size="xs"
+              color="yellow"
+              variant="light"
+              leftSection={<StatusIcon size={10} />}
+              classNames={{ root: styles.badge, label: styles.badgeLabel }}
+              style={{ textTransform: 'none' }}
+            >
+              {offline
+                ? "You're offline — sends when you're back online"
+                : 'Waiting for connection — sends automatically when reconnected'}
+            </Badge>
+          </span>
+        </>
+      }
+    >
+      {rows.map((item, index) => (
+        <QueueRow
           key={item.id}
-          p="xs"
-          radius="md"
-          style={{ border: '1px dashed var(--mantine-color-default-border)' }}
-        >
-          <Group justify="space-between" wrap="nowrap" gap="xs">
-            <Stack gap={4} style={{ minWidth: 0 }}>
-              <Text size="sm" c="dimmed" lineClamp={2}>
-                {item.text}
-              </Text>
-              <MentionBadges mentions={item.mentions} />
-              {!!item.attachments?.length && (
-                <Group gap={4}>
-                  {item.attachments.map((att, i) => (
-                    <Badge key={`${att.name}:${i}`} size="xs" variant="light" color="gray">
-                      {att.name}
-                    </Badge>
-                  ))}
-                </Group>
-              )}
-            </Stack>
-            {/* No edit or send-now: there is nothing to interject into while the
-                link is down, only the choice to not send it at all. */}
+          lead={index + 1}
+          text={rowText(item)}
+          open={openRow.isOpen(item.id)}
+          onToggle={() => openRow.toggle(item.id)}
+          details={
+            (!!item.mentions?.length || !!item.attachments?.length) && (
+              <>
+                <MentionBadges mentions={item.mentions} />
+                {!!item.attachments?.length && (
+                  <Group gap={4}>
+                    {item.attachments.map((att, i) => (
+                      <Badge key={`${att.name}:${i}`} size="xs" variant="light" color="gray">
+                        {att.name}
+                      </Badge>
+                    ))}
+                  </Group>
+                )}
+              </>
+            )
+          }
+          count={attachmentCount(item.attachments)}
+          // No edit or send-now: there is nothing to interject into while the
+          // link is down, only the choice to not send it at all.
+          actions={
             <Tooltip label="Discard — it will not be sent" withArrow openDelay={300}>
               <ActionIcon
                 variant="subtle"
@@ -608,10 +902,10 @@ export function OfflineQueuedMessages({ session }: { session: SessionMeta }) {
                 <IconX size={14} />
               </ActionIcon>
             </Tooltip>
-          </Group>
-        </Paper>
+          }
+        />
       ))}
-    </Stack>
+    </QueueCard>
   );
 }
 
@@ -630,10 +924,11 @@ function formatMegabytes(bytes: number): string {
  */
 export function SendingMessages({ session }: { session: SessionMeta }) {
   const rows = useStore((s) => s.sendingPrompts[session.id] ?? NO_SENDING);
+  const openRow = useOpenRow();
   if (!rows.length) return null;
 
   return (
-    <Stack gap={6} maw={920} mx="auto" w="100%" px="md" pb={4}>
+    <QueueCard>
       {rows.map((item) => {
         const pct = Math.round(item.progress * 100);
         const status =
@@ -645,55 +940,47 @@ export function SendingMessages({ session }: { session: SessionMeta }) {
                 ? `Sent · ${formatMegabytes(item.bytes)}`
                 : 'Not sent — connection lost, restored to the composer';
         return (
-          <Paper
+          <QueueRow
             key={item.id}
-            p="xs"
-            radius="md"
-            style={{ border: '1px dashed var(--mantine-color-default-border)' }}
-          >
-            <Stack gap={4}>
-              <Group justify="space-between" wrap="nowrap" gap="xs">
-                <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
-                  {item.phase === 'sent' ? (
-                    <IconCheck size={14} color="var(--mantine-color-green-6)" />
-                  ) : item.phase === 'failed' ? (
-                    <IconAlertTriangle size={14} color="var(--mantine-color-red-6)" />
-                  ) : (
-                    <Loader size={12} />
-                  )}
-                  <Text size="xs" c={item.phase === 'failed' ? 'red' : 'dimmed'} fw={600}>
-                    {status}
-                  </Text>
-                </Group>
-                {item.attachmentCount > 0 && (
-                  <Badge
-                    size="xs"
-                    variant="light"
-                    color="gray"
-                    leftSection={<IconPaperclip size={10} />}
-                    style={{ textTransform: 'none', flexShrink: 0 }}
-                  >
-                    {item.attachmentCount}
-                  </Badge>
-                )}
-              </Group>
-              {item.text && (
-                <Text size="sm" c="dimmed" lineClamp={2}>
-                  {item.text}
-                </Text>
-              )}
-              {(item.phase === 'encrypting' || item.phase === 'sending') && (
+            lead={
+              item.phase === 'sent' ? (
+                <IconCheck size={14} color="var(--mantine-color-green-6)" />
+              ) : item.phase === 'failed' ? (
+                <IconAlertTriangle size={14} color="var(--mantine-color-red-6)" />
+              ) : (
+                <Loader size={12} />
+              )
+            }
+            status={
+              <div className={styles.status} data-failed={item.phase === 'failed' || undefined}>
+                {status}
+              </div>
+            }
+            text={item.text}
+            open={openRow.isOpen(item.id)}
+            onToggle={() => openRow.toggle(item.id)}
+            progress={
+              (item.phase === 'encrypting' || item.phase === 'sending') && (
                 <Progress
+                  className={styles.progress}
                   size="xs"
                   value={item.phase === 'encrypting' ? 100 : pct}
                   animated={item.phase === 'encrypting'}
                   striped={item.phase === 'encrypting'}
                 />
-              )}
-            </Stack>
-          </Paper>
+              )
+            }
+            count={
+              item.attachmentCount > 0 && (
+                <>
+                  <IconPaperclip size={11} aria-hidden />
+                  {item.attachmentCount}
+                </>
+              )
+            }
+          />
         );
       })}
-    </Stack>
+    </QueueCard>
   );
 }

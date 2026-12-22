@@ -378,7 +378,7 @@ label/color or notification body from it.
 `enqueuePrompt`) when the link is down or mid-handshake; `flushQueue()` drains and re-sends it
 after `hello`. Held in memory only — lost on reload. `OfflineQueuedMessages` (in
 `QueuedMessages.tsx`, mounted by `SessionView` right after the server queue strip) shows the
-current session's unsent prompts as dashed rows under a `Not sent · N` header with a yellow
+current session's unsent prompts as rows in the shared queue card (capped in height, never folded), under a `Not sent · N` header with a yellow
 warning ("You're offline" when `connectionStatus` is `offline`, otherwise "Waiting for
 connection"). Each row has an X that calls `removeQueuedPrompt`, discarding the prompt before it
 is sent; there is no edit or send-now. If `flushQueue()` finds a queued prompt whose session no

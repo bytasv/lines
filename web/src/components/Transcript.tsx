@@ -319,7 +319,7 @@ function ProviderSwitchMarker({ data, handoff }: { data: ProviderSwitchData; han
  * callback. Attachments arrive as base64 over the socket now — see
  * useAttachmentUrl.
  */
-function AttachmentTile({
+export function AttachmentTile({
   att,
   onImage,
 }: {

@@ -171,7 +171,7 @@ Delivery is proposed, not built — see
 - `web/src/lib/identity.ts` — `useIdentityResolver` (binds the pure rule to the store + Clerk)
 - `web/src/lib/presence.ts` — `usePresence`, `usePeers`
 - `web/src/components/PresenceStack.tsx`, `PromptAuthor.tsx` — the avatar surfaces
-- `web/src/components/QueuedMessages.tsx` — per-item author, "waiting for X" framing, the edit
+- `web/src/components/QueuedMessages.tsx` — per-item author, the "waiting for X" badge in the card header, the edit
   affordance (`QueuedEditor`, a `MentionInput` mount) and its "edited" badge
 - `web/src/components/PermissionPrompt.tsx` — the resolved-card "approved by X" badge; no
   "Always allow" or "Allow as read" for a guest (`useIsGuestOnSession`)

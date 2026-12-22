@@ -45,7 +45,7 @@ Make picking and sending an image from the composer feel immediate, especially o
 2. While any file is still pending, Send and ⌘/Enter are disabled.
 3. On Send, the prompt goes through `send()`. A prompt with attachments, or one over 256 KB, that is written straight to an open socket gets a sending row before the write. Prompts held back for the handshake or sent to the durable queue get no row.
 4. `writeToLink` seals the frame (the row shows "Encrypting…"), writes it, then polls `socket.bufferedAmount` every 250 ms. The row shows the share of bytes that has left the browser.
-5. Once the buffer drains, the row reads "Sent". It is removed when the bridge answers for that session: a transcript `event`, or a change to the session's queued or steering list. If neither arrives, it is removed after 15 s.
+5. Once the buffer drains, the row reads "Sent". It is removed when the bridge answers for that session: a transcript `event`, or a change to the session's queued or steering list. If neither arrives, it is removed after 15 s. Sending rows sit in the same capped queue card as the queued rows, with no fold.
 6. If the socket closes, or sealing fails, before the buffer drains, the row turns to failed. The prompt is restored to the session's draft through `restorePrompt`, which writes the draft and dispatches `lines:prompt-restored` for a mounted composer, and an error message says so.
 
 ## Tests
