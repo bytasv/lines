@@ -41,6 +41,7 @@
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import { timingSafeEqual } from 'node:crypto';
+import { MCP_NEEDS_CLIENT_ID_TEXT } from '@lines/shared';
 import { MCP_AUTH_METHODS } from './workerProtocol.ts';
 
 // The probe itself lives in workerProtocol.ts, which is the one local module the
@@ -52,6 +53,19 @@ export { MCP_AUTH_METHODS, mcpAuthSupport, type McpAuthApi, type McpAuthSupport 
 /** Human-readable reason for the UI when the shim no longer matches the SDK. */
 export function unsupportedReason(missing: string[]): string {
   return `This build of the Claude Agent SDK does not expose ${missing.join(' or ')}. Authorize the server from an interactive CLI session instead.`;
+}
+
+/**
+ * Is this the CLI saying the provider wants a pre-registered client? Matched on
+ * its text, which is all there is; an unrecognised wording is shown as it came.
+ */
+export function isMissingClientError(message: string): boolean {
+  return /does not support dynamic client registration/i.test(message);
+}
+
+/** An MCP server error as the user should read it. */
+export function mcpErrorText(message: string): string {
+  return isMissingClientError(message) ? MCP_NEEDS_CLIENT_ID_TEXT : message;
 }
 
 /**
@@ -75,6 +89,14 @@ export interface McpAuthStart {
    * recorded response shape this file is the only record of.
    */
   callbackExpected: boolean;
+  /**
+   * The redirect goes to a listener the CLI opened itself, not to Lines'
+   * callback route: always so for a pre-registered client, and also when the
+   * provider refused Lines' redirect URI and the CLI fell back to its own. The
+   * CLI then finishes the exchange alone, so polling its status is the only way
+   * to learn the outcome.
+   */
+  cliCallback: boolean;
 }
 
 export function normalizeAuthStart(
@@ -112,6 +134,7 @@ export function normalizeAuthStart(
       ...(typeof src.state === 'string' && src.state ? { state: src.state } : {}),
       // Absent means "expected": the flow that needs no callback is the exception.
       callbackExpected: src.callbackExpected !== false,
+      cliCallback: src.redirectScheme === 'localhost',
     },
   };
 }
@@ -132,6 +155,9 @@ export const PENDING_TTL_MS = 10 * 60 * 1000;
  * the user to call it again) while the handshake it started is still claimable.
  */
 export const AGENT_AUTH_WAIT_MS = 5 * 60 * 1000;
+
+/** How long the CLI's own redirect listener stays open, and so how long polling for its result makes sense. */
+export const CLI_AUTH_WAIT_MS = 5 * 60 * 1000;
 
 /** How a started handshake ended, for whoever is waiting on it. */
 export interface McpAuthSettled {

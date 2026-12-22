@@ -447,3 +447,44 @@ test('the bearer env var is derived from the id, so a rename cannot orphan it', 
   h.mcp.update(added.connection.id, { ...added.connection, name: 'figma-renamed' });
   assert.deepEqual(Object.keys(h.mcp.codexServerConfigs().env), [before]);
 });
+
+test('an OAuth client is trimmed, given the default port, and reaches the CLI config', () => {
+  const h = harness();
+  assert.equal(h.mcp.add({ ...HTTP, oauth: { clientId: '  my-app ' } }).ok, true);
+  const oauth = { clientId: 'my-app', callbackPort: 3118 };
+  assert.deepEqual(h.mcp.list()[0].oauth, oauth);
+  assert.deepEqual(h.mcp.serverConfigs(), {
+    figma: { type: 'http', url: 'https://mcp.figma.com/mcp', oauth },
+  });
+});
+
+test('a bad client ID or port is refused by name', () => {
+  const refusal = (oauth: unknown) => {
+    const result = normalizeConnection({ ...HTTP, oauth });
+    return 'error' in result ? result.error : null;
+  };
+  for (const clientId of ['', '   ', 'a\nb', 'x'.repeat(513), 42]) {
+    assert.equal(refusal({ clientId }), 'bad-client-id', JSON.stringify(clientId));
+  }
+  for (const callbackPort of [80, 65_536, 3118.5, Number.NaN, '3118']) {
+    assert.equal(refusal({ clientId: 'app', callbackPort }), 'bad-callback-port', String(callbackPort));
+  }
+  assert.equal(refusal({ clientId: 'app', callbackPort: 1024 }), null);
+});
+
+test('an OAuth client and static headers exclude each other', () => {
+  const h = harness();
+  assert.deepEqual(h.mcp.add({ ...HTTP, headerKeys: ['Authorization'], oauth: { clientId: 'app' } }), {
+    ok: false,
+    reason: 'oauth-with-headers',
+  });
+});
+
+test('a client secret placed on the connection is dropped, and stdio takes no OAuth client', () => {
+  const h = harness();
+  h.mcp.add({ ...HTTP, oauth: { clientId: 'app', clientSecret: 'cs-1' } });
+  h.mcp.add({ ...STDIO, oauth: { clientId: 'app' } });
+  assert.equal(JSON.stringify([h.mcp.blob(), h.mcp.serverConfigs()]).includes('cs-1'), false);
+  assert.equal(read(h.root, 'mcp-connections.json').includes('cs-1'), false);
+  assert.equal(h.mcp.list().find((c) => c.name === 'local')!.oauth, undefined);
+});

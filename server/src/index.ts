@@ -90,6 +90,7 @@ import { KubiDesignRelay, kubiDesignEnabled, type KubiRelayOp } from './kubiDesi
 import { captureForAgent, kubiRepo, kubiWebOrigin } from './kubiCapture.ts';
 import { gitToplevel, KubiRunnerManager, kubiSetupMissingText, productionRunner, type KubiRunnerOptions } from './kubiRunner.ts';
 import { AGENT_AUTH_WAIT_MS, McpAuthPending, type McpAuthSettled } from './mcpAuth.ts';
+import { oauthClientsSettled, syncOAuthClient, type OAuthClientChange } from './mcpOAuthSecret.ts';
 import * as workflowCommands from './workflowCommands.ts';
 import { hasUnfinishedWorkflow } from './goals.ts';
 import * as recipeCommands from './recipeCommands.ts';
@@ -835,6 +836,30 @@ async function handleOAuthCallback(req: http.IncomingMessage, res: http.ServerRe
 }
 
 /**
+ * Hold a session's query while the CLI finishes a sign-in by itself, then report
+ * the outcome the way the callback route above does. For handshakes marked
+ * `cliCallback`, whose redirect never reaches that route.
+ */
+async function awaitCliSignIn(ctx: UserContext, sessionId: string, serverName: string): Promise<McpAuthSettled> {
+  ctx.sessions.holdForAuth(sessionId);
+  const { ok, error, latest, servers } = await ctx.sessions.waitForMcpAuth(sessionId, serverName);
+  // A newer attempt at the same server owns the hold and the message by now,
+  // unless this one is the good news it is waiting for too.
+  if (ok || latest) {
+    ctx.sessions.releaseAuthHold(sessionId);
+    ctx.broadcast({
+      type: 'mcpAuthCompleted',
+      sessionId,
+      name: serverName,
+      ok,
+      ...(error ? { error } : {}),
+      ...(servers ? { servers } : {}),
+    });
+  }
+  return { ok, ...(error ? { error } : {}) };
+}
+
+/**
  * The bridge's HTTP surface: a status page, plus the MCP OAuth redirect landing
  * above. Workspace reads moved onto the WebSocket (see fileRoutes.ts), which
  * removed the Clerk token from query strings and left nothing else here needing
@@ -1378,12 +1403,16 @@ async function authorizeConnectionForAgent(
   serverName: string,
 ): Promise<McpAuthorizeOutcome> {
   const redirectUri = `http://127.0.0.1:${boundPort}${MCP_OAUTH_CALLBACK_PATH}`;
+  await oauthClientsSettled();
   const started = await ctx.sessions.startMcpAuth(sessionId, serverName, redirectUri);
   if ('error' in started) return { error: started.error };
   // The CLI already holds a token for this server: nothing to visit, and no
   // handshake to register or wait for.
   if ('alreadyAuthorized' in started) return { authorized: true, alreadyAuthorized: true };
-  if (!started.state) {
+  // Connected already, so the tools the agent wants are there. A new sign-in
+  // could not be confirmed anyway: the reading would not change.
+  if (started.wasConnected) return { authorized: true, alreadyAuthorized: true };
+  if (!started.state && !started.cliCallback) {
     return {
       error: `${serverName} did not return an OAuth state parameter, so Lines cannot verify the callback safely. The user can authorize it from Settings → Connections.`,
     };
@@ -1394,15 +1423,19 @@ async function authorizeConnectionForAgent(
   const settled = new Promise<McpAuthSettled>((resolve) => {
     settle = resolve;
   });
-  mcpAuthPending.start(started.state, {
-    userId: ctx.userId,
-    sessionId,
-    serverName,
-    onSettled: settle,
-  });
-  // Leg 2 runs against this same query — it holds the PKCE verifier — so exempt
-  // it from idle recycling until the callback lands or the hold ages out.
-  ctx.sessions.holdForAuth(sessionId);
+  if (started.cliCallback) {
+    void awaitCliSignIn(ctx, sessionId, serverName).then(settle);
+  } else if (started.state) {
+    mcpAuthPending.start(started.state, {
+      userId: ctx.userId,
+      sessionId,
+      serverName,
+      onSettled: settle,
+    });
+    // Leg 2 runs against this same query — it holds the PKCE verifier — so exempt
+    // it from idle recycling until the callback lands or the hold ages out.
+    ctx.sessions.holdForAuth(sessionId);
+  }
   // The Connections pane shows the same link, for a user who is looking there.
   ctx.broadcast({ type: 'mcpAuthStarted', sessionId, name: serverName, authUrl: started.authUrl });
 
@@ -1627,6 +1660,19 @@ function sendMcpError(ws: BrowserLink, reason: string): void {
       message: `Cannot save that connection (${reason})`,
     } satisfies ServerMessage),
   );
+}
+
+/**
+ * Pass a saved connection's OAuth client on to the CLI's storage. Not awaited by
+ * the handlers: it runs the CLI, and the connection itself is already saved.
+ */
+function saveOAuthClient(ws: BrowserLink, change: OAuthClientChange): void {
+  void syncOAuthClient(change).then((error) => {
+    if (!error) return;
+    console.warn('[mcp]', error);
+    const name = (change.next ?? change.previous)?.name ?? '';
+    ws.send(JSON.stringify({ type: 'mcpConnectionError', name, error } satisfies ServerMessage));
+  });
 }
 
 /** What a read-only session (see `UserContext.lockReason`) still answers: reads only. */
@@ -2720,16 +2766,21 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
       // two the client cannot check (a name already taken, the list being full).
       const result = ctx.mcp.add(msg.connection, msg.headers);
       if (!result.ok) sendMcpError(ws, result.reason);
+      else saveOAuthClient(ws, { next: result.connection, secret: msg.oauthClientSecret });
       break;
     }
     case 'updateMcpConnection': {
+      const previous = ctx.mcp.list().find((c) => c.id === msg.id);
       const result = ctx.mcp.update(msg.id, msg.connection, msg.headers);
       if (!result.ok) sendMcpError(ws, result.reason);
+      else saveOAuthClient(ws, { previous, next: result.connection, secret: msg.oauthClientSecret });
       break;
     }
-    case 'removeMcpConnection':
-      ctx.mcp.remove(msg.id);
+    case 'removeMcpConnection': {
+      const previous = ctx.mcp.list().find((c) => c.id === msg.id);
+      if (ctx.mcp.remove(msg.id)) saveOAuthClient(ws, { previous });
       break;
+    }
     case 'reviewMcpConnections':
       if (msg.accept) ctx.mcp.acceptReview();
       else ctx.mcp.rejectReview();
@@ -2740,6 +2791,7 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
       // authorizing has to be on this machine — a relayed browser elsewhere
       // cannot reach it, which the UI says out loud rather than hanging.
       const redirectUri = `http://127.0.0.1:${boundPort}${MCP_OAUTH_CALLBACK_PATH}`;
+      await oauthClientsSettled();
       const started = await sessions.startMcpAuth(msg.sessionId, msg.name, redirectUri);
       if ('error' in started) {
         ws.send(
@@ -2764,6 +2816,24 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
             alreadyAuthorized: true,
           } satisfies ServerMessage),
         );
+        break;
+      }
+      // The redirect goes to the CLI, so there is no state to register here.
+      if (started.cliCallback) {
+        ws.send(
+          JSON.stringify({
+            type: 'mcpAuthStarted',
+            sessionId: msg.sessionId,
+            name: msg.name,
+            authUrl: started.authUrl,
+            ...(started.wasConnected ? { unconfirmed: true } : {}),
+          } satisfies ServerMessage),
+        );
+        // Not awaited: this can take minutes. A server that reads as connected
+        // already gives nothing to wait for, so only the hold applies, and it
+        // ages out on its own.
+        if (started.wasConnected) sessions.holdForAuth(msg.sessionId);
+        else void awaitCliSignIn(ctx, msg.sessionId, msg.name);
         break;
       }
       // Register before answering, so a fast redirect cannot beat the record.

@@ -3545,14 +3545,22 @@ export type ClientMessage =
    *
    * `headers` carries the secret values for `connection.headerKeys`. It travels
    * client -> bridge only and is written to a local-only file; nothing ever
-   * sends one back.
+   * sends one back. `oauthClientSecret`, the secret of `connection.oauth`, goes
+   * the same way but ends in the Claude CLI's secure storage; absent or empty
+   * keeps the saved one.
    */
-  | { type: 'addMcpConnection'; connection: McpConnectionInput; headers?: Record<string, string> }
+  | {
+      type: 'addMcpConnection';
+      connection: McpConnectionInput;
+      headers?: Record<string, string>;
+      oauthClientSecret?: string;
+    }
   | {
       type: 'updateMcpConnection';
       id: string;
       connection: McpConnectionInput;
       headers?: Record<string, string>;
+      oauthClientSecret?: string;
     }
   | { type: 'removeMcpConnection'; id: string }
   | { type: 'reviewMcpConnections'; accept: boolean }
@@ -4378,11 +4386,41 @@ export interface McpConnection {
   envValuesHeld?: string[];
   /** Names of headers whose values are held locally; http/sse only. */
   headerKeys?: string[];
+  /**
+   * An OAuth app the user registered with the provider by hand, for servers
+   * whose login service does not let clients register themselves; http/sse only,
+   * and never beside `headerKeys`. The client ID is public. Its secret is not,
+   * and is never here: it goes to the Claude CLI's own secure storage (see
+   * server/src/mcpOAuthSecret.ts).
+   */
+  oauth?: McpOAuthClient;
   /** Per-server tool-call timeout in ms. */
   timeout?: number;
   /** Off keeps the row but ships no tool definitions into any session. */
   enabled: boolean;
 }
+
+/** A pre-registered OAuth client. The redirect URI to register is `mcpOAuthRedirectUri(callbackPort)`. */
+export interface McpOAuthClient {
+  clientId: string;
+  /** Local port the Claude CLI listens on for the sign-in redirect. */
+  callbackPort: number;
+}
+
+/** The CLI's own fallback port, so a redirect URI registered for it by hand works here too. */
+export const MCP_OAUTH_DEFAULT_PORT = 3118;
+
+/** The redirect URI the Claude CLI uses with a pre-registered client, verbatim: providers match it exactly. */
+export function mcpOAuthRedirectUri(callbackPort: number): string {
+  return `http://localhost:${callbackPort}/callback`;
+}
+
+/**
+ * What a server that refuses self-registration reports, in place of the CLI's
+ * raw error. Shared so the web can offer the client ID form next to it.
+ */
+export const MCP_NEEDS_CLIENT_ID_TEXT =
+  'This server needs a client ID from its provider. Add one to this connection, then authorize again.';
 
 /**
  * Credential values per connection id, keyed by name: header values in one
@@ -4418,7 +4456,10 @@ export type McpConnectionError =
   | 'empty-command'
   | 'bad-header-name'
   | 'too-many-headers'
-  | 'bad-timeout';
+  | 'bad-timeout'
+  | 'bad-client-id'
+  | 'bad-callback-port'
+  | 'oauth-with-headers';
 
 /**
  * Server names a user connection may not take. `lines` is the in-process
@@ -4438,6 +4479,9 @@ const MCP_HEADER_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const MCP_HEADERS_MAX = 10;
 /** Anything but `=` and NUL, which no platform allows in a variable name. */
 const MCP_ENV_NAME_RE = /^[^=\0]{1,128}$/;
+const MCP_CLIENT_ID_MAX = 512;
+const MCP_CALLBACK_PORT_MIN = 1024;
+const MCP_CALLBACK_PORT_MAX = 65_535;
 const MCP_TIMEOUT_MIN = 1000;
 const MCP_TIMEOUT_MAX = 600_000;
 
@@ -4471,6 +4515,7 @@ export type McpConnectionInput = {
   env?: unknown;
   envKeys?: unknown;
   headerKeys?: unknown;
+  oauth?: unknown;
   timeout?: unknown;
   enabled?: unknown;
 };
@@ -4490,6 +4535,28 @@ function stringMap(raw: unknown, keyRe?: RegExp): Record<string, string> | undef
     out[k] = v;
   }
   return Object.keys(out).length ? out : undefined;
+}
+
+/**
+ * The two fields of a pre-registered OAuth client, or why they were refused.
+ * Copies nothing else, so a secret put here by mistake goes nowhere.
+ */
+function normalizeOAuthClient(raw: object): McpOAuthClient | { error: McpConnectionError } {
+  const src = raw as { clientId?: unknown; callbackPort?: unknown };
+  const clientId = (typeof src.clientId === 'string' ? src.clientId : '').trim();
+  if (!clientId || clientId.length > MCP_CLIENT_ID_MAX || /[\x00-\x1f\x7f]/.test(clientId)) {
+    return { error: 'bad-client-id' };
+  }
+  const port = src.callbackPort ?? MCP_OAUTH_DEFAULT_PORT;
+  if (
+    typeof port !== 'number' ||
+    !Number.isInteger(port) ||
+    port < MCP_CALLBACK_PORT_MIN ||
+    port > MCP_CALLBACK_PORT_MAX
+  ) {
+    return { error: 'bad-callback-port' };
+  }
+  return { clientId, callbackPort: port };
 }
 
 /**
@@ -4569,6 +4636,15 @@ export function normalizeConnection(
     if (keys.length > MCP_HEADERS_MAX) return { error: 'too-many-headers' };
     if (keys.length) connection.headerKeys = keys;
   }
+
+  if (src.oauth && typeof src.oauth === 'object' && !Array.isArray(src.oauth)) {
+    const oauth = normalizeOAuthClient(src.oauth);
+    if ('error' in oauth) return oauth;
+    // One or the other: a static `Authorization` header bypasses OAuth, and any
+    // header changes the key the CLI files the client secret under.
+    if (connection.headerKeys) return { error: 'oauth-with-headers' };
+    connection.oauth = oauth;
+  }
   return { connection };
 }
 
@@ -4596,6 +4672,8 @@ export function sameConnection(a: McpConnection, b: McpConnection): boolean {
       [...(c.headerKeys ?? [])].sort(),
       c.timeout ?? 0,
       c.enabled,
+      c.oauth?.clientId ?? '',
+      c.oauth?.callbackPort ?? 0,
     ]);
   return key(a) === key(b);
 }
@@ -4871,9 +4949,20 @@ export type ServerMessage =
       sessionId: string;
       name: string;
       authUrl?: string;
+      /**
+       * With `authUrl`: no `mcpAuthCompleted` will follow. The Claude CLI finishes
+       * this sign-in itself, and the server already read as connected, so Lines
+       * cannot tell when it is done.
+       */
+      unconfirmed?: boolean;
       alreadyAuthorized?: boolean;
       error?: string;
     }
+  /**
+   * A connection was saved but its OAuth client could not be stored on the
+   * bridge's machine. No `sessionId`, so it counts as account-wide (owner-only).
+   */
+  | { type: 'mcpConnectionError'; name: string; error: string }
   /** Fired once the browser redirect has been exchanged, with the resulting state. */
   | {
       type: 'mcpAuthCompleted';

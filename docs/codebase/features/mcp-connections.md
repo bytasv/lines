@@ -52,6 +52,10 @@ had to stop *overwriting* `mcpServers` with it and start *merging* — see Archi
   class, structurally a copy of `GuardAllowlist` (`server/src/autoGuard.ts`); the env-value split
   (`envSecrets`, `writeEnv`, `mergeCredentials`, `declaredValues`), the load migration that moves
   inline env values out, and `scrubbedSyncState`.
+- `server/src/mcpOAuthSecret.ts` — keeps the CLI's storage in step with a connection's pre-registered
+  client: saves its secret and clears a sign-in made with an old client (`syncOAuthClient`).
+- `storage/src/mcpConnectionRows.ts` — the stored-row filter (`storedMcpConnection`), kept to known
+  fields so the bridge's signature still verifies; `oauth` keeps only its client ID and port.
 - `server/src/mcpAuth.ts` — the OAuth shim: `normalizeAuthStart`, `unsupportedReason`,
   `McpAuthPending` (the pending-handshake map keyed by OAuth `state`), `PENDING_TTL_MS` (exported,
   because `SessionManager` bounds its query hold on the same clock), `inspectInstalledSdk`; also
@@ -286,7 +290,10 @@ through. That gap is closed by a first-class flow that does not go through `onEl
    `SessionManager.startMcpAuth`, which asks the worker (`AskMethod: 'mcpAuthStart'`) to call
    `Query.mcpAuthenticate(serverName, redirectUri)` on the session's live query, with `redirectUri`
    pointed at this bridge's own `/mcp-oauth/callback`. The bridge registers the returned `state` in
-   `mcpAuthPending`, takes a query hold, and answers `mcpAuthStarted` with the `authUrl`.
+   `mcpAuthPending`, takes a query hold, and answers `mcpAuthStarted` with the `authUrl`. For a
+   connection with a pre-registered client the CLI opens its own listener instead (see the next
+   section): the answer carries `redirectScheme: 'localhost'`, nothing is registered in
+   `mcpAuthPending`, and the outcome is polled.
 
    If the session has no query — the normal state of a session the user added a connection for and
    has not run — `startMcpAuth` calls `warmQuery` and retries once, rather than making the user
@@ -305,6 +312,30 @@ through. That gap is closed by a first-class flow that does not go through `onEl
    handshake by `state`, calls `SessionManager.completeMcpAuth` (worker `AskMethod:
    'mcpAuthCallback'` → `mcpSubmitOAuthCallbackUrl` → `reconnectMcpServer` → a fresh
    `mcpServerStatus()` read), and broadcasts `mcpAuthCompleted` with the result.
+
+### OAuth: pre-registered client (no dynamic registration)
+
+Some providers refuse dynamic client registration and require an OAuth app the user creates by
+hand. The connection form (HTTP/SSE only) takes that app's client ID, an optional secret and a
+callback port (default 3118, the CLI's own fallback). The form shows the exact redirect URI to
+register: `http://localhost:<callbackPort>/callback`.
+
+With a client ID set, the CLI ignores the redirect Lines passes and listens on that port itself,
+then finishes the exchange and reconnects the server. Lines never receives the redirect:
+
+- `SessionManager.waitForMcpAuth` polls the live query's status every 2 seconds until the server
+  reads `connected`, the query ends, or the CLI's listener window (5 minutes) passes. The bridge
+  holds the query for the wait, then broadcasts the usual `mcpAuthCompleted`. The Settings handler
+  does not block on the wait.
+- Re-authorizing a server that already reads `connected` cannot be confirmed by polling. It is
+  shown with a Dismiss control, not as success.
+- A registration refusal is shown as "This server needs a client ID from its provider…", both on a
+  status reading and on a failed sign-in attempt.
+
+The secret never enters Lines. `server/src/mcpOAuthSecret.ts` runs `claude mcp remove` then
+`claude mcp add --client-id … --callback-port … --client-secret` with the secret only in
+`MCP_CLIENT_SECRET`, in a dedicated working directory so the entry never loads into a real session.
+Save failures are shown on the row.
 
 Both legs must run against the **same live query**: the PKCE verifier from leg 1 lives inside that
 CLI process. Two guards follow from that, in opposite directions. `worker.onEnded` calls
@@ -331,6 +362,10 @@ on `PENDING_TTL_MS` regardless, so an abandoned sign-in cannot pin a CLI child o
   merge must never let a same-named connection shadow.
 
 ## Tests
+
+- `server/src/mcpOAuthSecret.test.ts` — with a fake CLI: the secret is in the environment only,
+  a changed client clears the old entry first, and a failure is reported without the secret.
+- `storage/src/mcpConnectionRows.test.ts` — the row filter keeps `oauth` to its two fields.
 
 - `server/src/mcpConnections.test.ts` — validators through `serverConfigs()` (the real SDK config
   shape, not string comparison); reserved-name refusal, matched against
@@ -457,9 +492,10 @@ on `PENDING_TTL_MS` regardless, so an abandoned sign-in cannot pin a CLI child o
   model.
 - Authorizing a server, editing/removing a connection, and reading MCP status are all owner-only,
   permanently — no share preset reaches them.
-- OAuth's redirect URI is always `http://127.0.0.1:<this bridge's bound port>/mcp-oauth/callback`.
-  Authorizing therefore only works from a browser on the same machine as the bridge; a relayed
-  browser elsewhere cannot reach it. The pane states this beside the control, always and not only
+- OAuth's redirect URI is `http://127.0.0.1:<this bridge's bound port>/mcp-oauth/callback`, except
+  for a connection with a pre-registered client, where it is the CLI's own
+  `http://localhost:<callbackPort>/callback`. Either way authorizing only works from a browser on the
+  same machine as the bridge; a relayed browser elsewhere cannot reach it. The pane states this beside the control, always and not only
   when something has already gone wrong — but does not block the click, since a relayed
   deployment's browser may well be on that machine and that is the user's call.
 - The callback route's `state` parameter is the only credential on it (an OAuth redirect cannot
@@ -467,6 +503,15 @@ on `PENDING_TTL_MS` regardless, so an abandoned sign-in cannot pin a CLI child o
   `timingSafeEqual`. Unknown, expired, and already-claimed states all produce one identical
   message, so the route cannot be used to enumerate which states exist. A provider response with
   no `state` is refused outright rather than accepted unauthenticated.
+- A pre-registered client's ID is public and travels with the connection; its secret never enters
+  Lines and is kept only in the CLI's own secure storage.
+- `oauth` and static headers are mutually exclusive: an `Authorization` header bypasses OAuth, and
+  any header changes the CLI's storage key.
+- Changing a connection's client ID, or removing the connection or its client, clears the CLI's
+  saved sign-in for it, secret included, so the secret must be entered again. Accepting a synced
+  removal does not clear the secret on this machine.
+- An idle session whose query was started with an older client ID is restarted before the sign-in;
+  a busy one is refused until its turn ends.
 - A dead session's pending OAuth handshakes are forgotten (`onEnded` → `forgetSession`) — the PKCE
   verifier died with that CLI process, so the state could never have completed anyway.
 

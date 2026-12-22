@@ -169,6 +169,9 @@ function serverConfig(
     type: connection.transport,
     url: connection.url,
     ...(headers && Object.keys(headers).length ? { headers } : {}),
+    // No secret: the config has no field for one. The CLI looks it up in its own
+    // storage — see mcpOAuthSecret.ts.
+    ...(connection.oauth ? { oauth: connection.oauth } : {}),
     ...(connection.timeout ? { timeout: connection.timeout } : {}),
   };
 }

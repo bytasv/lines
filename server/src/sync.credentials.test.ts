@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import type { SyncLogEntry } from '@lines/shared';
+import { storedMcpConnection } from '../../storage/src/mcpConnectionRows.ts';
+import { McpConnections } from './mcpConnections.ts';
+import { createStore } from './store.ts';
 import { StorageSyncClient, THROTTLED } from './sync.ts';
 import { signBlob, verifyBlob, type SignerStore, type SigningIdentity } from './syncSignature.ts';
 
@@ -235,6 +241,32 @@ test('MCP connections leave with credential names only, signed as sent', async (
   // Stripped *before* signing: the signature covers exactly these bytes, so a
   // storage server that keeps them as sent keeps them verifiable.
   assert.equal((await verifyBlob('/mcp-connections', req.body, memorySigners())).ok, true);
+});
+
+test('an OAuth client syncs without its secret, and still verifies after storage filters the row', async (t) => {
+  const sent = captureFetch(t);
+  const sync = new StorageSyncClient('https://storage.test', () => CLERK_TOKEN, undefined, undefined, undefined, {
+    signers: memorySigners(),
+  });
+  const mcp = new McpConnections(createStore(fs.mkdtempSync(path.join(os.tmpdir(), 'lines-mcp-oauth-'))));
+  mcp.add({
+    name: 'figma',
+    transport: 'http',
+    url: 'https://mcp.figma.com/mcp',
+    timeout: 5000,
+    oauth: { clientId: 'app', clientSecret: HEADER_CANARY },
+  });
+
+  sync.pushMcpConnections(mcp.blob());
+  await until(() => sent.some((r) => r.url.endsWith('/mcp-connections')), 5_000);
+
+  const body = sent.find((r) => r.url.endsWith('/mcp-connections'))!.body as { connections: unknown[] };
+  assert.equal(JSON.stringify(body).includes(HEADER_CANARY), false);
+  // The storage route rebuilds each row from the fields it knows. One it does
+  // not know would vanish from under the signature.
+  const stored = { ...body, connections: body.connections.map(storedMcpConnection) };
+  assert.deepEqual((stored.connections[0] as { oauth?: unknown }).oauth, { clientId: 'app', callbackPort: 3118 });
+  assert.equal((await verifyBlob('/mcp-connections', stored, memorySigners())).ok, true);
 });
 
 test('a verified MCP row still carrying env values hands this machine names only', async (t) => {

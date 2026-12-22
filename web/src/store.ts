@@ -1438,7 +1438,15 @@ interface UiState {
    */
   mcpAuth: Record<
     string,
-    { pending?: boolean; authUrl?: string; alreadyAuthorized?: boolean; error?: string; ok?: boolean }
+    {
+      pending?: boolean;
+      authUrl?: string;
+      /** With `authUrl`: Lines cannot tell when this sign-in finishes, so the user dismisses it. */
+      unconfirmed?: boolean;
+      alreadyAuthorized?: boolean;
+      error?: string;
+      ok?: boolean;
+    }
   >;
   /**
    * Legacy browser-wide sidebar mode, still synced: the fallback for a project
@@ -1667,12 +1675,17 @@ interface UiState {
   setE2eeRefusal: (deviceId: string, reason: string) => void;
   /** Clear `deviceId`'s refusal only; another machine's stays. */
   clearE2eeRefusal: (deviceId: string) => void;
-  /** Add a connection. `headers` are secret values; they go up and never come back. */
-  addMcpConnection: (connection: McpConnectionInput, headers?: Record<string, string>) => void;
+  /** Add a connection. `headers` and `oauthClientSecret` are secret values; they go up and never come back. */
+  addMcpConnection: (
+    connection: McpConnectionInput,
+    headers?: Record<string, string>,
+    oauthClientSecret?: string,
+  ) => void;
   updateMcpConnection: (
     id: string,
     connection: McpConnectionInput,
     headers?: Record<string, string>,
+    oauthClientSecret?: string,
   ) => void;
   removeMcpConnection: (id: string) => void;
   /** Resolve the pending review: accept installs the remote list, reject keeps this one. */
@@ -2616,9 +2629,10 @@ export const useStore = create<UiState>((set, get) => {
 
   // Intent messages, not a list save, for the same reason the guard's are — and
   // one more: the bridge holds header values this client cannot round-trip.
-  addMcpConnection: (connection, headers) => send({ type: 'addMcpConnection', connection, headers }),
-  updateMcpConnection: (id, connection, headers) =>
-    send({ type: 'updateMcpConnection', id, connection, headers }),
+  addMcpConnection: (connection, headers, oauthClientSecret) =>
+    send({ type: 'addMcpConnection', connection, headers, oauthClientSecret }),
+  updateMcpConnection: (id, connection, headers, oauthClientSecret) =>
+    send({ type: 'updateMcpConnection', id, connection, headers, oauthClientSecret }),
   removeMcpConnection: (id) => send({ type: 'removeMcpConnection', id }),
   resolveMcpReview: (accept) => {
     // Closed optimistically; the server's `mcpConnectionsReview: null` confirms it
@@ -3421,12 +3435,16 @@ export const useStore = create<UiState>((set, get) => {
             // a token for this server, so there is no URL to offer and nothing
             // failed.
             [msg.name]: msg.authUrl
-              ? { authUrl: msg.authUrl }
+              ? { authUrl: msg.authUrl, unconfirmed: msg.unconfirmed }
               : msg.alreadyAuthorized
                 ? { alreadyAuthorized: true }
                 : { error: msg.error },
           },
         }));
+        break;
+      // Shown on the connection's row, in the same place a failed sign-in is.
+      case 'mcpConnectionError':
+        set((state) => ({ mcpAuth: { ...state.mcpAuth, [msg.name]: { error: msg.error } } }));
         break;
       case 'mcpAuthCompleted':
         set((state) => ({

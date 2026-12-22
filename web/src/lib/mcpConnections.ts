@@ -11,6 +11,9 @@ const MCP_CONNECTION_ERROR_TEXT: Record<McpConnectionError, string> = {
   'bad-header-name': 'Header names are letters, digits, dashes and underscores',
   'too-many-headers': 'That is too many headers',
   'bad-timeout': 'Timeout must be between 1000 and 600000 ms',
+  'bad-client-id': 'Enter the client ID exactly as the provider shows it',
+  'bad-callback-port': 'The callback port must be a whole number between 1024 and 65535',
+  'oauth-with-headers': 'Use either a client ID or a header, not both',
 };
 
 export function mcpConnectionErrorText(error: McpConnectionError): string {

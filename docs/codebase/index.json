@@ -4339,12 +4339,14 @@
         "server/src/worker.ts ensureSession",
         "server/src/worker.ts handleAsk ('mcpWarm')",
         "server/src/index.ts handleOAuthCallback (/mcp-oauth/callback)",
+        "server/src/index.ts awaitCliSignIn (pre-registered client: the CLI owns the callback)",
         "web/src/components/PermissionPrompt.tsx (PermissionRequestData.elicitation, mode: 'url')"
       ],
       "files": [
         "shared/types.ts",
         "server/src/mcpConnections.ts",
         "server/src/mcpAuth.ts",
+        "server/src/mcpOAuthSecret.ts",
         "server/src/workerProtocol.ts",
         "server/src/worker.ts",
         "server/src/workerClient.ts",
@@ -4355,6 +4357,7 @@
         "server/src/index.ts",
         "storage/prisma/schema.prisma",
         "storage/src/index.ts",
+        "storage/src/mcpConnectionRows.ts",
         "web/src/store.ts",
         "web/src/lib/mcpConnections.ts",
         "web/src/components/McpConnectionsSection.tsx",
@@ -4401,7 +4404,14 @@
         "SessionManager.warmQuery",
         "SessionManager.holdForAuth",
         "SessionManager.releaseAuthHold",
-        "PENDING_TTL_MS"
+        "PENDING_TTL_MS",
+        "syncOAuthClient",
+        "McpOAuthClient",
+        "mcpOAuthRedirectUri",
+        "isMissingClientError",
+        "mcpErrorText",
+        "SessionManager.waitForMcpAuth",
+        "storedMcpConnection"
       ],
       "tests": [
         "server/src/mcpConnections.test.ts",
@@ -4415,7 +4425,9 @@
         "server/src/sessions.mcpLive.test.ts",
         "server/src/sessions.backgroundTasks.test.ts",
         "server/src/sync.credentials.test.ts",
-        "storage/src/schema.credentials.test.ts"
+        "storage/src/schema.credentials.test.ts",
+        "storage/src/mcpConnectionRows.test.ts",
+        "server/src/mcpOAuthSecret.test.ts"
       ],
       "businessRules": [
         "header and stdio env values never sync and never reach a browser; only headerKeys/envKeys (names) travel on the wire, values stay in the local mcp-secrets.json and mcp-env.json (0600); a synced connection arrives without them until entered on that machine",
@@ -4434,7 +4446,10 @@
         "only mode: 'url' elicitations render a card; mode: 'form' is declined without ever reaching the user",
         "an elicitation whose query has already died resolves 'expired' with no injected model prompt",
         "authorizing a server, editing/removing a connection, and reading MCP status are all owner-only, permanently",
-        "OAuth's redirect URI is always http://127.0.0.1:<bridge's bound port>/mcp-oauth/callback, so authorizing only works from a browser on the same machine as the bridge",
+        "OAuth's redirect URI is http://127.0.0.1:<bridge's bound port>/mcp-oauth/callback, except for a pre-registered client, where the CLI owns it at http://localhost:<callbackPort>/callback; either way authorizing only works from a browser on the same machine as the bridge",
+        "a pre-registered client secret never enters Lines: it is written only to the CLI secure storage, through the environment of claude mcp add --client-secret",
+        "a changed OAuth client ID, or a removed connection or client, clears the CLI sign-in for that connection, secret included",
+        "a sign-in the CLI completes is confirmed by polling status for up to 5 minutes, not by a callback; re-authorizing a connected server is dismissed, never shown as success",
         "the OAuth callback route's state parameter is the only credential on it: single-use, TTL-bounded, timingSafeEqual-compared; a provider response with no state is refused outright",
         "a dead session's pending OAuth handshakes are forgotten on worker onEnded, since the PKCE verifier died with that CLI process",
         "review() re-sanitizes the pending list (via sanitizeConnections) on every call and recomputes the diff off that sanitized list, rather than trusting what reviewRemote staged — the pending blob round-trips through mcp-connections-sync.json, which loadMcpSync validates only on updatedAt"

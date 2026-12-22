@@ -277,3 +277,18 @@ test('a staged review that differed only by env values is dropped on load', () =
   );
   assert.equal(new McpConnections(createStore(h.root)).pendingReview, false);
 });
+
+test('a changed OAuth client is a divergence; its absence on both sides is not', () => {
+  const withClient = (clientId: string, callbackPort = 3118) => ({ ...FIGMA, oauth: { clientId, callbackPort } });
+  for (const remote of [FIGMA, withClient('b'), withClient('a', 4000)]) {
+    const h = harness([withClient('a')]);
+    h.mcp.reviewRemote(blob([remote]));
+    assert.equal(h.mcp.pendingReview, true, JSON.stringify(remote.url));
+  }
+  const same = harness([withClient('a')]);
+  same.mcp.reviewRemote(blob([withClient('a')]));
+  assert.equal(same.mcp.pendingReview, false);
+  const none = harness([FIGMA]);
+  none.mcp.reviewRemote(blob([{ ...FIGMA }]));
+  assert.equal(none.mcp.pendingReview, false);
+});

@@ -142,7 +142,15 @@ import {
 import type { McpConnections } from './mcpConnections.ts';
 import { vetMcpUrl } from './mcpVetting.ts';
 import { mcpConnectionHint } from './mcpDirectory.ts';
-import { normalizeAuthStart, unsupportedReason, PENDING_TTL_MS } from './mcpAuth.ts';
+import {
+  CLI_AUTH_WAIT_MS,
+  PENDING_TTL_MS,
+  isMissingClientError,
+  mcpErrorText,
+  normalizeAuthStart,
+  unsupportedReason,
+  type McpAuthSettled,
+} from './mcpAuth.ts';
 import type { WorkerClient, WorkerRpc } from './workerClient.ts';
 import type { LiveSessionInfo } from './workerProtocol.ts';
 import {
@@ -1419,7 +1427,7 @@ function normalizeMcpStatuses(raw: unknown): McpServerStatusInfo[] {
         ? (src.status as McpServerStatusInfo['status'])
         : 'pending';
     const entry: McpServerStatusInfo = { name, status };
-    if (typeof src.error === 'string' && src.error) entry.error = src.error;
+    if (typeof src.error === 'string' && src.error) entry.error = mcpErrorText(src.error);
     if (typeof src.scope === 'string' && src.scope) entry.scope = src.scope;
     if (Array.isArray(src.tools)) {
       const tools = src.tools
@@ -1706,6 +1714,8 @@ export class SessionManager {
    * same clock the pending handshake does.
    */
   private authHolds = new Map<string, number>();
+  /** The newest `waitForMcpAuth` per session and server. */
+  private mcpAuthWaits = new Map<string, symbol>();
   /** Every settle fans out to each of these (WorkflowEngine, GoalEngine). */
   private turnCompleteListeners: TurnCompleteListener[] = [];
   private stepRoutingFor: StepRoutingProvider | null = null;
@@ -6663,14 +6673,52 @@ export class SessionManager {
    *
    * Requires a live query, so the caller has to have one: the CLI process that
    * runs this leg holds the PKCE verifier, and only it can complete leg 2.
+   *
+   * `cliCallback` means the CLI completes leg 2 on its own (see `McpAuthStart`):
+   * wait with `waitForMcpAuth` instead of the callback route. With `wasConnected`
+   * there is nothing to wait for, since the server already reads as connected.
    */
   async startMcpAuth(
     sessionId: string,
     serverName: string,
     redirectUri: string,
   ): Promise<
-    { authUrl: string; state?: string } | { alreadyAuthorized: true } | { error: string }
+    | { authUrl: string; state?: string; cliCallback?: true; wasConnected?: true }
+    | { alreadyAuthorized: true }
+    | { error: string }
   > {
+    let attempt = await this.attemptMcpAuth(sessionId, serverName, redirectUri);
+    if (this.usedStaleOAuthClient(serverName, attempt)) {
+      const meta = this.sessions.get(sessionId);
+      if (meta && this.queryInUse(meta)) {
+        return {
+          error:
+            'This session is still using this connection’s previous settings. Let it finish, then authorize again.',
+        };
+      }
+      this.closeQuery(sessionId);
+      attempt = await this.attemptMcpAuth(sessionId, serverName, redirectUri);
+    }
+    if ('error' in attempt) return { error: mcpErrorText(attempt.error) };
+    if ('alreadyAuthorized' in attempt) return attempt;
+    const { authUrl, state, cliCallback } = attempt.start;
+    // Read after starting, because that is when a query is certain to exist, and
+    // starting a sign-in does not change the reading.
+    const wasConnected = cliCallback && (await this.readMcpServer(sessionId, serverName)) === 'connected';
+    return {
+      authUrl,
+      ...(state ? { state } : {}),
+      ...(cliCallback ? { cliCallback } : {}),
+      ...(wasConnected ? { wasConnected } : {}),
+    };
+  }
+
+  /** One try at leg 1, bringing a query up first when the session has none. */
+  private async attemptMcpAuth(
+    sessionId: string,
+    serverName: string,
+    redirectUri: string,
+  ): Promise<ReturnType<typeof normalizeAuthStart>> {
     const attempt = () => this.worker.mcpAuthStart(sessionId, serverName, redirectUri);
 
     let raw: unknown;
@@ -6707,13 +6755,79 @@ export class SessionManager {
         return { error: `Could not start authorization: ${retryMessage}` };
       }
     }
-    const normalized = normalizeAuthStart(raw);
-    if ('error' in normalized) return { error: normalized.error };
-    if ('alreadyAuthorized' in normalized) return { alreadyAuthorized: true };
-    return {
-      authUrl: normalized.start.authUrl,
-      ...(normalized.start.state ? { state: normalized.start.state } : {}),
+    return normalizeAuthStart(raw);
+  }
+
+  /**
+   * Did this attempt run without the client ID the connection has now?
+   *
+   * Older supported CLIs (seen on 2.1.211) start a sign-in from the config the
+   * query was created with, whatever `setMcpServers` sent since. Removing and
+   * re-adding the server does not help either, so only a new query picks up a
+   * client ID entered while this one was running.
+   */
+  private usedStaleOAuthClient(serverName: string, attempt: ReturnType<typeof normalizeAuthStart>): boolean {
+    const oauth = this.mcp?.list().find((c) => c.name === serverName)?.oauth;
+    if (!oauth) return false;
+    if ('error' in attempt) return isMissingClientError(attempt.error);
+    if (!('start' in attempt)) return false;
+    const used = new URL(attempt.start.authUrl).searchParams.get('client_id');
+    return used !== null && used !== oauth.clientId;
+  }
+
+  /** One server's status as the live query reports it now; null when it cannot be read. */
+  private async readMcpServer(
+    sessionId: string,
+    serverName: string,
+  ): Promise<McpServerStatusInfo['status'] | 'ended' | null> {
+    try {
+      const servers = normalizeMcpStatuses(await this.worker.mcpStatus(sessionId));
+      if (servers.length) this.liveState(sessionId).mcpServers = servers;
+      return servers.find((s) => s.name === serverName)?.status ?? null;
+    } catch (err) {
+      return err instanceof Error && err.message === 'no-live-session' ? 'ended' : null;
+    }
+  }
+
+  /**
+   * Wait out a sign-in the CLI completes by itself (`cliCallback`). Nothing
+   * announces the end of one, so this polls until the server reads as connected,
+   * the query is gone, or the CLI's listener has given up.
+   *
+   * `latest` is false when a newer wait for the same server has started, so a
+   * caller does not report an abandoned attempt over the one in progress.
+   */
+  async waitForMcpAuth(
+    sessionId: string,
+    serverName: string,
+    { intervalMs = 2_000, timeoutMs = CLI_AUTH_WAIT_MS }: { intervalMs?: number; timeoutMs?: number } = {},
+  ): Promise<McpAuthSettled & { latest: boolean; servers?: McpServerStatusInfo[] }> {
+    const key = `${sessionId}\0${serverName}`;
+    const wait = Symbol(key);
+    this.mcpAuthWaits.set(key, wait);
+    const settle = (result: McpAuthSettled & { servers?: McpServerStatusInfo[] }) => {
+      const latest = this.mcpAuthWaits.get(key) === wait;
+      if (latest) this.mcpAuthWaits.delete(key);
+      return { ...result, latest };
     };
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      await new Promise<void>((resolve) => setTimeout(resolve, intervalMs));
+      const status = await this.readMcpServer(sessionId, serverName);
+      if (status === 'connected') {
+        return settle({ ok: true, servers: this.live.get(sessionId)?.mcpServers });
+      }
+      if (status === 'ended') {
+        return settle({
+          ok: false,
+          error: 'The session that started this authorization ended before the sign-in finished. Authorize again.',
+        });
+      }
+    }
+    return settle({
+      ok: false,
+      error: `${serverName} was not signed in within ${Math.round(timeoutMs / 60_000)} minutes. Authorize again to get a new link.`,
+    });
   }
 
   /**

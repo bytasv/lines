@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import type { ServerMessage, SessionMeta, SessionStatus } from '@lines/shared';
+import { MCP_NEEDS_CLIENT_ID_TEXT, type ServerMessage, type SessionMeta, type SessionStatus } from '@lines/shared';
 import { GuardAllowlist } from './autoGuard.ts';
 import { McpConnections } from './mcpConnections.ts';
 import { SessionManager } from './sessions.ts';
@@ -218,4 +218,105 @@ test('nothing is broadcast when no session had a live query to update', async ()
   const h = harness([meta('s1')], { mcpSetServers: () => new Error('no-live-session') });
   await h.sessions.applyMcpServers();
   assert.deepEqual(h.broadcasts.filter((m) => m.type === 'mcpStatuses'), []);
+});
+
+const CALLBACK = 'http://127.0.0.1:8787/mcp-oauth/callback';
+const NO_REGISTRATION = 'SDK auth failed: Incompatible auth server: does not support dynamic client registration';
+const cliAuth = (clientId: string) => ({
+  authUrl: `https://login.test/authorize?client_id=${clientId}&state=abc`,
+  redirectScheme: 'localhost',
+  callbackExpected: true,
+  state: 'abc',
+});
+const connect = (h: ReturnType<typeof harness>, clientId?: string) =>
+  h.mcp.add({
+    name: 'figma',
+    transport: 'http',
+    url: 'https://mcp.figma.com/mcp',
+    ...(clientId ? { oauth: { clientId } } : {}),
+  });
+
+test('a server that refuses registration says to add a client ID, on the first try and the retry', async () => {
+  const first = harness([meta('s1')], { mcpAuthStart: () => new Error(NO_REGISTRATION) });
+  connect(first);
+  assert.deepEqual(await first.sessions.startMcpAuth('s1', 'figma', CALLBACK), { error: MCP_NEEDS_CLIENT_ID_TEXT });
+
+  let attempts = 0;
+  const retry = harness([meta('s1')], {
+    mcpAuthStart: () => new Error(++attempts === 1 ? 'no-live-session' : NO_REGISTRATION),
+  });
+  connect(retry);
+  assert.deepEqual(await retry.sessions.startMcpAuth('s1', 'figma', CALLBACK), { error: MCP_NEEDS_CLIENT_ID_TEXT });
+  assert.equal(attempts, 2);
+});
+
+test('the raw registration error is replaced in a status reading too', async () => {
+  const h = harness([meta('s1')], {
+    mcpStatus: () => [{ name: 'figma', status: 'failed', error: NO_REGISTRATION }],
+  });
+  assert.equal((await h.sessions.mcpServerStatus('s1'))[0].error, MCP_NEEDS_CLIENT_ID_TEXT);
+});
+
+test('a sign-in the CLI completes is marked, along with whether it can be confirmed', async () => {
+  let status = 'needs-auth';
+  const h = harness([meta('s1')], {
+    mcpAuthStart: () => cliAuth('app'),
+    mcpStatus: () => [{ name: 'figma', status }],
+  });
+  connect(h, 'app');
+  const started = { authUrl: cliAuth('app').authUrl, state: 'abc', cliCallback: true };
+  assert.deepEqual(await h.sessions.startMcpAuth('s1', 'figma', CALLBACK), started);
+  status = 'connected';
+  assert.deepEqual(await h.sessions.startMcpAuth('s1', 'figma', CALLBACK), { ...started, wasConnected: true });
+});
+
+test('a query created before the client ID was entered is replaced, not trusted', async () => {
+  // CLI 2.1.211 keeps signing in with the config its query started with.
+  for (const stale of [new Error(NO_REGISTRATION), cliAuth('old-app')]) {
+    let attempts = 0;
+    const h = harness([meta('s1')], { mcpAuthStart: () => (++attempts === 1 ? stale : cliAuth('app')) });
+    connect(h, 'app');
+    const started = await h.sessions.startMcpAuth('s1', 'figma', CALLBACK);
+    assert.ok('authUrl' in started && started.authUrl.includes('client_id=app'));
+    assert.deepEqual(h.closes, ['s1']);
+  }
+});
+
+test('a stale client ID never costs a running turn its query', async () => {
+  const h = harness([meta('s1', 'running')], { mcpAuthStart: () => new Error(NO_REGISTRATION) });
+  connect(h, 'app');
+  const started = await h.sessions.startMcpAuth('s1', 'figma', CALLBACK);
+  assert.ok('error' in started && /Let it finish/.test(started.error));
+  assert.deepEqual(h.closes, []);
+});
+
+const FAST = { intervalMs: 5, timeoutMs: 2_000 };
+
+test('waitForMcpAuth polls until the server reads as connected', async () => {
+  let reads = 0;
+  const h = harness([meta('s1')], {
+    mcpStatus: () => (++reads < 3 ? statuses('figma') : [{ name: 'figma', status: 'connected' }]),
+  });
+  const result = await h.sessions.waitForMcpAuth('s1', 'figma', FAST);
+  assert.deepEqual(result, { ok: true, latest: true, servers: [{ name: 'figma', status: 'connected' }] });
+  assert.equal(reads, 3);
+});
+
+test('waitForMcpAuth gives up when the query ends, and after its timeout', async () => {
+  const dead = harness([meta('s1')], { mcpStatus: () => new Error('no-live-session') });
+  const ended = await dead.sessions.waitForMcpAuth('s1', 'figma', FAST);
+  assert.ok(!ended.ok && /session .* ended/.test(ended.error ?? ''));
+
+  // An unreachable worker may come back, so it only ever runs out the clock.
+  const idle = harness([meta('s1')], { mcpStatus: () => new Error('worker-unavailable') });
+  const timedOut = await idle.sessions.waitForMcpAuth('s1', 'figma', { intervalMs: 5, timeoutMs: 40 });
+  assert.ok(!timedOut.ok && /not signed in/.test(timedOut.error ?? ''));
+});
+
+test('an older wait knows a newer one has taken over', async () => {
+  const h = harness([meta('s1')], { mcpStatus: () => statuses('figma') });
+  const older = h.sessions.waitForMcpAuth('s1', 'figma', { intervalMs: 5, timeoutMs: 30 });
+  const newer = h.sessions.waitForMcpAuth('s1', 'figma', { intervalMs: 5, timeoutMs: 60 });
+  assert.equal((await older).latest, false);
+  assert.equal((await newer).latest, true);
 });

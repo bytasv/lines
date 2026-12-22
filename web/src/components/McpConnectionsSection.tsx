@@ -6,6 +6,7 @@ import {
   Button,
   Code,
   Collapse,
+  CopyButton,
   Group,
   PasswordInput,
   Select,
@@ -15,9 +16,12 @@ import {
   TextInput,
   Tooltip,
 } from '@mantine/core';
-import { IconAlertTriangle, IconPlus, IconRefresh, IconTrash } from '@tabler/icons-react';
+import { IconAlertTriangle, IconCheck, IconCopy, IconPlus, IconRefresh, IconTrash } from '@tabler/icons-react';
 import {
+  MCP_NEEDS_CLIENT_ID_TEXT,
+  MCP_OAUTH_DEFAULT_PORT,
   isMcpEnvName,
+  mcpOAuthRedirectUri,
   normalizeConnection,
   providerForModel,
   type McpConnection,
@@ -130,7 +134,7 @@ export function McpConnectionsSection({ onOpenReview }: { onOpenReview: () => vo
           and this says where they live. */}
       <SettingsGroup
         title="Servers"
-        footer="Header and environment values stay on this machine and are never synced, so a connection you add here arrives on your other machines without them — an HTTP one shows as “Needs authorization” until you enter its token there too."
+        footer="Header and environment values stay on this machine and are never synced, so a connection you add here arrives on your other machines without them — an HTTP one shows as “Needs authorization” until you enter its token there too. An OAuth client secret stays in Claude Code’s own storage on this machine."
       >
         {connections.length === 0 ? (
           <SettingsRow
@@ -178,6 +182,7 @@ function ConnectionRow({
   const authorizeMcpConnection = useStore((s) => s.authorizeMcpConnection);
   const clearMcpAuth = useStore((s) => s.clearMcpAuth);
   const [editingEnv, setEditingEnv] = useState(false);
+  const [editingOAuth, setEditingOAuth] = useState(false);
   // A disabled connection ships no tools, so the SDK never reports on it — say
   // so locally rather than showing the last reading from when it was on.
   const meta = !connection.enabled
@@ -203,6 +208,10 @@ function ConnectionRow({
   // row it cannot express still works everywhere else, so this is a note on the
   // row rather than an error or a disabled control.
   const codexNote = connection.enabled ? codexUnsupportedReason(connection) : null;
+  // A client ID and static headers exclude each other (see normalizeConnection).
+  const canEditOAuth = connection.transport !== 'stdio' && !connection.headerKeys?.length;
+  // The status reading and the last sign-in attempt can both carry it; say it once.
+  const needsClientId = [status?.error, auth?.error].includes(MCP_NEEDS_CLIENT_ID_TEXT);
   const openaiConnected = useStore((s) => s.openaiAuth?.loggedIn === true);
 
   return (
@@ -262,7 +271,28 @@ function ConnectionRow({
           {codexNote}
         </Text>
       )}
-      {status?.error && (
+      {canEditOAuth &&
+        (editingOAuth ? (
+          <OAuthEditor connection={connection} onDone={() => setEditingOAuth(false)} />
+        ) : (
+          <Group gap="xs" wrap="nowrap" align="flex-start">
+            {connection.oauth && (
+              <Text size="xs" c="dimmed" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                Client ID: {connection.oauth.clientId}
+              </Text>
+            )}
+            <Anchor
+              component="button"
+              type="button"
+              size="xs"
+              style={{ flexShrink: 0 }}
+              onClick={() => setEditingOAuth(true)}
+            >
+              {needsClientId && !connection.oauth ? 'Add client ID…' : 'OAuth client…'}
+            </Anchor>
+          </Group>
+        ))}
+      {status?.error && status.error !== auth?.error && (
         <Text size="xs" c="red">
           {status.error}
         </Text>
@@ -302,15 +332,35 @@ function ConnectionRow({
         </Text>
       )}
       {auth?.authUrl && (
-        <Group gap="xs" wrap="nowrap">
+        <Group gap="xs" wrap="nowrap" align="flex-start">
           {/* A plain link, not an auto-open: a popup blocker eats window.open
               here, and the user should see where they are being sent. */}
-          <Anchor href={auth.authUrl} target="_blank" rel="noreferrer noopener" size="xs">
+          <Anchor
+            href={auth.authUrl}
+            target="_blank"
+            rel="noreferrer noopener"
+            size="xs"
+            style={{ flexShrink: 0 }}
+          >
             Sign in to {connection.name} ↗
           </Anchor>
-          <Text size="xs" c="dimmed">
-            Lines finishes the handshake when the tab redirects back.
+          <Text size="xs" c="dimmed" style={{ flex: 1 }}>
+            {auth.unconfirmed
+              ? 'This server is already connected, so Lines cannot tell when you finish. Dismiss this once you have signed in.'
+              : 'Lines finishes the handshake when the tab redirects back.'}
           </Text>
+          {auth.unconfirmed && (
+            <Anchor
+              component="button"
+              type="button"
+              size="xs"
+              c="dimmed"
+              style={{ flexShrink: 0 }}
+              onClick={() => clearMcpAuth(connection.name)}
+            >
+              Dismiss
+            </Anchor>
+          )}
         </Group>
       )}
       {auth?.ok && (
@@ -544,6 +594,146 @@ function EnvEditor({ connection, onDone }: { connection: McpConnection; onDone: 
   );
 }
 
+/*
+ * A pre-registered OAuth client, for a provider whose login service does not let
+ * Claude Code register itself. The secret is write-only like an env value, and
+ * goes further: the bridge hands it to Claude Code and cannot say whether one is
+ * saved, so the box only promises to keep whatever is there.
+ */
+
+/** What the fields hold while being typed: text, until `oauthDraftInput` reads it. */
+interface OAuthDraft {
+  clientId: string;
+  secret: string;
+  port: string;
+}
+
+const EMPTY_OAUTH_DRAFT: OAuthDraft = { clientId: '', secret: '', port: String(MCP_OAUTH_DEFAULT_PORT) };
+
+/**
+ * The draft as `oauth` input for the shared validator, or undefined for no
+ * client. A secret without a client ID is passed on, so the validator says what
+ * is missing instead of the secret being dropped quietly.
+ */
+function oauthDraftInput(draft: OAuthDraft): { clientId: string; callbackPort?: number } | undefined {
+  if (!draft.clientId.trim() && !draft.secret.trim()) return undefined;
+  return {
+    clientId: draft.clientId,
+    ...(draft.port.trim() ? { callbackPort: Number(draft.port) } : {}),
+  };
+}
+
+function OAuthFields({
+  draft,
+  saved,
+  onChange,
+}: {
+  draft: OAuthDraft;
+  /** Editing a connection that has a client already, so a secret may be saved for it. */
+  saved: boolean;
+  onChange: (next: OAuthDraft) => void;
+}) {
+  const port = draft.port.trim();
+  // A port that is not a number is refused on save, so there is no URI to show for it.
+  const redirectUri = mcpOAuthRedirectUri(/^\d+$/.test(port) ? Number(port) : MCP_OAUTH_DEFAULT_PORT);
+  return (
+    <Stack gap={6}>
+      <Group gap="xs" grow wrap="nowrap" align="flex-start">
+        <TextInput
+          label="Client ID"
+          size="xs"
+          autoComplete="off"
+          value={draft.clientId}
+          onChange={(e) => onChange({ ...draft, clientId: e.currentTarget.value })}
+        />
+        <PasswordInput
+          label="Client secret"
+          size="xs"
+          placeholder={saved ? 'Leave empty to keep the saved one' : 'Only if the provider gave you one'}
+          autoComplete="off"
+          value={draft.secret}
+          onChange={(e) => onChange({ ...draft, secret: e.currentTarget.value })}
+        />
+        <TextInput
+          label="Callback port"
+          size="xs"
+          inputMode="numeric"
+          value={draft.port}
+          onChange={(e) => onChange({ ...draft, port: e.currentTarget.value })}
+        />
+      </Group>
+      <Group gap="xs" wrap="nowrap">
+        <Text size="xs" c="dimmed" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+          Redirect URI to register with the provider: <Code>{redirectUri}</Code>
+        </Text>
+        <CopyButton value={redirectUri}>
+          {({ copied, copy }) => (
+            <ActionIcon variant="subtle" size="sm" aria-label="Copy redirect URI" onClick={copy}>
+              {copied ? <IconCheck size={14} /> : <IconCopy size={14} />}
+            </ActionIcon>
+          )}
+        </CopyButton>
+      </Group>
+    </Stack>
+  );
+}
+
+/** Set, change or remove an existing connection's OAuth client. */
+function OAuthEditor({ connection, onDone }: { connection: McpConnection; onDone: () => void }) {
+  const updateMcpConnection = useStore((s) => s.updateMcpConnection);
+  const clearMcpAuth = useStore((s) => s.clearMcpAuth);
+  const [draft, setDraft] = useState<OAuthDraft>(() =>
+    connection.oauth
+      ? { clientId: connection.oauth.clientId, secret: '', port: String(connection.oauth.callbackPort) }
+      : EMPTY_OAUTH_DRAFT,
+  );
+  const [error, setError] = useState<string | null>(null);
+
+  const save = () => {
+    const input = { ...withoutHeldMarks(connection), oauth: oauthDraftInput(draft) };
+    const result = normalizeConnection(input);
+    if ('error' in result) {
+      setError(mcpConnectionErrorText(result.error));
+      return;
+    }
+    // Whatever the last sign-in said was about the old client.
+    clearMcpAuth(connection.name);
+    updateMcpConnection(connection.id, input, undefined, draft.secret.trim() || undefined);
+    onDone();
+  };
+
+  return (
+    <Stack gap={6}>
+      <Text size="xs" c="dimmed">
+        For providers that ask you to create an OAuth app yourself.
+        {connection.oauth &&
+          ' Changing the client ID clears the saved secret, and an empty client ID removes the client.'}
+      </Text>
+      <OAuthFields
+        draft={draft}
+        saved={!!connection.oauth}
+        onChange={(next) => {
+          setDraft(next);
+          setError(null);
+        }}
+      />
+      {error && (
+        <Text size="xs" c="red">
+          {error}
+        </Text>
+      )}
+      <Group gap="xs">
+        <Button size="compact-xs" onClick={save}>
+          Save
+        </Button>
+        <Anchor component="button" type="button" size="xs" c="dimmed" onClick={onDone}>
+          Cancel
+        </Anchor>
+      </Group>
+    </Stack>
+  );
+}
+
 /** The add form. Kept in its own component so its draft state resets on submit. */
 function AddConnectionForm() {
   const addMcpConnection = useStore((s) => s.addMcpConnection);
@@ -556,6 +746,7 @@ function AddConnectionForm() {
   const [args, setArgs] = useState('');
   const [headerName, setHeaderName] = useState('');
   const [headerValue, setHeaderValue] = useState('');
+  const [oauthDraft, setOauthDraft] = useState(EMPTY_OAUTH_DRAFT);
   const [envDrafts, setEnvDrafts] = useState<EnvDraft[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -567,6 +758,7 @@ function AddConnectionForm() {
     setArgs('');
     setHeaderName('');
     setHeaderValue('');
+    setOauthDraft(EMPTY_OAUTH_DRAFT);
     setEnvDrafts([]);
     setError(null);
   };
@@ -588,7 +780,11 @@ function AddConnectionForm() {
             args: args.trim() ? args.trim().split(/\s+/) : undefined,
             envKeys: env?.envKeys,
           }
-        : { url, headerKeys: headerName.trim() ? [headerName.trim()] : undefined }),
+        : {
+            url,
+            headerKeys: headerName.trim() ? [headerName.trim()] : undefined,
+            oauth: oauthDraftInput(oauthDraft),
+          }),
     };
     const result = normalizeConnection(draft);
     if ('error' in result) {
@@ -607,6 +803,7 @@ function AddConnectionForm() {
       // `env` is how they reach the bridge, which files them locally.
       env && Object.keys(env.values).length ? { ...connection, env: env.values } : connection,
       headerName.trim() && headerValue ? { [headerName.trim()]: headerValue } : undefined,
+      connection.oauth ? oauthDraft.secret.trim() || undefined : undefined,
     );
     reset();
     setOpen(false);
@@ -721,6 +918,22 @@ function AddConnectionForm() {
                     onChange={(e) => setHeaderValue(e.currentTarget.value)}
                   />
                 </Group>
+                <Stack gap={4}>
+                  <Text size="sm" fw={500}>
+                    OAuth client
+                  </Text>
+                  <Text size="xs" c="dimmed">
+                    Optional — for providers that ask you to create an OAuth app yourself.
+                  </Text>
+                  <OAuthFields
+                    draft={oauthDraft}
+                    saved={false}
+                    onChange={(next) => {
+                      setOauthDraft(next);
+                      setError(null);
+                    }}
+                  />
+                </Stack>
               </>
             )}
             {error && (

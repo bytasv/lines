@@ -157,3 +157,14 @@ test('a dead session forgets its pending handshakes', () => {
   assert.equal(pending.claim('s1-state'), null);
   assert.ok(pending.claim('s2-state'));
 });
+
+test('redirectScheme says whether the CLI owns the callback', () => {
+  const cliCallback = (redirectScheme?: string) => {
+    const result = normalizeAuthStart({ authUrl: 'https://example.test/auth', redirectScheme });
+    return 'start' in result && result.start.cliCallback;
+  };
+  // Recorded from CLI 2.1.211 and 2.1.325: `localhost` with a preset client ID.
+  assert.equal(cliCallback('localhost'), true);
+  assert.equal(cliCallback('custom'), false);
+  assert.equal(cliCallback(undefined), false);
+});

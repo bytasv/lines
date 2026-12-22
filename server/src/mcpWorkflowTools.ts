@@ -1005,7 +1005,16 @@ function connectionRefusal(reason: string): string {
 }
 
 /** Argument names that carry a local command or a credential — never accepted from the agent. */
-const REFUSED_PROPOSAL_ARGS = ['command', 'args', 'env', 'headers', 'headerKeys'];
+const REFUSED_PROPOSAL_ARGS = [
+  'command',
+  'args',
+  'env',
+  'headers',
+  'headerKeys',
+  'oauth',
+  'clientId',
+  'clientSecret',
+];
 
 /** One connection as the model sees it — no header names, no ids, nothing secret. */
 function connectionView(
@@ -1750,7 +1759,7 @@ export function createMcpDispatcher(
         const refused = REFUSED_PROPOSAL_ARGS.filter((key) => args[key] !== undefined);
         if (refused.length) {
           return fail(
-            `Lines does not accept ${refused.join(', ')} from an agent proposal — OAuth only, no credential values. If this server needs a header or a token, tell the user to add it in Settings → Connections.`,
+            `Lines does not accept ${refused.join(', ')} from an agent proposal — OAuth only, no credential values. If this server needs a header, a token or an OAuth client ID, tell the user to add it in Settings → Connections.`,
           );
         }
         const source = str(args.source).trim();

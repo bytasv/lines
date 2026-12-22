@@ -517,6 +517,9 @@ test('a proposal carrying a command, env or credential values is refused', async
     { env: { TOKEN: 'abc' } },
     { headers: { Authorization: 'Bearer abc' } },
     { headerKeys: ['Authorization'] },
+    { oauth: { clientId: 'app' } },
+    { clientId: 'app' },
+    { clientSecret: 'abc' },
   ]) {
     const result = await h.callInSession('add_mcp_connection', { ...LINEAR, ...extra });
     assert.equal(result.isError, true, JSON.stringify(extra));

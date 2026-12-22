@@ -55,7 +55,7 @@ export function McpConnectionsReviewModal() {
           </Stack>
         )}
         <Text size="xs" c="dimmed">
-          An added connection arrives without its header values — enter them here after applying.
+          An added connection arrives without its header values or client secret — enter them here after applying.
         </Text>
         <Group justify="flex-end" gap="xs" mt="xs">
           <Button variant="default" onClick={() => resolveMcpReview(false)}>
@@ -73,7 +73,10 @@ function AddedRow({ connection }: { connection: McpConnection }) {
   return (
     <Group gap="xs" wrap="nowrap">
       <IconAlertTriangle size={14} color="var(--mantine-color-orange-6)" />
-      <Code c="orange">{describeConnection(connection)}</Code>
+      <Code c="orange">
+        {describeConnection(connection)}
+        {connection.oauth && ` · client ID ${connection.oauth.clientId}`}
+      </Code>
     </Group>
   );
 }

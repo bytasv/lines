@@ -34,6 +34,7 @@ import {
 } from './shares.ts';
 import { hasOnlyServedImages, isServedRecipeImage, putRecipeImage, r2Configured, r2PublicBaseWarning } from './r2.ts';
 import { listSessions, putSession, putSessions, softDeleteSession, toWire } from './sessionRows.ts';
+import { mcpEnvKeys, storedMcpConnection, type StoredConnection } from './mcpConnectionRows.ts';
 import { resolveStepVersions } from './stepRows.ts';
 
 dotenv.config({ path: path.resolve(import.meta.dirname, '../../.env') });
@@ -884,25 +885,6 @@ app.put('/guard-allowlist', async (req, res) => {
 const MCP_MAX_CONNECTIONS = 50;
 
 /**
- * The env var names one connection row declares: its `envKeys`, then the keys
- * of an `env` map. Only a bridge that predates names-only sync still sends
- * `env`, and only rows written before it (and before the migration that
- * scrubbed them) still hold one; its values never get past here, its names are
- * kept. A row without `env` gets its `envKeys` back exactly as sent, so the
- * signature the bridge put over them still verifies.
- */
-function mcpEnvKeys(c: Record<string, unknown>): string[] | undefined {
-  const declared = Array.isArray(c.envKeys)
-    ? c.envKeys.filter((k): k is string => typeof k === 'string')
-    : undefined;
-  const env = c.env && typeof c.env === 'object' && !Array.isArray(c.env) ? Object.keys(c.env) : [];
-  if (!env.length) return declared;
-  const names = [...(declared ?? [])];
-  for (const name of env) if (!names.includes(name)) names.push(name);
-  return names;
-}
-
-/**
  * A stored blob as it may be served: header and env *values* taken out of any
  * row that still holds them, env names kept as `envKeys`. Such a row predates
  * names-only sync, and the signature it carries stops verifying here — which the
@@ -946,42 +928,12 @@ app.put('/mcp-connections', async (req, res) => {
   // predates names-only sync still sends `env` values, and is answered as usual
   // rather than with a 400: that would stop its whole list syncing, and dropping
   // the values is all a refusal could achieve.
-  // A type alias, not an interface: Prisma's Json input type needs an implicit
-  // index signature, which only object type literals get.
-  type StoredConnection = {
-    id: string;
-    name: string;
-    transport: 'http' | 'sse' | 'stdio';
-    enabled: boolean;
-    url?: string;
-    command?: string;
-    args?: string[];
-    envKeys?: string[];
-    headerKeys?: string[];
-    timeout?: number;
-  };
   const connections: StoredConnection[] = [];
   let droppedEnv = false;
   for (const raw of body.connections.slice(0, MCP_MAX_CONNECTIONS)) {
-    const c = raw as Record<string, unknown> | null;
-    if (!c || typeof c.id !== 'string' || typeof c.name !== 'string' || !c.name) continue;
-    if (c.transport !== 'http' && c.transport !== 'sse' && c.transport !== 'stdio') continue;
-    const row: StoredConnection = {
-      id: c.id,
-      name: c.name,
-      transport: c.transport,
-      enabled: c.enabled !== false,
-    };
-    if (typeof c.url === 'string') row.url = c.url;
-    if (typeof c.command === 'string') row.command = c.command;
-    if (Array.isArray(c.args)) row.args = c.args.filter((a): a is string => typeof a === 'string');
-    const envKeys = mcpEnvKeys(c);
-    if (envKeys) row.envKeys = envKeys;
-    if (c.env !== undefined) droppedEnv = true;
-    if (Array.isArray(c.headerKeys)) {
-      row.headerKeys = c.headerKeys.filter((k): k is string => typeof k === 'string');
-    }
-    if (typeof c.timeout === 'number') row.timeout = c.timeout;
+    const row = storedMcpConnection(raw);
+    if (!row) continue;
+    if ((raw as { env?: unknown }).env !== undefined) droppedEnv = true;
     connections.push(row);
   }
   if (droppedEnv) {
