@@ -3873,7 +3873,7 @@ export interface UserUiSettings {
    * Off unless explicitly `true`. Global, read fresh on every call.
    */
   aiPermissionJudge?: boolean;
-  /** Claude model the AI permission judge runs on. Absent = `claude-sonnet-5-5`. */
+  /** Claude model the AI permission judge runs on. Absent = `claude-sonnet-5-6`. */
   aiPermissionJudgeModel?: string;
   /** Append the response-compression ruleset to every session's system prompt.
    *  On unless explicitly `false` — absent means enabled. Global: sessions no
@@ -5038,10 +5038,12 @@ export const DEFAULT_MODELS: ModelOption[] = [
   // it is (and is not) used for, and for when to re-check these numbers.
   // `cachedInput` is not a uniform ratio: Anthropic publishes 0.05x of `input`
   // for Opus 5.5 and Sonnet 5.5, 0.025x for Fable 5.2, and 0.1x for the rest.
-  // These are the published cache-read rates, not typos.
-  { id: 'claude-opus-5-5', label: 'Opus 5.5', description: 'For long-running agentic coding and knowledge work', contextWindow: 1_000_000, price: { input: 4, cachedInput: 0.2, output: 20 } },
+  // These are the published cache-read rates, not typos. Opus 5.6 and Sonnet 5.6
+  // keep the 5.5 input/output prices; their announcement states neither the
+  // cache-read rate nor the context window, so both are carried over from 5.5.
+  { id: 'claude-opus-5-6', label: 'Opus 5.6', description: 'Careful, strong at vision and front-end', contextWindow: 1_000_000, price: { input: 4, cachedInput: 0.2, output: 20 } },
   { id: 'claude-fable-5-2', label: 'Fable 5.2', description: 'For demanding reasoning and long-horizon agentic work', contextWindow: 1_000_000, price: { input: 8, cachedInput: 0.2, output: 40 } },
-  { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', description: 'Balanced speed and capability', contextWindow: 1_000_000, price: { input: 2, cachedInput: 0.1, output: 10 } },
+  { id: 'claude-sonnet-5-6', label: 'Sonnet 5.6', description: 'Balanced speed and capability', contextWindow: 1_000_000, price: { input: 2, cachedInput: 0.1, output: 10 } },
   // Haiku 5.5 is priced in tiers: these are the ≤100k-token rates. Calls over
   // 100k bill 5x higher ($0.50 input / $0.05 cached / $2.50 output), which a flat
   // ModelPrice cannot express — fine while `price` is only an estimate fallback.
@@ -5069,7 +5071,7 @@ export const DEFAULT_MODELS: ModelOption[] = [
   { id: 'gpt-6-luna', label: 'GPT-6 Luna', description: 'OpenAI — fastest, for focused high-volume tasks', provider: 'openai', price: { input: 0.1, cachedInput: 0.01, output: 0.5 } },
 ];
 
-export const DEFAULT_MODEL = 'claude-opus-5-5';
+export const DEFAULT_MODEL = 'claude-opus-5-6';
 
 /**
  * Maps removed/retired model ids to their logical current replacement. Only
@@ -5082,9 +5084,11 @@ export const DEFAULT_MODEL = 'claude-opus-5-5';
  * `priceFor`/`contextWindowFor` silently answer undefined.
  */
 export const LEGACY_MODEL_MAP: Record<string, string> = {
-  'claude-opus-4-8': 'claude-opus-5-5',
-  'claude-opus-5': 'claude-opus-5-5',
-  'claude-sonnet-5': 'claude-sonnet-5-5',
+  'claude-opus-4-8': 'claude-opus-5-6',
+  'claude-opus-5': 'claude-opus-5-6',
+  'claude-opus-5-5': 'claude-opus-5-6',
+  'claude-sonnet-5': 'claude-sonnet-5-6',
+  'claude-sonnet-5-5': 'claude-sonnet-5-6',
   'claude-fable-5': 'claude-fable-5-2',
   'claude-fable-5-1': 'claude-fable-5-2',
   'claude-haiku-4-5': 'claude-haiku-5-5',
@@ -5101,7 +5105,7 @@ export function isKnownModel(id: string): boolean {
 }
 
 /** The model the AI permission judge runs on when `aiPermissionJudgeModel` is absent. */
-export const AI_PERMISSION_JUDGE_DEFAULT_MODEL = 'claude-sonnet-5-5';
+export const AI_PERMISSION_JUDGE_DEFAULT_MODEL = 'claude-sonnet-5-6';
 
 /**
  * The AI permission judge's model: the saved one when it is a currently offered

@@ -180,12 +180,12 @@ export function providerSwitchNeedsFreshStart(from: ModelProvider, to: ModelProv
  */
 const TIER_MAP: Record<string, string> = {
   'claude-fable-5-2': 'gpt-6.3-astra',
-  'claude-opus-5-5': 'gpt-6.3-astra',
-  'claude-sonnet-5-5': 'gpt-6.2-sol',
+  'claude-opus-5-6': 'gpt-6.3-astra',
+  'claude-sonnet-5-6': 'gpt-6.2-sol',
   'claude-haiku-5-5': 'gpt-6-luna',
-  'gpt-6.3-astra': 'claude-opus-5-5',
-  'gpt-6.2-sol': 'claude-sonnet-5-5',
-  'gpt-6.1-terra': 'claude-sonnet-5-5',
+  'gpt-6.3-astra': 'claude-opus-5-6',
+  'gpt-6.2-sol': 'claude-sonnet-5-6',
+  'gpt-6.1-terra': 'claude-sonnet-5-6',
   'gpt-6-luna': 'claude-haiku-5-5',
 };
 

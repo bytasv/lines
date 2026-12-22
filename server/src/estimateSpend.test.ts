@@ -6,6 +6,7 @@ import {
   estimateSpendUsd,
   hasEstimatedSpend,
   isKnownModel,
+  resolveModelId,
 } from '@lines/shared';
 
 // Rates read off DEFAULT_MODELS: gpt-6.2-sol is $2 / $0.10 / $10 per 1M.
@@ -180,4 +181,9 @@ test('every legacy model id maps to a model that is still offered', () => {
   for (const [legacy, current] of Object.entries(LEGACY_MODEL_MAP)) {
     assert.ok(isKnownModel(current), `${legacy} maps to unknown ${current}`);
   }
+});
+
+test('Opus 5.5 and Sonnet 5.5 resolve to their 5.6 replacements', () => {
+  assert.equal(resolveModelId('claude-opus-5-5'), 'claude-opus-5-6');
+  assert.equal(resolveModelId('claude-sonnet-5-5'), 'claude-sonnet-5-6');
 });

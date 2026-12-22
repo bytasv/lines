@@ -27,7 +27,7 @@ fs.writeFileSync(FAKE_CODEX, '#!/bin/sh\necho "codex-cli 99.0.0"\n', { mode: 0o7
 
 const claudeRule: RoutingRule = {
   rule: 'max for debugging, low for small edits',
-  models: ['claude-opus-5-5', 'claude-sonnet-5-5'],
+  models: ['claude-opus-5-6', 'claude-sonnet-5-6'],
   efforts: ['low', 'high', 'max'],
 };
 const openaiRule: RoutingRule = { rule: 'r', models: ['gpt-6.1-terra', 'gpt-6.2-sol'], efforts: ['low', 'high'] };
@@ -37,7 +37,7 @@ const meta = (over: Partial<SessionMeta> = {}): SessionMeta =>
     id: 's1',
     name: 's1',
     cwd: '/tmp',
-    model: 'claude-opus-5-5',
+    model: 'claude-opus-5-6',
     permissionMode: 'default',
     status: 'idle',
     createdAt: 1,
@@ -129,14 +129,14 @@ async function firstTurn(h: ReturnType<typeof harness>) {
 test('auto applies the pick and recycles the query exactly once, on the same push', async () => {
   const h = harness();
   const baseline = await firstTurn(h);
-  h.setPick({ effort: { level: 'max', confidence: 0.9 }, model: { id: 'claude-sonnet-5-5', confidence: 0.9 } });
+  h.setPick({ effort: { level: 'max', confidence: 0.9 }, model: { id: 'claude-sonnet-5-6', confidence: 0.9 } });
 
   h.sessions.prompt('s1', 'why does this deadlock?');
   await settle();
 
   assert.equal(h.s1().reasoningEffort, 'max');
-  assert.equal(h.s1().model, 'claude-sonnet-5-5');
-  assert.deepEqual(h.modelSets, ['claude-sonnet-5-5']);
+  assert.equal(h.s1().model, 'claude-sonnet-5-6');
+  assert.deepEqual(h.modelSets, ['claude-sonnet-5-6']);
   assert.equal(h.pushes.at(-1)!.options.effort, 'max');
   assert.equal(h.closes.length, baseline + 1);
   assert.equal(h.s1().lastRouting?.effort, 'max');
@@ -223,20 +223,20 @@ test('an interjection into the live turn skips JEV', async () => {
 
 test('ask holds the turn; accept switches and sends', async () => {
   const h = harness({ mode: 'ask' });
-  h.setPick({ effort: { level: 'low', confidence: 0.86 }, model: { id: 'claude-sonnet-5-5', confidence: 0.9 } });
+  h.setPick({ effort: { level: 'low', confidence: 0.86 }, model: { id: 'claude-sonnet-5-6', confidence: 0.9 } });
   h.sessions.prompt('s1', 'rename this');
   await settle();
   assert.equal(h.pushes.length, 0);
   assert.equal(h.s1().status, 'running');
   assert.deepEqual(
     { model: h.s1().routingSuggestion?.model, effort: h.s1().routingSuggestion?.effort },
-    { model: 'claude-sonnet-5-5', effort: 'low' },
+    { model: 'claude-sonnet-5-6', effort: 'low' },
   );
 
   h.sessions.routingChoice('s1', true);
   await settle();
   assert.equal(h.pushes.length, 1);
-  assert.equal(h.s1().model, 'claude-sonnet-5-5');
+  assert.equal(h.s1().model, 'claude-sonnet-5-6');
   assert.equal(h.pushes[0]!.options.effort, 'low');
   assert.equal(h.s1().routingSuggestion, undefined);
 });
@@ -288,7 +288,7 @@ test('reconcile after a restart clears an orphaned suggestion and demotes the tu
     session: {
       status: 'running',
       turnSource: 'user',
-      routingSuggestion: { model: 'claude-sonnet-5-5', effort: 'low', confidence: 0.9, at: 1 },
+      routingSuggestion: { model: 'claude-sonnet-5-6', effort: 'low', confidence: 0.9, at: 1 },
     },
   });
   // Make the session count as run here (a local transcript).
@@ -333,7 +333,7 @@ test('a codex session is routed within its own provider', async () => {
 });
 
 test('a workflow step’s own rule overrides the global one', async () => {
-  const stepRule: RoutingRule = { rule: 'step', models: ['claude-sonnet-5-5', 'claude-haiku-4-5'], efforts: ['low', 'medium'] };
+  const stepRule: RoutingRule = { rule: 'step', models: ['claude-sonnet-5-6', 'claude-haiku-4-5'], efforts: ['low', 'medium'] };
   const wf: WorkflowDef = {
     id: 'wf1',
     name: 'routed',
@@ -341,7 +341,7 @@ test('a workflow step’s own rule overrides the global one', async () => {
       {
         name: 'Step 1',
         promptTemplate: 'do it',
-        model: 'claude-sonnet-5-5',
+        model: 'claude-sonnet-5-6',
         permissionMode: 'default',
         autoAdvance: false,
         freshStart: false,
@@ -352,7 +352,7 @@ test('a workflow step’s own rule overrides the global one', async () => {
   const h = harness({
     workflows: [wf],
     session: {
-      model: 'claude-sonnet-5-5',
+      model: 'claude-sonnet-5-6',
       workflow: { workflowId: 'wf1', started: true, stepIndex: 0, stepStatuses: ['running'] },
     },
   });

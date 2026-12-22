@@ -297,7 +297,7 @@ export const DEFAULT_WORKFLOW: WorkflowDef = {
       name: 'Plan',
       promptTemplate:
         'We are starting a new feature: {task}\n\nFirst, explore the codebase and produce a concise implementation plan. Do not write any code yet — plan only. Ask clarifying questions if the goal is ambiguous.{feedback}',
-      model: 'claude-opus-5-5',
+      model: 'claude-opus-5-6',
       permissionMode: 'plan',
       autoAdvance: false,
       freshStart: false,
@@ -307,7 +307,7 @@ export const DEFAULT_WORKFLOW: WorkflowDef = {
       name: 'Implement MVP',
       promptTemplate:
         'Implement the MVP of the planned feature now. Follow the approved plan as supplied in this prompt — that text is the whole plan; never go looking for plan files under ~/.claude/plans/ (they belong to other sessions). Keep the change minimal — no extras beyond the plan.\n\n## Plan\n\n{outputs.plan}\n\nEnd your reply with a `## Files changed` section listing every file you created, edited or deleted, one repo-relative path per line.{feedback}',
-      model: 'claude-opus-5-5',
+      model: 'claude-opus-5-6',
       permissionMode: 'auto',
       autoAdvance: false,
       freshStart: true,
@@ -317,7 +317,7 @@ export const DEFAULT_WORKFLOW: WorkflowDef = {
       name: 'Add tests',
       promptTemplate:
         'Add tests covering the feature just implemented. Run them and make sure they pass.\n\n## Implementation\n\n{outputs.implementation}\n\nEnd your reply with a `## Files changed` section listing every test file you created, edited or deleted, one repo-relative path per line.{feedback}',
-      model: 'claude-sonnet-5-5',
+      model: 'claude-sonnet-5-6',
       permissionMode: 'auto',
       autoAdvance: false,
       freshStart: true,
@@ -327,7 +327,7 @@ export const DEFAULT_WORKFLOW: WorkflowDef = {
       name: 'Refactor',
       promptTemplate:
         'Refactor the new code for clarity and consistency with the rest of the codebase. Keep tests green.\n\n## Implementation\n\n{outputs.implementation}\n\n## Tests\n\n{outputs.tests}\n\nEnd your reply with a `## Files changed` section listing every file you edited, one repo-relative path per line.{feedback}',
-      model: 'claude-sonnet-5-5',
+      model: 'claude-sonnet-5-6',
       permissionMode: 'auto',
       autoAdvance: false,
       freshStart: true,
@@ -337,7 +337,7 @@ export const DEFAULT_WORKFLOW: WorkflowDef = {
       name: 'Review',
       promptTemplate:
         'Do a final review of everything changed in this session. Look for correctness bugs, missed edge cases, and quality issues. Report findings; do not change code.\n\n## Implementation\n\n{outputs.implementation}\n\n## Tests\n\n{outputs.tests}\n\n## Refactor\n\n{outputs.refactor}{feedback}',
-      model: 'claude-opus-5-5',
+      model: 'claude-opus-5-6',
       permissionMode: 'plan',
       autoAdvance: false,
       freshStart: true,

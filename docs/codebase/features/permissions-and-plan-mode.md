@@ -657,7 +657,7 @@ description says so.
 
 Off unless `UserUiSettings.aiPermissionJudge === true` (Settings → Sessions, "Let an AI judge decide
 permission cards"). The judge model is `UserUiSettings.aiPermissionJudgeModel`, a Claude model that
-defaults to Sonnet 5.5; an unknown or non-Claude id is dropped on save and falls back to the default.
+defaults to Sonnet 5.6; an unknown or non-Claude id is dropped on save and falls back to the default.
 
 When the setting is on, a call that would raise a card in Assist, Manual or Plan goes to the judge
 first, at the same point as the plan-mode AI read check and before MCP vetting. It is asked only for

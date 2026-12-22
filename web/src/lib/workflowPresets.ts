@@ -20,7 +20,7 @@ export const WORKFLOW_PRESETS: WorkflowPreset[] = [
         name: 'Plan',
         promptTemplate:
           'We are starting a new feature: {task}\n\nFirst, explore the codebase and produce a concise implementation plan. Do not write any code yet — plan only. Ask clarifying questions if the goal is ambiguous.{feedback}',
-        model: 'claude-opus-5-5',
+        model: 'claude-opus-5-6',
         permissionMode: 'plan',
         autoAdvance: false,
         freshStart: false,
@@ -29,7 +29,7 @@ export const WORKFLOW_PRESETS: WorkflowPreset[] = [
         name: 'Implement MVP',
         promptTemplate:
           'Implement the MVP of the planned feature now. Follow the approved plan. Keep the change minimal — no extras beyond the plan.{feedback}',
-        model: 'claude-opus-5-5',
+        model: 'claude-opus-5-6',
         permissionMode: 'auto',
         autoAdvance: false,
         freshStart: true,
@@ -38,7 +38,7 @@ export const WORKFLOW_PRESETS: WorkflowPreset[] = [
         name: 'Add tests',
         promptTemplate:
           'Add tests covering the feature just implemented. Run them and make sure they pass.{feedback}',
-        model: 'claude-sonnet-5-5',
+        model: 'claude-sonnet-5-6',
         permissionMode: 'auto',
         autoAdvance: false,
         freshStart: true,
@@ -47,7 +47,7 @@ export const WORKFLOW_PRESETS: WorkflowPreset[] = [
         name: 'Refactor',
         promptTemplate:
           'Refactor the new code for clarity and consistency with the rest of the codebase. Keep tests green.{feedback}',
-        model: 'claude-sonnet-5-5',
+        model: 'claude-sonnet-5-6',
         permissionMode: 'auto',
         autoAdvance: false,
         freshStart: true,
@@ -56,7 +56,7 @@ export const WORKFLOW_PRESETS: WorkflowPreset[] = [
         name: 'Review',
         promptTemplate:
           'Do a final review of everything changed in this session. Look for correctness bugs, missed edge cases, and quality issues. Report findings; do not change code.{feedback}',
-        model: 'claude-opus-5-5',
+        model: 'claude-opus-5-6',
         permissionMode: 'plan',
         autoAdvance: false,
         freshStart: true,
@@ -90,7 +90,7 @@ export const WORKFLOW_PRESETS: WorkflowPreset[] = [
         name: 'Regression test',
         promptTemplate:
           'Add a regression test that fails without the fix and passes with it. Run it.{feedback}',
-        model: 'claude-sonnet-5-5',
+        model: 'claude-sonnet-5-6',
         permissionMode: 'auto',
         autoAdvance: false,
         freshStart: true,
@@ -124,7 +124,7 @@ export const WORKFLOW_PRESETS: WorkflowPreset[] = [
         name: 'Write docs',
         promptTemplate:
           'Write clear documentation for what you explored above. Match the style of existing docs in the repo.{feedback}',
-        model: 'claude-sonnet-5-5',
+        model: 'claude-sonnet-5-6',
         permissionMode: 'auto',
         autoAdvance: false,
         freshStart: true,

@@ -45,7 +45,7 @@ const twoStep = (
     {
       name: 'Step 1',
       promptTemplate: 'do step 1',
-      model: 'claude-sonnet-5-5',
+      model: 'claude-sonnet-5-6',
       permissionMode: 'default',
       autoAdvance: false,
       freshStart: false,
@@ -90,7 +90,7 @@ function harnessFor(
     id: 's1',
     name: 's1',
     cwd: '/tmp',
-    model: 'claude-sonnet-5-5',
+    model: 'claude-sonnet-5-6',
     permissionMode: 'default',
     status: 'waiting-approval',
     createdAt: 1,
@@ -166,7 +166,7 @@ test('a fresh-start step may change provider, and the old conversation is droppe
 });
 
 test('a step applies its own reasoning effort to the session', async () => {
-  const h = harness('claude-opus-5-5', false, { first: 'high', second: 'xhigh' });
+  const h = harness('claude-opus-5-6', false, { first: 'high', second: 'xhigh' });
   h.workflows.approve('s1', 0);
   await settle();
 
@@ -176,7 +176,7 @@ test('a step applies its own reasoning effort to the session', async () => {
 test('a step with no effort clears the previous step’s', async () => {
   // The leak: apply it only when the step names one and a single high-effort step
   // silently sets the price of every step after it.
-  const h = harness('claude-opus-5-5', false, { first: 'high' });
+  const h = harness('claude-opus-5-6', false, { first: 'high' });
   assert.equal(h.s1().reasoningEffort, 'high');
 
   h.workflows.approve('s1', 0);
@@ -188,7 +188,7 @@ test('a step with no effort clears the previous step’s', async () => {
 test('changing only the effort does not strand the conversation', async () => {
   // Unlike a model change, effort never crosses a provider — so there is nothing
   // to refuse and nothing to reset.
-  const h = harness('claude-opus-5-5', false, { second: 'max' });
+  const h = harness('claude-opus-5-6', false, { second: 'max' });
   h.workflows.approve('s1', 0);
   await settle();
 
@@ -203,7 +203,7 @@ test('an inheriting step after a manual provider switch starts fresh, not parked
   // — the shape runStep refuses. But the conversation it would inherit is one the
   // switch already replaced, so there is nothing left to protect, and parking here
   // would strand the run behind an error only a workflow edit could clear.
-  const h = harness('claude-opus-5-5', false);
+  const h = harness('claude-opus-5-6', false);
   const m = h.s1();
   m.claudeSessionId = undefined;
   m.codexThreadId = 'th_1';
@@ -215,7 +215,7 @@ test('an inheriting step after a manual provider switch starts fresh, not parked
   const after = h.s1();
   assert.notEqual(after.workflow!.stepFailure, 'pre-run');
   assert.equal(after.workflow!.stepStatuses[1], 'running');
-  assert.equal(after.model, 'claude-opus-5-5', 'the step took its own model back');
+  assert.equal(after.model, 'claude-opus-5-6', 'the step took its own model back');
   assert.equal(after.codexThreadId, undefined, 'and the switched conversation was dropped');
   // One-shot: the step that consumed it must not leave it armed for the next one.
   assert.equal(after.workflow!.providerSwitched, undefined);
@@ -227,7 +227,7 @@ test('without that flag, the same step still parks', async () => {
   // The guard the flag narrows is otherwise untouched: an authoring mistake — a
   // crossing step set to inherit, with nobody having switched anything — still
   // refuses to start.
-  const h = harness('claude-opus-5-5', false);
+  const h = harness('claude-opus-5-6', false);
   const m = h.s1();
   m.claudeSessionId = undefined;
   m.codexThreadId = 'th_1';
@@ -240,62 +240,62 @@ test('without that flag, the same step still parks', async () => {
 });
 
 test('a same-provider step still inherits the conversation', async () => {
-  const h = harness('claude-opus-5-5', false);
+  const h = harness('claude-opus-5-6', false);
   h.workflows.approve('s1', 0);
   await settle();
 
   const m = h.s1();
   assert.equal(m.workflow!.stepStatuses[1], 'running');
-  assert.equal(m.model, 'claude-opus-5-5');
+  assert.equal(m.model, 'claude-opus-5-6');
   assert.equal(m.claudeSessionId, 'claude-abc', 'no provider change, so nothing to drop');
 });
 
 test('a step routing rule naming another provider’s model is rejected', () => {
-  const step = twoStep('claude-opus-5-5', false).steps[0] as Parameters<typeof validateStepContent>[0];
+  const step = twoStep('claude-opus-5-6', false).steps[0] as Parameters<typeof validateStepContent>[0];
   const issues = validateStepContent({
     ...step,
-    routing: { rule: 'r', models: ['claude-sonnet-5-5', 'gpt-6.2-sol'], efforts: ['low'] },
+    routing: { rule: 'r', models: ['claude-sonnet-5-6', 'gpt-6.2-sol'], efforts: ['low'] },
   });
   assert.ok(issues.some((i) => i.field === 'routing' && /gpt-6.2-sol/.test(i.message)));
   assert.deepEqual(
-    validateStepContent({ ...step, routing: { rule: 'r', models: ['claude-sonnet-5-5'], efforts: ['low'] } }),
+    validateStepContent({ ...step, routing: { rule: 'r', models: ['claude-sonnet-5-6'], efforts: ['low'] } }),
     [],
   );
 });
 
 test('a per-run override replaces the step’s model and effort', async () => {
-  const h = harness('claude-sonnet-5-5', false, { second: 'low' }, [
+  const h = harness('claude-sonnet-5-6', false, { second: 'low' }, [
     null,
-    { model: 'claude-opus-5-5', reasoningEffort: 'high' },
+    { model: 'claude-opus-5-6', reasoningEffort: 'high' },
   ]);
   h.workflows.approve('s1', 0);
   await settle();
 
   const m = h.s1();
   assert.equal(m.workflow!.stepStatuses[1], 'running');
-  assert.equal(m.model, 'claude-opus-5-5');
+  assert.equal(m.model, 'claude-opus-5-6');
   assert.equal(m.reasoningEffort, 'high');
   // The stored step is untouched: overrides live on the run only.
-  assert.equal((h.workflows.list()[0]!.steps[1] as { model: string }).model, 'claude-sonnet-5-5');
+  assert.equal((h.workflows.list()[0]!.steps[1] as { model: string }).model, 'claude-sonnet-5-6');
 });
 
 test('an override effort of null clears the step’s own effort (Auto)', async () => {
-  const h = harness('claude-opus-5-5', false, { second: 'max' }, [null, { reasoningEffort: null }]);
+  const h = harness('claude-opus-5-6', false, { second: 'max' }, [null, { reasoningEffort: null }]);
   h.workflows.approve('s1', 0);
   await settle();
 
   const m = h.s1();
   assert.equal(m.reasoningEffort, undefined);
-  assert.equal(m.model, 'claude-opus-5-5', 'no model override, so the step’s own model');
+  assert.equal(m.model, 'claude-opus-5-6', 'no model override, so the step’s own model');
 });
 
 test('an absent override field falls through to the step’s value', async () => {
-  const h = harness('claude-opus-5-5', false, { second: 'xhigh' }, [null, { model: 'claude-sonnet-5-5' }]);
+  const h = harness('claude-opus-5-6', false, { second: 'xhigh' }, [null, { model: 'claude-sonnet-5-6' }]);
   h.workflows.approve('s1', 0);
   await settle();
 
   const m = h.s1();
-  assert.equal(m.model, 'claude-sonnet-5-5');
+  assert.equal(m.model, 'claude-sonnet-5-6');
   assert.equal(m.reasoningEffort, 'xhigh');
 });
 
@@ -323,12 +323,12 @@ test('the sanitizer keeps an OpenAI model and drops an unknown effort or model',
     ],
   );
   // Extra entries past the workflow's length are cut, and junk is not an override.
-  assert.deepEqual(sanitizeStepOverrides([null, 'x', { model: 'claude-opus-5-5' }], 2), [null, null]);
+  assert.deepEqual(sanitizeStepOverrides([null, 'x', { model: 'claude-opus-5-6' }], 2), [null, null]);
   assert.deepEqual(sanitizeStepOverrides('nope', 2), []);
 });
 
 test('an OpenAI override reaches the step, which starts fresh rather than parking', async () => {
-  const h = harness('claude-opus-5-5', false);
+  const h = harness('claude-opus-5-6', false);
   h.workflows.setStepOverrides('s1', [null, { model: 'gpt-6.1-terra' }]);
   assert.deepEqual(h.s1().workflow!.stepOverrides, [null, { model: 'gpt-6.1-terra' }]);
   h.workflows.approve('s1', 0);
@@ -350,7 +350,7 @@ const threeStep = (): WorkflowDef => ({
   steps: [1, 2, 3].map((n) => ({
     name: `Step ${n}`,
     promptTemplate: `do step ${n}`,
-    model: 'claude-sonnet-5-5',
+    model: 'claude-sonnet-5-6',
     permissionMode: 'default' as const,
     autoAdvance: false,
     freshStart: false,
@@ -395,14 +395,14 @@ test('a middle step overridden to OpenAI starts fresh, and so does the Claude st
   m = h.s1();
   assert.notEqual(m.workflow!.stepFailure, 'pre-run');
   assert.equal(m.workflow!.stepStatuses[2], 'running');
-  assert.equal(m.model, 'claude-sonnet-5-5');
+  assert.equal(m.model, 'claude-sonnet-5-6');
   assert.equal(m.codexThreadId, undefined, 'the codex thread was dropped');
 });
 
 test('step routing is skipped on a step this run moved to OpenAI', () => {
   const def = threeStep();
   for (const step of def.steps) {
-    (step as { routing?: unknown }).routing = { rule: 'r', models: ['claude-sonnet-5-5'], efforts: ['low'] };
+    (step as { routing?: unknown }).routing = { rule: 'r', models: ['claude-sonnet-5-6'], efforts: ['low'] };
   }
   const plain = harnessFor(def);
   assert.equal((plain.routing() as { rule?: { rule: string } }).rule?.rule, 'r');
@@ -430,7 +430,7 @@ test('a picker attach seeds step 0’s provider, model and effort, as at create'
   const fresh = h.sessions.createSession({
     name: 'fresh',
     cwd: '/tmp',
-    model: 'claude-sonnet-5-5',
+    model: 'claude-sonnet-5-6',
     permissionMode: 'acceptEdits',
   });
   h.workflows.attachPending(fresh.id, { workflowId: 'wf-openai' });

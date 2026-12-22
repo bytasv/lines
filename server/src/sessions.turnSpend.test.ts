@@ -18,7 +18,7 @@ import { createStore } from './store.ts';
  * settle bills.
  */
 
-const MODEL = 'claude-opus-5-5';
+const MODEL = 'claude-opus-5-6';
 
 const meta = (id: string): SessionMeta =>
   ({

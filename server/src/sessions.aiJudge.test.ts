@@ -84,7 +84,7 @@ function harness(
         id: 's1',
         name: 's1',
         cwd,
-        model: 'claude-opus-5-5',
+        model: 'claude-opus-5-6',
         permissionMode: opts.mode ?? 'auto',
         status: 'running',
         createdAt: 1,
@@ -168,7 +168,7 @@ test('Assist: a guard-dangerous call the judge calls safe is allowed without a c
   await h.sessions.handleWorkerRpc(call('Bash', RISKY, { id: 'b1' }));
 
   assert.equal(h.asked.length, 1);
-  assert.equal(h.asked[0].claudeModel, 'claude-sonnet-5-5');
+  assert.equal(h.asked[0].claudeModel, 'claude-sonnet-5-6');
   assert.match(h.asked[0].prompt, /<tool_call>[\s\S]*rm -rf build[\s\S]*<\/tool_call>/);
   assert.match(h.asked[0].prompt, /Pattern guard flagged it/);
   assert.deepEqual(h.answered, [{ behavior: 'allow', updatedInput: RISKY }]);
@@ -199,7 +199,7 @@ test('the judge sees the last user prompts and the configured model', async () =
 test('an unknown or non-Claude judge model falls back to Sonnet', async () => {
   const h = harness({ settings: { aiPermissionJudge: true, aiPermissionJudgeModel: 'gpt-6-sol' } });
   await h.sessions.handleWorkerRpc(call('Bash', RISKY));
-  assert.equal(h.asked[0].claudeModel, 'claude-sonnet-5-5');
+  assert.equal(h.asked[0].claudeModel, 'claude-sonnet-5-6');
 });
 
 test('unsafe denies with the reason; three in a row pause the judge until a user answer', async () => {

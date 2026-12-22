@@ -21,7 +21,7 @@ const USER = 'u1';
 const step = (over: Partial<StepContent> = {}): StepContent => ({
   name: 'Plan',
   promptTemplate: 'Plan {task}',
-  model: 'claude-opus-5-5',
+  model: 'claude-opus-5-6',
   permissionMode: 'plan',
   autoAdvance: false,
   freshStart: false,
@@ -60,7 +60,7 @@ function harness() {
     wf({
       id: 'w2',
       name: 'Review',
-      steps: [step({ name: 'Review', model: 'claude-sonnet-5-5', permissionMode: 'default', reasoningEffort: 'low' })],
+      steps: [step({ name: 'Review', model: 'claude-sonnet-5-6', permissionMode: 'default', reasoningEffort: 'low' })],
     }),
   );
   const fresh = () =>
@@ -84,7 +84,7 @@ test('attaching to a fresh session waits unstarted and seeds step 0', () => {
   assert.equal(after.workflow?.workflowId, 'w1');
   assert.equal(after.workflow?.started, false);
   assert.equal(after.workflow?.def?.steps.length, 2, 'rides a frozen copy, as a create-time attach does');
-  assert.equal(after.model, 'claude-opus-5-5');
+  assert.equal(after.model, 'claude-opus-5-6');
   assert.equal(after.permissionMode, 'plan');
 });
 
@@ -96,7 +96,7 @@ test('a pending workflow can be swapped for another', () => {
   const after = h.sessions.get(meta.id)!;
   assert.equal(after.workflow?.workflowId, 'w2');
   assert.deepEqual(after.workflow?.stepStatuses, ['pending']);
-  assert.equal(after.model, 'claude-sonnet-5-5');
+  assert.equal(after.model, 'claude-sonnet-5-6');
   assert.equal(after.reasoningEffort, 'low');
 });
 
