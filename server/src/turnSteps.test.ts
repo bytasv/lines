@@ -180,16 +180,31 @@ describe('turnSteps', () => {
     assert.equal((out[0] as TurnStep).items.length, 1);
   });
 
-  test('a resolved permission stays inside its step', () => {
-    const permission = {
-      kind: 'permission',
-      key: 'p5',
-      data: { toolName: 'Bash' },
-      resolution: 'deny',
-    } as unknown as TranscriptItem;
-    const out = turnSteps([say('a1', 'Run the migration script now.'), permission], false);
-    assert.equal(out.length, 1);
-    assert.equal(out[0].kind, 'step');
+  test('a permission the user answered stays out where they answered it', () => {
+    for (const data of [{ toolName: 'Bash' }, { toolName: 'Bash', resolvedBy: 'user' }, { toolName: 'Bash', resolvedBy: 'plan-reply' }]) {
+      const permission = { kind: 'permission', key: 'p5', data, resolution: 'deny' } as unknown as TranscriptItem;
+      const out = turnSteps([say('a1', 'Run the migration script now.'), permission], false);
+      assert.deepEqual(
+        out.map((e) => e.kind),
+        ['step', 'passthrough'],
+        JSON.stringify(data),
+      );
+    }
+    const expired = { kind: 'permission', key: 'p6', data: { toolName: 'Bash' }, resolution: 'expired' } as unknown as TranscriptItem;
+    assert.equal(turnSteps([say('a1', 'Run the migration script now.'), expired], false).at(-1)?.kind, 'passthrough');
+  });
+
+  test('a permission an automatic path decided stays inside its step', () => {
+    for (const data of [
+      { toolName: 'Bash', auto: true },
+      { toolName: 'Bash', resolvedBy: 'plan-readonly' },
+      { toolName: 'Bash', resolvedBy: 'ai-judge' },
+    ]) {
+      const permission = { kind: 'permission', key: 'p5', data, resolution: 'deny' } as unknown as TranscriptItem;
+      const out = turnSteps([say('a1', 'Run the migration script now.'), permission], false);
+      assert.equal(out.length, 1, JSON.stringify(data));
+      assert.equal(out[0].kind, 'step');
+    }
   });
 
   test('step keys are stable when items are appended', () => {
@@ -228,8 +243,8 @@ describe('turnSteps with MCP calls', () => {
   });
 
   test('a ToolSearch that loads MCP tools reads as a load, with the provider logo', () => {
-    const out = steps([group(tool('t1', 'ToolSearch', { query: 'select:mcp__lines__propose_ui', max_results: 1 }))]);
-    assert.equal(out[0].label, 'Load Lines · Propose ui');
+    const out = steps([group(tool('t1', 'ToolSearch', { query: 'select:mcp__lines__render_design', max_results: 1 }))]);
+    assert.equal(out[0].label, 'Load Lines · Render design');
     assert.equal(out[0].mcpServer, 'lines');
   });
 

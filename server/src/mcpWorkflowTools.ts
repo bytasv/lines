@@ -52,9 +52,6 @@ import {
   validateWorkflow,
   type StepForValidation,
 } from '@lines/shared';
-import fs from 'node:fs';
-import path from 'node:path';
-import { isProposalMockPath, proposalMocksDir } from './autoGuard.ts';
 import type { KubiRelayOp, KubiRelayOutcome } from './kubiDesignRelay.ts';
 import type { CaptureOutcome } from './kubiCapture.ts';
 import type { JsonSchemaNode, McpToolManifest, McpToolResult, McpToolSpec } from './workerProtocol.ts';
@@ -169,70 +166,6 @@ const PROPOSED_TRANSPORT: JsonSchemaNode = {
   description: "'http' for a streamable-HTTP endpoint (the usual one), 'sse' for a legacy SSE one.",
 };
 
-/**
- * Limits on `propose_ui`. Its payload rides transcript events, history paging and
- * end-to-end encryption, and stays in the agent's context, so the HTML is capped
- * per version and per call (measured in UTF-8 bytes).
- */
-export const PROPOSAL_MIN_VERSIONS = 1;
-export const PROPOSAL_MAX_VERSIONS = 4;
-export const PROPOSAL_MAX_VERSION_BYTES = 200_000;
-export const PROPOSAL_MAX_TOTAL_BYTES = 600_000;
-
-/**
- * `propose_ui`'s description: what the frame offers is the same on both paths,
- * and `flow` says how the pick comes back — waited for on the Claude path (its
- * card is always-ask, see sessions.ts), a later chat message on codex's.
- */
-function proposeUiDescription(flow: string): string {
-  return (
-    'Show the user one to four versions of a UI side by side in the chat, as rendered HTML, so they can compare them and pick one — without opening the app. ' +
-    "Each mock is an HTML fragment or a full document, rendered in a sandboxed frame with the app's design tokens already injected: " +
-    '`var(--mantine-color-*)` (e.g. --mantine-color-body, --mantine-color-text, --mantine-color-dimmed, --mantine-color-default-border, --mantine-color-blue-6), ' +
-    '`--mantine-spacing-*`, `--mantine-radius-*`, `--mantine-font-size-*` and `--mantine-font-family`; the body background, text colour and font are already set, ' +
-    'and `data-mantine-color-scheme` is on `<html>`. ' +
-    'Aim for a quick, approximate mock: use the tokens for colour, type, spacing and radius, and do not rebuild Mantine components faithfully or read component source just to match them. ' +
-    'Inline everything — no network is needed and relative URLs do not resolve. ' +
-    'Mocks are sketches unless the user switches a version to the real view on the card; that version then carries `fidelity: "real"` on every later call with this title. ' +
-    `Each version is capped at ${Math.round(PROPOSAL_MAX_VERSION_BYTES / 1000)} KB of HTML and the call at ${Math.round(PROPOSAL_MAX_TOTAL_BYTES / 1000)} KB. ` +
-    flow
-  );
-}
-
-const PROPOSAL_FIDELITY: JsonSchemaNode = {
-  type: 'string',
-  enum: ['sketch', 'real'],
-  description:
-    'Omit (a sketch) unless the user switched this version to the real view on the card; from then on pass "real" for it on every call with this title.',
-};
-
-const PROPOSAL_REVISE: JsonSchemaNode = {
-  type: 'boolean',
-  description:
-    'Update the previous proposal with this exact `title` in place instead of starting a new set: pass only the versions you changed, under their existing labels (a new label adds a version). The user keeps comparing the whole set, with the changed versions swapped in. Use it after the user asks for changes.',
-};
-
-/**
- * Where the user's answer rides back into the call. It has to be in the schema:
- * the worker builds a Zod object from it, which strips any key it does not
- * name, so an answer resolvePermission put on the input would never reach the
- * dispatcher. Whatever the agent sends here is replaced by the card's answer
- * (resolvePermission rebuilds it), and the codex manifest drops it.
- */
-const PROPOSAL_ANSWER: JsonSchemaNode = {
-  type: 'object',
-  description: "Never set this — Lines fills it in with the user's answer from the card.",
-  properties: {
-    choice: { type: 'string' },
-    note: { type: 'string' },
-    feedback: { type: 'string' },
-    fidelity: { type: 'string' },
-    version: { type: 'string' },
-    // Must be named here too, or the worker's Zod object strips it.
-    revision: { type: 'string' },
-  },
-};
-
 const READ_TOOLS: McpToolSpec[] = [
   {
     name: 'list_workflows',
@@ -289,45 +222,6 @@ const READ_TOOLS: McpToolSpec[] = [
       "The MCP servers this user has added, with their transport, URL, whether they are on, and this session's connection status where one is known. Call this whenever a task needs a third-party service you have no tools for — including when a fetch of that service's page came back as a sign-in wall or an empty JavaScript shell, which is what a missing connection looks like from the outside. It tells you whether the server is missing, switched off, or connected but not authorized.",
     readOnly: true,
     inputSchema: { type: 'object', properties: {} },
-  },
-  {
-    name: 'propose_ui',
-    description: proposeUiDescription(
-      'The call waits while the user compares them, then returns the version they picked (with an optional note) or the changes they asked for instead. ' +
-        'Use it whenever a visual choice is open, or after the user said yes to seeing a mock of a bigger visual change — including in plan mode, to settle the design before writing the plan; write the chosen version into the plan rather than proposing it there. ' +
-        'To act on requested changes, call it again with the same `title` and `revise: true`, passing only the versions you changed: the card replaces them in place in the set the user is already comparing. ' +
-        `Write each version to a file with Write, at \`${'~/.claude/plans/mocks/<title-slug>/<label>.html'}\`, and pass its absolute \`path\` instead of \`html\` (inline \`html\` is for tiny mocks): a revision is then a small Edit to that file and a call with the same path. ` +
-        'The card keeps a copy of each file as it was when you called.',
-    ),
-    readOnly: true,
-    inputSchema: {
-      type: 'object',
-      required: ['title', 'versions'],
-      properties: {
-        title: { type: 'string', description: 'What is being proposed, e.g. "Prompt area".' },
-        versions: {
-          type: 'array',
-          description: `${PROPOSAL_MIN_VERSIONS}-${PROPOSAL_MAX_VERSIONS} versions, shown as tabs in this order.`,
-          items: {
-            type: 'object',
-            required: ['label'],
-            properties: {
-              label: { type: 'string', description: 'Short unique tab label, e.g. "A" or "Quiet chips".' },
-              path: {
-                type: 'string',
-                description:
-                  'Absolute path of the mock file, an .html file under ~/.claude/plans/mocks/. Pass this or `html`, not both.',
-              },
-              html: { type: 'string', description: 'The mock inline: an HTML fragment or a full document. Pass this or `path`, not both.' },
-              notes: { type: 'string', description: 'Optional one or two lines on what this version changes.' },
-              fidelity: PROPOSAL_FIDELITY,
-            },
-          },
-        },
-        revise: PROPOSAL_REVISE,
-        answer: PROPOSAL_ANSWER,
-      },
-    },
   },
 ];
 
@@ -649,17 +543,14 @@ const KUBI_TOOLS: McpToolSpec[] = [
 ];
 
 /**
- * What the agent is told about the Design pane where it is offered. It stands in
- * for {@link PROPOSE_UI_INSTRUCTION} rather than following it: that one says to
- * gate a visual change on "Mock it first" and answer it with propose_ui, and with
- * both in the prompt the agent did exactly that — mocks, never Kubi. Full tool
+ * What the agent is told about the Design pane where it is offered. Full tool
  * names, because Claude Code may defer these behind ToolSearch, where only an
  * exact name selects them.
  */
 const KUBI_INSTRUCTION =
   'Design in Kubi: this session shows a Kubi design document beside the chat (the Design pane), and design work goes there, built from ' +
   "the repo's real components as live islands. When the user asks to design, redesign or rethink UI, go straight to it (no \"mock it " +
-  'first?" question, no propose_ui): (1) mcp__lines__list_components to see the islands — components, props, stories (named states). ' +
+  'first?" question): (1) mcp__lines__list_components to see the islands — components, props, stories (named states). ' +
   '(2) If a component the task needs, its nested parts, or its siblings under the same parent have no definition yet, write them in ' +
   '.kubi/components/<Name>.kubi.tsx following the repo\'s existing definitions, decorators and fixtures (read two or three first; one ' +
   'definition per component; touch only .kubi/** while designing), then list_components with wait: true until they build. (3) Compose ' +
@@ -687,39 +578,11 @@ const KUBI_INSTRUCTION =
   'reply what you drew and which you would pick, then end your turn and let the user answer in their own words. That opening ' +
   '"Design it in Kubi first" question is the only card. Answering it puts a plan-mode session into Design mode (a sub-mode of Plan ' +
   'where app code stays read-only and turns end with a plain reply); the user leaves it with "Settle plan", which asks you for the plan. ' +
-  'mcp__lines__propose_ui stays for a quick pick between small variants of one control. ' +
   "Lines connects the repo's live components by itself: list_components waits while it starts the repo's kubi-connect and links it, " +
   'and in a repo with no .kubi/ yet it answers with what to write first — write that, then call it again. Never ask the user to press ' +
   'Connect, start anything or confirm a connection; if list_components reports a failure, tell the user what failed.';
 
-/** propose_ui's description where Kubi is offered: the same tool, demoted below render_design. */
-const PROPOSE_UI_WITH_KUBI =
-  'In this session, screens, redesigns and bigger visual changes are drawn in Kubi with mcp__lines__render_design; ' +
-  'use this only for a quick pick between small variants of one control. ';
-
-/** The sentence each manifest carries about `propose_ui`, matching how its pick comes back. */
-// Worded against AskUserQuestion on purpose: that is the built-in the model
-// reaches for when a choice is open, and Claude Code may defer this tool behind
-// ToolSearch, so these instructions are often all the model sees of it.
-const PROPOSE_UI_INSTRUCTION =
-  'UI choices: when the user asks for UI or design options, or a plan has a visual decision open (layout, styling, ' +
-  'look of a component or screen), show the candidates as rendered mocks with mcp__lines__propose_ui instead of ' +
-  'describing them in text or offering them through AskUserQuestion — the user picks from what they see. It waits ' +
-  "for the user's pick and returns it, and it works in plan mode: call it while planning, then write the chosen " +
-  'version into the plan. Before implementing a bigger visual change (new or changed layout, several elements ' +
-  'moved, added or removed, a new screen, panel or component), first ask once with AskUserQuestion: "Mock it first" ' +
-  'or "Skip, implement". On Mock, call propose_ui, revise on change requests, then build the picked version; on ' +
-  'Skip, implement directly. No gate for tweaks (colour, spacing, size, copy, a single property), when the user ' +
-  'already said to just do it, or already picked a mock; in plan mode, ask while planning. Otherwise keep ' +
-  'AskUserQuestion for choices that are not visual, never for the candidates themselves.';
-const PROPOSE_UI_INSTRUCTION_NO_WAIT =
-  'When the user asks to see UI options or a design change before it is built, show them with propose_ui ' +
-  "(rendered HTML mocks in the app's palette), then end your turn and wait for them to accept one or reply before editing code. " +
-  'Before implementing a bigger visual change (new or changed layout, several elements moved, added or removed, ' +
-  'a new screen, panel or component), first ask in your reply whether they want mocks first, then end your turn. ' +
-  'Skip that question for tweaks (colour, spacing, size, copy, a single property) or when they already said to just do it.';
-
-/** The Claude manifest's instructions before its UI sentence (propose_ui, or Kubi where offered). */
+/** The Claude manifest's instructions; Kubi's follow them where it is offered. */
 const WORKFLOW_INSTRUCTION =
   'Lines workflows: ordered lists of prompt steps a session runs one at a time, parking for approval between them. ' +
   'Use these tools when the user wants to see or change their own workflows and reusable steps. ' +
@@ -730,7 +593,7 @@ const WORKFLOW_INSTRUCTION =
 
 export const LINES_TOOL_MANIFEST: McpToolManifest = {
   serverName: LINES_MCP_SERVER,
-  instructions: WORKFLOW_INSTRUCTION + PROPOSE_UI_INSTRUCTION,
+  instructions: WORKFLOW_INSTRUCTION,
   tools: [...READ_TOOLS, ...WRITE_TOOLS],
 };
 
@@ -742,14 +605,8 @@ export function linesToolManifest(opts: { kubi: boolean }): McpToolManifest {
   if (!opts.kubi) return LINES_TOOL_MANIFEST;
   return {
     ...LINES_TOOL_MANIFEST,
-    // Instead of the mock rule, not after it: see KUBI_INSTRUCTION.
     instructions: WORKFLOW_INSTRUCTION + KUBI_INSTRUCTION,
-    tools: [
-      ...LINES_TOOL_MANIFEST.tools.map((t) =>
-        t.name === 'propose_ui' ? { ...t, description: PROPOSE_UI_WITH_KUBI + t.description } : t,
-      ),
-      ...KUBI_TOOLS,
-    ],
+    tools: [...LINES_TOOL_MANIFEST.tools, ...KUBI_TOOLS],
   };
 }
 
@@ -764,19 +621,6 @@ export function linesToolManifest(opts: { kubi: boolean }): McpToolManifest {
  * prompt-injected turn rewrite workflows (which later run as prompts) or add an
  * MCP server (which runs on every session) without anyone saying yes.
  */
-/**
- * The `versions` schema without `path`: a mock file needs the bridge to copy it
- * into the transcript before the card renders, and that copy is made in the
- * Claude path's PreToolUse hook. A codex call has no such hook, so its mocks
- * stay inline.
- */
-function inlineOnlyVersions(node: JsonSchemaNode): JsonSchemaNode {
-  const items = node.items as JsonSchemaNode | undefined;
-  if (!items?.properties) return node;
-  const { path: _path, ...properties } = items.properties;
-  return { ...node, items: { ...items, required: ['label', 'html'], properties } };
-}
-
 export const LINES_READ_ONLY_MANIFEST: McpToolManifest = {
   serverName: LINES_MCP_SERVER,
   instructions:
@@ -784,28 +628,8 @@ export const LINES_READ_ONLY_MANIFEST: McpToolManifest = {
     'Use these tools when the user wants to see their own workflows and reusable steps. They are read-only here: ' +
     'to change a workflow, a step or a connection, tell the user what to change and they will do it in Lines. ' +
     'list_mcp_connections covers the third-party MCP servers this user has added: when a task needs tools ' +
-    'you cannot see, check it before telling the user it cannot be done. ' +
-    PROPOSE_UI_INSTRUCTION_NO_WAIT,
-  // Same tools; only propose_ui's wording differs, since nothing here waits on a card.
-  tools: READ_TOOLS.map((t) =>
-    t.name === 'propose_ui'
-      ? {
-          ...t,
-          // No card here, so no answer to carry.
-          inputSchema: {
-            ...t.inputSchema,
-            properties: Object.fromEntries(
-              Object.entries(t.inputSchema.properties ?? {})
-                .filter(([key]) => key !== 'answer')
-                .map(([key, node]) => [key, key === 'versions' ? inlineOnlyVersions(node) : node]),
-            ),
-          },
-          description: proposeUiDescription(
-            'The call returns at once: after it, end your turn and wait for the user to accept a version or reply before editing any code. To act on requested changes, call it again with the same `title` and `revise: true`, passing only the versions you changed.',
-          ),
-        }
-      : t,
-  ),
+    'you cannot see, check it before telling the user it cannot be done.',
+  tools: READ_TOOLS,
 };
 
 /**
@@ -1032,291 +856,8 @@ function connectionView(
   };
 }
 
-/**
- * Why a `propose_ui` call would be refused, or null when it is well-formed. The
- * session checks this before raising the card, so a malformed call goes straight
- * to the dispatcher's error instead of a card the browser cannot render.
- */
-export function proposalError(args: Record<string, unknown>): string | null {
-  const checked = checkProposal(args);
-  return 'error' in checked ? checked.error : null;
-}
-
-/** One version of a checked `propose_ui` call, with its mock read in. */
-interface CheckedMock {
-  label: string;
-  html: string;
-  /** Set when the mock came from a file rather than inline. */
-  path?: string;
-}
-
-/**
- * The mock file a version points at, read in, or why it is refused. It must be an
- * absolute `.html` path inside the mocks directory both as written and once
- * symlinks are followed (isProposalMockPath), so a planted link cannot show the
- * user — and copy into the transcript — some other file.
- */
-function readMockFile(label: string, raw: unknown): { html: string } | { error: string } {
-  const where = `Version "${label}"`;
-  if (typeof raw !== 'string' || !raw.trim()) return { error: `${where}: \`path\` must be a non-empty string.` };
-  const file = raw.trim();
-  const dir = proposalMocksDir();
-  if (!path.isAbsolute(file)) return { error: `${where}: \`path\` must be absolute (under ${dir}).` };
-  if (!/\.html$/i.test(file)) return { error: `${where}: the mock file must end in .html.` };
-  if (!fs.existsSync(file)) return { error: `${where}: no file at ${file}. Write it first.` };
-  if (!isProposalMockPath(file)) return { error: `${where}: mock files must live under ${dir}.` };
-  let stat: fs.Stats;
-  try {
-    stat = fs.statSync(file);
-  } catch {
-    return { error: `${where}: cannot read ${file}.` };
-  }
-  if (!stat.isFile()) return { error: `${where}: ${file} is not a file.` };
-  if (stat.size > PROPOSAL_MAX_VERSION_BYTES) {
-    return {
-      error: `${where} is ${Math.ceil(stat.size / 1000)} KB of HTML; the limit is ${PROPOSAL_MAX_VERSION_BYTES / 1000} KB per version. Make the mock smaller.`,
-    };
-  }
-  const html = fs.readFileSync(file, 'utf8');
-  if (!html.trim()) return { error: `${where}: ${file} is empty.` };
-  return { html };
-}
-
-/**
- * The mocks a `propose_ui` call passed as files, read in — what the bridge copies
- * into the transcript before the card goes up, so the card shows each file as it
- * was at call time even after later edits. Empty for an inline-only or malformed
- * call.
- */
-export function proposalFileMocks(args: Record<string, unknown>): { label: string; html: string }[] {
-  const checked = checkProposal(args);
-  if ('error' in checked) return [];
-  return checked.mocks.filter((m) => m.path !== undefined).map(({ label, html }) => ({ label, html }));
-}
-
-/** A `propose_ui` call's version labels and mocks, or the first reason it is refused. */
-function checkProposal(args: Record<string, unknown>): { labels: string[]; mocks: CheckedMock[] } | { error: string } {
-  if (!str(args.title).trim()) return { error: '`title` is required: say what is being proposed.' };
-  const versions = args.versions;
-  if (!Array.isArray(versions)) return { error: '`versions` must be an array.' };
-  if (versions.length < PROPOSAL_MIN_VERSIONS || versions.length > PROPOSAL_MAX_VERSIONS) {
-    return {
-      error: `Pass between ${PROPOSAL_MIN_VERSIONS} and ${PROPOSAL_MAX_VERSIONS} versions (got ${versions.length}).`,
-    };
-  }
-  const labels: string[] = [];
-  const mocks: CheckedMock[] = [];
-  let total = 0;
-  for (const [i, entry] of versions.entries()) {
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
-      return { error: `Version ${i + 1} is not an object.` };
-    }
-    const v = entry as Record<string, unknown>;
-    const label = str(v.label).trim();
-    if (!label) return { error: `Version ${i + 1} needs a non-empty \`label\`.` };
-    if (labels.some((l) => l.toLowerCase() === label.toLowerCase())) {
-      return { error: `Two versions are labelled "${label}" — labels must be unique.` };
-    }
-    if (v.path !== undefined && v.html !== undefined) {
-      return { error: `Version "${label}": pass \`path\` or \`html\`, not both.` };
-    }
-    let html: string;
-    if (v.path !== undefined) {
-      const read = readMockFile(label, v.path);
-      if ('error' in read) return read;
-      html = read.html;
-    } else {
-      if (typeof v.html !== 'string' || !v.html.trim()) {
-        return { error: `Version "${label}" needs its \`html\` (or a \`path\` to its mock file).` };
-      }
-      html = v.html;
-    }
-    if (v.notes !== undefined && typeof v.notes !== 'string') {
-      return { error: `Version "${label}": \`notes\` must be a string.` };
-    }
-    if (v.fidelity !== undefined && v.fidelity !== 'sketch' && v.fidelity !== 'real') {
-      return { error: `Version "${label}": \`fidelity\` must be "sketch" or "real".` };
-    }
-    const bytes = Buffer.byteLength(html, 'utf8');
-    if (bytes > PROPOSAL_MAX_VERSION_BYTES) {
-      return {
-        error: `Version "${label}" is ${Math.ceil(bytes / 1000)} KB of HTML; the limit is ${PROPOSAL_MAX_VERSION_BYTES / 1000} KB per version. Make the mock smaller — it only needs to be approximate.`,
-      };
-    }
-    total += bytes;
-    labels.push(label);
-    mocks.push({ label, html, ...(v.path !== undefined ? { path: String(v.path).trim() } : {}) });
-  }
-  if (total > PROPOSAL_MAX_TOTAL_BYTES) {
-    return {
-      error: `The versions add up to ${Math.ceil(total / 1000)} KB of HTML; the limit is ${PROPOSAL_MAX_TOTAL_BYTES / 1000} KB per call. Send fewer or smaller versions.`,
-    };
-  }
-  return { labels, mocks };
-}
-
-/** Characters kept of a free-text note or feedback on a proposal card. */
-const PROPOSAL_NOTE_MAX_CHARS = 4000;
-
-/**
- * The answer to a `propose_ui` card, narrowed to what the card can say: a
- * `choice` that is one of the call's own version labels (with an optional
- * `note`), or `feedback` instead of a pick — about the `version` the user had
- * selected when they asked, if it is one of the call's labels. Anything else is
- * undefined. Used by
- * resolvePermission on the client's answer and here on the rebuilt input.
- */
-export function proposalAnswers(
-  input: Record<string, unknown>,
-  raw: unknown,
-  /** A `revise` call's earlier labels: the card shows the merged set, so any of them can be chosen. */
-  earlierLabels: string[] = [],
-): Record<string, string> | undefined {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
-  const r = raw as Record<string, unknown>;
-  const clip = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, PROPOSAL_NOTE_MAX_CHARS) : '');
-  const versions = Array.isArray(input.versions) ? (input.versions as unknown[]) : [];
-  const labels = [
-    ...versions.map((v) => (v && typeof v === 'object' ? str((v as Record<string, unknown>).label).trim() : '')),
-    ...earlierLabels,
-  ];
-  const labelOf = (wanted: string) =>
-    wanted ? labels.find((l) => l && l.toLowerCase() === wanted.toLowerCase()) : undefined;
-  const choice = clip(r.choice);
-  if (choice) {
-    const label = labelOf(choice);
-    if (!label) return undefined;
-    const note = clip(r.note);
-    return { choice: label, ...(note ? { note } : {}), ...revisionOf(r.revision) };
-  }
-  // "Match app style": rebuild one version faithfully instead of picking.
-  const fidelity = clip(r.fidelity);
-  if (fidelity) {
-    if (fidelity !== 'real') return undefined;
-    const version = labelOf(clip(r.version));
-    const note = clip(r.note);
-    return { fidelity, ...(note ? { note } : {}), ...(version ? { version, ...revisionOf(r.revision) } : {}) };
-  }
-  const feedback = clip(r.feedback);
-  if (!feedback) return undefined;
-  const version = labelOf(clip(r.version));
-  return { feedback, ...(version ? { version, ...revisionOf(r.revision) } : {}) };
-}
-
-/**
- * An earlier revision of a version the user went back to on the card (1 = the
- * version as first proposed). Absent means the latest; anything that is not a
- * small positive integer is dropped rather than guessed at.
- */
-function revisionOf(raw: unknown): { revision?: string } {
-  const n = typeof raw === 'string' ? Number(raw) : typeof raw === 'number' ? raw : NaN;
-  return Number.isInteger(n) && n >= 1 && n <= 99 ? { revision: String(n) } : {};
-}
-
-/**
- * The labels a `revise` call merges into: every earlier `propose_ui` input with
- * the same title, oldest first, back to (and including) the last one that was
- * not itself a revision. Empty for a call that is not a revision. Mirrors the
- * web's merge (buildTranscript), which is what the user actually picks from.
- */
-export function earlierProposalLabels(input: Record<string, unknown>, earlier: Record<string, unknown>[]): string[] {
-  if (input.revise !== true) return [];
-  const title = str(input.title).trim().toLowerCase();
-  const chain: Record<string, unknown>[] = [];
-  for (let i = earlier.length - 1; i >= 0; i--) {
-    const e = earlier[i];
-    if (str(e.title).trim().toLowerCase() !== title) continue;
-    chain.push(e);
-    if (e.revise !== true) break;
-  }
-  const out: string[] = [];
-  for (const e of chain) {
-    for (const v of Array.isArray(e.versions) ? (e.versions as unknown[]) : []) {
-      const label = v && typeof v === 'object' ? str((v as Record<string, unknown>).label).trim() : '';
-      if (label && !out.some((l) => l.toLowerCase() === label.toLowerCase())) out.push(label);
-    }
-  }
-  return out;
-}
-
-/**
- * What the agent reads for an answered proposal — the tool result on the live
- * path, and the recovery/retry message when the query that asked is gone. The
- * opening words are stable: the card reads the outcome back off them
- * (web/src/lib/transcript.ts, proposalOutcome).
- */
-/**
- * The first line of a real-view answer's body: the card tells that kind of
- * feedback apart by it (web/src/lib/transcript.ts, PROPOSAL_REAL_VIEW_MARKER).
- */
-export const PROPOSAL_REAL_VIEW_MARKER = 'Switch these mocks to the real view';
-
-/** Labels of `input`'s versions sent with `fidelity: "real"`, lower-cased. */
-function realLabelsOf(input: Record<string, unknown> | undefined): string[] {
-  const versions = Array.isArray(input?.versions) ? (input.versions as unknown[]) : [];
-  return versions
-    .filter((v) => v && typeof v === 'object' && (v as Record<string, unknown>).fidelity === 'real')
-    .map((v) => str((v as Record<string, unknown>).label).trim().toLowerCase());
-}
-
-export function proposalAnswerText(
-  title: string,
-  answers: Record<string, string>,
-  /** The call's own input, when known: a version it sent as `fidelity: "real"` keeps that on revisions. */
-  input?: Record<string, unknown>,
-): string {
-  const what = title ? `the UI proposal "${title}"` : 'the UI proposal';
-  // Wording read back by the card (proposalOutcome), so keep the parenthesis shape.
-  const earlier = answers.revision
-    ? ` (revision ${answers.revision} — an earlier revision of it, not your latest change)`
-    : '';
-  if (answers.choice) {
-    return (
-      `The user picked version "${answers.choice}"${earlier} of ${what}.` +
-      (answers.note ? `\nTheir note: ${answers.note}` : '') +
-      '\nUse that version: if you are planning, write it into the plan; otherwise implement it in the codebase to match.'
-    );
-  }
-  // Said as an instruction to stay on this decision: read as plain feedback, the
-  // agent took it as an answer and moved on to its next question.
-  const target = answers.version ? `version "${answers.version}"${earlier} of ${what}` : what;
-  const stay =
-    'Stay on this design decision until the user picks a version: do not move on to other questions, the plan or code before then.';
-  if (answers.fidelity === 'real') {
-    // Feedback-shaped on purpose: the card's updating state and its threading
-    // read this exactly like a change request. The how-to rides here, not in the
-    // tool description, so it costs nothing until a user asks for it.
-    const only = answers.version ? `only version "${answers.version}"` : 'only the versions you rebuild';
-    return (
-      `The user asked for changes to ${target} instead of picking one:\n${PROPOSAL_REAL_VIEW_MARKER}.` +
-      (answers.note ? `\nTheir note: ${answers.note}` : '') +
-      `\n${answers.version ? `Apply these changes to version "${answers.version}"` : 'Revise the mocks'}: rebuild it as a close match to the real app. ` +
-      'Read the source of the components this change touches and mirror their real DOM structure, spacing, sizes, ' +
-      'icons (inline SVG of the same Tabler icon) and states; use real copy. Keep the version\'s design intent — only the fidelity changes. ' +
-      (answers.revision ? `Start from its revision ${answers.revision} rather than the latest. ` : '') +
-      'If it has a mock file, rewrite that file. ' +
-      `Then call propose_ui again with the same title, \`revise: true\` and ${only} with \`fidelity: "real"\`; leave the other versions out. ` +
-      'Keep `fidelity: "real"` on that version in every later call with this title. ' +
-      stay
-    );
-  }
-  const real = answers.version && realLabelsOf(input).includes(answers.version.toLowerCase());
-  const apply = answers.version
-    ? `Apply these changes to version "${answers.version}"` +
-      (answers.revision ? `, starting from its revision ${answers.revision} rather than the latest,` : '') +
-      ' and call propose_ui again with the same title, ' +
-      `\`revise: true\` and only the revised version "${answers.version}" (same label) — the card swaps it in place.`
-    : 'Revise the mocks and call propose_ui again with the same title, `revise: true` and only the versions you changed.';
-  return (
-    `The user asked for changes to ${target} instead of picking one:\n${answers.feedback ?? ''}\n` +
-    `${apply} If it has a mock file, edit that file rather than rewriting it. ` +
-    (real ? 'Keep matching the real UI (`fidelity: "real"`). ' : '') +
-    `If the feedback was a question, answer it first. ${stay}`
-  );
-}
-
 const KUBI_UNAVAILABLE =
-  'The Kubi design pane is not available from this session. Show the design another way (propose_ui), or ask the user to set up Kubi for Lines.';
+  'The Kubi design pane is not available from this session. Describe the design in text, or ask the user to set up Kubi for Lines.';
 const KUBI_UNREADABLE = 'The Design pane sent back an answer Lines could not read. Ask the user whether the pane shows a problem, then call again.';
 
 /** Canvas text quoted as data: the outline holds layer names and copy the user wrote. */
@@ -1517,28 +1058,6 @@ export function createMcpDispatcher(
         // Formatted here, not in the view: that view also answers the browser,
         // which needs the numeric timestamps.
         return ok(versions.map(commands.stepView));
-      }
-
-      case 'propose_ui': {
-        // Nothing is stored: the transcript's tool-call event is the proposal, and
-        // the card renders it from the call's input. This checks the shape, then
-        // reports the pick. On the Claude path (allowWrites — the one with cards)
-        // the always-ask card has already been answered and resolvePermission put
-        // the answer on the input; any `answer` the agent wrote itself was
-        // replaced there. Codex has no card, so it never reads one.
-        const checked = checkProposal(args);
-        if ('error' in checked) return fail(checked.error);
-        // Only the Claude path copies a mock file into the transcript (its
-        // PreToolUse hook), so elsewhere the card would have nothing to show.
-        if (!opts.allowWrites && checked.mocks.some((m) => m.path !== undefined)) {
-          return fail('Pass each version inline as `html` here: mock files (`path`) are not supported on this connection.');
-        }
-        const answer = opts.allowWrites ? proposalAnswers(args, args.answer) : undefined;
-        const text = answer
-          ? proposalAnswerText(str(args.title).trim(), answer, args)
-          : `Shown ${checked.labels.length} version${checked.labels.length === 1 ? '' : 's'} (${checked.labels.join(', ')}) to the user. ` +
-            'Do not implement until they accept one or give feedback.';
-        return { content: [{ type: 'text', text }] };
       }
 
       case 'render_design': {

@@ -240,46 +240,11 @@ has no approval card in front of it, so it gets the reads only.
   `allowWrites` is false. `LINES_READ_ONLY_MANIFEST` is built from the same
   `READ_TOOLS` specs as `LINES_TOOL_MANIFEST`, so the two cannot drift.
 
-## propose_ui (visual options)
+## Removed: propose_ui
 
-`propose_ui` is the one Lines tool that is not about workflows: it shows the user one to four UI
-mocks in the chat, to compare and pick from (rendering in [transcript-rendering](transcript-rendering.md)).
-It is declared `readOnly`, so it is in both manifests and the codex door serves it, but it is not
-a read in the sense of this doc: on the Claude door it is in `ALWAYS_ASK_TOOLS`, so every call raises
-a card the user answers, and the user's answer (a pick with an optional note, a change request, or a
-dismissal) comes back as the call's result. Nothing is stored by the dispatcher; the transcript's
-tool event carries the proposal.
-
-The dispatcher checks the shape and size before the card is raised: a title, 1–4 versions, unique
-non-empty labels (case-insensitive), 200 KB of HTML per version and 600 KB per call. A malformed call
-gets no card, and the agent sees the validation message.
-
-The `answer` argument is written only by the card. The schema lists it because the worker's
-schema-to-Zod conversion drops any key it does not name; whatever the agent puts there is replaced by
-the card's answer. `revise: true` merges a call into the earlier set with the same title, by label.
-On codex there is no card: the call returns at once, and the user answers with a prompt instead.
-
-**Proactive gate.** The Claude instructions ask the agent to offer mocks before a bigger visual change
-(new or changed layout, several elements moved, a new screen, panel or component). It asks once with
-AskUserQuestion, "Mock it first" or "Skip, implement". Tweaks (colour, spacing, size, copy, a single
-property) get no gate, and neither does a user who already said to just do it. Skip implements
-directly. On codex, which has no question card, the same rule becomes a question in the reply, and the
-turn ends. The wording rides in the manifest instructions, so it is hot-reloadable and costs tokens on
-every session.
-
-**Mock files.** A version may pass `path` (an `.html` file under `~/.claude/plans/mocks/`) instead of
-inline `html`, and the agent revises it with small edits. The check is the same containment as the plan
-directory, symlinks included. Before the card is raised, the bridge copies the files into a
-`proposal-snapshot` transcript event keyed by the tool call, so later edits never change an earlier card.
-Codex has no such copy step and takes inline `html` only. Mock files under the plans directory are not
-plan files (`isPlanFilePath`).
-
-**Match app style.** The card's answer can be `{ fidelity: 'real' }` for one version. The server turns
-that into feedback-shaped text, so the card's updating state and threading work unchanged. The
-instructions to rebuild the version from the real components (read their source, mirror structure, icons
-and copy) appear only in that tool result, not in the description. A version switched this way gets
-`fidelity: "real"` on every later call with the same title, and the card keeps it on even if the agent
-forgets (see [transcript-rendering](transcript-rendering.md)).
+The UI mock picker is gone: no tool, no card, and no instructions to the agent about mocks. Bigger visual
+choices are drawn in Kubi ([kubi-design-pane](kubi-design-pane.md)); anything else is described in text.
+A call from an older Lines is refused as an unknown tool. Old transcripts keep such calls as plain tool rows.
 
 ## Two front doors
 
@@ -327,7 +292,7 @@ context, and a store directory, for any string handed to it.
 **Write.** On the Claude door every write reaches the user as a permission card
 before it runs (`handlePreToolUse`/`handleCanUseTool`). Nothing on the codex door
 can raise one — the call is a plain HTTP request from codex's child — so it serves
-the six reads and `propose_ui` (read-only, and it needs no card because it changes nothing), and the dispatcher refuses a write even when one is
+the six reads (read-only, so they need no card because they change nothing), and the dispatcher refuses a write even when one is
 called unlisted, answering that Lines tools are read-only here and the user can
 make the change in Lines. Changing a workflow, a step or a connection from a codex
 session means asking the user to do it.

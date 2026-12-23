@@ -712,7 +712,7 @@ non-boolean, timeout, no provider) raises the card, so the failure mode is alway
   resets the count.
 
 Hard rules never reach the judge, and their cards stay with the user in every mode: always-ask
-tools (`AskUserQuestion`, `ExitPlanMode`, `propose_ui`), MCP elicitations, `add_mcp_connection`,
+tools (`AskUserQuestion`, `ExitPlanMode`), MCP elicitations, `add_mcp_connection`,
 Lines MCP write tools, writes to files that run code later (hooks, settings, git hooks and config,
 MCP config, shell startup files), credential paths, sessions with a `permissionCeiling` (a recipe's
 run), codex sessions (their approval path differs), and a card already on screen. In plan mode a
@@ -727,13 +727,14 @@ Residual risk: the tool input is written by the model and can contain text aimed
 hard rules keep the most dangerous targets with the user, and the setting's description says a
 wrong approval is possible.
 
-### UI proposal answers
+### Risk colour on permission cards
 
-`propose_ui` is in `ALWAYS_ASK_TOOLS`, so no mode, guard or allowlist can auto-allow it, and an
-expiry on a restart or interrupt does not touch it, the same as a question. Its card's answer is the
-call's result, rebuilt from the card's own record (`proposalAnswers`) before it is delivered: a
-choice must be one of the call's labels, or one from an earlier revision with the same title. In
-plan mode the card waits like any ask, so a plan can be settled by a visual choice first.
+The allow button is coloured from a fact the bridge sends with the card, `PermissionRequestData.risk`:
+`destructive` (red) when the call deletes or discards something, `caution` (amber) when the guard, plan
+mode, the AI judge or a trust check has a doubt. `null` is plain. The bridge sets it in `permissionRiskOf`
+(`server/src/sessions.ts`) from `commandDeletes` (`autoGuard.ts`) for shell calls and from `mcpToolDeletes`
+(`shared/types.ts`) for tool names. A card with no `risk` field falls back to the same facts in
+`permissionRisk` (`web/src/lib/askLog.ts`). It only colours: it never changes the decision.
 
 ### Plan review card
 
@@ -756,11 +757,6 @@ renders immediately (no empty flash) and the live `content` swaps in on arrival;
 (deleted plan, 403) silently keeps the captured text. When resolved and the live content differs
 from the captured text, a dimmed "updated since approval" hint renders next to the resolution
 badge.
-
-Before the plan text, the card shows the design the user picked on a `propose_ui` card earlier in
-the session. `pickedProposals` reads the latest pick per title from the permission events, stopping at
-the plan's own request, and `ChosenDesigns` renders that exact revision. The preview comes from the
-transcript, not from the plan text, so it shows the pick even when the plan does not mention it.
 
 ### Typed reply as "keep planning"
 

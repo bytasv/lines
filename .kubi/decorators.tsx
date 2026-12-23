@@ -59,25 +59,44 @@ export const withComposerColumn = (Story: ComponentType) => (
 /**
  * The composer on a captured page: its instance is the composer's own box (`.root`'s 920px), but
  * `.root` sizes itself as `min(920px, 100% - 32px)` of its column, which would take 16px off either
- * side again, so there it is the instance's width. Elsewhere (stories) it is `withComposerColumn`.
+ * side again, so there it is the instance's width. Elsewhere (stories) it is `withComposerColumn`,
+ * unless the story sets the `composerColumn: 'session'` arg: then it sits straight in the instance
+ * as it sits in SessionView's main column, and lines up with a Transcript of the same width. An arg,
+ * not a parameter: a canvas instance gets args only (see askState.tsx).
  */
-export const withComposerRoot = (Story: ComponentType, context?: { kubi?: { scenario?: string | null } }) =>
+export const withComposerRoot = (
+  Story: ComponentType,
+  context?: { kubi?: { scenario?: string | null }; args?: { composerColumn?: 'session' } },
+) =>
   context?.kubi?.scenario ? (
     <div className="kubi-composer-instance">
       {/* Scoped to the island's shadow root, so it reaches only this composer. */}
       <style>{'.kubi-composer-instance [class*="Composer_root"] { width: 100%; }'}</style>
       <Story />
     </div>
+  ) : context?.args?.composerColumn === 'session' ? (
+    <Story />
   ) : (
     withComposerColumn(Story)
   );
 
-/** Transcript fills a flex column and scrolls inside it, so it needs a height. */
-export const withTranscriptPane = (Story: ComponentType) => (
-  <div style={{ height: 620, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-    <Story />
-  </div>
-);
+/**
+ * Transcript fills a flex column and scrolls inside it, so it needs a height:
+ * 620px, or the story's `paneHeight` arg. `'auto'` lets it take its content's
+ * height, for a transcript laid out above other parts. An arg, not a parameter:
+ * a canvas instance gets args only (see askState.tsx).
+ */
+export const withTranscriptPane = (
+  Story: ComponentType,
+  context?: { args?: { paneHeight?: number | 'auto' } },
+) => {
+  const height = context?.args?.paneHeight ?? 620;
+  return (
+    <div style={{ height: height === 'auto' ? undefined : height, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+      <Story />
+    </div>
+  );
+};
 
 /**
  * A browser window for the whole app. AppShell positions its header and navbar

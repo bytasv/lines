@@ -376,7 +376,10 @@ export function TurnChecklist({
           />
         ) : (
           <Reveal key={entry.item.key} on={isNew(entry.item.key)}>
-            {renderItem(entry.item)}
+            {/* A card between rows (a pending permission, a failed result) gets
+                the transcript's own item gap above and below it (2 + 6 = 8, the
+                Stack's "sm"), not the 2px that separates checklist rows. */}
+            <Box py={6}>{renderItem(entry.item)}</Box>
           </Reveal>
         ),
       )}

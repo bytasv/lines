@@ -45,8 +45,12 @@ import {
   permissionReply,
   planReply,
   questionLine,
+  submitReply,
+  type AskQuestion,
   type ConversationAsk,
 } from './conversationAsk';
+import { advance, allAnswered, openIndex, spokenAnswer, voiceAnswer, type AskDraft, type DraftQuestion } from './askDraft';
+import { getAskDraft, markAskSent, sendAskAnswers, setAskDraft } from './askDraftStore';
 import { cleanSegment, endOfTurnSilenceMs, joinSegments } from './turnEnd';
 import { createVad, type Vad } from './vad';
 import { openMicStream, startVoiceRecording, voiceInputSupported, type VoiceRecording } from './voiceRecorder';
@@ -123,9 +127,12 @@ interface Engine {
   enteredAt: number;
   /** What the agent is waiting on in the bound session; the panel shows it as an answer card. */
   ask: ConversationAsk | null;
-  /** Which question of a multi-question ask is being answered, and the answers so far. */
+  /**
+   * Which question of a multi-question ask is being answered (its place in
+   * `ask.questions`). The answers themselves live in the card's draft
+   * (askDraftStore), which a click on the card and a spoken answer both write.
+   */
   askIndex: number;
-  askAnswers: Record<string, string>;
   /** Requests answered here whose resolution has not come back yet. */
   answered: Set<string>;
   /**
@@ -346,12 +353,6 @@ function trackAsk(e: Engine): void {
   if (next?.requestId === e.ask?.requestId) return;
   e.ask = next;
   e.askIndex = 0;
-  e.askAnswers = {};
-}
-
-/** A label as it is read out: without its "(Recommended)" aside. */
-function spokenLabel(label: string): string {
-  return label.replace(/\s*\([^)]*\)/g, '').trim();
 }
 
 /** Answer the ask on the bridge and put it away; its resolution comes back as a transcript event. */
@@ -366,28 +367,60 @@ function respondTo(
   e.answered.add(ask.requestId);
   e.ask = null;
   e.askIndex = 0;
-  e.askAnswers = {};
   publishUi(e);
 }
 
-/** One question of the ask answered; the last one sends them all. `say` is spoken (voice only). */
-function answerQuestion(e: Engine, answer: string, say: string | null): void {
+/** The question ask's draft, as the transcript card holds it (one per raw question). */
+function draftOf(ask: Extract<ConversationAsk, { kind: 'question' }>): { draft: AskDraft; count: number } {
+  const count = Array.isArray(ask.input.questions) ? ask.input.questions.length : 0;
+  return { draft: getAskDraft(ask.requestId, count), count };
+}
+
+/** The question being answered: the card open on screen (by hand or as the next one). */
+function currentQuestion(ask: Extract<ConversationAsk, { kind: 'question' }>, draft: AskDraft): AskQuestion | undefined {
+  const at = openIndex(draft);
+  return ask.questions.find((q) => q.index === at) ?? ask.questions.find((q) => q.index >= (at ?? 0));
+}
+
+/** The ask's questions in the draft's shape, for the payload. */
+function draftQuestions(ask: Extract<ConversationAsk, { kind: 'question' }>): DraftQuestion[] {
+  const raw = Array.isArray(ask.input.questions) ? (ask.input.questions as Partial<DraftQuestion>[]) : [];
+  return raw.map((q) => ({ question: typeof q?.question === 'string' ? q.question : '', options: [] }));
+}
+
+/**
+ * One question of the ask answered by voice, into the card's draft: the card
+ * folds it and opens the next, and the last one sends them all. `say` is spoken.
+ */
+function answerQuestion(e: Engine, labels: string[] | null, text: string, say: string): void {
   const ask = e.ask;
-  if (ask?.kind !== 'question') return;
-  const q = ask.questions[e.askIndex];
-  if (!q || !answer.trim()) return;
-  e.askAnswers = { ...e.askAnswers, [q.question]: answer.trim() };
-  e.askIndex++;
-  const next = ask.questions[e.askIndex];
-  if (next) {
-    // Hands-free, the next question is read out; a tap means the user is looking.
-    if (say !== null) sayLine(e, `${say} ${questionLine(next)}`);
-    publishUi(e);
+  if (ask?.kind !== 'question' || !e.sessionId) return;
+  const { draft } = draftOf(ask);
+  const q = currentQuestion(ask, draft);
+  if (!q || draft.sent || !(labels?.length || text.trim())) return;
+  const { draft: next, ready } = advance(voiceAnswer(draft, q.index, labels, text), q.index);
+  setAskDraft(ask.requestId, next);
+  if (ready) {
+    sendAnswers(e, ask, next);
+    sayLine(e, say);
     return;
   }
-  const answers = e.askAnswers;
-  respondTo(e, ask, true, { updatedInput: { questions: ask.input.questions, answers }, answers });
-  if (say) sayLine(e, say);
+  const following = currentQuestion(ask, next);
+  e.askIndex = following ? ask.questions.indexOf(following) : e.askIndex;
+  // Hands-free, the next question is read out.
+  sayLine(e, following ? `${say} ${questionLine(following)}` : say);
+  publishUi(e);
+}
+
+/** Send the card's answers from here; the card shows them in the decision log, "by voice". */
+function sendAnswers(e: Engine, ask: Extract<ConversationAsk, { kind: 'question' }>, draft: AskDraft): void {
+  if (!e.sessionId) return;
+  if (sendAskAnswers(e.sessionId, ask.requestId, ask.input, draftQuestions(ask), draft, 'voice')) {
+    e.answered.add(ask.requestId);
+    e.ask = null;
+    e.askIndex = 0;
+    publishUi(e);
+  }
 }
 
 /**
@@ -402,15 +435,25 @@ function answerAskBySpeech(e: Engine, text: string): boolean {
   e.ui.source = 'user';
   switch (ask.kind) {
     case 'question': {
+      const { draft, count } = draftOf(ask);
+      // Answered on the card already: its resolution is on the way.
+      if (draft.sent) return true;
       if (dismissReply(text)) {
+        markAskSent(ask.requestId, count, 'voice');
         respondTo(e, ask, false);
         sayLine(e, 'Okay, skipped.');
         return true;
       }
-      const q = ask.questions[e.askIndex];
+      // "Send" / "done": the answers given so far, when every question has one.
+      if (submitReply(text) && allAnswered(draft)) {
+        sendAnswers(e, ask, draft);
+        sayLine(e, 'Sent.');
+        return true;
+      }
+      const q = currentQuestion(ask, draft);
       const labels = q ? matchOptions(text, q) : null;
       // No clear pick: the words themselves are the answer, as "Other" would be.
-      answerQuestion(e, labels ? labels.join(', ') : text, labels ? `${labels.map(spokenLabel).join(', ')}.` : 'Got it.');
+      answerQuestion(e, labels, text, labels ? spokenAnswer(labels) : 'Got it.');
       return true;
     }
     case 'permission': {
@@ -959,7 +1002,6 @@ export function enterConversation(): void {
     lastWarmAt: Date.now(),
     ask: null,
     askIndex: 0,
-    askAnswers: {},
     answered: new Set(),
     language: null,
     player: createTtsPlayer({
@@ -1101,32 +1143,6 @@ export function stopAgentNow(): void {
 /** The stop dialog's Yes / Keep going buttons. */
 export function answerStopDialog(yes: boolean): void {
   if (engine) dispatch(engine, { type: 'confirm', yes });
-}
-
-/** The answer card's buttons. A tap stops any reading of the question: it is answered. */
-export function answerAskOption(answer: string): void {
-  const e = engine;
-  if (e?.ask?.kind !== 'question' || !canAnswer(e.sessionId)) return;
-  e.player.flush();
-  answerQuestion(e, answer, null);
-}
-
-export function answerAskPermission(allow: boolean): void {
-  const e = engine;
-  if (e?.ask?.kind !== 'permission' || !canAnswer(e.sessionId)) return;
-  e.player.flush();
-  respondTo(e, e.ask, allow);
-}
-
-export function answerAskPlan(approve: boolean): void {
-  const e = engine;
-  if (e?.ask?.kind !== 'plan' || !canAnswer(e.sessionId)) return;
-  e.player.flush();
-  if (approve) respondTo(e, e.ask, true);
-  else {
-    respondTo(e, e.ask, false, { denyMessage: KEEP_PLANNING_MESSAGE });
-    sayLine(e, 'Okay. What should change?');
-  }
 }
 
 /** Loudness for the orb: the user's voice while they talk, else the agent's. */

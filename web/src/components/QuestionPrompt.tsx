@@ -1,111 +1,67 @@
-import { useEffect, useRef, useState } from 'react';
-import { Badge, Button, Group, Paper, Stack, Text, TextInput } from '@mantine/core';
-import { IconHelpCircle } from '@tabler/icons-react';
-import type { AskUserQuestionInput, PermissionRequestData } from '@lines/shared';
-import { matchAnswerToOptions, parseQuestionAnswers } from '../lib/toolFields';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { UnstyledButton } from '@mantine/core';
+import { IconSend } from '@tabler/icons-react';
+import type { PermissionRequestData } from '@lines/shared';
 import { send } from '../ws';
 import { useStore } from '../store';
 import { agentLabel } from '../lib/capabilities';
 import { useCan } from '../lib/can';
+import { useIsPhone } from '../lib/layout';
 import { appendTranscript, useVoiceDictation } from '../lib/useVoiceDictation';
-import { DictateButton, DictationError, dictateSectionWidth } from './DictateButton';
-import { OptionCard, QuestionCard } from './QuestionCard';
-
-const OTHER = '__other__';
-
-interface QuestionState {
-  selected: string[]; // option labels, or [OTHER]
-  otherText: string;
-}
-
-/** The answer one question contributes, `[OTHER]` resolved to its typed text. */
-function answerOf(s: QuestionState): string {
-  const labels = s.selected.map((l) => (l === OTHER ? s.otherText.trim() : l)).filter(Boolean);
-  return labels.join(', ');
-}
-
-/** The selection after picking `label`: a toggle for multiSelect, a swap otherwise. */
-function nextSelected(s: QuestionState, label: string, multi: boolean): string[] {
-  if (!multi) return [label];
-  return s.selected.includes(label)
-    ? s.selected.filter((l) => l !== label)
-    : [...s.selected.filter((l) => l !== OTHER), label];
-}
+import {
+  OTHER,
+  advance,
+  allAnswered,
+  isAnswered,
+  openCard,
+  openIndex,
+  pickAnswer,
+  setOwnText,
+  type AskDraft,
+  type DraftQuestion,
+} from '../lib/askDraft';
+import { claimFocus } from '../lib/askFocus';
+import { askKeyAction, isTyping } from '../lib/askKeys';
+import { markAskSent, sendAskAnswers, useAskDraft, useAskSentBy } from '../lib/askDraftStore';
+import { answersFromResult } from '../lib/askLog';
+import { DictateButton, DictationError } from './DictateButton';
+import { QuestionLog, questionsOf } from './QuestionCard';
+import {
+  AnswerRows,
+  AskCard,
+  AskFooter,
+  AskHeader,
+  AskRow,
+  Indicator,
+  KeyHints,
+  OptionLabel,
+  askStyles as styles,
+} from './AskCard';
+import cs from './Composer.module.css';
 
 /**
- * Requests whose card has already claimed focus, keyed by `requestId`. Module
- * scope rather than a ref on purpose: `Transcript` windows its item list and
- * backfills it, so this component can genuinely remount — and a ref would let a
- * remount re-steal focus from wherever the user has moved on to.
- */
-const autoFocused = new Set<string>();
-
-/**
- * A settled `AskUserQuestion` call in the transcript: the same option cards the
- * prompt offered, with what was picked still selected. Reuses {@link OptionCard} on
- * purpose — reading back an answer should look like the choice that produced it,
- * which a `Q: A` text pair (or a raw JSON dump) does not.
+ * A settled `AskUserQuestion` call with no card of its own (a codex session, or
+ * one whose request was never seen): the decision log, from the tool's result.
  */
 export function QuestionReview({
   input,
   result,
+  agent = 'The agent',
 }: {
   input: Record<string, unknown>;
   result?: string;
+  agent?: string;
 }) {
-  // Tool inputs reach the web verbatim, so nothing here may be assumed well-formed.
-  const questions = Array.isArray(input.questions)
-    ? (input.questions as AskUserQuestionInput['questions'])
-    : [];
+  const questions = questionsOf(input);
   if (questions.length === 0) return null;
-  const answers = parseQuestionAnswers(result);
-
   return (
-    <Stack gap="sm" data-testid="question-review">
-      {questions.map((q, qi) => {
-        const answer = answers[qi] ?? '';
-        const options = Array.isArray(q?.options) ? q.options : [];
-        const multi = Boolean(q?.multiSelect);
-        const { picked, custom } = matchAnswerToOptions(
-          answer,
-          options.map((opt) => opt.label),
-        );
-        return (
-          <div key={qi}>
-            <Group gap={6} mb={6} wrap="nowrap">
-              {q?.header && (
-                <Badge variant="light" size="sm" style={{ flexShrink: 0 }}>
-                  {q.header}
-                </Badge>
-              )}
-              <Text size="xs" fw={500} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-                {q?.question}
-              </Text>
-            </Group>
-            <Stack gap={4}>
-              {options.map((opt) => (
-                <OptionCard
-                  key={opt.label}
-                  label={opt.label}
-                  description={opt.description}
-                  checked={picked.includes(opt.label)}
-                  multi={multi}
-                  readOnly
-                />
-              ))}
-              {custom.map((text) => (
-                <OptionCard key={text} label={text} description="Typed answer" checked multi={multi} readOnly />
-              ))}
-              {!answer && (
-                <Text size="xs" c="dimmed" fs="italic">
-                  No answer recorded.
-                </Text>
-              )}
-            </Stack>
-          </div>
-        );
-      })}
-    </Stack>
+    <QuestionLog
+      questions={questions}
+      answers={answersFromResult(input, result)}
+      resolution="allow"
+      agent={agent}
+      testId="question-review"
+    />
   );
 }
 
@@ -113,425 +69,443 @@ export function QuestionPrompt({
   sessionId,
   data,
   resolution,
+  resolvedTs,
 }: {
   sessionId: string;
   data: PermissionRequestData;
   resolution?: 'allow' | 'deny' | 'expired';
+  resolvedTs?: number;
 }) {
   const agent = useStore((s) => {
     const meta = s.sessions[sessionId];
     return meta ? agentLabel(meta) : 'The agent';
   });
-  const input = data.input as unknown as AskUserQuestionInput;
-  const questions = Array.isArray(input.questions) ? input.questions : [];
-  const [state, setState] = useState<QuestionState[]>(
-    questions.map(() => ({ selected: [], otherText: '' })),
-  );
-
-  // Roving tabindex: one tab stop per question. The cursor *trails* real DOM
-  // focus (see `markActive`) instead of driving it.
-  const [activeIdx, setActiveIdx] = useState<number[]>(() => questions.map(() => 0));
-  // Which card actually holds DOM focus, as `qi:oi`. Mantine's focus ring is
-  // `:focus-visible`, so a mouse-driven advance would otherwise move focus with
-  // nothing on screen to show it.
-  const [focusedKey, setFocusedKey] = useState<string | null>(null);
-  // Index space per question is `options.length + 1`; the trailing slot is "Other…".
-  const cardsRef = useRef<(HTMLButtonElement | null)[][]>(questions.map(() => []));
-  const questionsRef = useRef<(HTMLDivElement | null)[]>([]);
-  const otherRef = useRef<(HTMLInputElement | null)[]>([]);
-  // The send is not idempotent and the card stays pending until the echo lands.
-  const sentRef = useRef(false);
-
-  // One mic per card: the question whose "Other…" answer it is filling. The
-  // transcript only appends — it never picks, advances or submits.
-  const canDictate = useCan('prompt');
-  const [dictateTarget, setDictateTarget] = useState<number | null>(null);
-  const dictation = useVoiceDictation(sessionId, (text) => {
-    const target = dictateTarget;
-    if (target === null) return;
-    setState((prev) =>
-      prev.map((s, i) =>
-        i === target ? { ...s, otherText: appendTranscript(s.otherText, text) } : s,
-      ),
+  const sentBy = useAskSentBy(data.requestId);
+  const questions = questionsOf(data.input);
+  if (resolution) {
+    return (
+      <QuestionLog
+        questions={questions}
+        answers={data.answers ?? {}}
+        resolution={resolution}
+        agent={agent}
+        actor={data.resolvedActor}
+        voice={sentBy === 'voice'}
+        resolvedTs={resolvedTs}
+      />
     );
-    otherRef.current[target]?.focus();
+  }
+  if (questions.length === 0) return null;
+  return <LiveQuestions sessionId={sessionId} data={data} questions={questions} agent={agent} />;
+}
+
+type RowKey = `${number}:${number}`;
+
+/**
+ * The live questions: one card for the request, a section per question, in
+ * order. The open one takes keys; answered ones fold to the question and its
+ * answer (click, ↑ or esc opens one again, the pick still marked); later ones
+ * show in full but quiet. Send goes out once every question has an answer.
+ * The decision log after Send is the same card with every section folded.
+ */
+function LiveQuestions({
+  sessionId,
+  data,
+  questions,
+  agent,
+}: {
+  sessionId: string;
+  data: PermissionRequestData;
+  questions: DraftQuestion[];
+  agent: string;
+}) {
+  const n = questions.length;
+  const [draft, setDraft] = useAskDraft(data.requestId, n);
+  const canApprove = useCan('approvePermissions');
+  const owner = useStore((s) => s.access?.ownerProfile ?? null);
+  const phone = useIsPhone();
+  const open = draft.sent ? null : openIndex(draft);
+
+  const rowRefs = useRef(new Map<RowKey, HTMLElement | null>());
+  // One section per question, for scrolling a newly opened one into view.
+  const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const ownRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const sendRef = useRef<HTMLButtonElement | null>(null);
+  const [focused, setFocused] = useState<{ qi: number; ri: number } | null>(null);
+  // Which question's own-answer field is showing (it also shows once picked).
+  const [editing, setEditing] = useState<number | null>(null);
+
+  // Focus is pushed after the render that made its target exist, and only for a
+  // gesture on this card: never an effect on state alone, which would steal focus
+  // on every unrelated transcript re-render.
+  const pendingFocus = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    const run = pendingFocus.current;
+    pendingFocus.current = null;
+    run?.();
   });
-  const dictating = dictation.voice !== 'idle';
-  // Leaving "Other…" drops its field, so a recording for it has nowhere to land.
-  useEffect(() => {
-    if (dictating && dictateTarget !== null && !state[dictateTarget]?.selected.includes(OTHER)) {
-      dictation.cancel();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state, dictating, dictateTarget]);
 
-  // Tab and mouse move DOM focus without passing through the key handler, so the
-  // cursor has to follow reality or the next ArrowDown steps from a stale spot.
-  const markActive = (qi: number, oi: number) => {
-    setActiveIdx((prev) => (prev[qi] === oi ? prev : prev.map((v, i) => (i === qi ? oi : v))));
-  };
-
-  // Focus is pushed imperatively; there is deliberately no effect on `activeIdx`
-  // that focuses, because it would re-assert focus on every unrelated transcript
-  // re-render — the classic focus-stealing bug.
-  //
-  // `align: 'question'` is for entering a question: scrolling the focused option
-  // into view alone leaves the header and the other options off screen, so the
-  // question block goes to the top instead. Moving *within* a question keeps
-  // `'nearest'` on the option, which is the minimal, non-jerky scroll.
-  const focusOption = (qi: number, oi: number, align: 'question' | 'option' = 'option') => {
-    const el = cardsRef.current[qi]?.[oi];
+  const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  const focusRow = (qi: number, ri: number, scrollCard = false) => {
+    const el = rowRefs.current.get(`${qi}:${ri}`);
     if (!el) return;
     el.focus({ preventScroll: true });
-    if (align === 'question' && questionsRef.current[qi]) {
-      // Smooth, so the jump to the next question reads as movement rather than a
-      // cut — unless the OS asked us not to animate.
-      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      questionsRef.current[qi]?.scrollIntoView({
-        block: 'start',
-        behavior: reduced ? 'auto' : 'smooth',
-      });
-    } else {
-      el.scrollIntoView({ block: 'nearest' });
-    }
+    if (scrollCard) cardRefs.current[qi]?.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' });
+    else el.scrollIntoView({ block: 'nearest' });
   };
-
-  /** Where focus lands when a question is entered: its pick, else the first option. */
-  const entryIndex = (qi: number, snap: QuestionState[]): number => {
-    const picked = snap[qi]?.selected[0];
+  /** Where focus lands when a card opens: its pick, else the first row. */
+  const entryRow = (d: AskDraft, qi: number): number => {
+    const picked = d.questions[qi]?.selected[0];
     if (!picked) return 0;
     if (picked === OTHER) return questions[qi].options.length;
-    const at = questions[qi].options.findIndex((opt) => opt.label === picked);
+    const at = questions[qi].options.findIndex((o) => o.label === picked);
     return at >= 0 ? at : 0;
   };
+  const focusEntry = (d: AskDraft) => {
+    const qi = openIndex(d);
+    pendingFocus.current = () => {
+      if (qi === null) sendRef.current?.focus({ preventScroll: true });
+      else focusRow(qi, entryRow(d, qi), true);
+    };
+  };
+
+  // One mic: the own answer being typed. Dictation only appends to it.
+  const canDictate = useCan('prompt');
+  const dictation = useVoiceDictation(sessionId, (text) => {
+    const qi = editing;
+    if (qi === null) return;
+    const s = draft.questions[qi];
+    setDraft(setOwnText(draft, qi, appendTranscript(s?.otherText ?? '', text), !!questions[qi].multiSelect));
+    ownRefs.current[qi]?.focus();
+  });
+  const dictating = dictation.voice !== 'idle';
+  useEffect(() => {
+    if (dictating && editing === null) dictation.cancel();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing, dictating]);
 
   /**
-   * Moves focus on from `fromQi`. Returns whether it did anything, so a caller
-   * that has nowhere to send focus can keep it where it is.
-   *
-   * `canSubmit` is false for the mouse path: only the Send button or Enter may
-   * submit, so a click on the last unanswered option must never fire the send.
+   * After an answer: open the next unanswered question, or — when that answer
+   * was the last one missing — send them all. Answering the last question is
+   * the send; there is no separate confirm step.
    */
-  const advance = (fromQi: number, snap: QuestionState[], canSubmit = true): boolean => {
-    if (fromQi + 1 < questions.length) {
-      const qi = fromQi + 1;
-      focusOption(qi, entryIndex(qi, snap), 'question');
-      return true;
-    }
-    // Scanning from 0 includes the current question, so a blank "Other…" or a
-    // multi toggled back to empty keeps focus instead of submitting nothing.
-    const unanswered = questions.findIndex((_, i) => answerOf(snap[i]).length === 0);
-    if (unanswered >= 0) {
-      focusOption(unanswered, entryIndex(unanswered, snap), 'question');
-      return true;
-    }
-    if (!canSubmit) return false;
-    submit(snap);
-    return true;
+  const moveOn = ({ draft: next, ready }: { draft: AskDraft; ready: boolean }) => {
+    if (ready && sendAskAnswers(sessionId, data.requestId, data.input, questions, next, 'you')) return;
+    setDraft(next);
+    focusEntry(next);
   };
 
-  /**
-   * The single write path. `setState` takes a plain value, not an updater, so
-   * `advance` can read the identical array this call just committed. Selecting
-   * never submits — `advance` is called with `canSubmit: false`.
-   */
-  const pick = (qi: number, oi: number, label: string, multi: boolean, thenAdvance: boolean) => {
-    const wasAnswered = answerOf(state[qi]).length > 0;
-    const next = state.map((s, i) =>
-      i === qi ? { ...s, selected: nextSelected(s, label, multi) } : s,
-    );
-    setState(next);
-    markActive(qi, oi);
-    // Revising an answer is not progress. If the question already had one and the
-    // next question is answered too, there is nothing to move on *to* — scrolling
-    // away would just take the user off the choice they came back to change.
-    const revising = wasAnswered && qi + 1 < questions.length && answerOf(next[qi + 1]).length > 0;
-    const moved = thenAdvance && !revising && advance(qi, next, false);
-    // Safari and Firefox do not focus a `<button>` on click; "Other…" is exempt
-    // because its `TextInput` autofocuses instead.
-    if (!moved && label !== OTHER) focusOption(qi, oi);
+  /** Answer question `qi` with option `oi`: a single pick moves on, a multiSelect pick toggles. */
+  const choose = (qi: number, oi: number) => {
+    const q = questions[qi];
+    const label = q.options[oi]?.label;
+    if (!label || draft.sent) return;
+    const picked = pickAnswer(draft, qi, label, !!q.multiSelect);
+    if (q.multiSelect) {
+      setDraft(openCard(picked, qi));
+      setEditing((e) => (e === qi && !picked.questions[qi].selected.includes(OTHER) ? null : e));
+      pendingFocus.current = () => focusRow(qi, oi);
+      return;
+    }
+    if (editing === qi) setEditing(null);
+    moveOn(advance(picked, qi));
   };
 
-  const onCardKeyDown = (
-    e: React.KeyboardEvent,
-    qi: number,
-    oi: number,
-    label: string,
-    multi: boolean,
-  ) => {
-    if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || e.nativeEvent.isComposing) return;
-    const lastIdx = questions[qi].options.length; // the "Other…" card
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      if (oi < lastIdx) focusOption(qi, oi + 1);
-      // A single-select question clamps; a multiSelect one has no "done" key of
-      // its own, so falling off the last option is how you leave it.
-      else if (multi) advance(qi, state);
-      return;
-    }
-    if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      if (oi > 0) focusOption(qi, oi - 1);
-      return;
-    }
-    if (e.key !== 'Enter') return;
-    // `UnstyledButton` is a real `<button>`, so Enter's keydown default action is
-    // firing the click. Cancelling it unconditionally keeps this the only
-    // activation path — otherwise select-then-advance fires twice.
-    e.preventDefault();
-    const s = state[qi];
-    const selected = s.selected.includes(label);
-    if (multi) {
-      pick(qi, oi, label, true, false); // toggling never advances
-      return;
-    }
-    if (label === OTHER) {
-      if (!selected) pick(qi, oi, label, false, false);
-      else if (s.otherText.trim()) advance(qi, state);
-      else otherRef.current[qi]?.focus();
-      return;
-    }
-    if (selected) advance(qi, state);
-    else pick(qi, oi, label, false, false);
+  const startOwn = (qi: number) => {
+    if (draft.sent) return;
+    setEditing(qi);
+    if (draft.open !== qi) setDraft(openCard(draft, qi));
+    pendingFocus.current = () => ownRefs.current[qi]?.focus();
   };
 
-  const allAnswered = questions.every((_, i) => answerOf(state[i]).length > 0);
+  const finishOwn = (qi: number) => {
+    if (!isAnswered(draft, qi)) return;
+    setEditing(null);
+    moveOn(advance(draft, qi));
+  };
 
-  const submit = (snap: QuestionState[] = state) => {
-    // Re-guarded here, not only on the button: the keyboard path reaches this
-    // directly, and the send cannot be taken back.
-    if (sentRef.current) return;
-    if (!questions.every((_, i) => answerOf(snap[i]).length > 0)) return;
-    sentRef.current = true;
-    const answers: Record<string, string> = {};
-    questions.forEach((q, i) => {
-      answers[q.question] = answerOf(snap[i]);
+  /** Move on from a multiSelect question (or a revisited one) without a new pick. */
+  const done = (qi: number) => {
+    if (!isAnswered(draft, qi)) return;
+    moveOn(advance(draft, qi));
+  };
+
+  const reopen = (qi: number) => {
+    const next = openCard(draft, qi);
+    setDraft(next);
+    focusEntry(next);
+  };
+
+  /** Fold a card opened by hand back; focus returns to the first unanswered one. */
+  const fold = () => {
+    const next = openCard(draft, null);
+    setEditing(null);
+    setDraft(next);
+    focusEntry(next);
+  };
+
+  const submit = () => {
+    sendAskAnswers(sessionId, data.requestId, data.input, questions, draft, 'you');
+  };
+  const skip = () => {
+    if (draft.sent) return;
+    markAskSent(data.requestId, n, 'you');
+    send({ type: 'permissionResponse', sessionId, requestId: data.requestId, allow: false });
+  };
+
+  const onCardKeyDown = (e: React.KeyboardEvent<HTMLDivElement>, qi: number) => {
+    if (qi !== open || !canApprove) return;
+    const q = questions[qi];
+    const multi = !!q.multiSelect;
+    const action = askKeyAction(e.key, {
+      count: q.options.length,
+      multi,
+      own: true,
+      typing: isTyping(e.target as HTMLElement),
+      modifiers: e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || e.nativeEvent.isComposing,
     });
-    send({
-      type: 'permissionResponse',
-      sessionId,
-      requestId: data.requestId,
-      allow: true,
-      updatedInput: { questions: input.questions, answers },
-      answers,
-    });
+    if (!action) return;
+    const ownRow = q.options.length;
+    const at = focused?.qi === qi ? focused.ri : -1;
+    switch (action.type) {
+      case 'pick':
+        e.preventDefault();
+        choose(qi, action.index);
+        return;
+      case 'own':
+        e.preventDefault();
+        startOwn(qi);
+        return;
+      case 'move': {
+        e.preventDefault();
+        const to = at + action.delta;
+        if (to < 0) {
+          // Up off the first row: the answered card above opens again.
+          if (action.delta < 0 && qi > 0 && isAnswered(draft, qi - 1)) reopen(qi - 1);
+          return;
+        }
+        // Down off the last row: a multiSelect answer has no other "done" key.
+        if (to > ownRow) {
+          if (multi) done(qi);
+          return;
+        }
+        focusRow(qi, to);
+        return;
+      }
+      case 'toggle':
+        if (at < 0) return;
+        e.preventDefault();
+        if (at === ownRow) startOwn(qi);
+        else choose(qi, at);
+        return;
+      case 'enter':
+        // Enter on Skip or Send is theirs.
+        if (at < 0 || rowRefs.current.get(`${qi}:${at}`) !== e.target) return;
+        e.preventDefault();
+        if (at === ownRow) startOwn(qi);
+        else if (multi && isAnswered(draft, qi)) done(qi);
+        else choose(qi, at);
+        return;
+      case 'back':
+        e.preventDefault();
+        if (isAnswered(draft, qi)) fold();
+        else if (qi > 0 && isAnswered(draft, qi - 1)) reopen(qi - 1);
+        return;
+    }
   };
 
   // Claim focus once per request, so a keyboard answer needs no click to start.
   useEffect(() => {
-    if (resolution || questions.length === 0) return;
-    if (autoFocused.has(data.requestId)) return;
-    const active = document.activeElement as HTMLElement | null;
-    // Mid-sentence in the composer outranks a card that just appeared, and so
-    // does work inside an embedded frame (the Kubi canvas): its typing must
-    // never be interrupted.
-    if (
-      active &&
-      (active.tagName === 'IFRAME' ||
-        active.tagName === 'INPUT' ||
-        active.tagName === 'TEXTAREA' ||
-        active.tagName === 'SELECT' ||
-        active.isContentEditable)
-    ) {
-      return;
-    }
-    autoFocused.add(data.requestId);
-    // No `scrollIntoView`: the card mounts at the bottom while the transcript's
-    // autoscroll is still running, and a focus-driven scroll can trip its
-    // `onScroll` into unpinning follow-the-stream.
-    cardsRef.current[0]?.[0]?.focus({ preventScroll: true });
+    const qi = openIndex(draft);
+    if (canApprove && qi !== null) claimFocus(data.requestId, () => rowRefs.current.get(`${qi}:${entryRow(draft, qi)}`));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Resolved view: compact summary of what was chosen.
-  if (resolution) {
-    return (
-      <Paper withBorder radius="md" p="sm">
-        <Group gap="xs" mb={data.answers ? 6 : 0}>
-          <IconHelpCircle size={16} opacity={0.6} />
-          <Text size="sm" fw={600}>
-            {agent} asked
-          </Text>
-          <Badge
-            color={resolution === 'allow' ? 'teal' : resolution === 'expired' ? 'gray' : 'red'}
-            variant="light"
-          >
-            {resolution === 'allow' ? 'answered' : resolution === 'expired' ? 'expired' : 'skipped'}
-          </Badge>
-        </Group>
-        {resolution === 'expired' && (
-          <Text size="xs" c="dimmed" mt={4}>
-            Question no longer active — re-send your prompt and {agent} will ask again.
-          </Text>
-        )}
-        {data.answers &&
-          Object.entries(data.answers).map(([q, a]) => (
-            <Stack key={q} gap={0} mt={4}>
-              <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
-                {q}
-              </Text>
-              <Text size="xs" fw={600} style={{ overflowWrap: 'anywhere' }}>
-                {a}
-              </Text>
-            </Stack>
-          ))}
-      </Paper>
-    );
-  }
+  const keys = canApprove && !phone;
+  const ready = allAnswered(draft);
+  const openQ = open !== null ? questions[open] : null;
 
   return (
-    <QuestionCard
-      testId="question-card"
-      title={`${agent} has ${questions.length === 1 ? 'a question' : `${questions.length} questions`}`}
-    >
-      <Stack gap="md">
-        {questions.map((q, qi) => {
-          const multi = Boolean(q.multiSelect);
-          const otherIdx = q.options.length;
-          // Another answer's live recording keeps its state there; this mic waits.
-          const elsewhere = dictating && dictateTarget !== qi;
-          const fieldDictation = elsewhere ? { ...dictation, voice: 'idle' as const, voiceBlock: null } : dictation;
-          return (
-            <div
-              key={qi}
-              ref={(el) => {
-                questionsRef.current[qi] = el;
-              }}
-              // Breathing room when `advance` pins this block to the top.
-              style={{ scrollMarginTop: 8 }}
-            >
-              <Group gap={6} mb={6}>
-                <Badge variant="light">{q.header}</Badge>
-                <Text
-                  size="sm"
-                  fw={500}
-                  id={`${data.requestId}-q${qi}`}
-                  style={{ minWidth: 0, overflowWrap: 'anywhere' }}
-                >
-                  {q.question}
-                </Text>
-              </Group>
-              <Stack
-                gap={6}
-                // `radiogroup` is the required container for `role="radio"`
-                // children; there is no checkbox equivalent, so a multiSelect set
-                // is a plain group.
-                role={multi ? 'group' : 'radiogroup'}
-                aria-labelledby={`${data.requestId}-q${qi}`}
-                aria-orientation="vertical"
-              >
-                {q.options.map((opt, oi) => (
-                  <OptionCard
-                    key={opt.label}
-                    ref={(el) => {
-                      cardsRef.current[qi][oi] = el;
-                    }}
-                    label={opt.label}
-                    description={opt.description}
-                    checked={state[qi].selected.includes(opt.label)}
-                    multi={multi}
-                    tabIndex={activeIdx[qi] === oi ? 0 : -1}
-                    focused={focusedKey === `${qi}:${oi}`}
-                    onFocus={() => {
-                      markActive(qi, oi);
-                      setFocusedKey(`${qi}:${oi}`);
-                    }}
-                    onBlur={() => setFocusedKey((k) => (k === `${qi}:${oi}` ? null : k))}
-                    onKeyDown={(e) => onCardKeyDown(e, qi, oi, opt.label, multi)}
-                    onToggle={() => pick(qi, oi, opt.label, multi, !multi)}
-                  />
-                ))}
-                <OptionCard
-                  ref={(el) => {
-                    cardsRef.current[qi][otherIdx] = el;
-                  }}
-                  label="Other…"
-                  description="Type your own answer"
-                  checked={state[qi].selected.includes(OTHER)}
-                  multi={multi}
-                  tabIndex={activeIdx[qi] === otherIdx ? 0 : -1}
-                  focused={focusedKey === `${qi}:${otherIdx}`}
-                  onFocus={() => {
-                    markActive(qi, otherIdx);
-                    setFocusedKey(`${qi}:${otherIdx}`);
-                  }}
-                  onBlur={() => setFocusedKey((k) => (k === `${qi}:${otherIdx}` ? null : k))}
-                  onKeyDown={(e) => onCardKeyDown(e, qi, otherIdx, OTHER, multi)}
-                  onToggle={() => pick(qi, otherIdx, OTHER, multi, false)}
-                />
-                {/* A `textbox` is not a permitted child of `radiogroup`, so the
-                    input sits outside the group. */}
-              </Stack>
-              {state[qi].selected.includes(OTHER) && (
-                <TextInput
-                  ref={(el) => {
-                    otherRef.current[qi] = el;
-                  }}
-                  mt={6}
-                  placeholder="Your answer"
-                  value={state[qi].otherText}
-                  onChange={(e) => {
-                    const value = e.currentTarget.value;
-                    setState((prev) =>
-                      prev.map((s, i) => (i === qi ? { ...s, otherText: value } : s)),
-                    );
-                  }}
-                  onKeyDown={(e) => {
-                    // Bare Enter finishes the typed answer; arrows keep their
-                    // native caret behaviour.
-                    if (
-                      e.key !== 'Enter' ||
-                      e.shiftKey ||
-                      e.metaKey ||
-                      e.ctrlKey ||
-                      e.altKey ||
-                      e.nativeEvent.isComposing
-                    ) {
-                      return;
-                    }
-                    if (!state[qi].otherText.trim()) return;
-                    e.preventDefault();
-                    advance(qi, state);
-                  }}
-                  rightSectionWidth={canDictate ? dictateSectionWidth(fieldDictation, true) : undefined}
-                  rightSectionPointerEvents="all"
-                  rightSection={
-                    canDictate ? (
-                      <DictateButton
-                        dictation={fieldDictation}
-                        iconSize={16}
-                        showTimer
-                        keepFocus
-                        disabledReason={elsewhere ? 'Recording in another answer' : undefined}
-                        onPress={() => setDictateTarget(qi)}
-                      />
-                    ) : undefined
-                  }
-                  autoFocus
-                />
-              )}
-              {state[qi].selected.includes(OTHER) && dictateTarget === qi && (
-                <DictationError dictation={dictation} />
-              )}
-            </div>
-          );
-        })}
-        <Group justify="space-between">
-          <Button
-            variant="subtle"
-            color="gray"
-            size="xs"
-            onClick={() =>
-              send({ type: 'permissionResponse', sessionId, requestId: data.requestId, allow: false })
-            }
+    <AskCard phone={phone} testId="question-card" label={`${agent} asks`}>
+      {questions.map((q, qi) => {
+        const multi = !!q.multiSelect;
+        const s = draft.questions[qi];
+        const answered = isAnswered(draft, qi);
+        const state = qi === open ? 'open' : answered ? 'collapsed' : 'queued';
+        const ownRow = q.options.length;
+        const ownText = s.otherText;
+        const ownActive = editing === qi || ownText.trim().length > 0;
+        const elsewhere = dictating && editing !== qi;
+        const fieldDictation = elsewhere ? { ...dictation, voice: 'idle' as const, voiceBlock: null } : dictation;
+        const rowKey = (ri: number) => (keys && state === 'open' ? ri + 1 : undefined);
+        const tabbable = (ri: number) =>
+          state === 'open' && (focused?.qi === qi ? focused.ri === ri : entryRow(draft, qi) === ri) ? 0 : -1;
+        const rowFocus = (ri: number) => ({
+          onFocus: () => setFocused({ qi, ri }),
+          onBlur: () => setFocused((f) => (f?.qi === qi && f.ri === ri ? null : f)),
+        });
+        return (
+          <div
+            key={qi}
+            className={styles.qSection}
+            data-state={state}
+            ref={(el) => {
+              cardRefs.current[qi] = el;
+            }}
+            onKeyDown={(e) => onCardKeyDown(e, qi)}
           >
+            {/* The question is the header: who asks is implied. */}
+            <AskHeader
+              mark="none"
+              wrap
+              dim={state !== 'open'}
+              titleId={`${data.requestId}-q${qi}`}
+              title={q.question}
+              aside={[q.header, n > 1 ? `${qi + 1} of ${n}` : ''].filter(Boolean).join(' · ') || undefined}
+              chevron={answered && !draft.sent ? (state === 'open' ? 'open' : 'closed') : undefined}
+              onToggle={answered && !draft.sent && canApprove ? () => (state === 'open' ? fold() : reopen(qi)) : undefined}
+            />
+            {state === 'collapsed' ? (
+              <AnswerRows
+                picked={q.options.filter((o) => s.selected.includes(o.label))}
+                typed={s.selected.includes(OTHER) ? ownText.trim() : undefined}
+                multi={multi}
+              />
+            ) : (
+              <>
+                <div
+                  className={styles.rows}
+                  role={multi ? 'group' : 'radiogroup'}
+                  aria-labelledby={`${data.requestId}-q${qi}`}
+                >
+                  {q.options.map((o, oi) => {
+                    const on = s.selected.includes(o.label);
+                    return (
+                      <AskRow
+                        key={o.label}
+                        rowRef={(el) => {
+                          rowRefs.current.set(`${qi}:${oi}`, el);
+                        }}
+                        readOnly={!canApprove}
+                        disabled={!!draft.sent}
+                        picked={on}
+                        focused={focused?.qi === qi && focused.ri === oi}
+                        role={multi ? 'checkbox' : 'radio'}
+                        ariaChecked={on}
+                        tabIndex={tabbable(oi)}
+                        indicator={<Indicator kind={multi ? 'checkbox' : 'radio'} on={on} />}
+                        label={<OptionLabel label={o.label} />}
+                        description={o.description}
+                        keyLabel={rowKey(oi)}
+                        onClick={() => choose(qi, oi)}
+                        {...rowFocus(oi)}
+                        testId="ask-option"
+                      />
+                    );
+                  })}
+                  {canApprove && (
+                    // The own answer is a field from the start, drawn as a row:
+                    // one click puts the caret in it.
+                    <label
+                      className={styles.row}
+                      data-own
+                      data-picked={(s.selected.includes(OTHER) && ownText.trim()) || undefined}
+                      data-focused={(focused?.qi === qi && focused.ri === ownRow) || undefined}
+                      // While typing, the mic and send take the keycap's place.
+                      data-nokey={rowKey(ownRow) === undefined || ownActive || undefined}
+                    >
+                      <Indicator kind="glyph" glyph="✎" />
+                      <span className={styles.own}>
+                        <input
+                          ref={(el) => {
+                            ownRefs.current[qi] = el;
+                            rowRefs.current.set(`${qi}:${ownRow}`, el);
+                          }}
+                          className={styles.ownInput}
+                          placeholder="Something else — type your own answer…"
+                          aria-label="Your own answer"
+                          value={ownText}
+                          disabled={!!draft.sent}
+                          tabIndex={state === 'open' ? 0 : -1}
+                          onFocus={() => {
+                            setFocused({ qi, ri: ownRow });
+                            setEditing(qi);
+                            if (state !== 'open') setDraft(openCard(draft, qi));
+                          }}
+                          onBlur={() => {
+                            setFocused((f) => (f?.qi === qi && f.ri === ownRow ? null : f));
+                            if (!dictating) setEditing((e) => (e === qi ? null : e));
+                          }}
+                          onChange={(e) => setDraft(setOwnText(draft, qi, e.currentTarget.value, multi))}
+                          onKeyDown={(e) => {
+                            if (e.nativeEvent.isComposing || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              if (ownText.trim()) finishOwn(qi);
+                            } else if (e.key === 'ArrowUp' && ownRow > 0) {
+                              e.preventDefault();
+                              focusRow(qi, ownRow - 1);
+                            } else if (e.key === 'ArrowDown' && multi) {
+                              e.preventDefault();
+                              done(qi);
+                            } else if (e.key === 'Escape') {
+                              // Out of the field, back to the options.
+                              e.preventDefault();
+                              e.stopPropagation();
+                              focusRow(qi, 0);
+                            }
+                          }}
+                        />
+                        {ownActive && canDictate && (
+                          <DictateButton
+                            dictation={fieldDictation}
+                            iconSize={14}
+                            size="sm"
+                            showTimer
+                            keepFocus
+                            disabledReason={elsewhere ? 'Recording in another answer' : undefined}
+                            onPress={() => setEditing(qi)}
+                          />
+                        )}
+                        {ownActive && (
+                          <UnstyledButton
+                            className={`${cs.send} ${styles.ownSend}`}
+                            data-ready={ownText.trim() ? true : undefined}
+                            disabled={!ownText.trim() || !!draft.sent}
+                            aria-label="Use this answer"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => finishOwn(qi)}
+                          >
+                            <IconSend size={12} />
+                          </UnstyledButton>
+                        )}
+                      </span>
+                      {rowKey(ownRow) !== undefined && !ownActive && (
+                        <span className={styles.rowKey}>
+                          <kbd className={styles.keycap}>{rowKey(ownRow)}</kbd>
+                        </span>
+                      )}
+                    </label>
+                  )}
+                  {editing === qi && <DictationError dictation={dictation} />}
+                </div>
+              </>
+            )}
+          </div>
+        );
+      })}
+      {canApprove ? (
+        <AskFooter hints={keys && openQ ? <KeyHints count={openQ.options.length} multi={!!openQ.multiSelect} own /> : undefined}>
+          <UnstyledButton className={cs.ghostButton} disabled={!!draft.sent} onClick={skip}>
             Skip questions
-          </Button>
-          <Button size="xs" disabled={!allAnswered} onClick={() => submit()}>
-            Send answers
-          </Button>
-        </Group>
-      </Stack>
-    </QuestionCard>
+          </UnstyledButton>
+          <UnstyledButton ref={sendRef} className={cs.primaryButton} disabled={!ready || !!draft.sent} onClick={submit}>
+            {n === 1 ? 'Send answer' : 'Send answers'}
+          </UnstyledButton>
+        </AskFooter>
+      ) : (
+        <div className={styles.note}>Waiting for {owner?.name ?? owner?.email ?? 'the owner'} to answer.</div>
+      )}
+    </AskCard>
   );
 }

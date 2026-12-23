@@ -1,4 +1,12 @@
+import type { SessionMeta, TranscriptEvent } from '@lines/shared';
 import { App } from '../../web/src/App';
+import {
+  ASK_ANSWERED_EVENTS,
+  ASK_ANSWERED_SESSION,
+  ASK_PENDING_EVENTS,
+  ASK_PENDING_SESSION,
+  askStore,
+} from '../asks';
 import { withAppWindow, withSessionStore } from '../decorators';
 import {
   SESSION_EMPTY,
@@ -9,8 +17,10 @@ import {
 } from '../fixtures';
 
 // The whole main page: App routes `/session/:id` (and everything else but
-// /docs) to its Shell — the AppShell with ProjectTabs in the header, the status
-// pills, Sidebar in the navbar and SessionView in the main area. Shell is not
+// /docs) to its Shell. On a desktop that is the tabbed shell: MachineRail and
+// the Sidebar panel down the left (full height), the SessionTabs strip over the
+// main area, and SessionView inside the rounded session card. A phone gets
+// ProjectTabs in a header bar and the Sidebar as a drawer instead. Shell is not
 // exported, so App is the component.
 //
 // Each story pins its own selection with `parameters.store`, so two App
@@ -46,3 +56,14 @@ export const Offline = {
     store: { selectedSessionId: SESSION_IDLE.id, connectionStatus: 'offline' },
   },
 };
+
+/** One extra session, open and selected, for this instance only (see asks.ts). */
+const withSession = (session: SessionMeta, events: TranscriptEvent[]) => ({
+  router: { initialEntries: [`/session/${session.id}`] },
+  store: askStore(session, events),
+});
+
+/** A real two-question AskUserQuestion, waiting on the answer (see asks.ts). */
+export const AskPending = { parameters: withSession(ASK_PENDING_SESSION, ASK_PENDING_EVENTS) };
+/** The same questions answered, the agent carrying on. */
+export const AskAnswered = { parameters: withSession(ASK_ANSWERED_SESSION, ASK_ANSWERED_EVENTS) };

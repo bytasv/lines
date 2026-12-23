@@ -1,0 +1,790 @@
+/*
+ * The ask card family: questions, permissions, plans and the Video Studio
+ * concept pick, live and in the decision log. Drawn on the composer's card skin
+ * and tokens (`.palette` + `.card` from Composer.module.css), so it lines up with
+ * the composer under it and follows the theme through `light-dark()`.
+ */
+
+.card {
+  /* An option's text at rest, and lifted under the pointer or keyboard focus. */
+  --ask-label: light-dark(var(--mantine-color-gray-8), var(--mantine-color-dark-0));
+  --ask-lift: light-dark(var(--mantine-color-black), #f4f4f4);
+  --ask-desc-lift: light-dark(var(--mantine-color-gray-8), var(--mantine-color-dark-1));
+  /* Between questions: a dark groove (with a faint lit edge in dark), the
+     card's own sunken inset language rather than a light rule. */
+  --ask-divider: light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.55));
+  --ask-divider-edge: light-dark(transparent, rgba(255, 255, 255, 0.035));
+  --ask-done: light-dark(var(--mantine-color-teal-7), var(--mantine-color-teal-4));
+  --ask-needs: light-dark(var(--mantine-color-yellow-8), var(--mantine-color-yellow-5));
+  --ask-plan: light-dark(var(--mantine-color-violet-7), var(--mantine-color-violet-4));
+  --ask-deny: var(--mantine-color-red-text);
+  gap: 0;
+  color: var(--composer-text);
+  /* The card's edge reads ~2px inside its box (the transparent border and the
+     inset shadow). Out by that much, so it lines up with the transcript rows'
+     icons and right-hand meta, which sit on the column's edge. */
+  margin-inline: -2px;
+}
+
+/* Above the composer (a workflow's run panel): long content scrolls in place. */
+.scroll {
+  max-height: 42vh;
+  overflow-y: auto;
+}
+
+/* A card that takes focus on a click draws no ring for it: its buttons do. */
+.card:focus {
+  outline: none;
+}
+
+/* Rows are real buttons: no browser chrome. */
+.row {
+  appearance: none;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+}
+
+/* Header */
+
+.head {
+  display: flex;
+  align-items: center;
+  /* Mark 14px + 12px: the title starts where the option labels do. */
+  gap: 12px;
+  min-height: 20px;
+  padding: 0 6px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--composer-muted);
+  min-width: 0;
+}
+
+.head[data-clickable] {
+  cursor: pointer;
+  border-radius: 6px;
+}
+
+.head[data-clickable]:focus-visible {
+  outline: 2px solid var(--composer-border);
+  outline-offset: 2px;
+}
+
+.mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.mark[data-mark='live']::before,
+.mark[data-mark='permission']::before,
+.mark[data-mark='plan']::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.mark[data-mark='live']::before {
+  background: var(--composer-text);
+  box-shadow: 0 0 6px light-dark(rgba(0, 0, 0, 0.25), rgba(255, 255, 255, 0.45));
+}
+
+.mark[data-mark='permission']::before {
+  background: var(--ask-needs);
+}
+
+.mark[data-mark='plan']::before {
+  background: var(--ask-plan);
+}
+
+.mark[data-mark='done'] {
+  color: var(--ask-done);
+}
+
+.mark[data-mark='denied'] {
+  color: var(--ask-deny);
+}
+
+.mark[data-mark='skipped'],
+.mark[data-mark='expired'] {
+  color: var(--composer-faint);
+}
+
+.title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--composer-strong);
+}
+
+/* A question as the header: the card's content, so it wraps and is never cut.
+   Its label sits in the top right corner and the text runs on under it, rather
+   than giving up a column of its own on every line. */
+.head[data-wrap] {
+  display: block;
+}
+
+.corner {
+  float: right;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 17px;
+  margin-left: 12px;
+}
+
+/* The question reads brightest on the card: above its options at rest. Folded
+   or not reached yet, a step down, still well clear of the descriptions. */
+.head[data-wrap] .title {
+  overflow: visible;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  /* The options' own size: weight and brightness make it the heading. */
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--ask-lift);
+}
+
+.head[data-dim] .title {
+  color: var(--composer-text);
+}
+
+/* A foldable header: hover lifts the text, no fill behind it. */
+.head[data-clickable]:hover .title {
+  color: var(--ask-lift);
+}
+
+.head[data-clickable]:hover .chevron,
+.head[data-clickable]:hover .aside {
+  color: var(--composer-muted);
+}
+
+.titleSub {
+  font-weight: 500;
+  color: var(--composer-muted);
+}
+
+.who {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.aside {
+  margin-left: auto;
+  flex-shrink: 0;
+  white-space: nowrap;
+  /* The footer hints' size: a caption, not part of the question. */
+  font-size: 10px;
+  color: var(--composer-faint);
+}
+
+/* Something to click (Show change), not a label: a step brighter, like Full screen. */
+.asideAction {
+  font-size: 12px;
+  color: var(--composer-muted);
+}
+
+.head[data-clickable]:hover .asideAction {
+  color: var(--composer-text);
+}
+
+.asideButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  flex-shrink: 0;
+  white-space: nowrap;
+  color: var(--composer-muted);
+  border-radius: 6px;
+  padding: 0 6px;
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.asideButton:hover:not(:disabled) {
+  color: var(--composer-text);
+  background: var(--composer-hover);
+}
+
+.asideButton:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.chevron {
+  /* A box, not an inline glyph: an inline svg sits on the text baseline and
+     rides ~2px above the line's middle. 18px wide, the keycaps' column, so the
+     chevron centres over the 1…n keys below it. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  flex-shrink: 0;
+  color: var(--composer-faint);
+}
+
+.chevron > svg {
+  display: block;
+}
+
+.aside + .chevron,
+.asideButton + .chevron {
+  /* Keeps "1 of 3" and its chevron a pair inside the header's 12px gap. */
+  margin-left: -6px;
+}
+
+.head > .chevron:only-of-type {
+  margin-left: auto;
+}
+
+/* Body */
+
+.note {
+  padding: 6px 6px 0;
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--composer-muted);
+  overflow-wrap: anywhere;
+}
+
+/* Why this card asks, when the bridge says: the line the decision rests on. */
+.reason {
+  padding: 8px 6px 0;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--composer-text);
+  overflow-wrap: anywhere;
+}
+
+.warn {
+  color: var(--ask-needs);
+}
+
+.cmd {
+  margin: 8px 6px 4px;
+  padding: 8px 10px;
+  max-height: 220px;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--composer-sunken);
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 11px;
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cmd::before {
+  content: '$ ';
+  color: var(--composer-faint);
+}
+
+.cmd[data-plain]::before {
+  content: none;
+}
+
+.slot {
+  padding: 8px 6px 0;
+  min-width: 0;
+}
+
+/* What opens the card starts at its edge, like a header. */
+.card > .slot:first-child {
+  padding-top: 0;
+}
+
+/* The plan in the transcript card is a preview: a notch below chat prose,
+   headings and code with it. Focus mode keeps the full scale. Typography takes
+   its size from `fz="sm"` inline, so the size goes in through the variable. */
+.planBody {
+  --mantine-font-size-sm: 13px;
+}
+
+.planBody :global(.md-body) {
+  --mantine-h1-font-size: 17px;
+  --mantine-h2-font-size: 15px;
+  --mantine-h3-font-size: 14px;
+  --mantine-h4-font-size: 13.5px;
+  --mantine-h5-font-size: 13px;
+  --mantine-h6-font-size: 12.5px;
+}
+
+.planBody :global(.md-body) code {
+  font-size: 11px;
+}
+
+.planBody {
+  /* Same inset on every side, and as far below the header as the header's own
+     row reaches: the box sits on the header's edges, the text evenly inside it. */
+  margin: 10px 6px 4px;
+  max-height: 300px;
+  overflow: auto;
+  padding: 12px 14px;
+  border-radius: 6px;
+  background: var(--composer-sunken);
+}
+
+/* Rows: options, answers and decisions, as one list with no lines between.
+   Nothing fills under the pointer or focus; the row's own elements light up:
+   label, description, the empty ring, ✎, keycap. */
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  margin-top: 8px;
+}
+
+.row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 34px 7px 6px;
+  text-align: left;
+  color: var(--composer-text);
+  cursor: pointer;
+}
+
+.row[data-nokey] {
+  padding-right: 6px;
+}
+
+.row:focus-visible {
+  outline: none;
+}
+
+.row:disabled,
+.row[data-readonly] {
+  cursor: default;
+}
+
+.row:disabled:not([data-readonly]) {
+  opacity: 0.5;
+}
+
+.indicator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  margin-top: 1px;
+  flex-shrink: 0;
+  color: var(--composer-muted);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* Both fill with a check when picked, so an answer reads as checks: a circle
+   for one choice, a rounded square for several. */
+.radio,
+.checkbox {
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 1.5px solid var(--composer-faint);
+}
+
+.checkbox {
+  border-radius: 4px;
+}
+
+.radio[data-on],
+.checkbox[data-on] {
+  border-color: var(--composer-text);
+  background: var(--composer-text);
+  color: var(--composer-sunken);
+}
+
+.indicator[data-tone='danger'] {
+  color: var(--ask-deny);
+}
+
+.rowBody {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.label {
+  font-size: 12px;
+  line-height: 17px;
+  font-weight: 500;
+  color: var(--ask-label);
+  overflow-wrap: anywhere;
+}
+
+/* Picked: the filled check says so. Same weight, so the label never re-wraps. */
+.row[data-picked] .label {
+  color: var(--composer-text);
+}
+
+.rec {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.07));
+  color: var(--composer-muted);
+  font-size: 10px;
+  line-height: 16px;
+  font-weight: 600;
+  vertical-align: 1px;
+}
+
+.desc {
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--composer-muted);
+  overflow-wrap: anywhere;
+}
+
+.code {
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 11px;
+}
+
+.rowKey {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+
+.keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: light-dark(rgba(0, 0, 0, 0.04), rgba(255, 255, 255, 0.05));
+  border: 1px solid light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.08));
+  color: var(--composer-muted);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.keycap[data-small] {
+  font-size: 8px;
+}
+
+/* Own answer, drawn like the composer's text box */
+
+.own {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  /* Blends into the row: the caret is the only sign it is a field. */
+  background: transparent;
+  border: 0;
+}
+
+/* The mic and send overhang the line instead of growing the row when they show. */
+.own {
+  gap: 4px;
+}
+
+.own > :not(input) {
+  margin-block: -3px;
+}
+
+.own .ownSend {
+  width: 22px;
+  height: 22px;
+  border-radius: 11px;
+}
+
+.row[data-own] {
+  cursor: text;
+}
+
+.ownInput {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--composer-text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 17px;
+  height: 17px;
+  /* Text starts where the option labels do. */
+  padding: 0;
+}
+
+.ownInput::placeholder {
+  color: var(--ask-label);
+}
+
+.label,
+.ownInput::placeholder,
+.desc,
+.row .indicator,
+.row .keycap {
+  transition:
+    color 120ms ease,
+    border-color 120ms ease;
+}
+
+/* A question not reached yet: the same rows, quieter. */
+.qSection[data-state='queued'] .row .label {
+  color: var(--composer-muted);
+}
+
+.row:is(:hover:not(:disabled, [data-readonly]), :focus-visible, [data-focused]) .label,
+.row:is(:hover:not(:disabled, [data-readonly]), :focus-visible, [data-focused]) .ownInput::placeholder {
+  color: var(--ask-lift);
+}
+
+.row:is(:hover:not(:disabled, [data-readonly]), :focus-visible, [data-focused]) .desc {
+  color: var(--ask-desc-lift);
+}
+
+/* Not a filled (picked) one: its check is drawn in the card's colour on the fill. */
+.row:is(:hover:not(:disabled, [data-readonly]), :focus-visible, [data-focused]) .indicator:not([data-on]) {
+  color: var(--ask-lift);
+}
+
+.row:is(:hover:not(:disabled, [data-readonly]), :focus-visible, [data-focused]) :is(.radio, .checkbox):not([data-on]) {
+  border-color: var(--ask-lift);
+}
+
+.row:is(:hover:not(:disabled, [data-readonly]), :focus-visible, [data-focused]) .keycap {
+  color: var(--ask-lift);
+  border-color: light-dark(rgba(0, 0, 0, 0.22), rgba(255, 255, 255, 0.22));
+}
+
+/* Questions: one card per request, a section per question. Between questions
+   a full-width divider. */
+
+.qSection {
+  position: relative;
+}
+
+.qSection + .qSection {
+  margin-top: 12px;
+  padding-top: 16px;
+}
+
+.qSection + .qSection::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -13px;
+  right: -13px;
+  height: 1px;
+  background: var(--ask-divider);
+  box-shadow: 0 1px 0 var(--ask-divider-edge);
+  pointer-events: none;
+}
+
+.noneText {
+  font-weight: 500;
+  font-style: italic;
+  color: var(--composer-faint);
+}
+
+/* Footer */
+
+.footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 12px 6px 0;
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--composer-faint);
+}
+
+.hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-left: auto;
+}
+
+/* A permission's allow when the card warns about something: the composer's
+   primary button in the amber of the ⚠ line above it, or in red when the call
+   deletes something. */
+.actions .riskButton {
+  color: var(--mantine-color-dark-8);
+  background: var(--mantine-color-yellow-5);
+}
+
+.actions .riskButton:hover:not(:disabled) {
+  background: light-dark(var(--mantine-color-yellow-6), var(--mantine-color-yellow-4));
+}
+
+.actions .riskButton[data-risk='destructive'] {
+  color: var(--mantine-color-white);
+  background: var(--mantine-color-red-7);
+}
+
+.actions .riskButton[data-risk='destructive']:hover:not(:disabled) {
+  background: light-dark(var(--mantine-color-red-8), var(--mantine-color-red-6));
+}
+
+/* A plan's Approve: the primary button in the plan's violet. Colour marks the
+   decisions that are not routine; Send, Allow on a routine card stay neutral. */
+.actions .planButton {
+  color: light-dark(var(--mantine-color-white), var(--mantine-color-dark-8));
+  background: light-dark(var(--mantine-color-violet-7), var(--mantine-color-violet-4));
+}
+
+.actions .planButton:hover:not(:disabled) {
+  background: light-dark(var(--mantine-color-violet-8), var(--mantine-color-violet-3));
+}
+
+/* Decision log */
+
+/* A verdict and, across from it, who gave it and when. Wraps under when a long
+   name does not fit; a reason below has the whole width. */
+.labelLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+}
+
+.by {
+  display: inline-flex;
+  align-items: center;
+  white-space: pre;
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--composer-faint);
+}
+
+/* Who answered and when, under the questions; or a longer note on why. */
+.logFoot {
+  padding: 8px 6px 0;
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--composer-faint);
+}
+
+/* Phone: no keys, thumb-sized rows, every text one step above the desktop's */
+
+.card[data-phone] .row {
+  align-items: center;
+}
+
+.card[data-phone] .row:not([data-readonly]) {
+  min-height: 40px;
+}
+
+/* With a description the mark belongs to the label's line, not the middle. */
+.card[data-phone] .row:has(.desc) {
+  align-items: flex-start;
+}
+
+.card[data-phone] .row:has(.desc) .indicator {
+  margin-top: 2px;
+}
+
+.card[data-phone] .label,
+.card[data-phone] .ownInput {
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.card[data-phone] .ownInput {
+  height: 18px;
+}
+
+.card[data-phone] .desc {
+  font-size: 11px;
+  line-height: 15px;
+}
+
+.card[data-phone] .aside {
+  font-size: 11px;
+}
+
+/* iOS zooms the page into a focused field under 16px and stays there (see
+   index.css). Only what is typed grows; the placeholder keeps the rows' size. */
+@supports (-webkit-touch-callout: none) {
+  .card[data-phone] .ownInput {
+    font-size: 16px;
+  }
+
+  .card[data-phone] .ownInput::placeholder {
+    font-size: 13px;
+  }
+}
+
+[data-phone] .actions {
+  flex-wrap: wrap;
+  gap: 8px 6px;
+}
+
+/* A line of their own, so the choice itself stays together under them. */
+.extras {
+  display: flex;
+  flex: 1 0 100%;
+  justify-content: flex-end;
+}
+
+/* Small to look at, a thumb's height to tap: the area reaches past the edge,
+   as far as the gap to the next line. */
+[data-phone] .actions button {
+  position: relative;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+[data-phone] .actions button::after {
+  content: '';
+  position: absolute;
+  inset: -8px -3px;
+}
+
+.card[data-phone] .head {
+  flex-wrap: wrap;
+}
+
+.card[data-phone] .head:not([data-wrap]) .title {
+  white-space: normal;
+}
+
+/* The question stays a step above the phone's 13px options. */
+.card[data-phone] .head[data-wrap] .title {
+  font-size: 14px;
+  line-height: 19px;
+}
+
+.card[data-phone] .corner {
+  height: 19px;
+}

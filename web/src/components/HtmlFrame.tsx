@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Box } from '@mantine/core';
 
 /** Sandbox flags for the HTML preview frame. Never add `allow-same-origin`: with
@@ -15,53 +15,21 @@ const FILL = { width: '100%', height: '100%', border: 0, display: 'block' } as c
  * static `/html-preview.html` shell, whose own CSP puts it in an opaque-origin
  * sandbox (deploy/docker/web-nginx.conf, desktop/src/main.ts), and the page is
  * handed to it by postMessage, so it never goes through a server. Only the
- * shell's messages from this frame are listened to, and the page is sent once.
- * Relative assets and links do not resolve: there is no file URL behind the page.
- *
- * Sized by its parent (`height` omitted) or to a height the caller picks. The
- * shell reports the written page's own height after writing it, and whenever it
- * changes, through `onContentHeight`, which is how a caller sizes the frame to
- * its content; a shell that predates those messages never calls it. The page is
- * sent once per mount, so a caller that changes `html` keys the frame.
+ * shell's ready message from this frame is answered, and only once. Relative
+ * assets and links do not resolve: there is no file URL behind the page. Fills
+ * its parent.
  */
-export function HtmlFrame({
-  title,
-  html,
-  height,
-  onContentHeight,
-  className,
-  style,
-}: {
-  title: string;
-  html: string;
-  /** The frame's height; omitted = fill the parent. */
-  height?: number;
-  /** The written page's own height, in CSS pixels, each time the shell reports it. */
-  onContentHeight?: (height: number) => void;
-  className?: string;
-  style?: CSSProperties;
-}) {
+export function HtmlFrame({ title, html }: { title: string; html: string }) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [ready, setReady] = useState(false);
   const [stalled, setStalled] = useState(false);
-  // Read through a ref so a caller's inline callback does not re-run the
-  // listener effect, which would reset `sent` and could post the page twice.
-  const onContentHeightRef = useRef(onContentHeight);
-  onContentHeightRef.current = onContentHeight;
 
   useEffect(() => {
     let sent = false;
     const onMessage = (event: MessageEvent) => {
       const frame = frameRef.current?.contentWindow;
-      if (!frame || event.source !== frame) return;
-      const data = event.data as { type?: unknown; height?: unknown } | null;
-      if (data?.type === 'lines-html-preview-size') {
-        if (typeof data.height === 'number' && Number.isFinite(data.height) && data.height >= 0) {
-          onContentHeightRef.current?.(data.height);
-        }
-        return;
-      }
-      if (sent || data?.type !== 'lines-html-preview-ready') return;
+      if (sent || !frame || event.source !== frame) return;
+      if ((event.data as { type?: unknown } | null)?.type !== 'lines-html-preview-ready') return;
       sent = true;
       setReady(true);
       // '*': the shell's origin is opaque, so there is no name to target. The
@@ -81,7 +49,7 @@ export function HtmlFrame({
   }, [ready]);
 
   return (
-    <Box pos="relative" h={height ?? '100%'} className={className} style={style}>
+    <Box pos="relative" h="100%">
       <iframe
         ref={frameRef}
         src="/html-preview.html"

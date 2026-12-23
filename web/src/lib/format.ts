@@ -1,4 +1,4 @@
-import { isSessionActive, isSessionMuted, packageStepReady, PROPOSE_UI_TOOL, resolveStepContent } from '@lines/shared';
+import { isSessionActive, isSessionMuted, packageStepReady, resolveStepContent } from '@lines/shared';
 import type { SessionGroup, SessionMeta, SessionSort, SessionStatus, StepContent, WorkflowDef, WorkflowStep } from '@lines/shared';
 
 const STATUS_META: Record<SessionStatus, { color: string; label: string }> = {
@@ -170,7 +170,6 @@ export function waitingPermissionMeta(tool?: string): { label: string; color: st
     case 'ExitPlanMode':
       return { label: 'plan ready', color: 'violet' };
     case 'AskUserQuestion':
-    case PROPOSE_UI_TOOL:
       return { label: 'needs answer', color: 'teal' };
     default:
       return { label: 'needs permission', color: 'yellow' };

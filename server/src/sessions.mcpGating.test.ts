@@ -50,12 +50,12 @@ const preToolUse = (toolName: string): WorkerRpc => ({
   payload: { tool_name: toolName, tool_input: { workflow: 'w1' } },
 });
 
-const canUseTool = (toolName: string): WorkerRpc => ({
+const canUseTool = (toolName: string, input: Record<string, unknown> = { workflow: 'w1' }): WorkerRpc => ({
   id: 'r2',
   sessionId: 's1',
   kind: 'canUseTool',
   resend: false,
-  payload: { toolName, input: { workflow: 'w1' } },
+  payload: { toolName, input },
 });
 
 /** Let the fire-and-forget rpc chain settle (no timers involved). */
@@ -148,4 +148,19 @@ test('render_design runs without a card in every mode: it draws in the session\'
   await h.sessions.handleWorkerRpc(canUseTool('mcp__lines__render_design'));
   assert.deepEqual(h.answered, [{ behavior: 'allow', updatedInput: { workflow: 'w1' } }]);
   assert.notEqual(h.sessions.get('s1')?.status, 'waiting-permission');
+});
+
+test('a card says what it knows about the risk: a delete, a doubt, or nothing', async () => {
+  const risk = async (mode: PermissionMode, toolName: string, input?: Record<string, unknown>) => {
+    const h = harness(mode);
+    void h.sessions.handleWorkerRpc(canUseTool(toolName, input));
+    await settle();
+    return h.cards().map((c) => c.risk);
+  };
+  assert.deepEqual(await risk('auto', 'mcp__lines__delete_step', { stepId: 'st1' }), ['destructive']);
+  assert.deepEqual(await risk('auto', 'mcp__lines__save_step', { name: 'Commit' }), [null]);
+  // Manual mode never asks the guard, so the command itself has to say it.
+  assert.deepEqual(await risk('default', 'Bash', { command: 'rm -rf dist' }), ['destructive']);
+  assert.deepEqual(await risk('default', 'Bash', { command: 'npm test' }), [null]);
+  assert.deepEqual(await risk('auto', 'Bash', { command: 'sudo ls' }), ['caution']);
 });

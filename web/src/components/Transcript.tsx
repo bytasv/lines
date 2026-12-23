@@ -55,7 +55,7 @@ import type {
   TranscriptEvent,
   WorkflowMarkerData,
 } from '@lines/shared';
-import { buildMatcher, hasEstimatedSpend, PROPOSE_UI_TOOL, rewindBlock } from '@lines/shared';
+import { buildMatcher, hasEstimatedSpend, rewindBlock } from '@lines/shared';
 import { agentLabel, sessionCaps } from '../lib/capabilities';
 import { useStore } from '../store';
 import { useIsPhone, useReveal } from '../lib/layout';
@@ -64,8 +64,6 @@ import {
   buildTranscript,
   findItemIndexForSeq,
   foldAgentTurns,
-  isProposalTool,
-  proposalOutcome,
   reconcileItems,
   turnToolStats,
   type AgentTurnItem,
@@ -76,7 +74,6 @@ import { REVEAL_STEP_EVENT } from '../lib/workflowReveal';
 import { StepPromptHeader } from './StepPromptHeader';
 import { modelLabel } from './workflow/StepSettings';
 import { requestRest } from '../lib/transcriptBackfill';
-import { TranscriptAnchorContext, type KeepInView } from '../lib/transcriptAnchor';
 import {
   anchorDelta,
   firstVisibleRow,
@@ -1043,7 +1040,9 @@ const Item = memo(function Item({
           sessionId={sessionId}
           data={item.data}
           resolution={item.resolution}
+          resolvedTs={item.resolvedTs}
           planChat={item.planChat}
+          planComments={item.planComments}
         />
       );
     case 'workflow':
@@ -1085,35 +1084,22 @@ const Item = memo(function Item({
 /**
  * A permission item whose tool card already says everything it would.
  *
- * Auto-allowed calls never had anything to show. An *answered* `AskUserQuestion` is
- * the same case since its tool card renders the questions with the chosen options
- * still selected — the resolved prompt underneath repeated the question and answer a
- * second time. Denied and expired ones stay: their copy ("re-send your prompt and
- * Claude will ask again") exists nowhere else.
+ * Auto-allowed calls never had anything to show. An `AskUserQuestion` is the
+ * other way round: its card is the question and, once answered, the decision
+ * log, and the tool row hides instead (see {@link isAskOnlyGroup}).
  */
 function isRedundant(item: { data: PermissionRequestData; resolution?: string }): boolean {
   // Auto-denies stay visible: the user should see what plan mode rejected.
-  if (item.data.auto) return item.resolution !== 'deny';
-  // A UI proposal's outcome reads on its tool card, so its answered row is noise too.
-  return (
-    (item.data.toolName === 'AskUserQuestion' || item.data.toolName === PROPOSE_UI_TOOL) &&
-    item.resolution === 'allow'
-  );
+  return !!item.data.auto && item.resolution !== 'deny';
 }
 
 /**
- * The newest UI proposal is waiting on its revision: the user asked for changes
- * and no later call has replaced it yet. Proposals are always their own
- * top-level group (never folded into a turn), so the top level is enough.
+ * A tool group holding nothing but question calls that have their own card: the
+ * card is the question's one rendering, so the row would ask it twice. A call
+ * without a card (codex, or one whose request was never seen) keeps its row.
  */
-function proposalUpdating(items: TranscriptItem[]): boolean {
-  for (let i = items.length - 1; i >= 0; i--) {
-    const it = items[i];
-    if (it.kind !== 'tool-group' || it.tools.length !== 1 || !isProposalTool(it.tools[0].name)) continue;
-    const tool = it.tools[0];
-    return !tool.proposal?.supersededBy && proposalOutcome(tool.result, tool.isError)?.kind === 'feedback';
-  }
-  return false;
+function isAskOnlyGroup(item: TranscriptItem): boolean {
+  return item.kind === 'tool-group' && item.tools.length > 0 && item.tools.every((t) => !!t.askRequestId);
 }
 
 /**
@@ -1458,14 +1444,6 @@ export function Transcript({
   const conversingSince = useStore((s) =>
     s.conversation && s.conversation.sessionId === sessionId ? s.conversation.since : null,
   );
-  // The ask conversation mode's dock is showing: answered there, so its card here
-  // would only repeat it. A plan keeps its card, the only place its text is.
-  const dockAskId = useStore((s) => {
-    const c = s.conversation;
-    return c && c.sessionId === sessionId && c.ask && c.ask.kind !== 'plan' && c.phase !== 'confirm-stop'
-      ? c.ask.requestId
-      : null;
-  });
   const { built, live } = useMemo(() => {
     const { items, live } = buildTranscript(events, compactionLevel !== 'full');
     const kept = items.filter(
@@ -1475,14 +1453,14 @@ export function Transcript({
         // header doesn't; only a model change is news.
         !(it.kind === 'system-init' && !it.changed) &&
         !(it.kind === 'workflow' && isNoisyWorkflowMarker(it.data)) &&
-        !(dockAskId !== null && it.kind === 'permission' && !it.resolution && it.data.requestId === dockAskId),
+        !isAskOnlyGroup(it),
     );
     builtRef.current = reconcileItems(
       builtRef.current,
       conversingSince !== null ? spokenView(kept, conversingSince) : kept,
     );
     return { built: builtRef.current, live };
-  }, [events, compactionLevel, conversingSince, dockAskId]);
+  }, [events, compactionLevel, conversingSince]);
   // Compact level additionally folds each agent turn into a collapsible super-group.
   // The fold allocates fresh agent-turn wrappers around already-reused children, so
   // it needs its own reconcile pass.
@@ -1547,16 +1525,9 @@ export function Transcript({
     if (!last) return true;
     if (last.kind === 'streaming') return false;
     if (last.kind === 'permission' && !last.resolution) return false;
-    // A proposal the user asked to change shows "Updating X…" on its own button
-    // until the revision lands; a second loader down here would read as a chat
-    // reply on the way.
-    if (proposalUpdating(items)) return false;
     // A live turn card is its own indicator: its in-progress step shimmers. Only a
-    // long write the checklist can't name yet (the plan, a UI mock) still gets the row.
-    if (
-      last.key === activeTurnKey &&
-      !(live?.phase === 'tool-prep' && (live.toolName === 'ExitPlanMode' || live.toolName === PROPOSE_UI_TOOL))
-    ) {
+    // long write the checklist can't name yet (the plan) still gets the row.
+    if (last.key === activeTurnKey && !(live?.phase === 'tool-prep' && live.toolName === 'ExitPlanMode')) {
       return false;
     }
     const phaseOverride = live?.phase === 'thinking' || live?.phase === 'tool-prep';
@@ -1865,22 +1836,6 @@ export function Transcript({
   /** Follow-the-stream stands down while the user is working the scroller. */
   const following = () => pinnedRef.current && Date.now() >= gestureUntilRef.current;
 
-  // See TranscriptAnchorContext. Not a timing heuristic: the caller brackets one
-  // change of its own, and the correction lands in its layout effect, before the
-  // resize observer below gets to follow the stream past it.
-  const keepInView = useCallback<KeepInView>((el) => {
-    const viewport = viewportRef.current;
-    if (!viewport) return () => {};
-    const top = el.getBoundingClientRect().top;
-    const height = viewport.scrollHeight;
-    return () => {
-      const moved = el.getBoundingClientRect().top - top;
-      if (!moved && viewport.scrollHeight === height) return;
-      pinnedRef.current = false;
-      if (moved) viewport.scrollTop += moved;
-    };
-  }, []);
-
   const onScroll = () => {
     const el = viewportRef.current;
     if (!el) return;
@@ -1991,7 +1946,7 @@ export function Transcript({
         suppressUnpinUntilRef.current = Date.now() + 200;
         scrollToBottom();
       } else {
-        // A row resizing on its own (a Collapse, keepInView) moves the anchor
+        // A row resizing on its own (a Collapse) moves the anchor
         // without a commit; refresh it so the next commit doesn't undo that.
         recordAnchor();
       }
@@ -2083,52 +2038,53 @@ export function Transcript({
         px="md"
         scrollbars="y"
         styles={{ content: { display: 'block' } }}
+        // Content fades out at both edges, so a card scrolled half past the
+        // composer or the tab strip dissolves instead of being cut.
+        classNames={{ viewport: 'lines-transcript-viewport' }}
         onScrollPositionChange={onScroll}
       >
-        <TranscriptAnchorContext.Provider value={keepInView}>
-          <Stack gap="sm" py="md" maw="var(--lines-transcript-width)" mx="auto" ref={contentRef}>
-            {items.length === 0 && !renderWorkflowQuestion && (
-              <Text size="sm" c="dimmed" ta="center" pt="xl">
-                Send a prompt to start.
-              </Text>
-            )}
-            {/* Truthful about the clipping, and the only affordance a keyboard user
-                has while the idle backfill is still catching up. */}
-            {hidden > 0 && (
-              <Button variant="subtle" size="compact-xs" onClick={showEarlier}>
-                Show earlier messages ({hidden})
-              </Button>
-            )}
-            {/* `display: contents` keeps each row a direct child of the Stack for
-                layout, while giving a search jump something to find by key. */}
-            {visibleItems.map((item) => (
-              <div key={item.key} data-item-key={item.key} style={{ display: 'contents' }}>
-                <Item
-                  item={item}
-                  sessionId={sessionId}
-                  onImage={setLightbox}
-                  renderNested={renderNested}
-                  retryKey={retryKey}
-                  activeGroupKey={activeGroupKey}
-                  activeTurnKey={activeTurnKey}
-                  liveCompactKey={liveCompactKey}
-                  taskCarry={item.kind === 'agent-turn' ? taskCarry.get(item.key) : undefined}
-                  atTail={item.kind === 'agent-turn' && item.key === activeTurnKey && item === items.at(-1)}
-                />
-              </div>
-            ))}
-            {renderWorkflowQuestion?.(built)}
-            {activitySettled && (
-              <ActivityRow
-                step
+        <Stack gap="sm" py="md" maw="var(--lines-transcript-width)" mx="auto" ref={contentRef}>
+          {items.length === 0 && !renderWorkflowQuestion && (
+            <Text size="sm" c="dimmed" ta="center" pt="xl">
+              Send a prompt to start.
+            </Text>
+          )}
+          {/* Truthful about the clipping, and the only affordance a keyboard user
+              has while the idle backfill is still catching up. */}
+          {hidden > 0 && (
+            <Button variant="subtle" size="compact-xs" onClick={showEarlier}>
+              Show earlier messages ({hidden})
+            </Button>
+          )}
+          {/* `display: contents` keeps each row a direct child of the Stack for
+              layout, while giving a search jump something to find by key. */}
+          {visibleItems.map((item) => (
+            <div key={item.key} data-item-key={item.key} style={{ display: 'contents' }}>
+              <Item
+                item={item}
                 sessionId={sessionId}
-                startedAt={activityStartedAt}
-                live={live}
-                lastEventAt={lastEventAt}
+                onImage={setLightbox}
+                renderNested={renderNested}
+                retryKey={retryKey}
+                activeGroupKey={activeGroupKey}
+                activeTurnKey={activeTurnKey}
+                liveCompactKey={liveCompactKey}
+                taskCarry={item.kind === 'agent-turn' ? taskCarry.get(item.key) : undefined}
+                atTail={item.kind === 'agent-turn' && item.key === activeTurnKey && item === items.at(-1)}
               />
-            )}
-          </Stack>
-        </TranscriptAnchorContext.Provider>
+            </div>
+          ))}
+          {renderWorkflowQuestion?.(built)}
+          {activitySettled && (
+            <ActivityRow
+              step
+              sessionId={sessionId}
+              startedAt={activityStartedAt}
+              live={live}
+              lastEventAt={lastEventAt}
+            />
+          )}
+        </Stack>
       </ScrollArea>
       {hasNewContent && (
         <Button

@@ -33,7 +33,6 @@ import {
   IconPaperclip,
   IconSend,
   IconTarget,
-  IconPlayerStopFilled,
   IconTrash,
   IconX,
   IconZoomIn,
@@ -85,6 +84,7 @@ import { usePresence } from '../lib/presence';
 import { ConfirmModal } from './ConfirmModal';
 import { GoalModal } from './GoalModal';
 import { GoalChip } from './GoalChip';
+import { BackgroundTasks } from './BackgroundTasks';
 import { ContextWindowIndicator } from './ContextWindowIndicator';
 import { SettingsModal, type SettingsSection } from './SettingsModal';
 import { MentionInput, spliceTranscript, type MentionInputHandle } from './MentionInput';
@@ -533,8 +533,8 @@ export function Composer({ session }: { session: SessionMeta }) {
   // was when recording started. However it ends without a transcript — cancel,
   // failure, nothing heard — the prompt goes back to how it was.
   //
-  // Layout effects, both: the prompt must change in the same paint as the helmet
-  // above it. As passive effects they ran after the paint, so the helmet went
+  // Layout effects, both: the prompt must change in the same paint as the bar
+  // above it. As passive effects they ran after the paint, so the bar went
   // first and the live text and waves trailed it, for longer on a busy frame.
   useLayoutEffect(() => {
     if (voice === 'recording') mentionRef.current?.beginLive();
@@ -566,9 +566,10 @@ export function Composer({ session }: { session: SessionMeta }) {
     // A steer the turn settled under: Claude is about to run it as its own turn,
     // so the server queues anything sent now (see canInterject).
     !session.steering?.some((s) => s.afterTurn);
-  // Background tasks (backgrounded subagents / Bash) outlive the turn, so a
-  // settled session can still have work to stop. Deliberately does not gate Send:
-  // the CLI runs a new turn concurrently with a background task.
+  // Background tasks (backgrounded subagents / Bash) outlive the turn and are
+  // stopped from their own row (BackgroundTasks), so the round Stop is the turn's
+  // alone. Deliberately does not gate Send: the CLI runs a new turn concurrently
+  // with a background task.
   const bgTasks = session.backgroundTasks?.length ?? 0;
   const awaitingApproval = session.status === 'waiting-approval';
   // The desktop card's running ring, kept mounted while it fades out.
@@ -1023,12 +1024,7 @@ export function Composer({ session }: { session: SessionMeta }) {
       {routingBadge}
     </>
   );
-  const stopWork = () =>
-    send(
-      interruptible
-        ? { type: 'interrupt', sessionId: session.id }
-        : { type: 'stopBackgroundTasks', sessionId: session.id },
-    );
+  const stopTurn = () => send({ type: 'interrupt', sessionId: session.id });
 
   const borderColor = remote.isRemote ? 'var(--mantine-color-grape-5)' : undefined;
 
@@ -1210,14 +1206,14 @@ export function Composer({ session }: { session: SessionMeta }) {
       </Tooltip>
     </div>
   );
-  // While dictating, a "helmet" on top of the composer card: status and time on
+  // While dictating, a bar at the top of the composer card: status and time on
   // the left, the actions on the right. What is heard goes into the prompt below
   // it — text, and waves for speech not transcribed yet — so nothing covers the
   // field. It stays through the final transcription with every action disabled:
-  // by then the recording is over and the text is on its way.
-  const dictationBar = voice !== 'idle' && (
-    // Shares the card's outline colour (a remote session's).
-    <div className={styles.dictationBar} style={{ borderColor }}>
+  // by then the recording is over and the text is on its way. No Send of its own:
+  // the toolbar's finishes the recording too. A phone shows the waveform instead.
+  const dictationBar = !isPhone && voice !== 'idle' && (
+    <div className={styles.dictationBar}>
       <div className={styles.dictationStatus} aria-live="polite">
         {/* One dot throughout, red while listening and grey while transcribing: a
             spinner in its place was a different size and nudged the label. */}
@@ -1247,24 +1243,14 @@ export function Composer({ session }: { session: SessionMeta }) {
           Discard
         </UnstyledButton>
         <UnstyledButton
-          className={styles.ghostButton}
+          className={`${styles.ghostButton} ${styles.dictationDone}`}
           onMouseDown={(e) => e.preventDefault()}
           disabled={voice !== 'recording'}
-          // Stops listening; the text stays in the prompt for editing.
+          // Ends the recording; the text stays in the prompt for editing.
           onClick={() => void dictation.finish()}
         >
-          <IconPlayerStopFilled size={12} />
-          Stop
-        </UnstyledButton>
-        <UnstyledButton
-          className={styles.primaryButton}
-          onMouseDown={(e) => e.preventDefault()}
-          // submit() finishes the recording and sends once the transcript lands.
-          disabled={cannotSend || voice !== 'recording'}
-          onClick={() => submit()}
-        >
-          <IconSend size={12} />
-          Send
+          <IconCheck size={12} />
+          Done
         </UnstyledButton>
       </div>
     </div>
@@ -1274,10 +1260,9 @@ export function Composer({ session }: { session: SessionMeta }) {
     : bgTasks > 0
       ? 'Send — the background task keeps running'
       : 'Send message';
-  const stopLabel = !interruptible
-    ? 'Stop background work'
-    : session.workflow?.started &&
-        session.workflow.stepStatuses[session.workflow.stepIndex] === 'running'
+  const stopLabel =
+    session.workflow?.started &&
+    session.workflow.stepStatuses[session.workflow.stepIndex] === 'running'
       ? 'Stop — the step will wait for your review'
       : 'Interrupt';
   const showCost =
@@ -1290,6 +1275,12 @@ export function Composer({ session }: { session: SessionMeta }) {
   const body = (
     <MantineTooltip.Group openDelay={TOOLTIP_OPEN_DELAY} closeDelay={100}>
       <FileDropPanel zone={drop.zone} files={drop.files} />
+      {(bgTasks > 0 || dictationBar) && (
+        <div className={styles.top}>
+          <BackgroundTasks session={session} />
+          {dictationBar}
+        </div>
+      )}
       {readOnly && (
         <div className={styles.readOnlyStrip}>
           <span className={styles.readOnlyBadge}>
@@ -1536,13 +1527,13 @@ export function Composer({ session }: { session: SessionMeta }) {
             {canPrompt && (
               <DictateButton dictation={dictation} iconSize={18} onBlockedClick={() => setSettingsSection('voice')} />
             )}
-            {(interruptible || bgTasks > 0) && (
+            {interruptible && (
               <Button
                 variant="default"
                 px={8}
                 disabled={!canInterrupt}
-                onClick={stopWork}
-                aria-label={interruptible ? 'Stop current turn' : 'Stop background work'}
+                onClick={stopTurn}
+                aria-label="Stop current turn"
               >
                 Stop
               </Button>
@@ -1650,13 +1641,13 @@ export function Composer({ session }: { session: SessionMeta }) {
                 </UnstyledButton>
               </Tooltip>
             )}
-            {(interruptible || bgTasks > 0) && (
+            {interruptible && (
               <Tooltip label={stopLabel}>
                 <UnstyledButton
                   className={styles.stop}
                   disabled={!canInterrupt}
-                  aria-label="Stop work"
-                  onClick={stopWork}
+                  aria-label="Stop current turn"
+                  onClick={stopTurn}
                 >
                   <span className={styles.stopSquare} />
                 </UnstyledButton>
@@ -1825,7 +1816,6 @@ export function Composer({ session }: { session: SessionMeta }) {
     <div className={`${styles.palette} ${styles.root} lines-transcript-column`} data-testid="composer">
       <div
         className={styles.wrap}
-        data-dictating={voice !== 'idle' || undefined}
         data-drop={drop.zone !== 'off' ? drop.zone : undefined}
       >
         {runningFx !== 'hidden' && (
@@ -1838,13 +1828,11 @@ export function Composer({ session }: { session: SessionMeta }) {
             </div>
           </>
         )}
-        {dictationBar}
         <div
           ref={dropRef}
           className={styles.card}
           data-mode={session.permissionMode}
           data-running={session.status === 'running' || undefined}
-          data-dictating={voice !== 'idle' || undefined}
           data-drop={drop.zone !== 'off' ? drop.zone : undefined}
           data-landed={drop.landed || undefined}
           style={{ borderColor }}

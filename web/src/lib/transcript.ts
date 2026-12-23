@@ -3,7 +3,6 @@ import type {
   Attachment,
   ContextCompactData,
   FileSnapshotData,
-  ProposalSnapshotData,
   GoalMarkerData,
   PermissionRequestData,
   PlanChatEventData,
@@ -20,12 +19,12 @@ import {
   isPlanFilePath,
   isRecoveringResult,
   isStoppedResult,
-  PROPOSE_UI_TOOL,
   resultErrorText,
   subagentParentId,
 } from '@lines/shared';
 import type { ResultSpendPayload } from '@lines/shared';
 import { mcpGroupKey, mcpToolTitle } from './mcpTools.ts';
+import { answersFromResult, approvalCommentCount } from './askLog.ts';
 
 export interface ToolBlock {
   type: 'tool';
@@ -43,39 +42,12 @@ export interface ToolBlock {
    *  row is pushed when this is set. The tool's own `result` says nothing here: a
    *  backgrounded Agent gets "Async agent launched successfully" the instant it starts. */
   background?: { taskId: string; status: 'running' | 'completed' | 'failed' | 'stopped' };
-  /** `propose_ui` only: see {@link ProposalThread}. */
-  proposal?: ProposalThread;
-}
-
-/**
- * Where a `propose_ui` call sits among the calls revising it. A `revise: true`
- * call with the same title as an earlier one carries only the versions that
- * changed; the user compares the merged set on the newest card, and the cards it
- * replaced fold away (`supersededBy`).
- */
-export interface ProposalThread {
-  /** 1 for a fresh proposal, +1 per revision. */
-  revision: number;
-  /** The whole set this card shows: earlier versions with this call's swapped in. */
-  versions: UiProposalVersion[];
-  /** Labels this call replaced or added (empty for a fresh proposal). */
-  revised: string[];
   /**
-   * Every revision of each version, oldest first, keyed by its label in
-   * `versions` — so the user can go back to one they preferred.
+   * `AskUserQuestion` only: the permission request that asked it. The card
+   * (live or the decision log) is the question's one rendering, so the tool row
+   * stays out of the way while this is set.
    */
-  history: Record<string, UiProposalVersion[]>;
-  /** The later call that revised this one, once there is one. */
-  supersededBy?: string;
-  /**
-   * Labels switched to the real view ("Match app style") anywhere in this title's
-   * chain. One-way: a label joins when a call sends that version with
-   * `fidelity: "real"` or when the previous card was answered with a real-view
-   * request for it, and never leaves — even if a later call forgets the flag.
-   */
-  realLabels: string[];
-  /** False while a version passed as a mock file still waits for its snapshot. */
-  ready: boolean;
+  askRequestId?: string;
 }
 
 export type AssistantBlock =
@@ -185,8 +157,12 @@ export type TranscriptItem =
       key: string;
       data: PermissionRequestData;
       resolution?: 'allow' | 'deny' | 'expired';
+      /** When the resolution landed (ms epoch); the decision log's time. */
+      resolvedTs?: number;
       /** ExitPlanMode only: the side chat asked about this plan, oldest first. */
       planChat?: PlanChatEventData[];
+      /** ExitPlanMode only: how many comments an approval carried. */
+      planComments?: number;
     }
   | { kind: 'workflow'; key: string; data: WorkflowMarkerData }
   | { kind: 'goal'; key: string; data: GoalMarkerData }
@@ -333,69 +309,17 @@ export function buildTranscript(
 ): { items: TranscriptItem[]; live: LiveActivity | null } {
   const items: TranscriptItem[] = [];
   const toolBlocks = new Map<string, ToolBlock>();
-  // The newest proposal card per title (lower-cased), which a revision merges into.
-  const proposalsByTitle = new Map<string, ToolBlock>();
-  // Mock files' HTML, copied by the bridge at call time, by tool_use id and then
-  // lower-cased label. Collected up front: the snapshot event lands after the
-  // assistant message whose tool_use it fills in.
-  const proposalMocks = new Map<string, Map<string, string>>();
-  for (const event of events) {
-    if (event.kind !== 'proposal-snapshot') continue;
-    const data = event.data as ProposalSnapshotData;
-    if (!data?.toolUseId || !Array.isArray(data.versions)) continue;
-    proposalMocks.set(data.toolUseId, new Map(data.versions.map((v) => [v.label.trim().toLowerCase(), v.html])));
-  }
-  const threadProposal = (tool: ToolBlock) => {
-    const parsed = parseProposalInput(tool.input, proposalMocks.get(tool.id));
-    if (!parsed) return;
-    const key = parsed.title.toLowerCase();
-    const prev = parsed.revise ? proposalsByTitle.get(key) : undefined;
-    const realLabels = realLabelsOf(prev, parsed.versions);
-    const ready = parsed.versions.every((v) => v.html);
-    if (prev?.proposal) {
-      // Swapped in place by label; a new label joins the end.
-      const versions = [...prev.proposal.versions];
-      for (const v of parsed.versions) {
-        const at = versions.findIndex((o) => o.label.toLowerCase() === v.label.toLowerCase());
-        if (at >= 0) versions[at] = v;
-        else versions.push(v);
-      }
-      const history: Record<string, UiProposalVersion[]> = { ...prev.proposal.history };
-      for (const v of parsed.versions) {
-        const key = Object.keys(history).find((k) => k.toLowerCase() === v.label.toLowerCase());
-        if (key) history[key] = [...history[key], { ...v, label: key }];
-        else history[v.label] = [v];
-      }
-      // The merged set keeps each version's first label, as `history` does.
-      const merged = versions.map((v) => {
-        const key = Object.keys(history).find((k) => k.toLowerCase() === v.label.toLowerCase());
-        return key && key !== v.label ? { ...v, label: key } : v;
-      });
-      prev.proposal = { ...prev.proposal, supersededBy: tool.id };
-      tool.proposal = {
-        revision: prev.proposal.revision + 1,
-        versions: merged,
-        revised: parsed.versions.map((v) => merged.find((m) => m.label.toLowerCase() === v.label.toLowerCase())?.label ?? v.label),
-        history,
-        realLabels: realLabels.map(
-          (l) => merged.find((m) => m.label.toLowerCase() === l.toLowerCase())?.label ?? l,
-        ),
-        ready,
-      };
-    } else {
-      tool.proposal = {
-        revision: 1,
-        versions: parsed.versions,
-        revised: [],
-        history: Object.fromEntries(parsed.versions.map((v) => [v.label, [v]])),
-        realLabels,
-        ready,
-      };
-    }
-    proposalsByTitle.set(key, tool);
-  };
   const snapshots: FileSnapshotData[] = [];
   const permissionItems = new Map<string, { kind: 'permission' } & TranscriptItem>();
+  // AskUserQuestion: its permission request and its tool call, paired by order.
+  // Only one question can be pending per session, so the newest unpaired one on
+  // either side is the match.
+  const askTools = new Map<string, ToolBlock>();
+  const unpairedAsks: string[] = [];
+  const pairAsk = (requestId: string, tool: ToolBlock) => {
+    tool.askRequestId = requestId;
+    askTools.set(requestId, tool);
+  };
   const resultItems = new Map<number, ResultItem>();
   // Every cost reading so far. `total_cost_usd` is a running total, so each card
   // shows its growth over the reading it continues — the same rule, over the
@@ -548,6 +472,14 @@ export function buildTranscript(
           actor?: Actor;
           voice?: boolean;
         };
+        // A plan approved with comments: the note it delivers says how many.
+        const approvalComments = approvalCommentCount(data.text ?? '');
+        if (approvalComments !== null) {
+          const plan = [...permissionItems.values()]
+            .reverse()
+            .find((it) => it.data.toolName === 'ExitPlanMode' && it.resolution === 'allow');
+          if (plan) plan.planComments = approvalComments;
+        }
         items.push({
           kind: 'interject',
           key: `i${event.seq}`,
@@ -572,8 +504,10 @@ export function buildTranscript(
         const existing = permissionItems.get(data.requestId);
         if (existing) {
           existing.resolution = data.resolution;
+          existing.resolvedTs = event.ts;
           // Provenance rides the resolution event, not the request.
           if (data.resolvedBy) existing.data = { ...existing.data, resolvedBy: data.resolvedBy };
+          if (data.resolvedActor) existing.data = { ...existing.data, resolvedActor: data.resolvedActor };
           if (data.answers) existing.data = { ...existing.data, answers: data.answers };
           // The deny reason arrives on the resolution event, not the request.
           if (data.denyMessage) existing.data = { ...existing.data, denyMessage: data.denyMessage };
@@ -586,6 +520,17 @@ export function buildTranscript(
           };
           permissionItems.set(data.requestId, item as never);
           items.push(item);
+          if (isQuestionTool(data.toolName) && !data.resolution) {
+            let tool: ToolBlock | undefined;
+            for (const t of [...toolBlocks.values()].reverse()) {
+              if (isQuestionTool(t.name) && t.result === undefined && !t.askRequestId) {
+                tool = t;
+                break;
+              }
+            }
+            if (tool) pairAsk(data.requestId, tool);
+            else unpairedAsks.push(data.requestId);
+          }
         }
         break;
       }
@@ -789,8 +734,8 @@ export function buildTranscript(
                   input: block.input ?? {},
                 };
                 toolBlocks.set(block.id, tool);
+                if (isQuestionTool(tool.name) && unpairedAsks.length) pairAsk(unpairedAsks.pop()!, tool);
                 attachSnapshot(tool);
-                if (isProposalTool(tool.name)) threadProposal(tool);
                 if (
                   isEditTool(tool.name) &&
                   isPlanFilePath(String(tool.input.file_path ?? tool.input.notebook_path ?? ''))
@@ -803,9 +748,8 @@ export function buildTranscript(
                 }
                 // Full level (groupTools=false): each tool is its own 1-tool group,
                 // which ToolGroup renders as a bare card — i.e. ungrouped. A question
-                // takes the same path at every level: never buried in a group. So does
-                // a UI proposal, which the user has to see to compare and accept.
-                const isolated = !groupTools || isQuestionTool(tool.name) || isProposalTool(tool.name);
+                // takes the same path at every level: never buried in a group.
+                const isolated = !groupTools || isQuestionTool(tool.name);
                 if (isolated) sink.openGroup = null;
                 if (!sink.openGroup) {
                   sink.openGroup = {
@@ -947,6 +891,14 @@ export function buildTranscript(
     items.push({ kind: 'streaming', key: 'streaming', text: streamingText });
   }
 
+  // Answers an older question card never recorded come from its tool's result.
+  for (const [requestId, tool] of askTools) {
+    const item = permissionItems.get(requestId);
+    if (!item || item.resolution !== 'allow' || item.data.answers || tool.result === undefined) continue;
+    const answers = answersFromResult(tool.input, tool.result);
+    if (Object.keys(answers).length) item.data = { ...item.data, answers };
+  }
+
   return { items, live };
 }
 
@@ -1077,6 +1029,8 @@ function reuseItem(old: TranscriptItem, next: TranscriptItem): TranscriptItem {
     case 'permission': {
       const o = old as typeof next;
       return o.resolution === next.resolution &&
+        o.resolvedTs === next.resolvedTs &&
+        o.planComments === next.planComments &&
         samePermissionData(o.data, next.data) &&
         samePlanChat(o.planChat, next.planChat)
         ? o
@@ -1134,16 +1088,12 @@ function reuseTool(old: ToolBlock, next: ToolBlock): ToolBlock {
     old.result !== next.result ||
     old.isError !== next.isError ||
     old.snapshot !== next.snapshot ||
+    old.askRequestId !== next.askRequestId ||
     // A backgrounded call's status is the only field that moves once its result
     // has landed — without this the card would never leave `running` on a live
     // session, while reading correctly after a reload.
     old.background?.status !== next.background?.status ||
-    old.background?.taskId !== next.background?.taskId ||
-    // Rebuilt fresh each pass: what can move is a later revision arriving.
-    old.proposal?.revision !== next.proposal?.revision ||
-    old.proposal?.supersededBy !== next.proposal?.supersededBy ||
-    old.proposal?.ready !== next.proposal?.ready ||
-    old.proposal?.realLabels.join('\n') !== next.proposal?.realLabels.join('\n')
+    old.background?.taskId !== next.background?.taskId
   ) {
     return next;
   }
@@ -1214,12 +1164,13 @@ export function foldAgentTurns(items: TranscriptItem[]): TranscriptItem[] {
       it.kind === 'context-compact' ||
       it.kind === 'provider-switch' ||
       (it.kind === 'permission' && it.data.toolName === 'ExitPlanMode') ||
+      // A question's card is the question and, once answered, its decision log:
+      // the tool row it replaces was a boundary, so the card is one too.
+      (it.kind === 'permission' && isQuestionTool(it.data.toolName)) ||
       // An MCP authorization request is the same kind of thing: the turn cannot
       // continue until the user acts on it, so it must not fold away.
       (it.kind === 'permission' && !!it.data.elicitation && !it.resolution) ||
-      (it.kind === 'tool-group' &&
-        it.tools.length === 1 &&
-        (isQuestionTool(it.tools[0].name) || isProposalTool(it.tools[0].name)));
+      (it.kind === 'tool-group' && it.tools.length === 1 && isQuestionTool(it.tools[0].name));
     if (isBoundary) {
       flush();
       out.push(it);
@@ -1264,6 +1215,8 @@ export interface BackgroundTaskOrigin {
   startedAt?: number;
   /** 'Explore agent' | 'Bash' | the task type when nothing better is known. */
   kind: string;
+  /** The agent type as launched, for a subagent. */
+  subagentType?: string;
   /** Bash command or agent prompt. */
   runs?: string;
   /** Assistant text before the launch. */
@@ -1289,7 +1242,7 @@ function taskTypeLabel(type: string | undefined): string {
 }
 
 /**
- * Details for the background-tasks strip, derived from events already in the
+ * Details for the composer's background-tasks row, derived from events already in the
  * store: the task's `system/task_started`, the assistant `tool_use` that
  * launched it, and the narration just before that launch. One backward scan,
  * stopping once every task is resolved. Display only — which tasks exist is
@@ -1333,8 +1286,10 @@ export function backgroundTaskOrigins(
       if (!origin || !unstarted.has(taskId)) continue;
       unstarted.delete(taskId);
       origin.startedAt = event.ts;
-      if (t.subagent_type) origin.kind = `${t.subagent_type} agent`;
-      else if (t.task_type) origin.kind = taskTypeLabel(t.task_type);
+      if (t.subagent_type) {
+        origin.kind = `${t.subagent_type} agent`;
+        origin.subagentType = t.subagent_type;
+      } else if (t.task_type) origin.kind = taskTypeLabel(t.task_type);
       if (t.prompt) origin.runs = t.prompt;
       if (t.tool_use_id) {
         origin.toolUseId = t.tool_use_id;
@@ -1371,6 +1326,7 @@ export function backgroundTaskOrigins(
         if (typeof input.prompt === 'string') origin.runs ??= input.prompt;
         if (typeof input.subagent_type === 'string' && !origin.kind.endsWith(' agent')) {
           origin.kind = `${input.subagent_type} agent`;
+          origin.subagentType = input.subagent_type;
         }
       }
       const before = content
@@ -1483,256 +1439,6 @@ export function isEditTool(name: string): boolean {
 /** Its own card, its own turn boundary — a question is a decision, not a step. */
 export function isQuestionTool(name: string): boolean {
   return name === 'AskUserQuestion';
-}
-
-/**
- * The Lines tool that shows UI mocks in the chat (server/src/mcpWorkflowTools.ts).
- * Codex reports its MCP calls under the same `mcp__<server>__<tool>` name (see
- * shared/codex.ts), so one spelling covers both providers; only the input shape
- * differs, which {@link parseProposalInput} unwraps.
- */
-export const PROPOSAL_TOOL = PROPOSE_UI_TOOL;
-
-/** Its own card, its own turn boundary — like a question, a proposal waits on the user. */
-export function isProposalTool(name: string): boolean {
-  return name === PROPOSAL_TOOL;
-}
-
-/** What a settled `propose_ui` call says happened. */
-export type ProposalOutcome =
-  /** The user chose a version, with the note they left on it. */
-  | { kind: 'picked'; label: string; note?: string; revision?: number }
-  /**
-   * The user asked for changes instead of choosing — to `version`, when one was
-   * selected. `fidelity`: the change was "Match app style" (the real view).
-   */
-  | { kind: 'feedback'; text: string; version?: string; revision?: number; fidelity?: true }
-  /** Nothing waited for a pick (codex): the user answers with a prompt. */
-  | { kind: 'shown' }
-  /** The user dismissed the card. */
-  | { kind: 'dismissed' }
-  /** Refused or failed — the result text says why. */
-  | { kind: 'error'; text: string };
-
-/**
- * Read a `propose_ui` result back into what happened, off the stable wording the
- * server writes (`proposalAnswerText` and the dispatcher, in
- * server/src/mcpWorkflowTools.ts). Null while the call is unsettled. A denied
- * call is a dismissal: the card only ever goes up for a well-formed proposal,
- * so a deny is the user's Dismiss rather than a validation error.
- */
-export function proposalOutcome(result: string | undefined, isError?: boolean): ProposalOutcome | null {
-  if (result === undefined) return null;
-  if (isError) return /denied/i.test(result) ? { kind: 'dismissed' } : { kind: 'error', text: result };
-  const picked =
-    /^The user picked version "(.+?)"(?: \(revision (\d+)[^)]*\))? of [^\n]*\n(?:Their note: ([\s\S]*)\n)?Use that version/.exec(
-      result,
-    );
-  if (picked) {
-    return {
-      kind: 'picked',
-      label: picked[1],
-      ...(picked[2] ? { revision: Number(picked[2]) } : {}),
-      ...(picked[3]?.trim() ? { note: picked[3].trim() } : {}),
-    };
-  }
-  const feedback = /^The user asked for changes to ([^\n]*)\n([\s\S]*)\n(?:Apply these changes|Revise the mocks)/.exec(
-    result,
-  );
-  if (feedback) {
-    const target = /^version "(.+?)"(?: \(revision (\d+)[^)]*\))? of /.exec(feedback[1]);
-    const real = feedback[2].startsWith(PROPOSAL_REAL_VIEW_MARKER);
-    return {
-      kind: 'feedback',
-      text: real ? realViewText(feedback[2]) : feedback[2].trim(),
-      ...(real ? { fidelity: true as const } : {}),
-      ...(target ? { version: target[1] } : {}),
-      ...(target?.[2] ? { revision: Number(target[2]) } : {}),
-    };
-  }
-  // The wording before feedback named its version.
-  const older = /^The user did not pick a version of [^\n]*\n([\s\S]*)\nRevise the mocks/.exec(result);
-  if (older) return { kind: 'feedback', text: older[1].trim() };
-  if (result.startsWith('Shown ')) return { kind: 'shown' };
-  return { kind: 'error', text: result };
-}
-
-/**
- * The first line of a "Match app style" answer's body, as the server writes it
- * (PROPOSAL_REAL_VIEW_MARKER in server/src/mcpWorkflowTools.ts).
- */
-export const PROPOSAL_REAL_VIEW_MARKER = 'Switch these mocks to the real view';
-
-/** What the card shows for a real-view request: the note typed with it, or a stock line. */
-function realViewText(body: string): string {
-  const note = /\nTheir note: ([\s\S]*)$/.exec(body)?.[1]?.trim();
-  return note ? `Match app style — ${note}` : 'Match app style';
-}
-
-/**
- * The real-view labels of a card: everything its predecessor in the chain had,
- * the versions this call sends with `fidelity: "real"`, and the version the
- * predecessor's answer switched to the real view.
- */
-function realLabelsOf(prev: ToolBlock | undefined, versions: UiProposalVersion[]): string[] {
-  const out = [...(prev?.proposal?.realLabels ?? [])];
-  const add = (label: string | undefined) => {
-    if (label && !out.some((l) => l.toLowerCase() === label.toLowerCase())) out.push(label);
-  };
-  for (const v of versions) if (v.fidelity === 'real') add(v.label);
-  const outcome = prev ? proposalOutcome(prev.result, prev.isError) : null;
-  if (outcome?.kind === 'feedback' && outcome.fidelity) add(outcome.version);
-  return out;
-}
-
-export interface UiProposalVersion {
-  label: string;
-  /** Empty while a version passed as a mock file waits for its snapshot. */
-  html: string;
-  notes?: string;
-  /** The mock file it was passed as, when it was. */
-  path?: string;
-  /** Sent as a close match to the real app ("Match app style"). */
-  fidelity?: 'real';
-}
-
-export interface UiProposalInput {
-  title: string;
-  versions: UiProposalVersion[];
-  /** Revises the previous proposal with this title in place (see ProposalThread). */
-  revise?: boolean;
-}
-
-/**
- * A `propose_ui` call's input, or null until it is complete and valid: a title,
- * 1–4 versions, each with a non-empty unique label and non-empty HTML. Claude's
- * input arrives as the arguments themselves; codex's as
- * `{ server, tool, arguments }`, with `arguments` an object or a JSON string.
- * Partial (still streaming) input reads as null, so the card never renders a
- * half-written version.
- */
-export function parseProposalInput(
-  input: unknown,
-  /** Mock files' HTML by lower-cased label (a `proposal-snapshot` event), for versions passed as `path`. */
-  mocks?: Map<string, string>,
-): UiProposalInput | null {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
-  let args = input as Record<string, unknown>;
-  if ('arguments' in args && 'tool' in args) {
-    let inner = args.arguments;
-    if (typeof inner === 'string') {
-      try {
-        inner = JSON.parse(inner);
-      } catch {
-        return null;
-      }
-    }
-    if (!inner || typeof inner !== 'object' || Array.isArray(inner)) return null;
-    args = inner as Record<string, unknown>;
-  }
-  const title = typeof args.title === 'string' ? args.title.trim() : '';
-  if (!title || !Array.isArray(args.versions)) return null;
-  if (args.versions.length < 1 || args.versions.length > 4) return null;
-  const versions: UiProposalVersion[] = [];
-  const seen = new Set<string>();
-  for (const entry of args.versions) {
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
-    const v = entry as Record<string, unknown>;
-    const label = typeof v.label === 'string' ? v.label.trim() : '';
-    if (!label) return null;
-    // A mock file: its HTML comes from the snapshot, and is empty until that lands.
-    const path = typeof v.path === 'string' && v.path.trim() ? v.path.trim() : undefined;
-    const html = path ? (mocks?.get(label.toLowerCase()) ?? '') : v.html;
-    if (typeof html !== 'string' || (!path && !html.trim())) return null;
-    if (seen.has(label.toLowerCase())) return null;
-    seen.add(label.toLowerCase());
-    const notes = typeof v.notes === 'string' && v.notes.trim() ? v.notes.trim() : undefined;
-    versions.push({
-      label,
-      html,
-      ...(notes ? { notes } : {}),
-      ...(path ? { path } : {}),
-      ...(v.fidelity === 'real' ? { fidelity: 'real' as const } : {}),
-    });
-  }
-  return { title, versions, ...(args.revise === true ? { revise: true } : {}) };
-}
-
-/** A design the user chose on a `propose_ui` card, resolved to the exact revision. */
-export interface PickedProposal {
-  /** The card's permission request — stable, for keys. */
-  requestId: string;
-  title: string;
-  label: string;
-  /** 1-based revision of `label` that was chosen, and how many it had. */
-  revision: number;
-  revisions: number;
-  version: UiProposalVersion;
-}
-
-/**
- * The designs chosen on `propose_ui` cards, newest pick per title, oldest title
- * first — read straight off the permission events (the card's input and its
- * answer), so it works for any view of the session, not only the transcript.
- * `until`, when given, stops at that permission request: a plan card shows the
- * picks made before it. A pick on a revision resolves through its chain the way
- * the card merged it (ProposalThread): same title, back to the last call that
- * was not itself a revision.
- */
-export function pickedProposals(events: TranscriptEvent[] | undefined, until?: string): PickedProposal[] {
-  if (!events) return [];
-  const asked: { requestId: string; input: UiProposalInput }[] = [];
-  const picks = new Map<string, PickedProposal>();
-  // A card's mock-file snapshot: written by the PreToolUse hook right before the
-  // card's request event, which carries no tool_use id to match it by.
-  let mocks: Map<string, string> | undefined;
-  for (const event of events) {
-    if (event.kind === 'proposal-snapshot') {
-      const data = event.data as ProposalSnapshotData;
-      if (Array.isArray(data?.versions)) {
-        mocks = new Map(data.versions.map((v) => [v.label.trim().toLowerCase(), v.html]));
-      }
-      continue;
-    }
-    if (event.kind !== 'permission') continue;
-    const d = event.data as PermissionRequestData;
-    if (until && d.requestId === until && d.toolName) break;
-    if (d.toolName === PROPOSE_UI_TOOL && !d.resolution) {
-      const input = parseProposalInput(d.input, mocks);
-      mocks = undefined;
-      if (input) asked.push({ requestId: d.requestId, input });
-      continue;
-    }
-    const choice = d.resolution === 'allow' ? d.answers?.choice : undefined;
-    if (!choice) continue;
-    const at = asked.findIndex((a) => a.requestId === d.requestId);
-    if (at < 0) continue;
-    const title = asked[at].input.title;
-    const chain: UiProposalInput[] = [];
-    for (let i = at; i >= 0; i--) {
-      const input = asked[i].input;
-      if (input.title.toLowerCase() !== title.toLowerCase()) continue;
-      chain.unshift(input);
-      if (!input.revise) break;
-    }
-    const history = chain.flatMap((input) =>
-      input.versions.filter((v) => v.label.toLowerCase() === choice.toLowerCase()),
-    );
-    if (!history.length) continue;
-    const wanted = Number(d.answers?.revision);
-    const index = Number.isInteger(wanted) && wanted >= 1 && wanted <= history.length ? wanted - 1 : history.length - 1;
-    const key = title.toLowerCase();
-    picks.delete(key); // re-inserted, so a re-pick moves to the end
-    picks.set(key, {
-      requestId: d.requestId,
-      title,
-      label: choice,
-      revision: index + 1,
-      revisions: history.length,
-      version: history[index],
-    });
-  }
-  return [...picks.values()];
 }
 
 export interface ToolDiff {

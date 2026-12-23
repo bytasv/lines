@@ -262,19 +262,13 @@ describe('where the tools are offered', () => {
     assert.equal(kubi.serverName, LINES_TOOL_MANIFEST.serverName);
   });
 
-  test('with Kubi, design work is pointed at Kubi instead of mocks, by full tool name', () => {
+  test('with Kubi, design work is pointed at Kubi, by full tool name', () => {
     const instructions = linesToolManifest({ kubi: true }).instructions ?? '';
     assert.match(instructions, /mcp__lines__render_design/);
     assert.match(instructions, /mcp__lines__read_design/);
     assert.match(instructions, /Design it in Kubi first/);
-    // The mock gate is replaced, not left standing beside the Kubi rule — with
-    // both, the agent asked "Mock it first?" and drew propose_ui mocks.
-    assert.doesNotMatch(instructions, /Mock it first/);
-    assert.doesNotMatch(instructions, /show the candidates as rendered mocks/);
     // The workflow half is unchanged.
     assert.ok(instructions.startsWith((LINES_TOOL_MANIFEST.instructions ?? '').slice(0, 200)));
-    const propose = linesToolManifest({ kubi: true }).tools.find((t) => t.name === 'propose_ui');
-    assert.match(propose?.description ?? '', /^In this session, screens, redesigns/);
   });
 
   test('with Kubi, design is built from live islands, and captures are only on request', () => {

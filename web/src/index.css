@@ -1276,6 +1276,19 @@
   border-bottom-right-radius: inherit;
 }
 
+/* The transcript fades out at its top and bottom edges. The fade is as tall as
+   the content's own vertical padding (py="md"), so at either end only that empty
+   padding is faded and the first and last rows stay fully drawn. */
+.lines-transcript-viewport {
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 var(--mantine-spacing-md),
+    #000 calc(100% - var(--mantine-spacing-md)),
+    transparent 100%
+  );
+}
+
 /* A scroll area (WhatsNew.tsx FadeScroll) that fades out at an edge with more beyond it. */
 .lines-fade-scroll-viewport {
   --fade-top: 0px;

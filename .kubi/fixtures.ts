@@ -380,12 +380,82 @@ export const MCP_EVENTS: TranscriptEvent[] = [
   ev('sdk', { type: 'result', subtype: 'success', is_error: false, duration_ms: 31_400, total_cost_usd: 0.07 }),
 ];
 
+const TASK_MAP = { id: 'bg_fx_map', type: 'local_agent', description: 'Map composer column code' };
+const TASK_DEV = { id: 'bg_fx_dev', type: 'local_bash', description: 'Start the web dev server' };
+const TASK_REVIEW = { id: 'bg_fx_review', type: 'local_agent', description: 'Review ask card diff' };
+
+/** A settled session with work still running. Not in ALL_SESSIONS: only the composer's stories use it. */
+export const SESSION_TASKS: SessionMeta = {
+  ...SESSION_IDLE,
+  id: 'kubi-session-tasks',
+  name: 'Background task UI in Composer',
+  backgroundTasks: [TASK_MAP, TASK_DEV, TASK_REVIEW],
+};
+
+/** One task beside a running turn. */
+export const SESSION_TASK_RUNNING: SessionMeta = {
+  ...SESSION_RUNNING,
+  id: 'kubi-session-task-running',
+  name: 'Background task UI in Composer',
+  backgroundTasks: [TASK_MAP],
+};
+
+/** A task's launch and start, `minutes` before now: the rows show how long it has been running. */
+const taskLaunch = (
+  task: { id: string; type: string },
+  name: string,
+  input: Record<string, unknown>,
+  text: string,
+  minutes: number,
+): TranscriptEvent[] => {
+  const at = Date.now() - minutes * 60_000;
+  const toolUseId = `toolu_${task.id}`;
+  return [
+    ev('sdk', { type: 'assistant', message: { content: [{ type: 'text', text }, { type: 'tool_use', id: toolUseId, name, input }] } }, at),
+    ev(
+      'sdk',
+      {
+        type: 'system',
+        subtype: 'task_started',
+        task_id: task.id,
+        task_type: task.type,
+        tool_use_id: toolUseId,
+        ...(input.subagent_type ? { subagent_type: input.subagent_type, prompt: input.prompt } : {}),
+      },
+      at,
+    ),
+  ];
+};
+
+const TASK_MAP_EVENTS = taskLaunch(
+  TASK_MAP,
+  'Agent',
+  { subagent_type: 'Explore', description: TASK_MAP.description, prompt: 'Find what renders between the transcript and the composer, and in which order.' },
+  'Mapping the composer column first, so the new row lands in the right place.',
+  12,
+);
+
+export const TASKS_EVENTS: TranscriptEvent[] = [
+  ev('user', { text: 'Background tasks should feel like part of the composer.' }),
+  ...TASK_MAP_EVENTS,
+  ...taskLaunch(TASK_DEV, 'Bash', { command: 'npm run dev -w web', description: TASK_DEV.description }, 'Starting the dev server to look at it live.', 4),
+  ...taskLaunch(
+    TASK_REVIEW,
+    'Agent',
+    { subagent_type: 'caveman:cavecrew-reviewer', description: TASK_REVIEW.description, prompt: 'Review the ask card diff for regressions.' },
+    'A second pair of eyes on the ask cards meanwhile.',
+    1,
+  ),
+];
+
 export const ALL_TRANSCRIPTS: Record<string, TranscriptEvent[]> = {
   [SESSION_IDLE.id]: CONVERSATION_EVENTS,
   [SESSION_RUNNING.id]: RUNNING_EVENTS,
   [SESSION_WAITING.id]: WAITING_EVENTS,
   [SESSION_FAILED.id]: FAILED_EVENTS,
   [SESSION_MCP.id]: MCP_EVENTS,
+  [SESSION_TASKS.id]: TASKS_EVENTS,
+  [SESSION_TASK_RUNNING.id]: TASK_MAP_EVENTS,
 };
 
 // ---------------------------------------------------------------------------

@@ -5,7 +5,6 @@ import {
   ALWAYS_ASK_TOOLS,
   diffAllowlists,
   normalizeAllowEntry,
-  PROPOSAL_MOCKS_SUBDIR,
   sameAllowEntry,
   type GuardAllowEntry,
   type GuardAllowlistBlob,
@@ -45,16 +44,18 @@ interface BashRule {
   reason: string;
   /** Matches across a pipe (`curl … | sh`), so the guard's quote-aware recheck reads the commands joined. */
   spansPipe?: boolean;
+  /** Everything it matches deletes or discards something (commandDeletes). */
+  deletes?: true;
 }
 
 const BASH_RULES: BashRule[] = [
   // Filesystem destruction
-  { pattern: /\brm\s+(-[a-z]*[rf][a-z]*\s+)+/i, reason: 'Recursive/forced file deletion (rm -rf)' },
-  { pattern: /\brm\s+.*\*/, reason: 'File deletion with glob pattern' },
-  { pattern: /\b(rmdir|shred|srm)\b/, reason: 'Directory/file destruction' },
-  { pattern: /\bfind\b.*-delete\b/, reason: 'Bulk deletion via find -delete' },
-  { pattern: /\b(mkfs|diskutil\s+erase|fdisk|dd\s+.*of=)/i, reason: 'Disk-level operation' },
-  { pattern: />\s*\/dev\/(sd|disk)/, reason: 'Raw device write' },
+  { pattern: /\brm\s+(-[a-z]*[rf][a-z]*\s+)+/i, reason: 'Recursive/forced file deletion (rm -rf)', deletes: true },
+  { pattern: /\brm\s+.*\*/, reason: 'File deletion with glob pattern', deletes: true },
+  { pattern: /\b(rmdir|shred|srm)\b/, reason: 'Directory/file destruction', deletes: true },
+  { pattern: /\bfind\b.*-delete\b/, reason: 'Bulk deletion via find -delete', deletes: true },
+  { pattern: /\b(mkfs|diskutil\s+erase|fdisk|dd\s+.*of=)/i, reason: 'Disk-level operation', deletes: true },
+  { pattern: />\s*\/dev\/(sd|disk)/, reason: 'Raw device write', deletes: true },
 
   // Privilege / system state
   { pattern: /\bsudo\b/, reason: 'Privilege escalation (sudo)' },
@@ -65,11 +66,11 @@ const BASH_RULES: BashRule[] = [
   { pattern: /\bcrontab\b/, reason: 'Scheduling persistent jobs' },
 
   // Git dangers
-  { pattern: /\bgit\s+push\b.*(--force|-f\b|--delete)/, reason: 'Force/delete git push' },
+  { pattern: /\bgit\s+push\b.*(--force|-f\b|--delete)/, reason: 'Force/delete git push', deletes: true },
   { pattern: /\bgit\s+push\b.*\b(prod|production|release|gh-pages)\b/, reason: 'Push to deploy branch' },
-  { pattern: /\bgit\s+reset\s+--hard/, reason: 'Hard git reset (discards work)' },
-  { pattern: /\bgit\s+clean\b.*-[a-z]*f/, reason: 'git clean -f (deletes untracked files)' },
-  { pattern: /\bgit\s+branch\s+-D\b/, reason: 'Force-deleting a branch' },
+  { pattern: /\bgit\s+reset\s+--hard/, reason: 'Hard git reset (discards work)', deletes: true },
+  { pattern: /\bgit\s+clean\b.*-[a-z]*f/, reason: 'git clean -f (deletes untracked files)', deletes: true },
+  { pattern: /\bgit\s+branch\s+-D\b/, reason: 'Force-deleting a branch', deletes: true },
   // Bash is deny-list only, so these auto-approve otherwise. `git worktree add`
   // and `list` are deliberately left alone: add is creative, and flagging it would
   // be inconsistent with `mkdir` outside the roots already being allowed. Lines'
@@ -78,8 +79,9 @@ const BASH_RULES: BashRule[] = [
   {
     pattern: /\bgit\s+worktree\s+(remove|prune)\b/,
     reason: 'Removing a git worktree (deletes its working files)',
+    deletes: true,
   },
-  { pattern: /\bgit\s+branch\s+(-d|--delete)\b/, reason: 'Deleting a branch' },
+  { pattern: /\bgit\s+branch\s+(-d|--delete)\b/, reason: 'Deleting a branch', deletes: true },
   { pattern: /\bgit\s+(rebase|filter-branch|reflog\s+expire)\b/, reason: 'History rewrite' },
 
   // Remote code execution
@@ -111,6 +113,26 @@ const BASH_RULES: BashRule[] = [
   { pattern: /\bpip3?\s+install\b/, reason: 'Installing new packages' },
   { pattern: /\bbrew\s+(install|uninstall)\b/, reason: 'System package change' },
 ];
+
+/**
+ * Deletes no rule above singles out: the guard lets them through, or asks about
+ * them together with calls that delete nothing (`kubectl apply`).
+ */
+const OTHER_DELETES: RegExp[] = [
+  // Any `rm`, but not `docker run --rm`.
+  /(?<![\w-])(rm|unlink)(\s|$)/,
+  /\bgit\s+(stash\s+(drop|clear)|tag\s+(-d|--delete))\b/,
+  // Throws away uncommitted edits; `restore --staged` only unstages.
+  /\bgit\s+checkout\s+(.*\s)?(--\s|-f\b|\.(\s|$))/,
+  /\bgit\s+restore\s+(?!.*--staged)/,
+  /\b(terraform|tofu|pulumi|kubectl|helm|aws|gcloud|az|gh|docker|podman|vercel|netlify|fly|heroku|railway|wrangler|supabase)\b.*\s(delete|destroy|prune|purge|uninstall|rb)\b/,
+  /\b(curl|gh\s+api)\b.*\s(-X\s*|--(request|method)[\s=])DELETE\b/,
+  /\b(prisma\s+migrate\s+reset|dropdb)\b/,
+];
+
+/** SQL sits in quotes, where a rule never looks, so it is read only off a line that runs a database client. */
+const SQL_CLIENT = /\b(psql|mysql|mariadb|sqlite3|duckdb|wrangler\s+d1)\b/;
+const SQL_DELETE = /\b(drop\s+(table|database|schema)|truncate|delete\s+from)\b/i;
 
 export type GuardAddResult = { ok: true } | { ok: false; reason: 'duplicate' | GuardEntryError };
 
@@ -655,26 +677,6 @@ export function isPlanPath(filePath: string, roots: string[]): boolean {
 }
 
 /**
- * Where `propose_ui` mocks are written as files: below the plans directory, so
- * writing them auto-approves in every mode (plan mode included, where the tool
- * is used most) and nothing lands in the user's repo. Read at call time so a
- * test can point HOME elsewhere.
- */
-export function proposalMocksDir(): string {
-  return path.join(os.homedir(), '.claude', 'plans', PROPOSAL_MOCKS_SUBDIR);
-}
-
-/**
- * True when `filePath` is inside {@link proposalMocksDir}, as written and once
- * symlinks are followed — the same containment as isPlanPath, so a link planted
- * there cannot hand propose_ui some other file to show.
- */
-export function isProposalMockPath(filePath: string): boolean {
-  const claudeHome = path.join(os.homedir(), '.claude');
-  return isRealInside([proposalMocksDir()], filePath, [realBelow(claudeHome, 'plans', PROPOSAL_MOCKS_SUBDIR)]);
-}
-
-/**
  * The files that back the *running* worker process.
  *
  * Self-locating by default: the guard has no session or bridge identity, and the
@@ -1009,6 +1011,19 @@ function maskedCommands(line: string): string[] | null {
 /** Whether a rule that matched the raw line still matches its masked commands (maskedCommands). */
 function ruleHitsMasked(rule: BashRule, masked: string[]): boolean {
   return masked.some((t) => rule.pattern.test(t)) || (!!rule.spansPipe && rule.pattern.test(masked.join(' | ')));
+}
+
+/**
+ * True when a shell line deletes or discards something, read the way the guard
+ * reads it: `rm` in a commit message is not one, nor is `delete` in a search.
+ * For the colour of the card's button; it never decides whether a call asks.
+ */
+export function commandDeletes(line: string): boolean {
+  if (isReadOnlyBash(line)) return false;
+  if (SQL_CLIENT.test(line) && SQL_DELETE.test(line)) return true;
+  const commands = maskedCommands(line) ?? chainedCommands(line).map(ruleText);
+  const patterns = [...OTHER_DELETES, ...BASH_RULES.filter((r) => r.deletes).map((r) => r.pattern)];
+  return commands.some((command) => patterns.some((p) => p.test(command)));
 }
 
 /**

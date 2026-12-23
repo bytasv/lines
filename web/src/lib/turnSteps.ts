@@ -28,7 +28,8 @@ export interface TurnStep {
 
 /**
  * An item that never hides inside a step: something the user has to act on (a
- * pending permission), or the record of a turn that ended badly — the only
+ * pending permission), the record of a decision the user made on one (it stays
+ * where they answered it), or the record of a turn that ended badly — the only
  * mount point for Retry.
  */
 export interface TurnPassthrough {
@@ -49,9 +50,22 @@ const LEAD_IN = /^(?:(?:now|next|then|ok(?:ay)?|great|good|first|alright|so)\b[,
 function isPassthrough(item: TranscriptItem): boolean {
   // Live text is never folded away (foldAgentTurns normally keeps it out of the card).
   if (item.kind === 'interject' || item.kind === 'streaming') return true;
-  if (item.kind === 'permission') return !item.resolution;
+  if (item.kind === 'permission') return !item.resolution || answeredByPerson(item);
   if (item.kind === 'result') return true;
   return false;
+}
+
+/**
+ * A permission card that was put to the user and settled there: answered on
+ * the card or by a reply, or expired while it waited. Ones an automatic path
+ * decided (the guard, plan mode's read-only rule, the AI judge, a recovery)
+ * are steps of the turn, not decisions, and fold with it.
+ */
+function answeredByPerson(item: Extract<TranscriptItem, { kind: 'permission' }>): boolean {
+  if (item.data.auto) return false;
+  if (item.resolution === 'expired') return true;
+  const by = item.data.resolvedBy;
+  return !by || by === 'user' || by === 'plan-reply';
 }
 
 /**

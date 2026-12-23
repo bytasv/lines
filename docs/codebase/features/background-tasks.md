@@ -13,7 +13,7 @@ kill the CLI child, and with it the task) of any session that merely looked sett
 This feature tracks background tasks as live, per-session, server-side state; mirrors the set
 onto `SessionMeta` so every client sees it; exempts a session that owns one from query recycling;
 adds a stop path distinct from the turn-level `interrupt`; and surfaces the set in the transcript,
-a composer Stop button, a live strip above the composer, and the sidebar.
+a live row at the top of the composer's card, and the sidebar.
 
 A backgrounded call's transcript state lives on the `Task`/`Bash` tool card that launched it
 (`ToolBlock.background`), not as a separate row — a separate row duplicated the same fact the card
@@ -31,8 +31,8 @@ while its subagent was still streaming into it. A standalone row survives only f
   launching tool card by `tool_use_id` (falling back to a standalone row when no card matches).
 - `server/src/sessions.ts` `handleWorkerEvent` (the `system` branch) and `reconcileWithWorker`
 - `web/src/components/WorkflowStepper.tsx` — background-agent hint on a parked step
-- `web/src/components/Composer.tsx` — Stop button, gated on `interruptible || bgTasks > 0`
-- `web/src/components/SessionView.tsx` — the collapsible live strip above the composer
+- `web/src/components/BackgroundTasks.tsx` — the live row, rendered by `Composer.tsx` at the top of
+  its card (or phone strip) and by `ConversationPanel.tsx` at the top of the voice dock
 - `web/src/lib/format.ts` `sessionRowMeta` — the sidebar's "background work" row
 
 ## Files
@@ -58,12 +58,13 @@ while its subagent was still streaming into it. A standalone row survives only f
 - `web/src/components/Transcript.tsx` — the `case 'task'` row (orphan fallback only)
 - `web/src/components/ToolCallCard.tsx` — the `pending`/badge treatment of `tool.background`
 - `web/src/components/TaskCall.tsx` — `TaskHeader` feeding `taskFlags` from `tool.background`
-- `web/src/components/SessionView.tsx` — `BackgroundTasksStrip` (collapsed line, Stop all,
-  expandable per-task list) and `BackgroundTaskRow` (per-task Stop and details popover)
-- `web/src/lib/transcript.ts` `backgroundTaskOrigins` — the strip's per-task details, derived
+- `web/src/components/BackgroundTasks.tsx`, `BackgroundTasks.module.css` — the row: one task on its
+  own, or a line with Stop all that opens into a list; per-task Stop and details popover
+- `web/src/lib/transcript.ts` `backgroundTaskOrigins` — the row's per-task details, derived
   from loaded transcript events
-- `web/src/components/Composer.tsx` — `bgTasks`, the Stop-button gating and its
-  `stopBackgroundTasks` send
+- `web/src/components/Composer.tsx`, `web/src/components/ConversationPanel.tsx` — where the row sits
+- `.kubi/components/BackgroundTasks.kubi.tsx` — its design stories; the ones in the composer and the
+  dock are with those components
 - `web/src/lib/alerts.ts` `maybeAlert` — the early return while tasks are live
 - `web/src/lib/format.ts` `sessionRowMeta` — `BACKGROUND_WORK_META`
 
@@ -97,10 +98,10 @@ while its subagent was still streaming into it. A standalone row survives only f
   or no tool card to match): `taskId`, `description`, `subagentType?`, and an
   `outcome?: { status, summary }` filled in by the matching `task_notification`
 - `backgroundTaskOrigins(events, tasks)` / `BackgroundTaskOrigin` (`web/src/lib/transcript.ts`) —
-  display-only details for each live task: start time, kind label, what it runs (Bash command or
-  agent prompt), the assistant narration before its launch, and the launching `tool_use`'s seq and
-  id for the jump. One backward scan over the loaded events; a task whose `task_started` isn't
-  loaded gets only a kind label from its `type`
+  display-only details for each live task: start time, kind label, subagent type, what it runs (Bash
+  command or agent prompt), the assistant narration before its launch, and the launching `tool_use`'s
+  seq and id for the jump. One backward scan over the loaded events; a task whose `task_started`
+  isn't loaded gets only a kind label from its `type`
 
 ## Data flow
 
@@ -135,17 +136,16 @@ owns a task.
 ### Stopping
 
 `stopBackgroundTasks` is a second stop path, separate from `interrupt` (which only aborts the
-foreground turn), with two triggers. `Composer` sends `{ type: 'stopBackgroundTasks', sessionId }`
-when the session isn't `interruptible` but has live tasks; the `SessionView` strip sends the same
-message without a `taskId` from its header Stop all ("Stop" for a single task), and with a
-`taskId` from the per-task Stop on each expanded row and in its details popover (all hidden for a
-guest without the `interrupt` cap). `index.ts` routes it to `SessionManager.stopBackgroundTasks`, which calls
+foreground turn). Only the `BackgroundTasks` row sends it: without a `taskId` from Stop all, and with
+one from a single task's Stop, whether that is the lone row, a row of the open list, or its details
+popover (all hidden for a guest without the `interrupt` cap). The composer's round Stop only ever
+sends `interrupt`. `index.ts` routes it to `SessionManager.stopBackgroundTasks`, which calls
 `WorkerClient.stopTask(sessionId, taskId)` for the one id, or for every id currently in the set
 when none is given. A `taskId` not in the set is still forwarded (a harmless no-op) and removes
 nothing. That message reaches `worker.ts`'s `case 'stopTask'`, which calls
 the SDK `Query.stopTask(taskId)`. `stopBackgroundTasks` then removes the stopped ids from the local set itself,
 optimistically — this is the user's manual escape hatch: a task the CLI has already forgotten
-makes `stopTask` a no-op, so no level signal ever arrives and without this clear the strip, sidebar
+makes `stopTask` a no-op, so no level signal ever arrives and without this clear the row, sidebar
 badge and chime suppression would stay on with nothing the user could do about it. At worst this
 flickers a still-genuinely-alive entry back in on the next `background_tasks_changed` — a
 recoverable flicker, traded for an unrecoverable wedge. See Business rules for the invariant this
@@ -154,7 +154,7 @@ now upholds.
 The ids it stops are the live set's, or, when this process has no live set for the session, the ones
 the meta still shows. `setBackgroundTasks` treats a change as real when either the live set or the
 meta differs from the new list. Before that, a meta carrying tasks the live set never had (a row
-adopted from another machine) made Stop a silent no-op and the strip stayed for good.
+adopted from another machine) made Stop a silent no-op and the row stayed for good.
 
 ### Transcript rendering
 
@@ -187,25 +187,35 @@ A background subagent's own `stream_event` deltas no longer drive the shared liv
 (`ActivityRow`): `buildTranscript`'s `stream_event` case exits early when the event's
 `parent_tool_use_id` names a tool block with `background` set. Before this, a session running two
 concurrent background Explore agents had its activity row flip between "Explore: …" for each of
-them every few hundred ms, contradicting the (correctly labeled) background card and strip. A
-background agent's progress is now visible only in its own card and the strip.
+them every few hundred ms, contradicting the (correctly labeled) background card and row. A
+background agent's progress is now visible only in its own card and the row.
 
 ### UI surfaces
 
-`Composer`'s Stop button renders when `interruptible || bgTasks > 0`; when not interruptible it
-sends `stopBackgroundTasks` instead of `interrupt` and its tooltip reads "Stop background work".
-Send stays enabled and unblocked either way — the CLI runs a new turn concurrently with a
-background task. `SessionView` renders a strip above the composer whenever
-`session.backgroundTasks?.length` — the live truth, since a page reload rebuilds it from the meta
-rather than from transcript rows. The strip sits in the composer column (same max width, centered)
-as one collapsed line: the lone task's description or "N background tasks", plus Stop all. Clicking
-it expands a row per task (kind badge, description, elapsed time, info and Stop icons); a row opens
-a details popover with what the task runs, the model's stated reason (omitted when there is none),
-and "Show in transcript", which calls `jumpToTranscript` with the launching `tool_use`'s seq and id
-to scroll to and pulse its card. Those details come from `backgroundTaskOrigins` over the events
-already in the store, matched by `task_started` and its `tool_use_id`; when the start event isn't
-loaded yet the popover says so and shows only the description. Which rows exist always comes from
-the meta, never from that correlation. `sessionRowMeta` (`format.ts`) adds a "background work" row
+`BackgroundTasks` renders whenever `session.backgroundTasks?.length` — the live truth, since a page
+reload rebuilds it from the meta rather than from transcript rows. It is the first row inside the
+composer's card, on the same surface with no divider, so the running ring wraps it too; on a phone it
+is the first line of the bottom strip, and in conversation mode the first row of the voice dock. While
+dictating it stays on top, with the dictation bar under it.
+
+One task is the row itself: a live dot, its description, its kind and elapsed time, and Stop. Several
+are one line: "N background tasks", their descriptions, how long the longest has run (only once every
+task's start is loaded, since the missing one is likely the oldest), and Stop all. Clicking that line
+opens a list with a row per task, capped at about five and a half rows and then scrolling, so it never
+pushes the prompt off the screen. A single task, or a row of the list, opens a details popover with
+what the task runs, the model's stated reason (omitted when there is none), and "Show in transcript",
+which calls `jumpToTranscript` with the launching `tool_use`'s seq and id to scroll to and pulse its
+card. Esc closes the popover and nothing else: the row claims the key, which would otherwise also
+discard a running dictation. Pressing any of the row's buttons leaves focus in the prompt.
+
+Those details come from `backgroundTaskOrigins` over the events already in the store, matched by
+`task_started` and its `tool_use_id`; when the start event isn't loaded yet the popover says so and
+shows only the description. Which rows exist always comes from the meta, never from that correlation.
+
+The composer's round Stop renders only while a turn is `interruptible`, and Send stays enabled either
+way — the CLI runs a new turn concurrently with a background task.
+
+`sessionRowMeta` (`format.ts`) adds a "background work" row
 below the `waiting-permission` and interrupted checks (both outrank it — they need the user;
 background work does not) and marks it `actionable: false`. It is not pulsing, but a project tab
 shows it as a steady live dot (see [session-and-project-ui](session-and-project-ui.md)).
@@ -248,7 +258,10 @@ transcript card.
   `store.loadTranscript`; a `status` carrying `compact_result` is still persisted;
   `task_started`/`task_notification` are still persisted (guards against a future over-eager
   addition to the drop set)
-- No web test infrastructure — the transcript card state, the composer Stop gating, the live strip
+- `server/src/backgroundTaskOrigins.test.ts` — a subagent's and a Bash launch's details, the agent
+  type taken from the launching call when the start event lacks it, a start that isn't loaded, and
+  narration shared by several launches within one turn only
+- No web component test infrastructure — the transcript card state, the composer's row and its stops,
   and the sidebar row are manual-verification only (`verify` skill), same as the rest of the
   transcript/composer/sidebar surface. Verifying the card dedup and the live `running` badge
   specifically requires watching a live task settle — reading correctly after a page reload does
@@ -311,8 +324,8 @@ transcript card.
   (see [workflow-step-lifecycle](workflow-step-lifecycle.md#background-tasks-hold-implicit-advances)).
 - A queued prompt can still flush into a session while a background task runs — the CLI handles a
   new foreground turn concurrently with a background one, so this is correct, not a gap.
-- The composer's Send action is never blocked by a live background task, only Stop's target
-  message changes (`interrupt` vs. `stopBackgroundTasks`) based on whether a turn is also live.
+- The composer's Send action is never blocked by a live background task, and its round Stop is the
+  turn's alone: background work is stopped from its own row, so the two never do the same thing.
 - The sidebar's "background work" row is not `actionable`, so it never pulses a project tab. It
   does show the tab as a steady blue dot while the work runs, below any actionable state. It is
   checked after `waiting-permission` and the interrupted-turn state, both of which do need the
@@ -377,7 +390,7 @@ transcript card.
 
 **Residual gap in the wedge fix:** a task that vanishes silently — the CLI stops reporting it in
 `background_tasks_changed` with no `task_notification` ever sent for it — is not self-healing under
-the current removal-only invariant; the strip/badge/Stop button stay on for that task until the
+the current removal-only invariant; the row and the sidebar badge stay on for that task until the
 user clicks Stop themselves (which now works, per the change above, but is still a click). Fully
 self-healing this needs per-task timestamps driven off `task_progress` plus a timer to expire a
 task that has gone quiet — a new abstraction, deliberately out of scope for this change.

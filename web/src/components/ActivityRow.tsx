@@ -5,7 +5,6 @@ import {
   COPY_ISLAND_TOOL,
   DELETE_DESIGN_TOOL,
   LIST_COMPONENTS_TOOL,
-  PROPOSE_UI_TOOL,
   READ_DESIGN_TOOL,
   RENDER_DESIGN_TOOL,
   SET_ISLAND_PROPS_TOOL,
@@ -33,8 +32,7 @@ function label(live: LiveActivity | null): string {
         const kb = live.inputBytes && live.inputBytes >= 2048 ? ` · ${Math.round(live.inputBytes / 1024)}kB` : '';
         return `Writing plan…${kb}`;
       }
-      // Lines' own mock tool reads as what it is doing, not as its MCP name.
-      if (live.toolName === PROPOSE_UI_TOOL) return 'Drawing UI mocks…';
+      // Lines' own design tools read as what they are doing, not as their MCP name.
       if (live.toolName === RENDER_DESIGN_TOOL) return 'Drawing in Kubi…';
       if (live.toolName === READ_DESIGN_TOOL) return 'Reading the Kubi design…';
       if (live.toolName === CAPTURE_UI_TOOL) return 'Capturing the app into Kubi…';

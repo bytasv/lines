@@ -16,8 +16,6 @@
   --composer-card: light-dark(var(--mantine-color-gray-0), #212121);
   --composer-card-inset: light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.3));
   --composer-card-top: light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.38));
-  /* The dictation helmet on top of the card: the card's own colour. */
-  --composer-helmet: var(--composer-card);
   --composer-label: light-dark(var(--mantine-color-gray-6), #7a7a7a);
   --composer-label-hover: light-dark(var(--mantine-color-gray-8), #c9c9c9);
   --composer-picker: light-dark(var(--mantine-color-gray-7), #a8a8a8);
@@ -39,6 +37,9 @@
 .wrap {
   position: relative;
   align-self: stretch;
+  /* The card's edge reads ~2px inside its box (transparent border, inset
+     shadow): out by that much, it lines up with the transcript's rows. */
+  margin-inline: -2px;
   display: flex;
   flex-direction: column;
   border-radius: 10px;
@@ -65,6 +66,8 @@
 /* The phone strip: same rise over the scrim. Auto at rest matters here: its
    model pickers render unportalled. */
 .phoneSheet {
+  /* The phone composer only has a top border. */
+  --drop-panel-inset: -1px 0 0;
   transition: z-index 0s linear 200ms;
   transition-behavior: allow-discrete;
 }
@@ -635,55 +638,23 @@
   background: light-dark(var(--mantine-color-gray-6), #b8b8b8);
 }
 
-/* Dictation: a "helmet" on top of the card while recording, flush with its
-   edges and the same colour. The card's top corners square off to meet it, and
-   one inset edge runs around the two (`.wrap[data-dictating]::after`) instead
-   of each drawing its own, so nothing divides them: they read as one card. */
+/* Rows above the prompt, inside the card: background tasks (BackgroundTasks),
+   then the dictation bar while recording. No line between them and the prompt:
+   spacing alone divides, so it all reads as one card. */
+
+.top {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  /* On top of the card's own gap, to keep the rows' buttons off the prompt. */
+  margin-bottom: 4px;
+}
 
 .dictationBar {
-  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
-  /* The card's own insets (17px top, 13px sides), so the helmet's controls sit
-     where the toolbar's do at the bottom; the bottom stays tight to the prompt. */
-  padding: 17px 13px 6px;
-  border: 1px solid transparent;
-  border-bottom: 0;
-  border-radius: 10px 10px 0 0;
-  background: var(--composer-helmet);
-  transition: border-color 300ms ease;
-}
-
-/* Only the contents fade in. The helmet itself appears at once, in step with
-   the card squaring its top and handing its edge to the shared one: faded as a
-   whole, it showed the transcript through the top of the composer, under an
-   edge already drawn at full strength. */
-.dictationBar > * {
-  animation: composer-helmet-in 200ms ease-out both;
-}
-
-/* With no line between them, the card's own top padding would read as a gap
-   under the helmet; it keeps just enough to stay off the buttons. */
-.card[data-dictating] {
-  padding-top: 4px;
-  border-top-width: 0;
-  border-top-left-radius: 0;
-  border-top-right-radius: 0;
-  box-shadow: none;
-  /* The helmet's shadow takes over at once; no fade. */
-  transition: border-color 300ms ease;
-}
-
-.wrap[data-dictating]::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 10px;
-  box-shadow:
-    inset 0 0 2px 1px var(--composer-card-inset),
-    inset 0 1px 0 var(--composer-card-top);
-  pointer-events: none;
+  animation: composer-row-in 200ms ease-out both;
 }
 
 .dictationStatus {
@@ -776,6 +747,12 @@
 .primaryButton:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+/* Ends the recording and keeps the text. No fill: the toolbar's Send stays the
+   one call to action. */
+.dictationDone {
+  color: var(--composer-text);
 }
 
 /* Discard is the destructive one, so red. */
@@ -1262,7 +1239,7 @@
   }
 }
 
-@keyframes composer-helmet-in {
+@keyframes composer-row-in {
   from {
     opacity: 0;
     transform: translateY(3px);
@@ -1293,7 +1270,7 @@
   .ring,
   .file,
   .stop,
-  .dictationBar > *,
+  .dictationBar,
   .card[data-landed] {
     animation-duration: 1ms;
   }

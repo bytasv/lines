@@ -1,0 +1,184 @@
+/* Background tasks as the top row of the composer's card, or the voice dock's.
+   Drawn on the card with the composer's tokens (`.palette`) and the dictation
+   bar's type and 22px controls: the two stack while recording. The host sets
+   the space around it. */
+
+.root {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--composer-text);
+  animation: tasks-in 200ms ease-out both;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+  /* The prompt's own inline padding, so the dot lines up with its text. */
+  padding-left: 6px;
+}
+
+/* The whole line but its stop button: opens the list, or one task's details. */
+.open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dot {
+  --live: light-dark(var(--mantine-color-blue-6), var(--mantine-color-blue-4));
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--live);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--live) 55%, transparent);
+  animation: tasks-pulse 2400ms ease-in-out infinite;
+}
+
+/* 13px lines, as the stop button beside them has, so all sit on one baseline. */
+.title {
+  overflow: hidden;
+  color: var(--composer-strong);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transition: color 150ms ease;
+}
+
+/* Takes the free space even when empty, so what follows stays on the right. */
+.detail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--composer-faint);
+  font-size: 11.5px;
+  line-height: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.meta {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--composer-faint);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 13px;
+  white-space: nowrap;
+}
+
+.chevron {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--composer-faint);
+  transition: color 150ms ease;
+}
+
+.open:hover .title,
+.open:hover .chevron {
+  color: var(--composer-text);
+}
+
+/* Five rows and half of the next: the cut row says there is more. */
+.list {
+  max-height: 160px;
+  overflow-y: auto;
+  padding-top: 6px;
+  scrollbar-width: thin;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding-left: 6px;
+  border-radius: 6px;
+}
+
+.row:hover {
+  background: light-dark(rgba(0, 0, 0, 0.035), rgba(255, 255, 255, 0.04));
+}
+
+/* Beside a 12px name rather than a stop button. */
+.row .meta {
+  line-height: 14px;
+}
+
+.kind {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--composer-muted);
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Its glyph ends where "Stop all" does above it, at either size. */
+.stop {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  padding-right: 5px;
+  border-radius: 6px;
+  color: var(--composer-faint);
+}
+
+.row:hover .stop {
+  color: var(--composer-muted);
+}
+
+.row .stop:hover {
+  color: var(--composer-text);
+  background: var(--composer-quiet-hover);
+}
+
+@media (hover: none) {
+  .row {
+    min-height: 40px;
+  }
+}
+
+@keyframes tasks-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+
+@keyframes tasks-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root,
+  .dot {
+    animation: none;
+  }
+}

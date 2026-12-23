@@ -219,7 +219,7 @@ an iPad in landscape is neither.
 - On phones, the composer keeps attachment, the mode dropdown, Options, and Send/Queue/Stop in
   one non-wrapping row. The permission mode is its own `Menu`, not folded into Options. Model,
   reasoning effort, and context details live in a bottom Options sheet; desktop controls stay
-  inline.
+  inline. Stop shows only while a turn runs; background tasks have a line of their own above the prompt.
   The composer itself has no corner radius and no left/right/bottom border on a phone, so it reads
   as a strip spanning the screen rather than a floating card; only its top border and the
   `lines-safe-bottom` padding above the home indicator remain.

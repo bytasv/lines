@@ -8,6 +8,7 @@ import {
   permissionReply,
   planReply,
   questionLine,
+  submitReply,
   type AskQuestion,
 } from '../../web/src/lib/conversationAsk.ts';
 
@@ -20,6 +21,7 @@ const perm = (toolName: string, input: Record<string, unknown>, over: Partial<{ 
   }) as TranscriptItem;
 
 const db: AskQuestion = {
+  index: 0,
   question: 'Which store should the cache use?',
   multiSelect: false,
   options: [{ label: 'Postgres (Recommended)' }, { label: 'SQLite' }, { label: 'Redis' }],
@@ -30,8 +32,17 @@ describe('pendingAsk', () => {
     const ask = pendingAsk([perm('AskUserQuestion', { questions: [{ question: 'Which?', options: [{ label: 'A', description: 'first' }] }] })]);
     assert.deepEqual(ask?.kind, 'question');
     assert.deepEqual(ask?.kind === 'question' && ask.questions, [
-      { question: 'Which?', multiSelect: false, options: [{ label: 'A', description: 'first' }] },
+      { index: 0, question: 'Which?', multiSelect: false, options: [{ label: 'A', description: 'first' }] },
     ]);
+  });
+
+  test('each question keeps its raw index when an empty one is dropped', () => {
+    const ask = pendingAsk([
+      perm('AskUserQuestion', {
+        questions: [{ question: '  ', options: [] }, { question: 'Second?', options: [{ label: 'B' }] }],
+      }),
+    ]);
+    assert.equal(ask?.kind === 'question' && ask.questions[0].index, 1);
   });
 
   test('a command, a file edit, a plan', () => {
@@ -49,10 +60,9 @@ describe('pendingAsk', () => {
     });
   });
 
-  test('nothing when answered, resolved, or a UI proposal', () => {
+  test('nothing when answered or resolved', () => {
     assert.equal(pendingAsk([perm('Bash', { command: 'ls' }, { resolution: 'allow' })]), null);
     assert.equal(pendingAsk([perm('Bash', { command: 'ls' })], new Set(['r-Bash'])), null);
-    assert.equal(pendingAsk([perm('mcp__lines__propose_ui', {})]), null);
   });
 });
 
@@ -73,6 +83,7 @@ describe('matchOptions', () => {
 
   test('most of a longer label is enough', () => {
     const q: AskQuestion = {
+      index: 0,
       question: 'Where?',
       multiSelect: false,
       options: [{ label: 'Reuse the existing session view' }, { label: 'Write a new panel component' }],
@@ -111,5 +122,19 @@ describe('spoken replies', () => {
 
   test('a question read aloud', () => {
     assert.equal(questionLine(db), 'Which store should the cache use? Options: Postgres (Recommended), SQLite, Redis.');
+  });
+});
+
+describe('submitReply', () => {
+  test('send, done and that is it send the answers', () => {
+    for (const said of ['Send', 'send it', 'Done.', "that's it", "That's all", 'done please']) {
+      assert.equal(submitReply(said), true, said);
+    }
+  });
+
+  test('anything else is not a send', () => {
+    for (const said of ['send it to Postgres', 'not done', 'the second one', '']) {
+      assert.equal(submitReply(said), false, said);
+    }
   });
 });

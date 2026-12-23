@@ -17,7 +17,6 @@ import type {
   ContextCompactData,
   ContextUsage,
   FileSnapshotData,
-  ProposalSnapshotData,
   InterjectData,
   McpElicitation,
   McpServerStatusInfo,
@@ -27,6 +26,7 @@ import type {
   PendingSteer,
   PermissionMode,
   PermissionRequestData,
+  PermissionRisk,
   PlanChatEventData,
   PermissionResolutionSource,
   PlanComment,
@@ -70,6 +70,7 @@ import {
   declinePlanReason,
   KEEP_PLANNING_MESSAGE,
   keepPlanningReason,
+  mcpToolDeletes,
   PLAN_REPLY_MARKER,
   planModeRejectMessage,
   normalizeCodexNotification,
@@ -78,7 +79,6 @@ import {
   providerSwitchBlock,
   providerSwitchNeedsFreshStart,
   resolveModelId,
-  PROPOSE_UI_TOOL,
   resultErrorText,
   resultUsage,
   rewindBlock,
@@ -107,6 +107,7 @@ import {
   ALWAYS_ASK_TOOLS,
   alwaysAllowEntryFor,
   assessToolCall,
+  commandDeletes,
   isPlanPath,
   isSafePlanModeRead,
   planModeVerdict,
@@ -133,11 +134,6 @@ import {
   isLinesMcpTool,
   isUngatedLinesTool,
   linesToolManifest,
-  earlierProposalLabels,
-  proposalAnswerText,
-  proposalAnswers,
-  proposalError,
-  proposalFileMocks,
 } from './mcpWorkflowTools.ts';
 import type { McpConnections } from './mcpConnections.ts';
 import { vetMcpUrl } from './mcpVetting.ts';
@@ -724,11 +720,6 @@ export function questionAnswers(
   return Object.keys(out).length ? out : undefined;
 }
 
-/** A `propose_ui` card's title, for the prose that reports its answer. */
-function proposalTitle(input: Record<string, unknown> | undefined): string {
-  return typeof input?.title === 'string' ? input.title.trim() : '';
-}
-
 /** Tools whose write to a plan file can carry a plan-mode deliverable. */
 const PLAN_WRITE_TOOLS = new Set(['Write', 'Edit']);
 
@@ -791,6 +782,23 @@ export function askReasonFor(c: {
   if (c.mode === 'plan' && c.planWrite) return 'Plan mode only reads, and this would change a file.';
   if (c.mode === 'default') return edit ? 'Manual mode: every file change waits for you.' : 'Manual mode: this waits for you.';
   return undefined;
+}
+
+/**
+ * What the card should warn about (see PermissionRisk). A delete is read off the
+ * call itself: the command, or the tool's own name. Not off an MCP server's
+ * `destructiveHint`, which servers are told to set on every tool that changes
+ * data, so it would mark plain edits too.
+ */
+export function permissionRiskOf(c: {
+  toolName: string;
+  input: Record<string, unknown>;
+  /** The guard, plan mode, the AI judge or a trust check has a doubt about the call. */
+  doubt: boolean;
+}): PermissionRisk | null {
+  const shell = c.toolName === 'Bash' || c.toolName === 'Monitor';
+  if (shell ? commandDeletes(String(c.input.command ?? '')) : mcpToolDeletes(c.toolName)) return 'destructive';
+  return c.doubt ? 'caution' : null;
 }
 
 export interface PermissionJudgeVerdict {
@@ -1262,9 +1270,6 @@ export function retryGestureText(toolName: string, d: PermissionRequestData): st
     // Already model-ready: a refine carries KEEP_PLANNING_MESSAGE plus the notes.
     const message = d.denyMessage?.trim();
     return message ? `${RETRY_GESTURE_PREAMBLE}\n\n${message}` : null;
-  }
-  if (toolName === PROPOSE_UI_TOOL && d.answers && Object.keys(d.answers).length) {
-    return `${RETRY_GESTURE_PREAMBLE}\n\n${proposalAnswerText(proposalTitle(d.input), d.answers, d.input)}`;
   }
   if (toolName === 'AskUserQuestion' && d.answers && Object.keys(d.answers).length) {
     // Same rendering recoverOrphanedPermission uses for the same stored shape.
@@ -5130,21 +5135,6 @@ export class SessionManager {
    * event, which carries an empty one — except for an MCP elicitation, which is
    * a request with no tool at all and is identified by its `elicitation` field.
    */
-  /**
-   * The inputs of the `propose_ui` cards raised before `requestId`, oldest
-   * first: what a revision's merged set is built from (earlierProposalLabels).
-   */
-  private earlierProposalInputs(sessionId: string, requestId: string): Record<string, unknown>[] {
-    const out: Record<string, unknown>[] = [];
-    for (const event of this.store.loadTranscript(sessionId)) {
-      if (event.kind !== 'permission') continue;
-      const data = event.data as PermissionRequestData;
-      if (data.requestId === requestId) break;
-      if (data.toolName === PROPOSE_UI_TOOL) out.push(data.input);
-    }
-    return out;
-  }
-
   private findPermissionRequest(sessionId: string, requestId: string): PermissionRequestData | null {
     for (const event of this.store.loadTranscript(sessionId)) {
       if (event.kind !== 'permission') continue;
@@ -5476,10 +5466,6 @@ export class SessionManager {
           'I approved your plan (the session was interrupted before the approval reached you). ' +
           'Proceed with the implementation now.';
       }
-    } else if (original.toolName === PROPOSE_UI_TOOL && allow && answers) {
-      text =
-        'You showed me UI mocks, but the session was interrupted before my answer reached you.\n' +
-        proposalAnswerText(proposalTitle(original.input), answers, original.input);
     } else if (original.toolName === 'AskUserQuestion' && allow && answers) {
       const lines = Object.entries(answers).map(([q, a]) => `- ${q}\n  Answer: ${a}`);
       text =
@@ -5977,28 +5963,12 @@ export class SessionManager {
     // back as `rm -rf ~` — whoever holds `approvePermissions` approves the call
     // that was asked about, not one of their choosing.
     const asked = this.findPermissionRequest(sessionId, requestId);
-    const proposal = asked?.toolName === PROPOSE_UI_TOOL;
-    const answered = !allow
-      ? undefined
-      : asked?.toolName === 'AskUserQuestion'
+    const answered =
+      allow && asked?.toolName === 'AskUserQuestion'
         ? questionAnswers(asked.input, answers ?? (updatedInput?.answers as Record<string, unknown> | undefined))
-        : proposal && asked
-          ? proposalAnswers(
-              asked.input,
-              answers ?? updatedInput?.answer,
-              earlierProposalLabels(asked.input, this.earlierProposalInputs(sessionId, requestId)),
-            )
-          : undefined;
-    answers = answered;
-    // A proposal's answer replaces whatever `answer` the agent put on its own input.
-    updatedInput =
-      answered && asked
-        ? proposal
-          ? { ...asked.input, answer: answered }
-          : { ...asked.input, answers: answered }
         : undefined;
-    // An allow on a proposal with no usable pick has nothing to tell the agent.
-    if (proposal && allow && !answered) return;
+    answers = answered;
+    updatedInput = answered && asked ? { ...asked.input, answers: answered } : undefined;
 
     // Persist the exception first so it also covers the recovery path. What is
     // saved is exactly what the card showed (`alwaysAllowEntry`, recorded when it
@@ -6111,9 +6081,7 @@ export class SessionManager {
       resolvedBy,
       ...(actor ? { resolvedActor: actor } : {}),
       answers,
-      // Not for a proposal: it would repeat every version's HTML, and `answers`
-      // alone rebuilds it on a re-send (see handleCanUseTool).
-      ...(proposal ? {} : { updatedInput }),
+      updatedInput,
       denyMessage: allow ? undefined : denyMessage,
     } satisfies PermissionRequestData);
     this.logResolution(
@@ -8263,10 +8231,7 @@ export class SessionManager {
    * place that sees every tool call.
    */
   private handlePreToolUse(sessionId: string, hookInput: Record<string, unknown>, resend: boolean): unknown {
-    if (!resend) {
-      this.captureFileSnapshot(sessionId, hookInput);
-      this.captureProposalSnapshot(sessionId, hookInput);
-    }
+    if (!resend) this.captureFileSnapshot(sessionId, hookInput);
 
     const meta = this.sessions.get(sessionId);
     const toolName = String(hookInput.tool_name ?? '');
@@ -8275,11 +8240,10 @@ export class SessionManager {
     // Lines' own workflow tools are gated by what they do, not by the session's
     // mode: reads never prompt, writes always do. A workflow edit outlives the
     // session that made it and shows up in other users' shared views, so it is
-    // not something auto mode should be rubber-stamping. The always-ask one
-    // (propose_ui) is left to the always-ask branch below. A `noCard` tool
+    // not something auto mode should be rubber-stamping. A `noCard` tool
     // (render_design: the session's own Kubi document, live and undoable) runs
     // like a read.
-    if (isLinesMcpTool(toolName) && !ALWAYS_ASK_TOOLS.has(toolName)) {
+    if (isLinesMcpTool(toolName)) {
       if (!isUngatedLinesTool(toolName)) {
         return {
           continue: true,
@@ -8496,10 +8460,7 @@ export class SessionManager {
         return resolved.resolution === 'allow'
           ? {
               behavior: 'allow',
-              updatedInput:
-                toolName === PROPOSE_UI_TOOL && resolved.answers
-                  ? { ...input, answer: resolved.answers }
-                  : (resolved.updatedInput ?? input),
+              updatedInput: resolved.updatedInput ?? input,
               // Without this a codex question re-delivered after a bridge restart
               // would be answered 'allow' with no answers in it, which reads to the
               // model as the user declining to answer.
@@ -8523,16 +8484,9 @@ export class SessionManager {
     let guardReason: string | undefined;
     /** The guard's verdict is one the AI judge may never decide (GuardVerdict.hard). */
     let guardHard = false;
-    // A malformed proposal gets no card the browser could not render: let it
-    // through so the dispatcher answers with the reason.
-    if (toolName === PROPOSE_UI_TOOL && proposalError(input)) {
-      return { behavior: 'allow', updatedInput: input };
-    }
     // Lines' own workflow tools bypass the guard entirely (see handlePreToolUse):
-    // reads auto-allow in every mode, writes always reach the card below. The
-    // always-ask one (propose_ui, whose card is the user's pick) falls through to
-    // it like AskUserQuestion.
-    if (isLinesMcpTool(toolName) && !ALWAYS_ASK_TOOLS.has(toolName)) {
+    // reads auto-allow in every mode, writes always reach the card below.
+    if (isLinesMcpTool(toolName)) {
       if (isUngatedLinesTool(toolName)) {
         this.recordAutoAllow(sessionId, toolName, input, resend);
         return { behavior: 'allow', updatedInput: input };
@@ -8715,6 +8669,11 @@ export class SessionManager {
         toolName,
         guarded: !!guardReason || !!planRead,
       }),
+      permissionRiskOf({
+        toolName,
+        input,
+        doubt: !!(guardReason || planRead || judgeDoubt || kubiFlag || (vetting && vetting.level !== 'known')),
+      }),
     );
     const finalInput = answer.updatedInput ?? input;
     return answer.allow
@@ -8739,6 +8698,8 @@ export class SessionManager {
     judgePaused = false,
     /** Why the card is asking, in one sentence (askReasonFor). */
     askReason?: string,
+    /** What the card warns about (permissionRiskOf). */
+    risk: PermissionRisk | null = null,
   ): Promise<PermissionAnswer> {
     const state = this.liveState(sessionId);
     if (!skipEmit) {
@@ -8755,7 +8716,7 @@ export class SessionManager {
         // What "Always allow" would save, decided here and recorded with the card,
         // so the user sees the exact entry before clicking and resolvePermission
         // saves that entry and no other. An elicitation is not a tool call.
-        ...(elicitation ? {} : { alwaysAllowEntry: alwaysAllowEntryFor(toolName, input) }),
+        ...(elicitation ? {} : { alwaysAllowEntry: alwaysAllowEntryFor(toolName, input), risk }),
       } satisfies PermissionRequestData);
     }
     const pendingMeta = this.sessions.get(sessionId);
@@ -8776,25 +8737,6 @@ export class SessionManager {
         resolve(answer);
       });
     });
-  }
-
-  /**
-   * A `propose_ui` call's mock files, copied into the transcript before its card
-   * goes up (PreToolUse runs before canUseTool). The card renders this copy, so
-   * a revision's later Edit to the same file never rewrites what an earlier card
-   * showed, and the HTML syncs like any other event.
-   */
-  private captureProposalSnapshot(sessionId: string, hookInput: Record<string, unknown>) {
-    try {
-      if (String(hookInput.tool_name ?? '') !== PROPOSE_UI_TOOL) return;
-      const toolUseId = String(hookInput.tool_use_id ?? '');
-      if (!toolUseId) return;
-      const versions = proposalFileMocks((hookInput.tool_input ?? {}) as Record<string, unknown>);
-      if (!versions.length) return;
-      this.emitEvent(sessionId, 'proposal-snapshot', { toolUseId, versions } satisfies ProposalSnapshotData);
-    } catch (err) {
-      console.warn('[proposal-snapshot]', err);
-    }
   }
 
   private captureFileSnapshot(sessionId: string, hookInput: Record<string, unknown>) {

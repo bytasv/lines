@@ -32,9 +32,7 @@ in a floating palette.
 - `web/src/lib/language.ts` — `isMarkdownPath`, `isHtmlPath`, `hasRenderedPreview`
 - `web/src/components/HtmlFrame.tsx` — `HtmlFrame`, the frame that hands a page to the shell.
   It moved here from `FilesView.tsx` with the same handshake, source check, stall hint and
-  sandbox flags. Its optional `onContentHeight` gets the page's own height from the shell's
-  `lines-html-preview-size` message, which transcript UI proposals use to size their frames; a
-  shell without that message keeps the caller's fallback height.
+  sandbox flags. The file viewer is its only user.
 - `web/public/html-preview.html`, `web/public/html-preview.js` — the sandboxed shell
   `HtmlFrame` frames
 - `deploy/docker/web-nginx.conf`, `desktop/src/main.ts` — the shell's response policy

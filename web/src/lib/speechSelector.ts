@@ -12,7 +12,7 @@
  *
  * Pure, tested in server/src/speechSelector.test.ts.
  */
-import { PROPOSE_UI_TOOL, SPOKEN_MARK } from '@lines/shared';
+import { SPOKEN_MARK } from '@lines/shared';
 import type { ToolBlock, TranscriptItem } from './transcript.ts';
 import { narrationLabel, turnSteps, type TurnStep } from './turnSteps.ts';
 import { firstSentences, speechText } from './speechText.ts';
@@ -238,8 +238,6 @@ function permissionCue(item: Extract<TranscriptItem, { kind: 'permission' }>): s
       return 'The plan is ready. Say approve, or tell me what to change.';
     case 'AskUserQuestion':
       return questionCue(item.data.input);
-    case PROPOSE_UI_TOOL:
-      return 'There are designs to pick from on screen.';
     case 'Bash':
       return 'Needs your OK to run a command. Say yes or no.';
     case 'Edit':

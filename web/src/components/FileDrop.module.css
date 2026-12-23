@@ -34,7 +34,7 @@
   position: absolute;
   /* Exactly the card's rounded rect, its 1px border included: the blur and the
      edge line up with the box, and nothing shows past it. */
-  inset: -1px;
+  inset: var(--drop-panel-inset, -1px);
   z-index: 3;
   display: flex;
   align-items: center;

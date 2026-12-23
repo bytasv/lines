@@ -112,7 +112,7 @@ and how status is surfaced in the sidebar row and the project tab.
   user groups and Archived), its urgent-dot and mute indicator, and the name popover
 - `web/src/lib/alerts.ts` — notification body text; `maybeAlert`'s background-tasks early return
   (see [background-tasks](background-tasks.md)) and its muted-group early return
-- `web/src/components/Composer.tsx` — Stop-button gating against `session.backgroundTasks`
+- `web/src/components/BackgroundTasks.tsx` — the composer's row for `session.backgroundTasks`
 - `web/src/components/InlineSessionName.tsx` — the in-place title input shared by the sidebar row
   and the session header (manual rename)
 - `web/src/components/SessionView.tsx` — header title double-click and the phone "Rename" item
@@ -641,8 +641,8 @@ and "auto-select needs `pendingCreate`" is the recommended follow-up.
 - A settled session that still owns a live background task (see
   [background-tasks](background-tasks.md)) shows a non-actionable "background work" sidebar row,
   ranked below `waiting-permission` and the interrupted state — both of those need the user,
-  background work does not — and the composer's Stop button stays enabled for it (sending
-  `stopBackgroundTasks` instead of `interrupt`) even though the session reads as settled.
+  background work does not. The composer shows the tasks in a row of their own, where they are
+  stopped; its round Stop belongs to a running turn only.
 - Manual rename is gated on `manageSessions` and not read-only, the same as archive. Rename is
   not offered for a read-only session, and the bridge refuses it too.
 - Renaming a session that was never prompted clears `nameAuto`, so its first prompt keeps the
@@ -740,5 +740,5 @@ and "auto-select needs `pendingCreate`" is the recommended follow-up.
 - [session-collaboration](session-collaboration.md) — `SessionMeta.turnActor`, the sidebar's
   "someone else is running this turn" chip.
 - [background-tasks](background-tasks.md) — the sidebar's "background work" row, the composer's
-  Stop-button gating, and why it's ranked below `waiting-permission`/interrupted but above the
+  row for the tasks, and why it's ranked below `waiting-permission`/interrupted but above the
   plain status table.

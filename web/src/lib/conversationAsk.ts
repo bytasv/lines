@@ -7,7 +7,6 @@
  *
  * Pure, tested in server/src/conversationAsk.test.ts.
  */
-import { PROPOSE_UI_TOOL } from '@lines/shared';
 import type { ToolBlock, TranscriptItem } from './transcript.ts';
 import { toolSummary } from './toolFields.ts';
 import { normalizeUtterance } from './voiceIntent.ts';
@@ -18,6 +17,8 @@ export interface AskOption {
 }
 
 export interface AskQuestion {
+  /** Its position in the tool input's `questions`, before any were dropped as empty. */
+  index: number;
   question: string;
   /** The short tag the agent gave it ("Auth method"), when it gave one. */
   header?: string;
@@ -43,7 +44,8 @@ function str(v: unknown): string {
 function parseQuestions(input: Record<string, unknown>): AskQuestion[] {
   const raw = Array.isArray(input.questions) ? (input.questions as Record<string, unknown>[]) : [];
   return raw
-    .map((q) => ({
+    .map((q, index) => ({
+      index,
       question: str(q.question),
       ...(str(q.header) ? { header: str(q.header) } : {}),
       multiSelect: q.multiSelect === true,
@@ -87,16 +89,15 @@ function permissionAsk(requestId: string, toolName: string, input: Record<string
 
 /**
  * What the agent is waiting on in this turn, if anything: its newest
- * unanswered request. A UI proposal is left to its card in the transcript —
- * mocks are picked by looking, not by voice. `answered` holds requests the
- * user has just answered whose resolution has not come back yet.
+ * unanswered request. `answered` holds requests the user has just answered
+ * whose resolution has not come back yet.
  */
 export function pendingAsk(items: TranscriptItem[], answered: ReadonlySet<string> = new Set()): ConversationAsk | null {
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i];
     if (item.kind !== 'permission' || item.resolution) continue;
     const { requestId, toolName, input } = item.data;
-    if (answered.has(requestId) || toolName === PROPOSE_UI_TOOL) return null;
+    if (answered.has(requestId)) return null;
     if (toolName === 'AskUserQuestion') {
       const questions = parseQuestions(input ?? {});
       return questions.length ? { kind: 'question', requestId, questions, input: input ?? {} } : null;
@@ -223,6 +224,7 @@ const YES = /^(?:yes|yeah|yep|yup|sure|ok|okay|allow|allow it|approve|approved|g
 const NO = /^(?:no|nope|nah|deny|denied|don't|do not|don't run it|don't do that|skip it|skip|not now|no thanks)(?: please| thanks)?$/;
 const APPROVE = /^(?:yes|yeah|yep|sure|ok|okay|approve|approved|approve it|go ahead|go for it|do it|proceed|ship it|looks good|sounds good|let's do it|lets do it|implement it|build it|start)(?: please| go ahead| do it| approve it)?$/;
 const KEEP_PLANNING = /^(?:no|nope|not yet|keep planning|wait|hold on|let's keep planning)(?: please)?$/;
+const SUBMIT = /^(?:send|send it|send them|done|i'm done|im done|that's it|thats it|that's all|thats all)(?: please| thanks)?$/;
 const DISMISS = /^(?:skip|skip it|cancel|never mind|nevermind|dismiss|forget it)(?: please)?$/;
 
 /** A spoken yes or no to a permission card; null for anything else. */
@@ -239,6 +241,11 @@ export function planReply(text: string): 'approve' | 'keep-planning' | null {
   if (APPROVE.test(n)) return 'approve';
   if (KEEP_PLANNING.test(n)) return 'keep-planning';
   return null;
+}
+
+/** "Send" / "done" / "that's it": send the answers given so far (a multiSelect pick list). */
+export function submitReply(text: string): boolean {
+  return SUBMIT.test(normalizeUtterance(text));
 }
 
 /** "Skip" / "never mind" to a question: dismiss it. */

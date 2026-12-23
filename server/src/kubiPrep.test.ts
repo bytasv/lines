@@ -74,9 +74,9 @@ describe('kubiPrep', () => {
     assert.equal(prep.stage, 'render');
   });
 
-  test('asking the user hands the design over: a question, a plan or a pick', () => {
+  test('asking the user hands the design over: a question or a plan', () => {
     const base = [user, group(list('l1')), group(islands)];
-    for (const name of ['AskUserQuestion', 'ExitPlanMode', 'mcp__lines__propose_ui']) {
+    for (const name of ['AskUserQuestion', 'ExitPlanMode']) {
       const asked = [...base, group(tool('q1', name, {}, { result: undefined }))];
       assert.equal(kubiPrep(asked, true).preparing, false, name);
     }

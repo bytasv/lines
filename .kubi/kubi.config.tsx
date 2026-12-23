@@ -7,6 +7,7 @@ import { theme } from '../web/src/theme';
 import { SESSION_SORT_KEY } from '../web/src/lib/format';
 import { AccountOverride } from './mocks/clerk';
 import { StoreOverrides } from './mocks/store';
+import { LIGHT_ROOT_VARIABLES } from './lightRootVariables';
 import { ROOT_VARIABLES } from './rootVariables';
 import * as pageLinesTest from './scenarios/page-lines-test';
 import * as page17919581889488394 from './scenarios/page-17919581889488394';
@@ -117,14 +118,17 @@ const STORAGE = Object.fromEntries(
  */
 const SCOPE = 'kubi-mantine-root';
 
-function scopeContainer(el: unknown) {
+type Scheme = 'dark' | 'light';
+
+function scopeContainer(el: unknown, scheme: Scheme) {
   if (!(el instanceof HTMLElement)) return;
   el.classList.add(SCOPE);
-  el.setAttribute('data-mantine-color-scheme', 'dark');
+  el.setAttribute('data-mantine-color-scheme', scheme);
   // light-dark() follows `color-scheme`, which Mantine sets on <html>, outside the shadow root.
-  el.style.colorScheme = 'dark';
+  el.style.colorScheme = scheme;
   // The app's :root variables, as on the island's own wrapper below: a menu opened here is styled too.
   for (const [name, value] of Object.entries(ROOT_VARIABLES)) el.style.setProperty(name, value);
+  if (scheme === 'light') for (const [name, value] of Object.entries(LIGHT_ROOT_VARIABLES)) el.style.setProperty(name, value);
 }
 
 export default {
@@ -136,14 +140,20 @@ export default {
     '../web/src/lib/clerk': './mocks/clerkConfig',
     '../web/src/lib/layout': './mocks/layout',
     '../web/src/lib/shares': './mocks/shares',
+    '../web/src/lib/useVoiceDictation': './mocks/useVoiceDictation',
     '../web/src/lib/monacoSetup': './mocks/monacoSetup',
     '../web/src/lib/whatsNew': './mocks/whatsNew',
   },
   decorators: [
-    (Story: React.ComponentType, context: { kubi?: { portalContainer?: HTMLElement; modalContainer?: HTMLElement } }) => {
+    (
+      Story: React.ComponentType,
+      context: { kubi?: { portalContainer?: HTMLElement; modalContainer?: HTMLElement }; args?: { scheme?: Scheme } },
+    ) => {
       const kubi = context.kubi ?? {};
-      scopeContainer(kubi.portalContainer);
-      scopeContainer(kubi.modalContainer);
+      // Dark, as the app starts, unless the story sets the `scheme: 'light'` arg (askSurfaces.tsx).
+      const scheme: Scheme = context.args?.scheme === 'light' ? 'light' : 'dark';
+      scopeContainer(kubi.portalContainer, scheme);
+      scopeContainer(kubi.modalContainer, scheme);
       const scoped = mergeThemeOverrides(
         theme,
         createTheme({
@@ -157,16 +167,16 @@ export default {
       return (
         <MantineProvider
           theme={scoped}
-          forceColorScheme="dark"
+          forceColorScheme={scheme}
           cssVariablesSelector={`.${SCOPE}`}
           deduplicateCssVariables={false}
           getRootElement={() => undefined}
         >
           <div
             className={SCOPE}
-            data-mantine-color-scheme="dark"
+            data-mantine-color-scheme={scheme}
             style={{
-              colorScheme: 'dark',
+              colorScheme: scheme,
               background: 'var(--mantine-color-body)',
               color: 'var(--mantine-color-text)',
               fontFamily: 'var(--mantine-font-family)',
@@ -175,6 +185,7 @@ export default {
               // shadow root; without them every calc() that uses one is invalid,
               // and the transcript and composer lose their 920px column.
               ...ROOT_VARIABLES,
+              ...(scheme === 'light' ? LIGHT_ROOT_VARIABLES : {}),
               ['--lines-safe-top' as string]: '0px',
               ['--lines-keyboard' as string]: '0px',
             }}

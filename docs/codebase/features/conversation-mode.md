@@ -19,8 +19,8 @@ composer is replaced by a voice dock, and the transcript shows the replies that 
   before the mic; hidden while conversation mode cannot start on this machine (no secure page, voice
   input not set up, or no model for the dictation language)
 - Voice dock (`web/src/components/ConversationPanel.tsx`) — replaces the composer while the mode is
-  on; shows the state, the words being captured, Mute, Stop and End, and the answer sheet when the
-  agent asks something
+  on; shows running background tasks on top as the composer does, the state, the words being captured,
+  Mute, Stop and End, and the answer sheet when the agent asks something
 - Settings → Voice (`web/src/components/VoiceSection.tsx`) — the **Conversation mode** group (pause
   length, checklist read-aloud, acknowledgement, voice and speed) and the **Local voice** row that
   installs or updates the speech runtime

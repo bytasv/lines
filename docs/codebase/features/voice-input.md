@@ -23,9 +23,10 @@ are auto-discovered and self-healing, on the same pattern as the Claude/Codex CL
 ## Entry points
 
 - Composer mic button (`web/src/components/Composer.tsx`) — idle / recording / transcribing;
-  disabled-with-a-warning-icon, never hidden, when voice input cannot run. While recording, a helmet
-  above the composer card carries the status, the time, and Discard, Stop and Send; the words heard
-  so far go into the prompt itself
+  disabled-with-a-warning-icon, never hidden, when voice input cannot run. While recording, a bar
+  at the top of the composer card (under the background tasks, if any run) carries the status, the
+  time, and Discard and Done; the words heard so far go into the prompt itself. The bar has no Send:
+  the toolbar's Send ends the recording too
 - `DictateButton` (`web/src/components/DictateButton.tsx`) — the same mic beside the AskUserQuestion
   "Other…" answer field and the plan-comment note fields (new note, bubble rewrite, list-row rewrite)
 - Settings → **Voice input** (`web/src/components/VoiceSection.tsx`) — dictation language,
@@ -124,7 +125,7 @@ link only. While recording the hook cuts the audio into chunks and transcribes t
 in the prompt as you speak. Once the open tail passes 15 s it is cut at a quiet frame and transcribed
 once (a commit); at most one commit is in flight. Whenever at least 1.5 s of new audio has arrived and
 no preview is in flight, the open tail is sent as a preview with `interim: true`; the bridge answers
-it busy when anything else is running, and the client skips that tick. Stop or Send transcribes only
+it busy when anything else is running, and the client skips that tick. Done or Send transcribes only
 the audio after the last commit and inserts the committed text and that tail as one splice. The
 composer writes all of this through `MentionInputHandle`'s live calls, which reuse `insertAtCaret`
 (the same primitive mention-completion uses), so an @mention pill before the caret shifts rather
@@ -179,11 +180,12 @@ approval staging when they press Send.
 - while recording, what is heard is written into the prompt at the caret as it is heard: committed
   text, then a preview of the open tail, with word-shaped placeholders for speech not yet transcribed.
   The prompt is read-only until the recording ends.
-- Stop ends listening and finishes the transcription, leaving the text in the prompt to edit. Send
+- Done ends listening and finishes the transcription, leaving the text in the prompt to edit. Send
   does the same and sends the message once the final text lands. Discard throws the recording away and
   restores the prompt exactly as it was before dictating.
-- once Stop or Send is pressed, Discard, Stop and Send are disabled until the final text lands, so a
-  slow final transcription cannot be thrown away.
+- once Done or Send is pressed, Discard and Done are disabled until the final text lands, so a slow
+  final transcription cannot be thrown away. The toolbar's Send still works then: it sends the text
+  once it lands.
 - Esc while recording discards the dictation as Discard does, dropping the audio and any transcript
   still in flight; an open @-mention menu takes the first Esc instead.
 - interim previews are never queued: the bridge answers one busy while any transcription is running,
@@ -198,7 +200,7 @@ approval staging when they press Send.
   per machine in this browser, and after a yes the row shows the install's progress or a retry.
 - the kept-loaded whisper-server runs with no carried-over context (`-nc`): otherwise one request's
   text became the next one's prompt, and a dictation commit dropped the words its preview had shown.
-- Stop and Send transcribe only the audio after the last commit, and insert the committed text and
+- Done and Send transcribe only the audio after the last commit, and insert the committed text and
   that tail as one splice.
 - during recording the prompt belongs to dictation: a change made to it from outside, such as a rewind
   prefill or a draft sent from another tab, is overwritten by the next preview update.

@@ -256,10 +256,8 @@ or it already reloaded within the last 30 seconds. Otherwise the failure reaches
 boundary: each main-pane file view and the preview modal has one, showing its own message with a
 Reload button, while the sidebar and tabs keep working.
 
-The same shell is also used for the mocks in transcript UI proposals (`HtmlFrame`, see
-[transcript-rendering](transcript-rendering.md)). It reports the page's height with a
-`lines-html-preview-size` message. No policy changes: the CSP, the sandbox and the nginx and
-Electron exceptions are the same as for the file preview.
+The shell serves the file preview only. Its CSP, sandbox and the nginx and Electron exceptions are
+unchanged.
 
 ### Storage hardening
 

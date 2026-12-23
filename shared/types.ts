@@ -665,7 +665,6 @@ export function alertBody(
         case 'ExitPlanMode':
           return 'Plan ready';
         case 'AskUserQuestion':
-        case PROPOSE_UI_TOOL:
           return 'Needs answer';
         default:
           return 'Needs permission';
@@ -1693,8 +1692,6 @@ export interface TranscriptEvent {
    * - 'provider-switch': the conversation was dropped to move the session to the
    *                 other provider, and the new one seeded with a summary
    * - 'goal'      : session goal transition marker (see GoalMarkerData)
-   * - 'proposal-snapshot': the mock files of a `propose_ui` call, copied at call
-   *                 time (see ProposalSnapshotData)
    * - 'plan-chat' : a side question about a pending plan card, or its answer
    *                 (see PlanChatEventData). Its own kind and never 'user', for
    *                 the reason 'interject' is: a 'user' event opens a turn, and a
@@ -1711,8 +1708,7 @@ export interface TranscriptEvent {
     | 'context-compact'
     | 'provider-switch'
     | 'goal'
-    | 'plan-chat'
-    | 'proposal-snapshot';
+    | 'plan-chat';
   data: unknown;
 }
 
@@ -1813,16 +1809,6 @@ export interface TurnSummaryData {
   summary: string;
 }
 
-/**
- * The HTML of a `propose_ui` call's mock files, read once before its card goes up.
- * The call's input carries only each version's `path`; the card renders these
- * copies, overlaid by label onto the tool block with this `toolUseId`.
- */
-export interface ProposalSnapshotData {
-  toolUseId: string;
-  versions: { label: string; html: string }[];
-}
-
 export interface FileSnapshotData {
   toolUseId: string;
   toolName: string;
@@ -1849,6 +1835,14 @@ export type PermissionResolutionSource =
   | 'interrupt-expire'
   | 'stop'
   | 'cancel';
+
+/**
+ * What the bridge knows about a call beyond "this mode asks about everything":
+ * it deletes or discards something (`destructive`), or something about it is off
+ * (`caution`: the guard or plan mode flagged it, the AI judge was unsure, …). It
+ * colours the card's allow button and decides nothing.
+ */
+export type PermissionRisk = 'destructive' | 'caution';
 
 export interface PermissionRequestData {
   requestId: string;
@@ -1895,6 +1889,11 @@ export interface PermissionRequestData {
    * before this field existed.
    */
   alwaysAllowEntry?: GuardAllowEntry | null;
+  /**
+   * What is known about the call's risk (see PermissionRisk). `null`: nothing.
+   * Absent: a card from a bridge that does not say.
+   */
+  risk?: PermissionRisk | null;
   /**
    * Plan mode only: a Bash call the read-only classifier could not confirm as a
    * read (and did not recognise as a write), so it reached the user instead of
@@ -4240,16 +4239,27 @@ export interface MemoryReview {
 // Auto-mode guard allowlist
 // ---------------------------------------------------------------------------
 
-/**
- * Lines' own `propose_ui` tool by its full name (server/src/mcpWorkflowTools.ts):
- * UI mocks the user picks between. On the Claude path its card *is* the pick, so
- * it is always-ask like a question; codex reaches it with no card and gets the
- * fire-and-forget form instead.
- */
-export const PROPOSE_UI_TOOL = 'mcp__lines__propose_ui';
-
 /** Tools that must always reach the user regardless of guard verdicts. */
-export const ALWAYS_ASK_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode', PROPOSE_UI_TOOL]);
+export const ALWAYS_ASK_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode']);
+
+const DELETE_WORDS = new Set(['delete', 'destroy', 'erase', 'purge', 'truncate', 'wipe']);
+
+/**
+ * True when an MCP tool deletes something, by the name the agent calls it under:
+ * `delete_step`, `d1_database_delete`, `deleteIssue`, `drop-collection`.
+ */
+export function mcpToolDeletes(toolName: string): boolean {
+  if (!toolName.startsWith('mcp__')) return false;
+  const words = toolName
+    .split('__')
+    .slice(2)
+    .join('_')
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/);
+  // `drop` only as the verb: `drag_and_drop` deletes nothing.
+  return words[0] === 'drop' || words.some((w) => DELETE_WORDS.has(w));
+}
 
 /** User-built exception to the auto-mode guard. */
 export interface GuardAllowEntry {
@@ -5121,12 +5131,9 @@ export const PLAN_DIR_MARKER = '.claude/plans/';
  *  so Windows backslash paths match too (`path` is not importable in the browser). */
 export function isPlanFilePath(filePath: string): boolean {
   const normalized = filePath.replace(/\\/g, '/');
-  // propose_ui mock files live below the plans directory but are not plans.
-  return normalized.includes(PLAN_DIR_MARKER) && !normalized.includes(`${PLAN_DIR_MARKER}${PROPOSAL_MOCKS_SUBDIR}/`);
+  // Earlier versions kept UI mocks in a folder below it: old transcripts still name them, and they are not plans.
+  return normalized.includes(PLAN_DIR_MARKER) && !normalized.includes(`${PLAN_DIR_MARKER}mocks/`);
 }
-
-/** The folder under the plans directory where `propose_ui` mock files are written. */
-export const PROPOSAL_MOCKS_SUBDIR = 'mocks';
 
 /**
  * The `parent_tool_use_id` of an SDK message, when it names one — i.e. the message

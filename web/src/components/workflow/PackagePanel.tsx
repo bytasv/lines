@@ -2,7 +2,7 @@
 // Additional permission under GNU AGPL v3 section 7 — see LICENSE-EXCEPTION.
 
 import { useId, useState } from 'react';
-import { Anchor, Button, Group, NativeSelect, Paper, Progress, Stack, Text, TextInput } from '@mantine/core';
+import { Anchor, Button, Group, NativeSelect, Progress, Stack, Text, TextInput, UnstyledButton } from '@mantine/core';
 import {
   STUDIO_AUTO_DURATION,
   STUDIO_DURATION_INPUT,
@@ -15,8 +15,11 @@ import {
 } from '@lines/shared';
 import { useIsGuestOnSession } from '../../lib/can';
 import { useMediaUrl } from '../../lib/files';
+import { useIsPhone } from '../../lib/layout';
 import { useStepResolver } from '../../lib/useStepResolver';
 import { send } from '../../ws';
+import { AskCard, AskFooter, AskHeader, askStyles } from '../AskCard';
+import cs from '../Composer.module.css';
 import { PackageInfo } from './PackageEditor';
 import { WorkflowChoices } from './WorkflowChoices';
 
@@ -149,6 +152,7 @@ export function PackagePanel({ session, workflow }: { session: SessionMeta; work
   const durationId = useId();
   const { resolveStepContent } = useStepResolver();
   const guest = useIsGuestOnSession(session.id);
+  const phone = useIsPhone();
   const state = session.workflow!;
   const run = state.packageRun;
   const [draft, setDraft] = useState(run?.inputs ?? {});
@@ -176,27 +180,17 @@ export function PackagePanel({ session, workflow }: { session: SessionMeta; work
   const status = session.status === 'error' && run?.status === session.errorMessage ? undefined : run?.status;
   if (state.started && !run?.artifacts?.length && !status && !request) return null;
   return (
-    <Paper
-      withBorder
-      radius="md"
-      p="sm"
-      className="lines-transcript-column"
-      mt={8}
-      mb={6}
-      style={{ maxHeight: '42vh', overflowY: 'auto', overflowWrap: 'anywhere', flexShrink: 0 }}
-    >
-      <Stack gap="xs">
+    <div className="lines-transcript-column" style={{ marginBlock: '8px 6px', flexShrink: 0 }}>
+      <AskCard phone={phone} testId="package-panel" className={askStyles.scroll}>
         {!state.started && (
           <>
             {!studio && (
-              <Group gap="xs">
-                <Text size="sm" fw={650}>
-                  Run settings
-                </Text>
-                <Text size="xs" c="dimmed">
-                  {pins.map((p) => p.id + ' ' + p.version).join(' · ')}
-                </Text>
-              </Group>
+              <AskHeader
+                mark="none"
+                wrap
+                title="Run settings"
+                aside={pins.map((p) => p.id + ' ' + p.version).join(' · ')}
+              />
             )}
             {pins.flatMap((p) =>
               (p.inputs ?? []).map((field) => {
@@ -204,13 +198,16 @@ export function PackagePanel({ session, workflow }: { session: SessionMeta; work
                 const values = draft[key] ?? field.initial ?? [];
                 if (!field.options)
                   return (
-                    <TextInput
-                      key={key}
-                      size="xs"
-                      label={field.label}
-                      value={values[0] ?? ''}
-                      onChange={(event) => input(key, [event.currentTarget.value])}
-                    />
+                    <div key={key} className={askStyles.qSection}>
+                      <div className={askStyles.slot}>
+                        <TextInput
+                          size="xs"
+                          label={field.label}
+                          value={values[0] ?? ''}
+                          onChange={(event) => input(key, [event.currentTarget.value])}
+                        />
+                      </div>
+                    </div>
                   );
                 return (
                   <WorkflowChoices
@@ -234,71 +231,74 @@ export function PackagePanel({ session, workflow }: { session: SessionMeta; work
               }),
             )}
             {studio && (
-              <Group gap="xs">
-                <Text component="label" size="xs" fw={600} htmlFor={durationId}>
-                  Duration
-                </Text>
-                <NativeSelect
-                  id={durationId}
-                  size="xs"
-                  data={durations}
-                  value={draft[STUDIO_DURATION_INPUT]?.[0] ?? ''}
-                  onChange={(event) => {
-                    const value = event.currentTarget.value;
-                    input(STUDIO_DURATION_INPUT, value ? [value] : []);
-                  }}
-                />
-                <Text size="xs" c="dimmed" style={{ flex: '1 1 240px' }}>
-                  Describe your video idea. You can change the length in chat.
-                </Text>
-              </Group>
+              <div className={askStyles.slot}>
+                <Group gap="xs">
+                  <Text component="label" size="xs" fw={600} htmlFor={durationId}>
+                    Duration
+                  </Text>
+                  <NativeSelect
+                    id={durationId}
+                    size="xs"
+                    data={durations}
+                    value={draft[STUDIO_DURATION_INPUT]?.[0] ?? ''}
+                    onChange={(event) => {
+                      const value = event.currentTarget.value;
+                      input(STUDIO_DURATION_INPUT, value ? [value] : []);
+                    }}
+                  />
+                  <Text size="xs" c="dimmed" style={{ flex: '1 1 240px' }}>
+                    Describe your video idea. You can change the length in chat.
+                  </Text>
+                </Group>
+              </div>
             )}
           </>
         )}
         {status && (
-          <Text size="xs" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-            {status}
-          </Text>
+          <div className={askStyles.slot}>
+            <Text size="xs" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+              {status}
+            </Text>
+          </div>
         )}
         {request && pin && (
-          <Stack gap={5}>
-            <PackageInfo pin={pin} />
-            <Text size="sm" fw={600}>
-              Run {pin.id} {pin.version} / {request.tool} on this machine?
-            </Text>
-            <Text size="xs" style={{ overflowWrap: 'anywhere' }}>
-              {request.entry} · SHA-256 {pin.digest}
-            </Text>
-            <Text size="xs">
-              This command runs outside the sandbox with your account’s access to files and the network. Only
+          <>
+            <AskHeader mark="none" wrap title={`Run ${pin.id} ${pin.version} / ${request.tool} on this machine?`} />
+            <div className={askStyles.slot}>
+              <Text size="xs" style={{ overflowWrap: 'anywhere' }}>
+                {request.entry} · SHA-256 {pin.digest}
+              </Text>
+              <PackageInfo pin={pin} />
+            </div>
+            <div className={`${askStyles.note} ${askStyles.warn}`}>
+              ⚠ This command runs outside the sandbox with your account’s access to files and the network. Only
               approve code you trust.
-            </Text>
-            <Group>
-              <Button
-                size="compact-sm"
-                color="orange"
+            </div>
+            <AskFooter>
+              <UnstyledButton className={cs.ghostButton} onClick={() => send({ ...command, action: 'cancel' })}>
+                Deny
+              </UnstyledButton>
+              <UnstyledButton
+                className={`${cs.primaryButton} ${askStyles.riskButton}`}
                 onClick={() => send({ ...command, action: 'native', token: request.token })}
               >
                 Allow once
-              </Button>
-              <Button
-                size="compact-sm"
-                variant="subtle"
-                onClick={() => send({ ...command, action: 'cancel' })}
-              >
-                Deny
-              </Button>
-            </Group>
-          </Stack>
+              </UnstyledButton>
+            </AskFooter>
+          </>
         )}
-        {!!run?.artifacts?.length && <Deliveries items={run.artifacts} key={run.artifacts.at(-1)?.id} />}
+        {!!run?.artifacts?.length && (
+          <div className={askStyles.slot}>
+            <Deliveries items={run.artifacts} key={run.artifacts.at(-1)?.id} />
+          </div>
+        )}
         {run?.preview && state.stepIndex === 1 && waiting && (
-          <Text size="xs" c="dimmed">
+          <div className={askStyles.note}>
             Reply to change the shots, movement, timing or sound. Approval renders the latest preview at full
             resolution.
-          </Text>
+          </div>
         )}
-      </Stack>
-    </Paper>
+      </AskCard>
+    </div>
   );
 }

@@ -10,7 +10,6 @@ import type {
   TranscriptEvent,
   UserUiSettings,
 } from '@lines/shared';
-import { PROPOSE_UI_TOOL } from '@lines/shared';
 import { GuardAllowlist } from './autoGuard.ts';
 import { ADD_MCP_CONNECTION_TOOL } from './mcpWorkflowTools.ts';
 import { aiJudgeDenyMessage, askReasonFor, parseJudgeVerdict, SessionManager } from './sessions.ts';
@@ -321,11 +320,6 @@ const HARD_RULES: [string, () => ReturnType<typeof harness>, WorkerRpc][] = [
   ['credential path', () => harness(), call('Bash', { command: 'cat ~/.ssh/id_rsa' })],
   ['ExitPlanMode', () => harness({ mode: 'plan' }), call('ExitPlanMode', { plan: 'x' })],
   ['AskUserQuestion', () => harness(), call('AskUserQuestion', { questions: [] })],
-  [
-    'propose_ui',
-    () => harness(),
-    call(PROPOSE_UI_TOOL, { title: 't', versions: [{ label: 'A', html: '<p>a</p>' }, { label: 'B', html: '<p>b</p>' }] }),
-  ],
   ['add_mcp_connection', () => harness(), call(ADD_MCP_CONNECTION_TOOL, { name: 'x', url: 'https://x.example' })],
   ['permissionCeiling session', () => harness({ mode: 'default', meta: { permissionCeiling: 'default' } }), call('Bash', RISKY)],
   ['codex session', () => harness({ mode: 'default', meta: { model: 'gpt-6-sol' } }), call('Bash', RISKY)],

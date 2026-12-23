@@ -38,7 +38,7 @@ export const NOT_PREPARING: KubiPrep = { preparing: false, stage: 'setup', wrote
 const PREP_TOOLS = new Set(['list_components', 'render_design', 'set_island_props']);
 const DESIGN_TOOLS = new Set(['copy_island', 'capture_ui']);
 /** Calls that hand the design to the user: they look at the canvas to answer. */
-const HANDOVER_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode', 'mcp__lines__propose_ui']);
+const HANDOVER_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode']);
 const WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 const KUBI_PATH = /(?:^|[\\/])\.kubi(?:[\\/]|$)/;
 

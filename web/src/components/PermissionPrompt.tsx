@@ -2,11 +2,9 @@ import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import {
   ActionIcon,
   Anchor,
-  Avatar,
   Badge,
   Box,
   Button,
-  Center,
   Code,
   Collapse,
   Drawer,
@@ -18,29 +16,22 @@ import {
   Text,
   Textarea,
   Tooltip,
+  UnstyledButton,
 } from '@mantine/core';
 import {
   IconArrowLeft,
   IconArrowsMaximize,
-  IconChevronDown,
-  IconChevronRight,
-  IconFilePencil,
   IconMap,
   IconMessagePlus,
   IconMessageQuestion,
   IconPencil,
-  IconPlugConnected,
-  IconPointFilled,
-  IconShieldQuestion,
-  IconTerminal2,
   IconTrash,
-  IconWorld,
   IconZoomScan,
 } from '@tabler/icons-react';
 import type {
   McpVetting,
   PermissionRequestData,
-  PermissionResolutionSource,
+  PermissionRisk,
   PlanChatEventData,
   PlanComment,
 } from '@lines/shared';
@@ -48,7 +39,6 @@ import {
   DECLINE_PLAN_MESSAGE,
   KEEP_PLANNING_MESSAGE,
   PLAN_REPLY_MARKER,
-  PROPOSE_UI_TOOL,
   normalizePlanComments,
 } from '@lines/shared';
 import { send } from '../ws';
@@ -59,14 +49,25 @@ import { useCan, useCanOnSession, useIsGuestOnSession } from '../lib/can';
 import { appendTranscript, useVoiceDictation } from '../lib/useVoiceDictation';
 import { DictateButton, DictationError, dictateSectionWidth } from './DictateButton';
 import { useIsPhone } from '../lib/layout';
-import { useIdentityResolver } from '../lib/identity';
 import { QuestionPrompt } from './QuestionPrompt';
-import { ChosenDesigns, ProposalPermission } from './UiProposal';
 import { PlanChat } from './PlanChat';
 import { Markdown } from './Markdown';
 import { computeDiff, isEditTool, type ToolBlock } from '../lib/transcript';
 import { useFileContent } from '../lib/files';
 import { shouldAutoOpenPlanFocus } from '../lib/planFocus';
+import { askKeyAction, isTyping } from '../lib/askKeys';
+import {
+  PLAN_VERDICT_LABEL,
+  clockTime,
+  permissionRisk,
+  permissionVerdict,
+  planSections,
+  planVerdict,
+  resolutionNote,
+  type Resolution,
+} from '../lib/askLog';
+import { AskCard, AskFooter, AskHeader, AskRow, ByWhom, Indicator, Keycap, askStyles } from './AskCard';
+import cs from './Composer.module.css';
 
 // See ToolCallCard: lazy and mounted only while open, so Monaco stays out of
 // the entry chunk. The module pulls in `lib/monacoSetup` itself.
@@ -74,96 +75,12 @@ const MonacoDiffModal = lazy(() =>
   import('./MonacoDiffModal').then((m) => ({ default: m.MonacoDiffModal })),
 );
 
-type Resolution = 'allow' | 'deny' | 'expired';
-
-const RESOLUTION_BADGE: Record<Resolution, { color: string; label: string }> = {
-  allow: { color: 'teal', label: 'allowed' },
-  deny: { color: 'red', label: 'denied' },
-  expired: { color: 'gray', label: 'expired' },
-};
-
-/**
- * How a resolution came about, when it was not a plain click on this card. The
- * label itself stays as it was — this only makes "who decided?" answerable from
- * the transcript. 'user' has no note: that is what the badge already implies.
- */
-const SOURCE_NOTE: Partial<Record<PermissionResolutionSource, string>> = {
-  'plan-reply': 'resolved by your reply in the composer',
-  auto: 'approved automatically by the auto-mode guard',
-  'plan-readonly': 'rejected automatically — plan mode is read-only',
-  'plan-ai-read': 'approved automatically — Claude Haiku judged it read-only',
-  recovery: 'resolved by recovery after an interrupted turn',
-  'workflow-advance': 'you approved this; the workflow advanced instead of implementing here',
-  'interrupt-expire': 'closed when the interrupted session was resumed',
-  stop: 'closed when the turn was stopped',
-  cancel: 'cancelled by the agent',
-};
-
-/** The resolution badge, with a provenance tooltip when a human did not click it. */
-function ResolutionBadge({
-  data,
-  color,
-  children,
-}: {
-  data: PermissionRequestData;
-  color: string;
-  children: React.ReactNode;
-}) {
-  // The AI judge both allows and denies, so its note depends on which.
-  const note =
-    data.resolvedBy === 'ai-judge'
-      ? data.resolution === 'deny'
-        ? 'blocked by AI judge'
-        : `approved automatically — AI judge${data.guardReason ? `: ${data.guardReason}` : ''}`
-      : data.resolvedBy
-        ? SOURCE_NOTE[data.resolvedBy]
-        : undefined;
-  const identify = useIdentityResolver();
-  // Who clicked, when it was not you. "Approved by Antanas" is the thing you most
-  // want to know after the fact — a permission ran a command on this machine.
-  const actor = data.resolvedActor;
-  const who = actor ? identify(actor.userId, actor) : null;
-  const byWhom = who && !who.self ? who.name : null;
-  const badge = (
-    <Badge
-      color={color}
-      variant="light"
-      leftSection={
-        who && byWhom ? (
-          <Avatar
-            src={who.imageUrl ?? undefined}
-            size={12}
-            radius="xl"
-            color={who.color}
-            variant="filled"
-          >
-            <Text size="7px" fw={700}>
-              {who.initials}
-            </Text>
-          </Avatar>
-        ) : undefined
-      }
-    >
-      {children}
-      {byWhom ? ` · ${byWhom}` : ''}
-    </Badge>
-  );
-  const label = [note, byWhom ? `Answered by ${byWhom}` : null].filter(Boolean).join('\n');
-  return label ? (
-    <Tooltip label={label} multiline styles={{ tooltip: { whiteSpace: 'pre-line' } }}>
-      {badge}
-    </Tooltip>
-  ) : (
-    badge
-  );
-}
-
 /**
  * Whether a resolved card has anything worth expanding. Older persisted items can
  * lack the input, which would otherwise expand to an empty code block or path.
  */
 function hasResolvedDetail(data: PermissionRequestData, p: ReturnType<typeof toolPresentation>) {
-  if (p.body == null) return false;
+  if (p.body == null || p.allowLabel === null) return false;
   const input = data.input ?? {};
   if (data.toolName === 'Bash') return !!String(input.command ?? '');
   if (isEditTool(data.toolName)) return !!String(input.file_path ?? input.notebook_path ?? '');
@@ -183,16 +100,16 @@ function respond(
 
 /** Per-tool presentation: title, icon, body, and button labels. */
 function toolPresentation(data: PermissionRequestData, agent: string): {
-  icon: React.ReactNode;
   title: string;
-  allowLabel: string;
+  /** Null: only a deny would reach the bridge. */
+  allowLabel: string | null;
   denyLabel: string;
   denyMessage?: string;
   body: React.ReactNode;
-  /** One line naming what was asked (command, file, URL), shown on resolved cards. */
-  summary?: string;
   /** The body is the call's raw input: an open card keeps it behind a toggle. */
   rawInput?: boolean;
+  /** What the card's question line says, when not `title` (a Bash call's description). */
+  headline?: string;
 } {
   const input = data.input;
 
@@ -201,7 +118,6 @@ function toolPresentation(data: PermissionRequestData, agent: string): {
   if (data.elicitation) {
     const { serverName, message, url } = data.elicitation;
     return {
-      icon: <IconWorld size={16} color="var(--mantine-color-yellow-6)" />,
       title: `${serverName || 'An MCP server'} needs authorization`,
       allowLabel: 'Done — I authorized it',
       denyLabel: 'Cancel',
@@ -220,40 +136,39 @@ function toolPresentation(data: PermissionRequestData, agent: string): {
   }
 
   switch (data.toolName) {
+    // The mock picker, still offered by a Lines app that is not updated yet: it
+    // takes an allow only with a pick, and nothing here can pick.
+    case 'mcp__lines__propose_ui':
+      return {
+        title: `${agent} wants to show UI mocks`,
+        allowLabel: null,
+        denyLabel: 'Dismiss',
+        denyMessage: 'Lines no longer shows UI mocks in the chat. Draw the options in Kubi, or describe them in text.',
+        body: (
+          <Text size="xs" c="dimmed">
+            Lines no longer shows these. Dismiss it to continue, and update Lines on this machine.
+          </Text>
+        ),
+      };
     case 'Bash':
       return {
-        icon: <IconTerminal2 size={16} color="var(--mantine-color-yellow-6)" />,
         title: `${agent} wants to run a command`,
         allowLabel: 'Run command',
         denyLabel: 'Deny',
-        summary: String(input.command ?? '').split('\n')[0],
-        body: (
-          <>
-            <ScrollArea.Autosize mah={220} type="auto">
-              <Code block style={{ fontSize: 12, whiteSpace: 'pre-wrap' }}>
-                {String(input.command ?? '')}
-              </Code>
-            </ScrollArea.Autosize>
-            {typeof input.description === 'string' && input.description && (
-              <Text size="xs" c="dimmed" mt={4}>
-                {input.description}
-              </Text>
-            )}
-          </>
-        ),
+        // The card's title is the call's description; the command is its body.
+        headline: typeof input.description === 'string' && input.description ? input.description : undefined,
+        body: <div className={askStyles.cmd}>{String(input.command ?? '')}</div>,
       };
 
     case 'WebFetch':
     case 'WebSearch':
       return {
-        icon: <IconWorld size={16} color="var(--mantine-color-blue-5)" />,
         title:
           data.toolName === 'WebFetch'
             ? `${agent} wants to fetch a URL`
             : `${agent} wants to search the web`,
         allowLabel: 'Allow',
         denyLabel: 'Deny',
-        summary: String(input.url ?? input.query ?? ''),
         body: (
           <Text size="sm" ff="monospace" style={{ wordBreak: 'break-all' }}>
             {String(input.url ?? input.query ?? '')}
@@ -268,20 +183,17 @@ function toolPresentation(data: PermissionRequestData, agent: string): {
       if (workflowEdit) return workflowEdit;
       if (isEditTool(data.toolName)) {
         return {
-          icon: <IconFilePencil size={16} color="var(--mantine-color-teal-5)" />,
           title:
             data.toolName === 'Write'
               ? `${agent} wants to write a file`
               : `${agent} wants to edit a file`,
           allowLabel: data.toolName === 'Write' ? 'Write file' : 'Apply edit',
           denyLabel: 'Deny',
-          summary: String(input.file_path ?? input.notebook_path ?? ''),
           body: <EditPreview data={data} />,
         };
       }
       const json = JSON.stringify(input, null, 2);
       return {
-        icon: <IconShieldQuestion size={16} color="var(--mantine-color-yellow-6)" />,
         // The body is the call's raw input: the card keeps it behind a toggle.
         rawInput: true,
         title: `${agent} wants to use ${data.toolName || 'a tool'}`,
@@ -335,7 +247,6 @@ function mcpConnectionPresentation(
   const vetting = data.vetting;
 
   return {
-    icon: <IconPlugConnected size={16} color="var(--mantine-color-yellow-6)" />,
     title: `${agent} wants to connect an MCP server (${name || 'unnamed'})`,
     allowLabel: 'Add connection',
     denyLabel: 'Deny',
@@ -402,7 +313,6 @@ function workflowToolPresentation(
   const steps = Array.isArray(input.steps) ? (input.steps as Record<string, unknown>[]) : null;
 
   return {
-    icon: <IconMap size={16} color="var(--mantine-color-violet-4)" />,
     title: labels.title,
     allowLabel: labels.allowLabel,
     denyLabel: 'Deny',
@@ -501,56 +411,6 @@ function planReplyText(data: PermissionRequestData): string | undefined {
   if (!msg || !(msg.startsWith(KEEP_PLANNING_MESSAGE) || msg.startsWith(DECLINE_PLAN_MESSAGE))) return undefined;
   const at = msg.indexOf(PLAN_REPLY_MARKER);
   return at === -1 ? undefined : msg.slice(at + PLAN_REPLY_MARKER.length).trim() || undefined;
-}
-
-/**
- * The words that resolved a plan card — a typed composer reply, or the notes sent
- * with "Refine with comments" — attributed to whoever wrote them.
- *
- * The label was a hardcoded "You:", which is wrong the moment the session is
- * shared: a collaborator's refinement rendered as the reader's own words. The
- * actor is the one the server stamped on the resolution, resolved through the same
- * identity map {@link ResolutionBadge} uses, so a name and an avatar here agree
- * with the badge above.
- */
-function PlanReply({ data, text }: { data: PermissionRequestData; text: string }) {
-  const identify = useIdentityResolver();
-  const actor = data.resolvedActor;
-  const who = actor ? identify(actor.userId, actor) : null;
-  // No actor at all is a transcript written before it was recorded; "You" is the
-  // assumption those cards were rendered under, so it stays their fallback.
-  const byOther = who && !who.self ? who : null;
-  return (
-    <Group
-      gap={6}
-      wrap="nowrap"
-      align="flex-start"
-      mt={8}
-      pl="sm"
-      style={{ borderLeft: '2px solid var(--mantine-color-default-border)' }}
-    >
-      {byOther && (
-        <Avatar
-          src={byOther.imageUrl ?? undefined}
-          size={14}
-          radius="xl"
-          color={byOther.color}
-          variant="filled"
-          style={{ flexShrink: 0, marginTop: 1 }}
-        >
-          <Text size="7px" fw={700}>
-            {byOther.initials}
-          </Text>
-        </Avatar>
-      )}
-      <Text size="xs" c="dimmed" style={{ whiteSpace: 'pre-wrap', minWidth: 0 }}>
-        <Text span size="xs" fw={600} c="dimmed">
-          {byOther ? byOther.name : 'You'}:{' '}
-        </Text>
-        {text}
-      </Text>
-    </Group>
-  );
 }
 
 /** First non-empty plan line, markdown decoration stripped — the collapsed card's headline. */
@@ -1234,12 +1094,16 @@ function PlanApproval({
   sessionId,
   data,
   resolution,
+  resolvedTs,
   planChat,
+  planComments,
 }: {
   sessionId: string;
   data: PermissionRequestData;
   resolution?: Resolution;
+  resolvedTs?: number;
   planChat?: PlanChatEventData[];
+  planComments?: number;
 }) {
   const agent = useStore((s) => {
     const meta = s.sessions[sessionId];
@@ -1441,22 +1305,48 @@ function PlanApproval({
     respond(sessionId, data.requestId, false, KEEP_PLANNING_MESSAGE, payload);
   const reply = planReplyText(data);
 
-  // One definition, rendered at two sizes — the inline card and the focus-mode
-  // footer used to carry their own copies of these buttons and could drift.
-  const renderActions = (size: 'xs' | 'sm') => (
-    <Group gap="xs">
-      <Button size={size} onClick={approve}>
-        {commented ? `Approve with comments (${comments.length})` : 'Approve plan & start'}
-      </Button>
-      <Button size={size} variant="default" onClick={keepPlanning}>
+  /**
+   * The plan card's keys, live once the card has focus: Enter approves, Esc
+   * keeps planning. Never from a field or a button (their own keys), and never
+   * while plan text is selected — that is a comment being made.
+   */
+  const onPlanKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (resolution || !mayApprove || e.defaultPrevented) return;
+    const el = e.target as HTMLElement;
+    if (el.closest('button, a, input, textarea, select, [contenteditable="true"], [role="button"]')) return;
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed && sel.anchorNode && e.currentTarget.contains(sel.anchorNode)) return;
+    const action = askKeyAction(e.key, {
+      count: 0,
+      typing: isTyping(el),
+      modifiers: e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || e.nativeEvent.isComposing,
+    });
+    if (action?.type === 'enter') {
+      e.preventDefault();
+      approve();
+    } else if (action?.type === 'back') {
+      e.preventDefault();
+      keepPlanning();
+    }
+  };
+  const verdict = resolution ? planVerdict(resolution, data.denyMessage) : null;
+  const sections = planSections(shown);
+  const owner = useStore((s) => s.access?.ownerProfile ?? null);
+
+  // One definition for the card and the full-screen view, so the two cannot drift.
+  const actions = (
+    <>
+      <UnstyledButton className={cs.ghostButton} onClick={keepPlanning}>
         {commented ? `Refine with comments (${comments.length})` : 'Keep planning'}
-      </Button>
-      {pickedMode && (
-        <Text size="xs" c="dimmed">
-          Approving continues in {permissionModeLabel(pickedMode)}.
-        </Text>
-      )}
-    </Group>
+      </UnstyledButton>
+      {/* Approving starts the work: not routine, so in the plan's violet. */}
+      <UnstyledButton className={`${cs.primaryButton} ${askStyles.planButton}`} onClick={approve}>
+        {commented ? `Approve with comments (${comments.length})` : 'Approve'}
+      </UnstyledButton>
+    </>
+  );
+  const continuesIn = pickedMode && (
+    <div className={askStyles.note}>Approving continues in {permissionModeLabel(pickedMode)}.</div>
   );
 
   const commentList = commented ? (
@@ -1591,132 +1481,180 @@ function PlanApproval({
 
   return (
     <>
-      <Paper
-        withBorder
-        radius="md"
-        p="sm"
-        style={{ borderColor: resolution ? undefined : 'var(--mantine-color-yellow-6)' }}
-      >
-        <Group
-          className="tx-row"
-          gap="xs"
-          justify="space-between"
-          mb={expanded ? 8 : 0}
-          onClick={toggle}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              toggle();
-            }
-          }}
+      {resolution ? (
+        // Laid out like an answered question: the plan's title as the header,
+        // the verdict as the answer under it, who and when across from it.
+        <AskCard phone={isPhone} testId="plan-log" label={`Plan: ${PLAN_VERDICT_LABEL[verdict!]}`}>
+          <div className={askStyles.qSection} data-state="collapsed">
+            <AskHeader
+              mark="none"
+              wrap
+              dim
+              title={hasPlan ? planHeadline(shown) : `${agent} finished planning`}
+              aside={['Plan', sections > 0 ? `${sections} section${sections === 1 ? '' : 's'}` : '']
+                .filter(Boolean)
+                .join(' · ')}
+              chevron={hasPlan ? (expanded ? 'open' : 'closed') : undefined}
+              onToggle={hasPlan ? toggle : undefined}
+            />
+            <div className={askStyles.rows}>
+              <AskRow
+                readOnly
+                picked
+                indicator={
+                  verdict === 'approved' ? (
+                    <Indicator kind="radio" on />
+                  ) : (
+                    <Indicator
+                      kind="glyph"
+                      glyph={verdict === 'kept-planning' ? '↺' : verdict === 'declined' ? '✕' : '!'}
+                      tone={verdict === 'declined' ? 'danger' : undefined}
+                    />
+                  )
+                }
+                label={`${PLAN_VERDICT_LABEL[verdict!]}${
+                  verdict === 'approved' && planComments
+                    ? ` · ${planComments} comment${planComments === 1 ? '' : 's'}`
+                    : ''
+                }`}
+                aside={
+                  resolution !== 'expired' && (
+                    <>
+                      <ByWhom actor={data.resolvedActor} verb="Answered" />
+                      {clockTime(resolvedTs) ? ` · ${clockTime(resolvedTs)}` : ''}
+                    </>
+                  )
+                }
+                description={reply ? `“${reply}”` : revised ? 'The plan was updated since' : undefined}
+              />
+            </div>
+            <Collapse expanded={expanded} transitionDuration={150}>
+              <div className={askStyles.planBody}>
+                <CommentablePlan
+                  sessionId={sessionId}
+                  text={shown}
+                  readOnly
+                  onAdd={addComment}
+                  comments={comments}
+                  activeId={emphasizedId}
+                  onHover={setActiveId}
+                  onEditComment={updateComment}
+                  onDeleteComment={removeComment}
+                  scrollRequest={scrollRequest?.focus === false ? scrollRequest : null}
+                  onAsk={onAsk}
+                />
+              </div>
+              <Group gap={6} px={6}>
+                <UnstyledButton
+                  className={askStyles.asideButton}
+                  style={{ marginLeft: 0 }}
+                  onClick={() => {
+                    dismissedPlanFocus.delete(data.requestId);
+                    setFocus(true);
+                  }}
+                >
+                  <IconArrowsMaximize size={14} stroke={1.75} />
+                  Full screen
+                </UnstyledButton>
+                {chatEntries.length > 0 && (
+                  <UnstyledButton className={askStyles.asideButton} style={{ marginLeft: 0 }} onClick={() => openChat()}>
+                    {chatEntries.filter((e) => e.role === 'question').length} question
+                    {chatEntries.filter((e) => e.role === 'question').length === 1 ? '' : 's'} about this plan
+                  </UnstyledButton>
+                )}
+              </Group>
+            </Collapse>
+          </div>
+          {resolution === 'expired' && (
+            <div className={askStyles.logFoot}>No longer active — the turn ended or the server restarted.</div>
+          )}
+        </AskCard>
+      ) : (
+        <AskCard
+          phone={isPhone}
+          testId="plan-card"
+          label="Plan ready"
+          // Clicking into the card makes its keys live; nothing focuses it on
+          // its own, so a stray Enter elsewhere can never approve a plan.
+          focusable={mayApprove}
+          onKeyDown={onPlanKey}
         >
-          <Group gap="xs" wrap="nowrap" style={{ minWidth: 0, flex: 1 }}>
-            {/* The chevron's slot always exists — a prompt carrying no plan marks it
-                with a dot so its icon and title stay in the same column. */}
-            {hasPlan ? (
-              expanded ? (
-                <IconChevronDown size={13} />
-              ) : (
-                <IconChevronRight size={13} />
-              )
-            ) : (
-              <Center w={13} h={13} c="dimmed" style={{ flexShrink: 0 }}>
-                <IconPointFilled size={6} opacity={0.35} />
-              </Center>
-            )}
-            <IconMap size={16} color="var(--mantine-color-violet-5)" />
-            <Text size="sm" fw={600}>
-              {agent} finished planning
-            </Text>
-            {resolution && (
-              <ResolutionBadge
-                data={data}
-                color={resolution === 'deny' ? 'gray' : RESOLUTION_BADGE[resolution].color}
+          <AskHeader
+            mark="plan"
+            title="Plan ready"
+            sub={sections > 0 ? `${sections} section${sections === 1 ? '' : 's'}` : undefined}
+            aside={
+              <UnstyledButton
+                className={askStyles.asideButton}
+                disabled={!hasPlan}
+                title={hasPlan ? 'Read and comment on the plan full screen' : 'Plan text unavailable'}
+                onClick={() => {
+                  dismissedPlanFocus.delete(data.requestId);
+                  setFocus(true);
+                }}
               >
-                {resolution === 'allow' ? 'plan approved' : null}
-                {/* A denied plan is not a rejection — the session stayed in plan mode,
-                    unless the user left plan mode and typed what to do instead. */}
-                {resolution === 'deny'
-                  ? data.denyMessage?.startsWith(DECLINE_PLAN_MESSAGE)
-                    ? 'declined'
-                    : 'kept planning'
-                  : null}
-                {resolution === 'expired' ? RESOLUTION_BADGE[resolution].label : null}
-              </ResolutionBadge>
-            )}
-            {resolution && revised && (
-              <Text size="xs" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
-                updated since approval
-              </Text>
-            )}
-            {!expanded && hasPlan && (
-              <Text size="xs" c="dimmed" truncate style={{ flex: 1 }}>
-                {planHeadline(shown)}
-              </Text>
-            )}
-          </Group>
-          <Tooltip label={hasPlan ? 'Focus mode' : 'Plan text unavailable'}>
-            <ActionIcon
-              size="sm"
-              variant="light"
-              disabled={!hasPlan}
-              // Sits inside the header's click target — don't toggle the card too.
-              onClick={(e) => {
-                e.stopPropagation();
-                dismissedPlanFocus.delete(data.requestId);
-                setFocus(true);
-              }}
-            >
-              <IconArrowsMaximize size={14} />
-            </ActionIcon>
-          </Tooltip>
-        </Group>
-        {resolution && reply && <PlanReply data={data} text={reply} />}
-        <Collapse expanded={expanded} transitionDuration={150}>
-          {/* What the plan will build, when it was picked on a proposal card. */}
-          <ChosenDesigns sessionId={sessionId} before={data.requestId} mb="xs" />
-          <ScrollArea.Autosize mah={320} type="auto">
-            {/* Not default-hover: that shade now reads as a user bubble. */}
-            <Paper bg="var(--mantine-color-default)" radius="md" px="sm" py={4}>
+                <IconArrowsMaximize size={14} stroke={1.75} />
+                Full screen
+              </UnstyledButton>
+            }
+          />
+          {hasPlan && (
+            <div className={askStyles.planBody}>
               <CommentablePlan
                 sessionId={sessionId}
                 text={shown}
-                readOnly={!!resolution}
+                readOnly={false}
                 onAdd={addComment}
                 comments={comments}
                 activeId={emphasizedId}
                 onHover={setActiveId}
-
                 onEditComment={updateComment}
-
                 onDeleteComment={removeComment}
                 // The focus-mode copy is on top when it is open; only the one the
                 // user can actually see may scroll itself.
                 scrollRequest={scrollRequest?.focus === false ? scrollRequest : null}
                 onAsk={onAsk}
               />
-            </Paper>
-          </ScrollArea.Autosize>
-          {chatEntries.length > 0 && (
-            <Button
-              size="compact-xs"
-              variant="subtle"
-              color="violet"
-              mt={6}
-              leftSection={<IconMessageQuestion size={12} />}
-              onClick={() => openChat()}
-            >
-              {chatEntries.filter((e) => e.role === 'question').length} question
-              {chatEntries.filter((e) => e.role === 'question').length === 1 ? '' : 's'} about this plan
-            </Button>
+            </div>
           )}
-          {/* Buttons never render for a dead requestId. */}
-          {!resolution && commentList}
-          {!resolution && <Box mt="sm">{renderActions('xs')}</Box>}
-        </Collapse>
-      </Paper>
+          {chatEntries.length > 0 && (
+            <div className={askStyles.slot}>
+              <UnstyledButton className={askStyles.asideButton} style={{ marginLeft: 0 }} onClick={() => openChat()}>
+                {chatEntries.filter((e) => e.role === 'question').length} question
+                {chatEntries.filter((e) => e.role === 'question').length === 1 ? '' : 's'} about this plan
+              </UnstyledButton>
+            </div>
+          )}
+          {commentList && <div className={askStyles.slot}>{commentList}</div>}
+          {mayApprove ? (
+            <>
+              {continuesIn}
+              <AskFooter
+                hints={
+                  isPhone ? undefined : (
+                    <>
+                      <span className={askStyles.hint}>
+                        <Keycap>↵</Keycap>
+                        approve
+                      </span>
+                      <span className={askStyles.hint}>
+                        <Keycap small>esc</Keycap>
+                        keep planning
+                      </span>
+                    </>
+                  )
+                }
+              >
+                {actions}
+              </AskFooter>
+            </>
+          ) : (
+            <div className={askStyles.note}>
+              Waiting for {owner?.name ?? owner?.email ?? 'the owner'} to approve this.
+            </div>
+          )}
+        </AskCard>
+      )}
 
       <Modal
         opened={focus}
@@ -1811,7 +1749,6 @@ function PlanApproval({
               half-typed comment and the selection survive the round trip. */}
           <ScrollArea style={{ flex: 1, minHeight: 0, display: chatTakeover ? 'none' : undefined }}>
             <Box maw={760} mx="auto" px="xl" pb="xl">
-              <ChosenDesigns sessionId={sessionId} before={data.requestId} mb="md" />
               <CommentablePlan
                 sessionId={sessionId}
                 text={shown}
@@ -1860,13 +1797,17 @@ function PlanApproval({
           </Box>
           {/* A resolved plan opens read-only — the footer and its border go with the buttons. */}
           {!resolution && !chatTakeover && (
-            <Group
-              justify="center"
-              py="md"
+            <Box
+              className={cs.palette}
+              data-phone={isPhone || undefined}
               style={{ borderTop: '1px solid var(--mantine-color-default-border)' }}
             >
-              {renderActions('sm')}
-            </Group>
+              {/* On the plan's own column, so Approve sits at its right edge. */}
+              <Box maw={760} mx="auto" px="xl" py="sm">
+                {continuesIn}
+                <span className={askStyles.actions}>{actions}</span>
+              </Box>
+            </Box>
           )}
         </Box>
       </Modal>
@@ -1878,13 +1819,19 @@ export function PermissionPrompt({
   sessionId,
   data,
   resolution,
+  resolvedTs,
   planChat,
+  planComments,
 }: {
   sessionId: string;
   data: PermissionRequestData;
   resolution?: Resolution;
+  /** When the resolution landed: the decision log's time. */
+  resolvedTs?: number;
   /** ExitPlanMode only: the plan side-chat's history (see PlanChat). */
   planChat?: PlanChatEventData[];
+  /** ExitPlanMode only: how many comments an approval carried. */
+  planComments?: number;
 }) {
   // What to call the agent in this card's copy. A primitive from the selector, so
   // a card does not re-render on unrelated session changes.
@@ -1895,80 +1842,30 @@ export function PermissionPrompt({
 
   // Clarifying questions get a dedicated interactive card instead of raw JSON.
   if (data.toolName === 'AskUserQuestion') {
-    return <QuestionPrompt sessionId={sessionId} data={data} resolution={resolution} />;
-  }
-  // A UI proposal is answered on its own tool card, next to the mocks.
-  if (data.toolName === PROPOSE_UI_TOOL) {
-    return <ProposalPermission resolution={resolution} />;
+    return <QuestionPrompt sessionId={sessionId} data={data} resolution={resolution} resolvedTs={resolvedTs} />;
   }
   // Plans get a full-screen distraction-free review mode.
   if (data.toolName === 'ExitPlanMode') {
-    return <PlanApproval sessionId={sessionId} data={data} resolution={resolution} planChat={planChat} />;
+    return (
+      <PlanApproval
+        sessionId={sessionId}
+        data={data}
+        resolution={resolution}
+        resolvedTs={resolvedTs}
+        planChat={planChat}
+        planComments={planComments}
+      />
+    );
   }
 
   const p = toolPresentation(data, agent);
 
-  return (
-    <PermissionCard sessionId={sessionId} data={data} resolution={resolution} p={p} />
-  );
-}
-
-/**
- * The card's "Always allow", naming the exact entry it saves. The bridge
- * computes that entry when it raises the card and records it there, so the label
- * is what the click saves rather than a guess here at the bridge's rule — the
- * button used to say only "Always allow" while the bridge quietly kept the
- * line's first two words. A card from before the field existed keeps the old
- * unlabelled button; one whose entry is `null` shows noAlwaysAllowNote instead.
- */
-function AlwaysAllowButton({ sessionId, data }: { sessionId: string; data: PermissionRequestData }) {
-  const entry = data.alwaysAllowEntry;
-  // On the button itself, not only in the tooltip: a phone never hovers.
-  const covers = entry ? (entry.prefix ? `${entry.prefix} …` : entry.tool) : null;
-  const tooltip = !entry
-    ? 'Allow now and add this pattern to the auto-mode allowlist'
-    : entry.prefix
-      ? `Allow now, and stop asking in auto mode about every command starting “${entry.prefix}”`
-      : `Allow now, and stop asking in auto mode about every ${entry.tool} call`;
-  return (
-    <Tooltip label={tooltip} multiline maw={320}>
-      <Button
-        size="xs"
-        variant="light"
-        onClick={() =>
-          send({
-            type: 'permissionResponse',
-            sessionId,
-            requestId: data.requestId,
-            allow: true,
-            alwaysAllow: true,
-          })
-        }
-      >
-        Always allow
-        {covers && (
-          <Code
-            ml={6}
-            fz={11}
-            style={{
-              display: 'inline-block',
-              maxWidth: 220,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {covers}
-          </Code>
-        )}
-      </Button>
-    </Tooltip>
-  );
+  return <PermissionCard sessionId={sessionId} data={data} resolution={resolution} resolvedTs={resolvedTs} p={p} />;
 }
 
 /**
  * Why a card has no "Always allow" (`alwaysAllowEntry: null`), shown where the
- * button would be. The bridge only says that no entry is safe, not which rule
+ * row would be. The bridge only says that no entry is safe, not which rule
  * said so, so this names the cases rather than guessing at one.
  */
 function noAlwaysAllowNote(toolName: string): string {
@@ -1977,221 +1874,386 @@ function noAlwaysAllowNote(toolName: string): string {
     : `Always allow isn’t offered here: an entry for ${toolName} would cover every ${toolName} call, not just this one.`;
 }
 
+/** One decision on a permission card, as a button. */
+interface Decision {
+  key: string;
+  label: React.ReactNode;
+  description?: string;
+  run: () => void;
+}
+
+/**
+ * The decisions a card offers, in the order they show (and are numbered). Each
+ * appears only where it always has: "Always allow" and "Allow as read" write
+ * the host's allowlist, so never for a guest; "Always allow" only when the
+ * guard flagged the call and an entry can cover it.
+ */
+function decisionsFor(
+  sessionId: string,
+  data: PermissionRequestData,
+  p: ReturnType<typeof toolPresentation>,
+  guest: boolean,
+): Decision[] {
+  const out: Decision[] = p.allowLabel
+    ? [{ key: 'allow', label: p.allowLabel, run: () => respond(sessionId, data.requestId, true) }]
+    : [];
+  if (!guest && data.guardReason && data.alwaysAllowEntry !== null) {
+    const entry = data.alwaysAllowEntry;
+    const covers = entry ? (entry.prefix ? `${entry.prefix} …` : entry.tool) : null;
+    out.push({
+      key: 'always',
+      label: (
+        <>
+          Always allow
+          {covers && (
+            <>
+              {' '}
+              <span className={askStyles.code}>{covers}</span>
+            </>
+          )}
+        </>
+      ),
+      description: !entry
+        ? 'Allow now and add this pattern to the auto-mode allowlist'
+        : entry.prefix
+          ? `Allow now, and stop asking in auto mode about every command starting “${entry.prefix}”`
+          : `Allow now, and stop asking in auto mode about every ${entry.tool} call`,
+      run: () =>
+        send({ type: 'permissionResponse', sessionId, requestId: data.requestId, allow: true, alwaysAllow: true }),
+    });
+  }
+  if (!guest && data.planRead?.prefix) {
+    out.push({
+      key: 'read',
+      label: 'Allow as read',
+      description: `Allow now, and treat every "${data.planRead.prefix} …" command as read-only in plan mode`,
+      run: () =>
+        send({ type: 'permissionResponse', sessionId, requestId: data.requestId, allow: true, allowAsRead: true }),
+    });
+  }
+  out.push({
+    key: 'deny',
+    label: p.denyLabel,
+    run: () => respond(sessionId, data.requestId, false, p.denyMessage),
+  });
+  return out;
+}
+
+/**
+ * The decisions as the plan card's buttons: Deny quiet on the left (saying no
+ * is never the risky choice), the allowlist choices beside it, the allow itself
+ * as the primary on the right.
+ */
+function DecisionButtons({
+  decisions,
+  risk,
+  phone,
+}: {
+  decisions: Decision[];
+  risk: PermissionRisk | null;
+  phone?: boolean;
+}) {
+  const allow = decisions.find((d) => d.key === 'allow');
+  const deny = decisions.find((d) => d.key === 'deny');
+  const extra = decisions
+    .filter((d) => d.key !== 'allow' && d.key !== 'deny')
+    .map((d) => (
+      <Tooltip key={d.key} label={d.description} multiline maw={320} disabled={!d.description}>
+        <UnstyledButton className={cs.ghostButton} onClick={d.run} data-testid={`permission-${d.key}`}>
+          {d.label}
+        </UnstyledButton>
+      </Tooltip>
+    ));
+  return (
+    <>
+      {phone && extra.length > 0 && <span className={askStyles.extras}>{extra}</span>}
+      {deny && (
+        <UnstyledButton
+          className={cs.ghostButton}
+          onClick={deny.run}
+          data-testid="permission-deny"
+        >
+          {deny.label}
+        </UnstyledButton>
+      )}
+      {!phone && extra}
+      {allow && (
+        <UnstyledButton
+          // The one choice here that can do harm, marked as such: red when it
+          // deletes something, orange when the card carries a warning sign.
+          className={`${cs.primaryButton}${risk ? ` ${askStyles.riskButton}` : ''}`}
+          onClick={allow.run}
+          data-testid="permission-allow"
+          data-risk={risk ?? undefined}
+        >
+          {allow.label}
+        </UnstyledButton>
+      )}
+    </>
+  );
+}
+
+/** The resolved card's explanation of an automatic decision, as it always read. */
+function ResolvedExplanation({ data }: { data: PermissionRequestData }) {
+  if (data.resolvedBy === 'plan-readonly') {
+    return (
+      <div className={askStyles.note}>
+        Rejected automatically because plan mode is read-only
+        {data.guardReason ? `: ${data.guardReason}` : ''}. Turn off <em>Auto-reject writes in plan mode</em> in
+        Settings → Sessions to review these yourself.
+      </div>
+    );
+  }
+  if (data.resolvedBy === 'plan-ai-read') {
+    return (
+      <div className={askStyles.note}>
+        Approved automatically because Claude Haiku judged this command read-only
+        {data.guardReason ? `: ${data.guardReason}` : ''}. Turn off{' '}
+        <em>Verify unrecognised commands with Claude Haiku</em> in Settings → Sessions to review these yourself.
+      </div>
+    );
+  }
+  if (data.resolvedBy === 'ai-judge') {
+    return (
+      <div className={askStyles.note}>
+        {data.resolution === 'deny' ? 'Blocked' : 'Approved'} automatically by your AI permission judge
+        {data.guardReason ? `: ${data.guardReason}` : ''}. Turn off <em>Let an AI judge decide permission cards</em> in
+        Settings → Sessions to review these yourself.
+      </div>
+    );
+  }
+  return null;
+}
+
+/** An automatic decision the card explains at length, with the setting that made it. */
+function hasAutoExplanation(data: PermissionRequestData): boolean {
+  return data.resolvedBy === 'plan-readonly' || data.resolvedBy === 'plan-ai-read' || data.resolvedBy === 'ai-judge';
+}
+
 /**
  * The card body, split out so the guest branch is a single early return rather
- * than a conditional threaded through every button.
+ * than a conditional threaded through every row.
  */
 function PermissionCard({
   sessionId,
   data,
   resolution,
+  resolvedTs,
   p,
 }: {
   sessionId: string;
   data: PermissionRequestData;
   resolution?: Resolution;
+  resolvedTs?: number;
   p: ReturnType<typeof toolPresentation>;
 }) {
   // A guest without `approvePermissions` sees the request read-only. Answering it
   // runs a command on the host's machine, as them, so no preset below
-  // Collaborator reaches it — and a button that always errors is worse than none.
+  // Collaborator reaches it — and a row that always errors is worse than none.
   const canApprove = useCan('approvePermissions');
-  // "Always allow" and "Allow as read" write the host's allowlist rather than
-  // answer the card, so they are the host's alone; the bridge drops them from a
-  // guest's answer, and offering them would promise what the click cannot do.
   const guest = useIsGuestOnSession(sessionId);
   const owner = useStore((s) => s.access?.ownerProfile ?? null);
   const isPhone = useIsPhone();
-  // A resolved card starts collapsed to its header; expanding shows what was
-  // asked. Never any buttons in there — the requestId is dead.
+  // A resolved row starts folded; opening it shows what was asked. Never any
+  // decisions in there — the requestId is dead.
   const [expanded, setExpanded] = useState(false);
   // An open card leads with why it asks; a file's code or the raw input waits behind a toggle.
   const codeBehindToggle = isEditTool(data.toolName) || p.rawInput === true;
   const [showCode, setShowCode] = useState(false);
-  const expandable = !!resolution && hasResolvedDetail(data, p);
-  const toggle = () => setExpanded((v) => !v);
-  // Exactly one decision path: the same body, in a different container. A
-  // phone-shaped approval card with its own logic is how two answers to "may
-  // this run?" would drift apart, and this is the one place where that would be
-  // a security bug rather than a layout bug.
-  const body = (
+  const headline = p.headline ?? p.title;
+
+  if (resolution) {
+    // Laid out like an answered question or plan: what was asked as the
+    // header, the verdict as the answer under it, with who or what decided. Opening it shows what ran (or would have) and why it went that way.
+    const verdict = permissionVerdict(resolution);
+    const detailed = hasAutoExplanation(data);
+    const expandable = hasResolvedDetail(data, p) || detailed;
+    const time = clockTime(resolvedTs);
+    const note = resolutionNote(data);
+    const byPerson = !note || data.resolvedBy === 'plan-reply';
+    // The words the agent was told on a deny, when they are not the card's
+    // own canned reason: a reason the user gave (said, or typed).
+    const said = resolution === 'deny' && data.denyMessage && data.denyMessage !== p.denyMessage ? data.denyMessage : null;
+    // A person's answer reads on the verdict's own line; a longer note (why it
+    // was decided for them, or expired) keeps a line under it.
+    const answeredBy = byPerson && resolution !== 'expired' && (
+      <>
+        <ByWhom actor={data.resolvedActor} verb="Answered" />
+        {time ? ` · ${time}` : ''}
+      </>
+    );
+    return (
+      <AskCard phone={isPhone} testId="permission-log" label={`${headline}: ${verdict.label}`}>
+        <div className={askStyles.qSection} data-state="collapsed">
+          <AskHeader
+            mark="none"
+            wrap
+            dim
+            title={headline}
+            chevron={expandable ? (expanded ? 'open' : 'closed') : undefined}
+            onToggle={expandable ? () => setExpanded((v) => !v) : undefined}
+          />
+          <div className={askStyles.rows}>
+            <AskRow
+              readOnly
+              picked
+              indicator={
+                resolution === 'allow' ? (
+                  <Indicator kind="radio" on />
+                ) : (
+                  <Indicator kind="glyph" glyph={resolution === 'deny' ? '✕' : '!'} />
+                )
+              }
+              label={verdict.label}
+              aside={answeredBy}
+              description={said ? `“${said}”` : undefined}
+            />
+          </div>
+          <Collapse expanded={expandable && expanded} transitionDuration={150}>
+            {data.toolName === 'Bash' ? p.body : p.body && <div className={askStyles.slot}>{p.body}</div>}
+            {detailed && <ResolvedExplanation data={data} />}
+          </Collapse>
+        </div>
+        {!answeredBy && (
+          <div className={askStyles.logFoot}>
+            {resolution === 'expired'
+              ? 'No longer active — the turn ended or the server restarted. Re-send your prompt to continue.'
+              : `${note![0].toUpperCase()}${note!.slice(1)}${time ? ` · ${time}` : ''}`}
+          </div>
+        )}
+      </AskCard>
+    );
+  }
+
+  // The question itself is the header: what will run, said plainly. The tool,
+  // the folder and a "needs your OK" banner said nothing the card does not.
+  const code = codeBehindToggle && p.body ? (isEditTool(data.toolName) ? 'change' : 'input') : null;
+  const header = (
+    <AskHeader
+      mark="none"
+      wrap
+      title={headline}
+      {...(code && {
+        aside: (
+          <span className={`${askStyles.aside} ${askStyles.asideAction}`}>
+            {showCode ? 'Hide' : 'Show'} {code}
+          </span>
+        ),
+        chevron: showCode ? 'open' : 'closed',
+        onToggle: () => setShowCode((v) => !v),
+      })}
+    />
+  );
+  const notes = (
     <>
-      <Group
-        gap="xs"
-        mb={resolution ? (expanded && expandable ? 8 : 0) : 8}
-        wrap={resolution ? 'nowrap' : undefined}
-        {...(expandable && {
-          className: 'tx-row',
-          onClick: toggle,
-          role: 'button',
-          tabIndex: 0,
-          'aria-expanded': expanded,
-          onKeyDown: (e: React.KeyboardEvent) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              toggle();
-            }
-          },
-        })}
-      >
-        {expandable &&
-          (expanded ? <IconChevronDown size={13} /> : <IconChevronRight size={13} />)}
-        {p.icon}
-        <Text size="sm" fw={600}>
-          {p.title}
-        </Text>
-        {resolution && (
-          <ResolutionBadge data={data} color={RESOLUTION_BADGE[resolution].color}>
-            {RESOLUTION_BADGE[resolution].label}
-          </ResolutionBadge>
-        )}
-        {resolution && p.summary && (
-          <Text size="xs" c="dimmed" ff="monospace" truncate style={{ minWidth: 0, flex: 1 }}>
-            {p.summary}
-          </Text>
-        )}
-      </Group>
-      {expandable && (
-        <Collapse expanded={expanded} transitionDuration={150}>
-          {p.body}
-          {data.resolvedBy === 'plan-readonly' && (
-            <Text size="xs" c="dimmed" mt={6}>
-              Rejected automatically because plan mode is read-only
-              {data.guardReason ? `: ${data.guardReason}` : ''}. Turn off{' '}
-              <em>Auto-reject writes in plan mode</em> in Settings → Sessions to review these
-              yourself.
-            </Text>
-          )}
-          {data.resolvedBy === 'plan-ai-read' && (
-            <Text size="xs" c="dimmed" mt={6}>
-              Approved automatically because Claude Haiku judged this command read-only
-              {data.guardReason ? `: ${data.guardReason}` : ''}. Turn off{' '}
-              <em>Verify unrecognised commands with Claude Haiku</em> in Settings → Sessions to
-              review these yourself.
-            </Text>
-          )}
-          {data.resolvedBy === 'ai-judge' && (
-            <Text size="xs" c="dimmed" mt={6}>
-              {data.resolution === 'deny' ? 'Blocked' : 'Approved'} automatically by your AI
-              permission judge{data.guardReason ? `: ${data.guardReason}` : ''}. Turn off{' '}
-              <em>Let an AI judge decide permission cards</em> in Settings → Sessions to review
-              these yourself.
-            </Text>
-          )}
-        </Collapse>
+      {data.askReason && (
+        <div className={askStyles.reason} data-testid="permission-ask-reason">
+          {data.askReason}
+        </div>
       )}
-      {resolution === 'expired' && (
-        <Text size="xs" c="dimmed" mt={4}>
-          This request is no longer active (the turn ended or the server restarted). Re-send your
-          prompt to continue.
-        </Text>
+      {data.guardReason && (
+        <div className={`${askStyles.note} ${askStyles.warn}`}>⚠ Flagged by auto-mode guard: {data.guardReason}</div>
       )}
-      {!resolution && !canApprove && (
-        <Text size="xs" c="dimmed" mt={4}>
-          Waiting for {owner?.name ?? owner?.email ?? 'the owner'} to approve this.
-        </Text>
+      {data.judgePaused && (
+        <div className={askStyles.note}>AI judge paused after 3 denials. It resumes once you answer a card.</div>
       )}
-      {!resolution && canApprove && (
-        <>
-          {data.guardReason && (
-            <Text size="xs" c="orange" mb={6}>
-              ⚠ Flagged by auto-mode guard: {data.guardReason}
-            </Text>
-          )}
-          {data.judgePaused && (
-            <Text size="xs" c="dimmed" mb={6}>
-              AI judge paused after 3 denials. It resumes once you answer a card.
-            </Text>
-          )}
-          {data.planRead && (
-            <Text size="xs" c="dimmed" mb={6}>
-              Plan mode couldn't confirm this is read-only: {data.planRead.reason}
-            </Text>
-          )}
-          {data.askReason && (
-            <Text size="sm" mb={6} data-testid="permission-ask-reason">
-              {data.askReason}
-            </Text>
-          )}
-          {codeBehindToggle && p.body ? (
-            <>
-              <Anchor component="button" type="button" size="xs" c="dimmed" onClick={() => setShowCode((v) => !v)}>
-                {showCode ? 'Hide' : isEditTool(data.toolName) ? 'Show change' : 'Show input'}
-              </Anchor>
-              <Collapse expanded={showCode} transitionDuration={150}>
-                <div style={{ marginTop: 6 }}>{p.body}</div>
-              </Collapse>
-            </>
-          ) : (
-            p.body
-          )}
-          <Group gap="xs" mt="sm">
-            <Button
-              size="xs"
-              onClick={() => respond(sessionId, data.requestId, true)}
-            >
-              {p.allowLabel}
-            </Button>
-            {!guest && data.guardReason && data.alwaysAllowEntry !== null && (
-              <AlwaysAllowButton sessionId={sessionId} data={data} />
-            )}
-            {!guest && data.planRead?.prefix && (
-              <Tooltip
-                label={`Allow now, and treat every "${data.planRead.prefix} …" command as read-only in plan mode`}
-                multiline
-                maw={320}
-              >
-                <Button
-                  size="xs"
-                  variant="light"
-                  onClick={() =>
-                    send({
-                      type: 'permissionResponse',
-                      sessionId,
-                      requestId: data.requestId,
-                      allow: true,
-                      allowAsRead: true,
-                    })
-                  }
-                >
-                  Allow as read
-                </Button>
-              </Tooltip>
-            )}
-            <Button
-              size="xs"
-              color="red"
-              variant="light"
-              onClick={() => respond(sessionId, data.requestId, false, p.denyMessage)}
-            >
-              {p.denyLabel}
-            </Button>
-          </Group>
-          {!guest && data.guardReason && data.alwaysAllowEntry === null && (
-            <Text size="xs" c="dimmed" mt={6}>
-              {noAlwaysAllowNote(data.toolName)}
-            </Text>
-          )}
-        </>
+      {data.planRead && (
+        <div className={askStyles.note}>Plan mode couldn't confirm this is read-only: {data.planRead.reason}</div>
       )}
     </>
   );
+  const body =
+    code ? (
+      <Collapse expanded={showCode} transitionDuration={150}>
+        <div className={askStyles.slot}>{p.body}</div>
+      </Collapse>
+    ) : data.toolName === 'Bash' ? (
+      p.body
+    ) : p.body ? (
+      <div className={askStyles.slot}>{p.body}</div>
+    ) : null;
+  if (!canApprove) {
+    return (
+      <AskCard phone={isPhone} testId="permission-card" label={headline}>
+        {header}
+        {body}
+        <div className={askStyles.note}>
+          Waiting for {owner?.name ?? owner?.email ?? 'the owner'} to approve this.
+        </div>
+      </AskCard>
+    );
+  }
 
-  // Pending and answerable, on a phone: the buttons belong at the bottom of the
+  // Exactly one decision path: the same rows, in a different container. A
+  // phone-shaped approval card with its own logic is how two answers to "may
+  // this run?" would drift apart, and here that would be a security bug.
+  const decisions = decisionsFor(sessionId, data, p, guest);
+  /**
+   * Enter allows, Esc denies — once the card has focus (a click into it). Never
+   * from a field or a button (their own keys), nor while text in it is
+   * selected. Nothing focuses the card on its own, so a stray Enter elsewhere
+   * can never allow.
+   */
+  const onKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.defaultPrevented) return;
+    const el = e.target as HTMLElement;
+    if (el.closest('button, a, input, textarea, select, [contenteditable="true"], [role="button"]')) return;
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed && sel.anchorNode && e.currentTarget.contains(sel.anchorNode)) return;
+    const action = askKeyAction(e.key, {
+      count: 0,
+      typing: isTyping(el),
+      modifiers: e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || e.nativeEvent.isComposing,
+    });
+    if (action?.type === 'enter') {
+      e.preventDefault();
+      decisions.find((d) => d.key === 'allow')?.run();
+    } else if (action?.type === 'back') {
+      e.preventDefault();
+      decisions.find((d) => d.key === 'deny')?.run();
+    }
+  };
+  const card = (
+    <AskCard phone={isPhone} testId="permission-card" label={headline} focusable={!isPhone} onKeyDown={onKey}>
+      {header}
+      {body}
+      {notes}
+      {!guest && data.guardReason && data.alwaysAllowEntry === null && (
+        <div className={askStyles.note}>{noAlwaysAllowNote(data.toolName)}</div>
+      )}
+      <AskFooter
+        hints={
+          isPhone ? undefined : (
+            <>
+              {p.allowLabel && (
+                <span className={askStyles.hint}>
+                  <Keycap>↵</Keycap>
+                  allow
+                </span>
+              )}
+              <span className={askStyles.hint}>
+                <Keycap small>esc</Keycap>
+                deny
+              </span>
+            </>
+          )
+        }
+      >
+        <DecisionButtons decisions={decisions} risk={permissionRisk(data)} phone={isPhone} />
+      </AskFooter>
+    </AskCard>
+  );
+
+  // Pending and answerable, on a phone: the rows belong at the bottom of the
   // screen where a thumb is, not wherever the transcript happens to have
   // scrolled to. The transcript keeps a marker so the conversation does not jump
   // when the sheet closes.
-  if (isPhone && !resolution && canApprove) {
+  if (isPhone) {
     return (
       <>
-        <Paper withBorder radius="md" p="sm" style={{ borderColor: 'var(--mantine-color-yellow-6)' }}>
-          <Group gap="xs">
-            {p.icon}
-            <Text size="sm" fw={600}>
-              {p.title}
-            </Text>
-          </Group>
-        </Paper>
+        <AskCard phone testId="permission-marker" label={headline}>
+          <AskHeader mark="none" wrap title={headline} />
+        </AskCard>
         <Drawer
           opened
           position="bottom"
@@ -2204,20 +2266,11 @@ function PermissionCard({
           padding="md"
           classNames={{ content: 'lines-mobile-sheet', inner: 'lines-mobile-sheet-inner' }}
         >
-          <Box className="lines-safe-bottom">{body}</Box>
+          <Box className="lines-safe-bottom">{card}</Box>
         </Drawer>
       </>
     );
   }
 
-  return (
-    <Paper
-      withBorder
-      radius="md"
-      p="sm"
-      style={{ borderColor: resolution ? undefined : 'var(--mantine-color-yellow-6)' }}
-    >
-      {body}
-    </Paper>
-  );
+  return card;
 }

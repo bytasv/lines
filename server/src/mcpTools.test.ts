@@ -95,7 +95,7 @@ describe('mcpProvider', () => {
 
 describe('toolSearchTitle', () => {
   test('a select loads named tools, MCP ones by provider and tool', () => {
-    assert.equal(toolSearchTitle({ query: 'select:mcp__lines__propose_ui' }), 'Load Lines · Propose ui');
+    assert.equal(toolSearchTitle({ query: 'select:mcp__lines__render_design' }), 'Load Lines · Render design');
     assert.equal(
       toolSearchTitle({ query: 'select:mcp__linear__create_issue,mcp__linear__get_issue,Read' }),
       'Load Linear · Create issue and 2 more',
