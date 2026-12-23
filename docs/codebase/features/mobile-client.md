@@ -34,10 +34,27 @@ The phone shows one level at a time, in this stack, bottom to top:
   session back.
 
 Swiping right goes back one level and left goes forward, and a layer moved aside leaves an edge in
-sight that one tap brings back. There is no swipe between sessions. A swipe starts only on a
-touch or pen press, not on an input, on selected text, while the open sessions are up, or where
-something under the finger can still scroll sideways. A press cancelled by the browser puts the
-layers back where they were. The click that ends a swipe is swallowed.
+sight that one tap brings back. There is no swipe between sessions.
+
+- A touch or pen press anywhere can become a swipe. The exceptions are the field being typed in, the
+  handles of selected text, a page zoomed in, the open sessions, and anything under the finger that
+  can still scroll that way itself.
+- It is one after 8px, once it goes sideways more than up or down. A press that starts out crooked
+  may still become one. Only the browser decides that a finger scrolls: it cancels the pointer, and
+  the layers go back where they were.
+- Once a finger swipes, its `touchmove` is kept from the browser. On an iPhone
+  `touch-action: pan-y` is not enough: the list under the finger starts to scroll and takes the
+  pointer away as soon as the swipe strays about 10px up or down, as a thumb's arc always does.
+- A third of the way takes it to the next layer, counting how far it would have gone in 200 ms at
+  the speed it lifted with. A finger that turned round goes back.
+- In the two lists nothing can be selected, and a row's link has no preview and cannot be dragged,
+  so a finger may rest before it swipes. In the transcript a finger held still selects a word.
+- A finger may leave the page before it lifts, over Safari's own bars. Its last event can then go past
+  the shell, even with the pointer captured, so a swipe is followed and ended from the window.
+- The click that ends a swipe is swallowed.
+- Two things are the phone's own. While a list still glides from a flick, an iPhone sends the page no
+  touches, so the first one only stops it. A swipe from the very edge of the screen is Safari's when
+  there is a page to go back to.
 
 What brings a layer forward:
 
@@ -50,7 +67,8 @@ What brings a layer forward:
 - The selected session goes away while in front: the sessions.
 
 Picking another machine lets go of the selected session. Its edge stays, named from its tab, and
-going forward opens it again.
+going forward opens it again. With none selected for another reason (closed, archived, deleted),
+going forward leads to the session opened last on the machine in front, while it has one open.
 
 On an iPhone, `/session/:id` navigations replace the history entry rather than push one, so the
 browser's edge swipe does not walk back through every session opened.
@@ -113,8 +131,8 @@ sessions layer shows that machine's bar and its two steps (connect, load), in pl
 
 - `web/src/lib/phoneLayers.ts` — pure layer arithmetic: where each layer stands, the shade,
   the edges, the settle rule, the flick speed and the waiting count
-- `web/src/lib/useLayerSwipe.ts` — the swipe. Native pointer listeners on the shell (touch and
-  pen only). The only writer of the layers' transforms
+- `web/src/lib/useLayerSwipe.ts` — the swipe. Native listeners: the press on the shell (touch and
+  pen only), the rest on the window. The only writer of the layers' transforms
 - `web/src/lib/useMachineList.ts` — the machines, their health and activity, and the active id,
   shared by the desktop rail, the machine switcher and the phone's machine list
 - `web/src/lib/useSessionTabLabels.ts` — each open tab's project, machine and reachability
@@ -124,7 +142,7 @@ sessions layer shows that machine's bar and its two steps (connect, load), in pl
 - `web/src/lib/keyboardPrimer.tsx` — the hidden field that raises the iOS keyboard for a new
   session; mounted outside every layer
 - `web/src/components/PhoneLayer.tsx` — the layers, the session layer, and the shell parts
-  (swipe, keyboard primer, theme colour)
+  (swipe, what stays open, keyboard primer, theme colour)
 - `web/src/components/PhoneBar.tsx` — the bar, its buttons, and the shared small pieces (status
   mark, count, notice, the new-session tile)
 - `web/src/components/SessionBar.tsx`, `MachineList.tsx`, `MachineConnecting.tsx`,
@@ -149,7 +167,7 @@ sessions layer shows that machine's bar and its two steps (connect, load), in pl
 - `useIsCoarse` — `pointer: coarse`. Drives anything that assumed hover exists.
 - `revealActions(hovered, coarse)` — pure; the rule behind hover-revealed controls.
 - `PhoneLayer`, `PhoneBar`, `SessionBar`, `OpenSessions`, `MachineList`, `MachineConnecting`
-- `useLayerSwipe` — the swipe; `layerOffset`, `settleSwipe`, `swipeSpeed` (phoneLayers)
+- `useLayerSwipe` — the swipe; `layerOffset`, `isSwipe`, `settleSwipe`, `swipeSpeed` (phoneLayers)
 - `PHONE_PALETTE` — the composer's palette on the phone's own surfaces
 - `--lines-viewport` — `calc(100dvh - var(--lines-keyboard))`; the height a full-screen surface
   may occupy
@@ -167,8 +185,8 @@ straight onto the elements.
 
 ## Tests
 
-- `server/src/phoneLayers.test.ts` — layer offsets, settling by distance and by flick, the
-  rubber band, and the waiting count
+- `server/src/phoneLayers.test.ts` — layer offsets, when a press is a swipe, settling by distance
+  and speed, the rubber band, and the waiting count
 - `server/src/pendingPermissions.test.ts` — order, answered and expired requests, questions and
   plans left out
 - `server/src/lastSaid.test.ts` — the last words of a session, on one line
@@ -177,13 +195,16 @@ straight onto the elements.
 
 The web workspace has no test runner, so the components were checked in a browser at 360, 390
 and 430px in both themes, on Chromium and WebKit, and in a Kubi canvas with the phone stories.
+Neither browser takes a swipe over for scrolling the way an iPhone does. A change to the swipe has to
+be tried in WebKit for iOS: on an iPhone, or in a `WKWebView` built with Mac Catalyst.
 
 ## Business rules
 
 - Phone breakpoint is Mantine's default `sm` (48em/768px). No custom breakpoints.
 - The phone has three layers and the open sessions. There is no swipe between sessions.
-- "Open" means what it means on the desktop: a session the user wrote in stays open, one only
-  looked at gives its place to the next. File tabs are not counted.
+- What is opened on a phone stays open until it is closed, whether from a row, a search hit, a link or
+  a notification. The desktop's preview tab, which the next session replaces, does not exist here:
+  there is no strip to show it in and no second click to keep it. File tabs are not counted.
 - The last words said in a session show only for sessions this browser has loaded. The session
   list carries no such text.
 - Rows cannot be dragged on a phone; hand order is set on a desktop.
@@ -222,8 +243,8 @@ and 430px in both themes, on Chromium and WebKit, and in a Kubi canvas with the 
 - `PermissionPrompt`'s phone branch is presentation only. One component, one approval path.
 - `Transcript.tsx` takes layout props only, apart from the message-action tap.
 - A phone does not grow the transcript window on its own. Older rows mount on request.
-- `lib/layout.ts`, `lib/pointer.ts` and `lib/phoneLayers.ts` stay free of browser globals, so the
-  server's `node:test` can import them.
+- `lib/pointer.ts` and `lib/phoneLayers.ts` stay free of browser globals, so the server's
+  `node:test` can import them. What asks the window is in `lib/layout.ts`.
 - A phone-only branch that owns state mounts that state above the branch. Choosing "Settings"
   closes a menu, which unmounts a modal rendered inside it.
 - A fixed width above a leaf icon becomes `maw` or `min(Npx, 100vw - 2rem)`.

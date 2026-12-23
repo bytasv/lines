@@ -72,6 +72,18 @@
   flex-direction: column;
 }
 
+/* In the lists a finger that rests before it swipes must not pick out words, nor
+   open a row's link in a preview or lift it off: each would take the finger away. */
+.layer:is([data-layer='0'], [data-layer='1']) > .content {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.layer:is([data-layer='0'], [data-layer='1']) > .content a {
+  -webkit-user-drag: none;
+}
+
 /* Clear of the edge of the layer over it. */
 .layer[data-layer='0'] > .content {
   padding-right: 80px;

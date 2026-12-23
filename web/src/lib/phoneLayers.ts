@@ -84,19 +84,26 @@ export function layerAside(level: Level, position: number): number {
   return Math.max(0, Math.min(1, level - position));
 }
 
-/** Movement before a press is read as a sideways swipe or as a scroll. */
+/** Movement before a press counts as a swipe. */
 const DECIDE_PX = 8;
-/** Faster than this (px per ms) a short flick still moves one layer. */
-const FLICK = 0.35;
+/** The share of a layer's way a swipe has to cover to get there, with its glide. */
+const ENOUGH = 0.35;
+/** The glide: how long a finger would have gone on at the speed it lifted with. */
+const GLIDE_MS = 200;
+/** Lifted faster than this (px per ms) on the way back, it has changed its mind. */
+const TURNED = 0.2;
 /** How much of a drag past either end is followed. */
 const RUBBER = 0.22;
 /** A finger's speed is that of its last moments, and this long at rest it has none. */
 const SPEED_MS = 80;
 
-/** What a press that has moved this far is: a swipe, a scroll, or nothing yet. */
-export function swipeIntent(dx: number, dy: number): 'swipe' | 'scroll' | null {
-  if (Math.abs(dx) < DECIDE_PX && Math.abs(dy) < DECIDE_PX) return null;
-  return Math.abs(dx) > Math.abs(dy) ? 'swipe' : 'scroll';
+/**
+ * Whether a finger this far from where it went down is swiping: sideways, and more
+ * so than up or down. A thumb that starts out crooked is not one yet and may still
+ * become one: only the browser says that a finger scrolls, by cancelling its pointer.
+ */
+export function isSwipe(dx: number, dy: number): boolean {
+  return Math.abs(dx) >= DECIDE_PX && Math.abs(dx) > Math.abs(dy);
 }
 
 /** How far a finger moves for one layer: the session's own way to its edge. */
@@ -129,22 +136,27 @@ export interface Move {
   t: number;
 }
 
-/** The moves that can still matter for `swipeSpeed`, with one more. */
+/**
+ * The moves that can still matter for `swipeSpeed`, with one more. The one before it
+ * always does: a busy page may hear of a whole flick as a single move.
+ */
 export function trackMove(moves: readonly Move[], move: Move): Move[] {
-  return [...moves.filter((m) => move.t - m.t <= SPEED_MS), move];
+  const recent = moves.filter((m) => move.t - m.t <= SPEED_MS);
+  return [...(recent.length ? recent : moves.slice(-1)), move];
 }
 
 /** How fast a finger went as it lifted at `upAt`, in px per ms, to the right when positive. */
 export function swipeSpeed(moves: readonly Move[], upAt: number): number {
   const [first, last] = [moves[0], moves.at(-1)];
-  if (!first || !last || upAt - last.t > SPEED_MS || last.t <= first.t) return 0;
-  return (last.x - first.x) / (last.t - first.t);
+  if (!first || !last || upAt - last.t > SPEED_MS || upAt <= first.t) return 0;
+  return (last.x - first.x) / (upAt - first.t);
 }
 
 /**
- * The layer a finished swipe lands on. A flick goes the way it was moving, or
- * back to where it started when it turned round; slower than that, whichever is
- * nearer. One layer at most, and never past an end.
+ * The layer a finished swipe lands on. A thumb covers a third of the screen, not
+ * half, and slows down before it lifts: so far with the glide its speed stands for
+ * is enough. One that turned round goes back to where it started. One layer at
+ * most, and never past an end.
  */
 export function settleSwipe({
   from,
@@ -160,9 +172,10 @@ export function settleSwipe({
   travel: number;
   max: number;
 }): number {
-  const flicked = Math.abs(speed) > FLICK;
-  const back = flicked ? (Math.sign(speed) === Math.sign(dx) ? Math.sign(dx) : 0) : Math.round(dx / travel);
-  return Math.max(0, Math.min(max, from - Math.max(-1, Math.min(1, back))));
+  const reach = (dx + speed * GLIDE_MS) / travel;
+  const turned = speed * dx < 0 && Math.abs(speed) > TURNED;
+  const back = turned || Math.abs(reach) < ENOUGH ? 0 : Math.sign(reach);
+  return Math.max(0, Math.min(max, from - back));
 }
 
 /**

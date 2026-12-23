@@ -3,13 +3,13 @@ import { describe, test } from 'node:test';
 import type { SessionMeta, SessionStatus } from '@lines/shared';
 import {
   dragPosition,
+  isSwipe,
   layerAside,
   layerOffset,
   layerShade,
   levelOf,
   positionAt,
   settleSwipe,
-  swipeIntent,
   swipeSpeed,
   swipeTravel,
   trackMove,
@@ -85,13 +85,14 @@ describe('where the layers stand', () => {
 describe('a swipe', () => {
   const travel = swipeTravel(WIDTH);
 
-  test('waits 8px before it is a swipe or a scroll', () => {
-    assert.equal(swipeIntent(7, 3), null);
-    assert.equal(swipeIntent(9, 3), 'swipe');
-    assert.equal(swipeIntent(-9, 3), 'swipe');
-    assert.equal(swipeIntent(5, -12), 'scroll');
-    // As much down as across is a scroll: the list has the say.
-    assert.equal(swipeIntent(10, 10), 'scroll');
+  test('is one after 8px, once it goes sideways more than up or down', () => {
+    assert.equal(isSwipe(7, 3), false);
+    assert.equal(isSwipe(9, 3), true);
+    assert.equal(isSwipe(-9, 3), true);
+    assert.equal(isSwipe(5, -12), false);
+    // As much down as across is not one yet. A thumb that starts out crooked may still make it one.
+    assert.equal(isSwipe(10, 10), false);
+    assert.equal(isSwipe(30, 12), true);
   });
 
   test('its speed is that of its last moments, and none once it has come to rest', () => {
@@ -99,12 +100,16 @@ describe('a swipe', () => {
       (all, [x, t]) => trackMove(all, { x, t }),
       [],
     );
-    // The slow start is forgotten: 60px in the last 32ms.
-    assert.equal(swipeSpeed(moves, 240), 60 / 32);
+    // The slow start is forgotten: 60px in the last 40ms.
+    assert.equal(swipeSpeed(moves, 240), 60 / 40);
     assert.equal(swipeSpeed(moves, 400), 0);
-    // A flick so short that only the press came before it.
-    assert.equal(swipeSpeed(trackMove([{ x: 0, t: 0 }], { x: -40, t: 20 }), 24), -2);
     assert.equal(swipeSpeed([{ x: 0, t: 0 }], 10), 0);
+  });
+
+  test('a flick heard of as a single move still has its speed', () => {
+    assert.equal(swipeSpeed(trackMove([{ x: 0, t: 0 }], { x: -40, t: 20 }), 24), -40 / 24);
+    // On a busy page that move may come late, long after the press.
+    assert.equal(swipeSpeed(trackMove([{ x: 0, t: 0 }], { x: 70, t: 104 }), 110), 70 / 110);
   });
 
   test('a layer follows the finger one to one', () => {
@@ -123,20 +128,25 @@ describe('a swipe', () => {
 
   const settle = (from: number, dx: number, speed = 0, max = 2) => settleSwipe({ from, dx, speed, travel, max });
 
-  test('settles on the nearer layer when let go slowly', () => {
+  test('let go at rest, it takes a good third of the way', () => {
     assert.equal(settle(2, 100), 2);
     assert.equal(settle(2, 200), 1);
     assert.equal(settle(1, -200), 2);
   });
 
-  test('a flick moves a layer however short it was', () => {
+  test('the speed it lifts with counts as more of the way', () => {
+    // A flick, however short.
     assert.equal(settle(2, 30, 0.6), 1);
     assert.equal(settle(1, -30, -0.6), 2);
     assert.equal(settle(2, 30, 0.3), 2);
+    // A short one that slows down before it lifts, as a thumb's does.
+    assert.equal(settle(2, 110, 0.17), 1);
   });
 
-  test('a flick back the other way changes its mind', () => {
+  test('turned round, it goes back to where it started', () => {
     assert.equal(settle(2, 250, -0.6), 2);
+    // A thumb that only draws back a little as it lifts has not turned.
+    assert.equal(settle(2, 250, -0.1), 1);
   });
 
   test('one layer at most, and never past an end', () => {

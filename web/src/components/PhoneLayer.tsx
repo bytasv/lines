@@ -1,9 +1,10 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { AppShell, useComputedColorScheme } from '@mantine/core';
 import { KeyboardPrimer } from '../lib/keyboardPrimer';
 import { levelOf, type Level } from '../lib/phoneLayers';
+import { openSessions } from '../lib/sessionTabs';
 import { useLayerSwipe } from '../lib/useLayerSwipe';
-import { useStore } from '../store';
+import { sessionAhead, useStore } from '../store';
 import styles from './Phone.module.css';
 
 /**
@@ -107,10 +108,32 @@ export function usePhoneChrome(on: boolean): void {
   }, [on, scheme]);
 }
 
+/**
+ * A phone's open sessions. It has no strip to show a preview in, nor a second click
+ * to keep one, so what is opened stays open until it is closed. And while the machine
+ * in front has one open, its list has a session to go forward to.
+ */
+function useOpenSessionRules(): void {
+  const preview = useStore((s) => s.sessionTabs.find((t) => t.preview)?.id);
+  const pinSessionTab = useStore((s) => s.pinSessionTab);
+  useLayoutEffect(() => {
+    if (preview) pinSessionTab(preview);
+  }, [preview, pinSessionTab]);
+
+  const forward = useStore((s) => {
+    if (sessionAhead(s)) return undefined;
+    return openSessions(s.sessionTabs).filter((t) => s.sessionMachine[t.id] === (s.primaryDeviceId ?? '')).at(-1)?.id;
+  });
+  useLayoutEffect(() => {
+    if (forward) useStore.setState({ phoneLetGo: forward });
+  }, [forward]);
+}
+
 /** What the phone shell needs besides its layers. A direct child of the shell, to find it by. */
 export function PhoneShellParts() {
   const anchor = useRef<HTMLSpanElement>(null);
   useLayerSwipe(anchor);
+  useOpenSessionRules();
   usePhoneChrome(true);
   return (
     <span ref={anchor}>

@@ -92,7 +92,7 @@ function startAt(phone: NonNullable<PhoneArgs['phone']>, sessionId: string): Par
     activeProject: FIXTURE_PROJECTS[0].path,
     activeFileTab: null,
     selectedSessionId: sessionId,
-    sessionTabs: [...OPEN.map((id) => ({ id })), ...(OPEN.includes(sessionId) ? [] : [{ id: sessionId, preview: true as const }])],
+    sessionTabs: [...new Set([...OPEN, sessionId])].map((id) => ({ id })),
     phoneView: opening ? 'sessions' : (phone as PhoneView),
     phoneLetGo: null,
     // Dated ahead: a still frame stays in the first seconds, before the way out is offered.

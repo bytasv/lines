@@ -4944,7 +4944,7 @@
       ],
       "businessRules": [
         "phone is Mantine default sm breakpoint (48em); three layers (machines, sessions, session) plus open sessions behind a counter; swipe moves one layer, no swipe between sessions",
-        "open sessions are the session tabs in desktop sense; file tabs are not counted",
+        "what is opened on a phone stays open until it is closed; the desktop strip's preview tab does not exist there; file tabs are not counted",
         "last words of a session show only for sessions this browser has loaded",
         "rows cannot be dragged on a phone; move to group stays in the row menu",
         "a pending permission waits until answered; leaving does not deny; only Deny denies; the newest is docked above the composer with N more, buttons ignore taps for 300 ms after the card appears",
@@ -4961,8 +4961,9 @@
       "architecturalRules": [
         "adapt in place, never fork a mobile shell: both widths share the composer root and the session layer element, so turning a phone does not remount the session",
         "the swipe hook is the only writer of layer transforms; React rendering them would leave a layer where a cancelled swipe let go",
+        "once a finger swipes, a non-passive listener keeps its touchmove from the browser: with touch-action pan-y alone an iPhone's list takes the pointer; try swipe changes in WebKit for iOS",
         "PermissionPrompt phone branch is presentation only: one component, one approval path",
-        "lib/layout.ts, lib/pointer.ts and lib/phoneLayers.ts stay free of browser globals so node:test can import them",
+        "lib/pointer.ts and lib/phoneLayers.ts stay free of browser globals so node:test can import them",
         "a phone-only branch that owns state mounts that state above the branch"
       ],
       "relatedDecisions": [

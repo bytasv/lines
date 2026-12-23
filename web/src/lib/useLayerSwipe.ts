@@ -2,13 +2,13 @@ import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { sessionAhead, useStore } from '../store';
 import {
   dragPosition,
+  isSwipe,
   layerAside,
   layerOffset,
   layerShade,
   levelOf,
   positionAt,
   settleSwipe,
-  swipeIntent,
   swipeSpeed,
   swipeTravel,
   trackMove,
@@ -105,15 +105,36 @@ function scrollsSideways(from: Element, shell: Element, dx: number): boolean {
   return false;
 }
 
-/** Whether a press here may turn into a swipe at all. */
-function mayStart(target: EventTarget | null): target is Element {
-  if (!(target instanceof Element)) return false;
-  // A field's drag moves its caret; one with text selected moves the selection.
-  if (target.closest('input, textarea, select, [contenteditable="true"]')) return false;
-  if (getSelection()?.isCollapsed === false) return false;
-  // Zoomed in, a drag moves the page about.
-  return (window.visualViewport?.scale ?? 1) < 1.01;
+/** How near an end of the selected text a press is meant for its handle. */
+const HANDLE_PX = 32;
+
+/** Whether a press is on a handle of the selected text: a drag there moves the selection. */
+function onHandle(x: number, y: number): boolean {
+  const selection = getSelection();
+  if (!selection || selection.isCollapsed || !selection.rangeCount) return false;
+  const lines = selection.getRangeAt(0).getClientRects();
+  const [first, last] = [lines[0], lines[lines.length - 1]];
+  if (!first || !last) return false;
+  const near = (end: number, line: DOMRect) =>
+    Math.abs(x - end) < HANDLE_PX && y > line.top - HANDLE_PX && y < line.bottom + HANDLE_PX;
+  return near(first.left, first) || near(last.right, last);
 }
+
+/** Whether a press here may turn into a swipe at all. */
+function mayStart({ target, clientX, clientY }: PointerEvent): boolean {
+  if (!(target instanceof Element)) return false;
+  // In the field being typed in, a drag moves the caret. Any other is as good a
+  // place to start as the rest: the prompt is right where the thumb is.
+  const field = target.closest('input, textarea, select, [contenteditable="true"]');
+  if (field && field.contains(document.activeElement)) return false;
+  if (onHandle(clientX, clientY)) return false;
+  // Zoomed in, a drag moves the page about. A touch of zoom is an accident, and
+  // must not end every swipe until somebody notices it.
+  return (window.visualViewport?.scale ?? 1) < 1.1;
+}
+
+/** Two fingers down within this of each other are a pinch. A palm that has rested longer is not. */
+const PINCH_MS = 250;
 
 /** How long after a swipe its own click may still come. */
 const CLICK_MS = 300;
@@ -123,6 +144,8 @@ interface Press {
   target: Element;
   x: number;
   y: number;
+  /** When it went down. */
+  t: number;
   from: Level;
   moves: Move[];
   /** Once it is a swipe. `x` is where the finger would be with the layers at `from`. */
@@ -134,9 +157,14 @@ interface Press {
  * takes them there. This alone writes their transforms. Rendered by React, a
  * swipe that was called off would leave a layer where the finger let go of it.
  *
- * Native listeners on the shell, for a finger or a pen. React's would also hear
- * the sheets and menus opened from it, whose events bubble through their portals;
- * and a mouse, in a narrow window, selects text.
+ * Native listeners, for a finger or a pen that goes down on the shell. React's
+ * would also hear the sheets and menus opened from it, whose events bubble through
+ * their portals; and a mouse, in a narrow window, selects text.
+ *
+ * Once a finger swipes, its touch is kept from the browser. `touch-action: pan-y`
+ * alone does not do that on an iPhone: a list under the finger starts scrolling, and
+ * takes the pointer away, as soon as a swipe strays some 10px up or down, which a
+ * thumb's arc always does.
  *
  * `anchor` is any element whose parent is the shell.
  */
@@ -197,13 +225,15 @@ export function useLayerSwipe(anchor: RefObject<HTMLElement | null>): void {
 
     const onDown = (e: PointerEvent) => {
       swiped = 0;
-      // A second finger: a pinch.
-      if (!e.isPrimary) return callOff();
+      // Another finger, while one swipes: the swipe goes on.
+      if (press?.drag && !e.isPrimary) return;
+      const pinch = !e.isPrimary && press !== null && e.timeStamp - press.t < PINCH_MS;
       const { view: inFront } = live.current;
-      press = null;
-      if (e.pointerType === 'mouse' || !inFront || inFront === 'open' || !mayStart(e.target)) return;
-      const { pointerId: id, target, clientX: x, clientY: y, timeStamp: t } = e;
-      press = { id, target, x, y, from: levelOf(inFront), moves: [{ x, t }] };
+      // The first finger down has no others: one that swiped is gone without a word.
+      callOff();
+      if (pinch || e.pointerType === 'mouse' || !inFront || inFront === 'open' || !mayStart(e)) return;
+      const { pointerId: id, clientX: x, clientY: y, timeStamp: t } = e;
+      press = { id, target: e.target as Element, x, y, t, from: levelOf(inFront), moves: [{ x, t }] };
     };
 
     const onMove = (e: PointerEvent) => {
@@ -211,9 +241,8 @@ export function useLayerSwipe(anchor: RefObject<HTMLElement | null>): void {
       press.moves = trackMove(press.moves, { x: e.clientX, t: e.timeStamp });
       if (!press.drag) {
         const dx = e.clientX - press.x;
-        const intent = swipeIntent(dx, e.clientY - press.y);
-        if (!intent) return;
-        if (intent === 'scroll' || scrollsSideways(press.target, shell, dx)) {
+        if (!isSwipe(dx, e.clientY - press.y)) return;
+        if (scrollsSideways(press.target, shell, dx)) {
           press = null;
           return;
         }
@@ -256,6 +285,21 @@ export function useLayerSwipe(anchor: RefObject<HTMLElement | null>): void {
       if (press && e.pointerId === press.id) callOff();
     };
 
+    // Off the page, WebKit may drop a cancelled pointer without telling anybody.
+    const onTouchOver = (e: TouchEvent) => {
+      if (press?.drag && !e.touches.length) callOff();
+    };
+
+    // Comes right after the pointer's own event, so a swipe is known as one by now.
+    const onTouchMove = (e: TouchEvent) => {
+      if (press?.drag && e.cancelable) e.preventDefault();
+    };
+
+    // Held still, a finger selects a word, and drags the selection from there.
+    const onSelect = () => {
+      if (press && !press.drag && getSelection()?.isCollapsed === false) press = null;
+    };
+
     // The click that ends a swipe is not a tap on what lies under it.
     const onClick = (e: MouseEvent) => {
       if (!swiped || e.timeStamp - swiped > CLICK_MS) return;
@@ -265,17 +309,28 @@ export function useLayerSwipe(anchor: RefObject<HTMLElement | null>): void {
     };
 
     const options = { capture: true };
+    const active = { capture: true, passive: false };
     shell.addEventListener('pointerdown', onDown, options);
-    shell.addEventListener('pointermove', onMove, options);
-    shell.addEventListener('pointerup', onUp, options);
-    shell.addEventListener('pointercancel', onCancel, options);
+    shell.addEventListener('touchmove', onTouchMove, active);
     shell.addEventListener('click', onClick, options);
+    // The rest on the window. A finger may leave the page before it lifts, over
+    // Safari's own bars, and its last event then goes past the shell, captured or not.
+    window.addEventListener('pointermove', onMove, options);
+    window.addEventListener('pointerup', onUp, options);
+    window.addEventListener('pointercancel', onCancel, options);
+    window.addEventListener('touchend', onTouchOver, options);
+    window.addEventListener('touchcancel', onTouchOver, options);
+    document.addEventListener('selectionchange', onSelect);
     return () => {
       shell.removeEventListener('pointerdown', onDown, options);
-      shell.removeEventListener('pointermove', onMove, options);
-      shell.removeEventListener('pointerup', onUp, options);
-      shell.removeEventListener('pointercancel', onCancel, options);
+      shell.removeEventListener('touchmove', onTouchMove, active);
       shell.removeEventListener('click', onClick, options);
+      window.removeEventListener('pointermove', onMove, options);
+      window.removeEventListener('pointerup', onUp, options);
+      window.removeEventListener('pointercancel', onCancel, options);
+      window.removeEventListener('touchend', onTouchOver, options);
+      window.removeEventListener('touchcancel', onTouchOver, options);
+      document.removeEventListener('selectionchange', onSelect);
       shell.removeAttribute('data-still');
     };
   }, [anchor]);
