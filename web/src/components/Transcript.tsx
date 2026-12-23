@@ -129,7 +129,7 @@ function WorkflowMarker({ data }: { data: WorkflowMarkerData }) {
         ? `${data.stepName} — not run: nothing published for ${data.missingOutputs
             .map((n) => `{outputs.${n}}`)
             .join(', ')}`
-        : `${data.stepName} — failed, retry or approve to skip`
+        : `${data.stepName} — failed, retry or skip it`
       : 'Workflow complete';
   return (
     <Divider
@@ -1830,11 +1830,15 @@ export function Transcript({
     const fills = document.querySelectorAll<HTMLElement>('[data-progress-fill]');
     const n = fills.length;
     if (n === 0) return;
+    // It all fits, so it has all been seen. The workflow header hides the fills of
+    // steps that are not done itself.
     if (maxScroll <= 4) {
-      fills.forEach((fill) => (fill.style.width = '0%'));
+      fills.forEach((fill) => (fill.style.width = '100%'));
       return;
     }
-    const pos = Math.min(el.scrollTop, maxScroll);
+    // Near the bottom counts as the bottom (as in onScroll): in a short last step a
+    // sub-pixel gap would otherwise read as a good part of it unseen.
+    const pos = maxScroll - el.scrollTop < 60 ? maxScroll : el.scrollTop;
 
     // Segment boundaries in scroll coordinates: step i spans [bounds[i], bounds[i+1]].
     // Which steps ran comes from the item list, not from the DOM: the tail window

@@ -107,11 +107,13 @@ reads as "done" without opening the session.
 ## Entry points
 
 - `web/src/components/Composer.tsx` (stop button, sends `interrupt`)
-- `web/src/components/WorkflowStepper.tsx` (`StepIcon` hover affordances — checkmark,
-  play-icon, "Continue" — confirmation modal, Approve button, the waiting/advancing strip, the
-  row/list switch and its accordion; on desktop, gate markers between rows show whether the
-  previous step waits for approval or auto-advances, and a step name's hover card summarises that
-  step's model, effort, permission, start mode and finish rule; shared workflows get a stepper too)
+- `web/src/components/WorkflowStepper.tsx` (the container: store reads, the confirmation modals,
+  the Approve, Continue, Start step and Settle plan sends, the settings menu's gates; shared
+  workflows get a stepper too)
+- `web/src/lib/workflowHeader.ts` (pure derivation of what the header says for a run's state, and
+  the pause between two steps; tested in `server/src/workflowHeader.test.ts`)
+- `web/src/components/WorkflowLine.tsx` (the drawn header: the segment line, the words, the list of
+  steps, the settings menu and the next move)
 - `server/src/index.ts` (`case 'interrupt'`, `case 'workflowForceAdvance'`,
   `case 'workflowStartStep'`, `case 'setWorkflowStepOverrides'`)
 - `server/src/sessions.ts` (`SessionManager.interrupt`)
@@ -706,31 +708,33 @@ installed icon, no new package). No other new dependencies.
   just until the next step's status arrives.
 - The button is also disabled while the client is disconnected, since a dropped WS message
   would otherwise leave the click looking like it did nothing.
-- The parked state is a one-line strip, not a card. It is on screen for as long as a step is
-  parked — which is most of a workflow's life, and all of it whenever the user is the one being
-  waited on — so its footprint is paid continuously, and on a phone it was paid out of the
-  transcript. It also no longer repeats the step's name: the stepper directly above it already
-  shows that name in bold, so quoting it bought a line of text and no information.
-- The strip's copy switches to an in-progress message ("Approved — wrapping up the output…")
-  while advancing, then reverts to normal once the next step's strip (or the workflow-done
-  state) replaces it.
-- The picker, stepper, approval strip and package controls share the transcript's centered column.
-  The picker reserves a separate row for the stepper so the cards stay put on selection.
-  On desktop, if the steps need more room, only the step list scrolls horizontally. The active
-  step comes into view on advance or resize, and the approval and settings controls stay in place.
-- A phone shows the current step and nothing else, with `n/total` and a chevron beside it. One
-  step is all that fits at 390px with its name readable, and a partial row — a couple of names
-  followed by bare numbered circles — showed the shape of the workflow and none of its content.
-- The chevron opens the other steps as a **bottom sheet**, not an in-place expansion. The stepper
-  sits above the transcript, so expanding in place pushes the conversation down by the height of
-  the list every time the user checks where they are.
-- That sheet renders no `[data-progress-fill]` elements. `Transcript` counts them to learn the
-  workflow's length, so a second set would double it; per-step progress stays on the row behind
-  the sheet, which is the one that can actually be watched filling.
-- A hidden step is `display: none`, never unmounted, for the same reason: the count is read in
-  DOM order, so both dropping a step and reordering them renumber the scroll segments.
-- Tapping a step in the sheet reveals it in the transcript and closes the sheet; a `pending` step
-  has no transcript to jump to and is inert.
+- The header is one row, 51px tall, in every state: a segment per step across the column, the
+  words for the step under way beneath, and the next move (Approve, Continue, Start step, Settle
+  plan) always last on the right. Its footprint is paid continuously, so it stays one row, and on
+  a phone it is paid out of the transcript.
+- The words name only the current step. The other steps are reached through the list the words
+  open, or by clicking a segment, which is the step's start marker in the transcript.
+- The words switch to an in-progress message ("Approved — wrapping up the output…") while
+  advancing, then move on once the next step's state (or the workflow-done state) replaces it.
+  Where the step's name is in question, a short pause (380ms) holds the previous state, so the
+  briefly broadcast `pending` between two steps never flashes "Never started".
+- The picker, stepper and package controls share the transcript's centered column. The picker
+  reserves a separate row for the stepper, sized as a minimum, so the cards stay put on selection.
+  The header never scrolls sideways, at any width or step count: the segments shrink instead.
+  The settings menu, the list and Approve stay in place.
+- The list of steps opens from the words: a popover on desktop, a bottom sheet on a phone. It is
+  not an in-place expansion, which would push the conversation down every time the user checks
+  where they are. Opening it from an update badge keeps the list open; closing the update
+  popover does not close the list.
+- That list renders no `[data-progress-fill]` elements. `Transcript` counts them to learn the
+  workflow's length, so a second set would double it. Progress stays on the segment line.
+- Every step keeps exactly one `[data-progress-fill]` in DOM order at every width. A step that
+  has not run is hidden by a transform, never unmounted or dropped, because the count is read in
+  DOM order and both dropping a step and reordering them renumber the scroll segments.
+- A segment is clickable only once its step has started; a `pending` step has no transcript to jump
+  to and is inert, both on the line and in the list. Segments are not tab stops: the list is the
+  keyboard path.
+- Tapping a step in the sheet reveals it in the transcript and closes the sheet.
 - The consolidation window is bounded: even a hung Sonnet query or token refresh cannot hold
   `advancing` (and thus this loader) open forever.
 - Consolidation only fires when a step ran more than one turn; a single-turn step incurs no
@@ -777,7 +781,7 @@ installed icon, no new package). No other new dependencies.
   steady green tab dot while recent and unseen, and is not in the machine "needs you" count, and its badge shows only on hover/phone. Status sort puts it
   above done, below anything that needs the user. The title/dock badge (`countAttention`) still
   counts it, like done. The stored status stays `waiting-approval`; approval lives on the
-  `WorkflowStepper` strip and Approve button. A failed park keeps the red, actionable `error`.
+  header's words and Approve button. A failed park keeps the red, actionable `error`.
 - `WorkflowState.iteratedStep` is set by `iterateStep` when it re-runs a clean park (free-text
   iterate, a queued/held follow-up drained into the step). It is not set by a Retry of a failed
   turn (`stepFailure` set) nor by a background-task reopen (`reopenParkedStep`). Keyed by index,

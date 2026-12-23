@@ -6,7 +6,7 @@
 /* Reserve the row before selection. Keep it outside the scrolling picker so
    cards and keyboard focus never pass underneath the workflow controls. */
 .stepperSlot {
-  min-height: 68px;
+  min-height: 51px;
   flex-shrink: 0;
 }
 

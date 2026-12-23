@@ -1,0 +1,635 @@
+/* The workflow header (WorkflowLine.tsx). Colours, proportions and curves are the
+   boot splash's: `.lines-splash-steps` in loader.css. */
+
+/* On the header and again on its dropdowns, which render in a portal outside it. */
+.root,
+.tones {
+  --line-bright: light-dark(var(--mantine-color-black), var(--mantine-color-white));
+  --line-text: light-dark(var(--mantine-color-gray-7), var(--mantine-color-dark-0));
+  --line-dim: light-dark(var(--mantine-color-gray-6), var(--mantine-color-dark-3));
+  --line-track: light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-4));
+  --line-ahead: light-dark(#c8c8c8, #4c4c4c);
+  --line-warn: light-dark(var(--mantine-color-orange-7), var(--mantine-color-orange-4));
+}
+
+/* 51px: a 21px line to point at, 22px of words, 8px under them. */
+.root {
+  --line-gap: 6px;
+  --line-move: cubic-bezier(0.45, 0, 0.1, 1);
+  /* What the words beside a step's name leave it, before it ends in an ellipsis. */
+  --name-room: calc(100cqi - 345px);
+  position: relative;
+  flex-shrink: 0;
+  container-type: inline-size;
+  padding-bottom: 8px;
+  font-size: 13px;
+  line-height: 20px;
+  letter-spacing: 0.01em;
+  color: var(--line-dim);
+}
+
+.root button {
+  letter-spacing: inherit;
+}
+
+/* --- the line --- */
+
+.line {
+  display: flex;
+  /* The outer half gaps, so the first and last segment sit on the column's edges. */
+  margin-inline: calc(var(--line-gap) / -2);
+  transition: margin 460ms var(--line-move);
+}
+
+/* Taller than the segment it holds: 3px is too thin to point at. */
+.hit {
+  appearance: none;
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  padding: 10px calc(var(--line-gap) / 2) 8px;
+  border: 0;
+  background: none;
+  cursor: default;
+  transition:
+    flex-grow 620ms var(--line-move),
+    padding 460ms var(--line-move);
+}
+
+.hit[data-started] {
+  cursor: pointer;
+}
+
+/* 96px to 36px, as on the splash. */
+.hit[data-now] {
+  flex-grow: 2.667;
+}
+
+.segment {
+  position: relative;
+  display: block;
+  height: 3px;
+  border-radius: 1.5px;
+  overflow: hidden;
+  background: var(--line-track);
+  transition:
+    background 300ms ease,
+    border-radius 300ms ease,
+    transform 140ms ease;
+}
+
+.hit[data-now] .segment {
+  background: var(--line-ahead);
+}
+
+/* Seen where the transcript is scrolled up past it: done, but not read to. */
+.hit[data-full] .segment {
+  background: var(--line-dim);
+}
+
+.hit[data-lit] .segment {
+  transform: scaleY(1.7);
+}
+
+.hit[data-lit]:not([data-now], [data-full]) .segment {
+  background: var(--line-dim);
+}
+
+/* Its width is Transcript's, written inline: how far the step is scrolled through. */
+.fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 100%;
+  background: var(--line-text);
+  transform: translateX(-101%);
+  transition: transform 420ms cubic-bezier(0.45, 0, 0.2, 1);
+}
+
+.fill[data-on] {
+  transform: none;
+}
+
+/* The light the fill carries at its front, gone once it has arrived. */
+.fill::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 54px;
+  max-width: 100%;
+  background: linear-gradient(90deg, transparent, var(--line-bright));
+  opacity: 0;
+  transition: opacity 460ms ease-out;
+}
+
+.fill[data-filling]::after {
+  opacity: 1;
+  transition: opacity 120ms ease-out;
+}
+
+/* Slower than the splash's: it has three times as far to go. */
+.light {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 55%;
+  background: linear-gradient(90deg, transparent, var(--line-bright), transparent);
+  animation: pass 2400ms cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+@keyframes pass {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(182%);
+  }
+}
+
+.hit[data-failed] .segment {
+  background: var(--line-warn);
+  animation: breathe 2s ease-in-out infinite;
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+/* The end: the gaps close, and a run that ends on screen lights the whole line once. */
+.line[data-finished] {
+  margin-inline: 0;
+}
+
+.line[data-finished] .hit {
+  padding-inline: 0;
+}
+
+.line[data-finished] .hit:not(:first-child) .segment {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+.line[data-finished] .hit:not(:last-child) .segment {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.line[data-flash] .fill {
+  animation: flash 1800ms ease-out;
+}
+
+@keyframes flash {
+  0%,
+  40% {
+    background: var(--line-bright);
+  }
+}
+
+/* --- the words --- */
+
+.words {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 22px;
+}
+
+.roll {
+  position: relative;
+  display: inline-block;
+  height: 20px;
+  vertical-align: top;
+  white-space: nowrap;
+  transition: width 620ms var(--line-move);
+}
+
+/* Hidden words lie over the line above, so they are out of the pointer's way too. */
+.roll > span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  visibility: hidden;
+  filter: blur(3px);
+  transition:
+    opacity 200ms ease-in,
+    transform 620ms var(--line-move),
+    filter 200ms ease-in,
+    visibility 0s 200ms;
+}
+
+.roll > [data-place='past'] {
+  transform: translateY(-16px);
+}
+
+.roll > [data-place='ahead'] {
+  transform: translateY(16px);
+}
+
+.roll > [data-place='now'] {
+  opacity: 1;
+  visibility: visible;
+  filter: none;
+  transition:
+    opacity 320ms ease-out 190ms,
+    transform 620ms var(--line-move),
+    filter 320ms ease-out 190ms,
+    visibility 0s;
+}
+
+/* Turned by the pointer: the same roll in half the time. */
+.root[data-quick] .roll,
+.root[data-quick] .roll > span {
+  transition-duration: 260ms;
+  transition-delay: 0s;
+}
+
+.name {
+  color: var(--line-bright);
+}
+
+.name,
+.name > span {
+  max-width: max(72px, var(--name-room));
+}
+
+.name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.digit > [data-place='past'] {
+  transform: translateY(-9px);
+}
+
+.digit > [data-place='ahead'] {
+  transform: translateY(9px);
+}
+
+.said {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.said:focus-visible {
+  outline: 2px solid var(--line-dim);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.place,
+.note,
+.figures {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.word,
+.more {
+  white-space: pre;
+}
+
+.place,
+.chevron {
+  transition: color 120ms ease;
+}
+
+.chevron {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  margin-left: -4px;
+}
+
+.chevron svg {
+  transition: rotate 200ms ease;
+}
+
+.chevron[data-open] svg {
+  rotate: 180deg;
+}
+
+/* A step still to come has newer content in the library. */
+.chevron[data-update]::after {
+  content: '';
+  position: absolute;
+  top: -2px;
+  right: -3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--mantine-color-yellow-6);
+}
+
+.said:hover :is(.place, .chevron) {
+  color: var(--line-text);
+}
+
+.turn {
+  animation: turnIn 320ms ease-out both;
+}
+
+@keyframes turnIn {
+  from {
+    opacity: 0;
+    filter: blur(3px);
+  }
+}
+
+.note {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.figures {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+/* --- the right side: settings, then the next move --- */
+
+.end {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.words > .end:nth-child(2) {
+  margin-left: auto;
+}
+
+/* Nothing on the right: the figures end at the column's edge, not a gap before it. */
+.end:not(:has(.tune, .go[data-on])) {
+  margin-left: -12px;
+}
+
+/* Opens like a drawer, so the settings beside it slide over instead of jumping. */
+.go {
+  display: grid;
+  grid-template-columns: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-columns 460ms var(--line-move),
+    opacity 200ms ease-in,
+    visibility 0s 460ms;
+}
+
+.go[data-on] {
+  grid-template-columns: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-columns 460ms var(--line-move),
+    opacity 320ms ease-out 120ms,
+    visibility 0s;
+}
+
+.goClip {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+  /* Cut sideways only, as it opens; the focus ring keeps its room above and below. */
+  overflow-x: clip;
+}
+
+.goButton {
+  position: relative;
+  flex-shrink: 0;
+  margin-left: 8px;
+}
+
+.goButton[data-busy] {
+  cursor: default;
+}
+
+.goButton[data-busy] > :first-child {
+  visibility: hidden;
+}
+
+.goButton[data-busy] > :last-child {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+}
+
+.sectionTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A finger's sizes, in the same row: index.css floors icon buttons at 32px, and
+   the button is as tall as the ask cards'. */
+.root[data-phone] .tune {
+  margin-block: -5px;
+}
+
+.root[data-phone] .goButton {
+  height: 28px;
+  margin-block: -3px;
+  padding-inline: 10px;
+}
+
+/* --- less room --- */
+
+/* What to do about it is on the button, so the words about it go first. */
+@container (max-width: 640px) {
+  .note:not([data-unusual]) .more {
+    display: none;
+  }
+}
+
+@container (max-width: 480px) {
+  .words {
+    --name-room: calc(100cqi - 225px);
+  }
+
+  .word,
+  .note:not([data-unusual]),
+  .root[data-acting] .figures {
+    display: none;
+  }
+
+  .root[data-acting] .end {
+    margin-left: auto;
+  }
+
+  /* Nothing else says it, so it gets a line of its own. */
+  .words:has([data-unusual]) {
+    flex-wrap: wrap;
+  }
+
+  .note[data-unusual] {
+    order: 1;
+    flex-basis: 100%;
+    margin-top: -8px;
+    line-height: 16px;
+    white-space: normal;
+  }
+}
+
+/* --- the list --- */
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  max-height: min(420px, 60vh);
+  overflow-y: auto;
+  padding: 2px;
+  font-size: 12px;
+  color: var(--line-dim);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 6px;
+  min-height: 28px;
+  padding-inline: 8px;
+  border-radius: 5px;
+}
+
+.row[data-started]:hover {
+  background: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.06));
+}
+
+.rowButton {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  flex: 1;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: default;
+}
+
+.rowButton:focus-visible {
+  outline: 2px solid var(--line-dim);
+}
+
+.row[data-started] .rowButton {
+  cursor: pointer;
+}
+
+.row[data-state='done'] {
+  color: light-dark(var(--mantine-color-gray-7), var(--mantine-color-dark-1));
+}
+
+.row[data-state='now'],
+.row[data-started]:hover .rowName {
+  color: var(--line-bright);
+}
+
+.mark {
+  display: inline-flex;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 12px;
+}
+
+.mark > i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.row[data-state='now'] .mark > i {
+  width: 6px;
+  height: 6px;
+}
+
+.rowName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowSide {
+  flex-shrink: 0;
+  margin-left: auto;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--line-dim);
+}
+
+/* The sheet: a row to tap, its figures under its name. */
+.rows[data-phone] {
+  max-height: none;
+  padding: 0;
+  font-size: 14px;
+}
+
+.rows[data-phone] .row {
+  min-height: 46px;
+}
+
+.rows[data-phone] .rowButton {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr);
+  align-content: center;
+  gap: 0 10px;
+}
+
+.rows[data-phone] .mark {
+  align-items: center;
+}
+
+.rows[data-phone] .rowSide {
+  grid-column: 2;
+  margin-left: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .line,
+  .hit,
+  .fill,
+  .segment,
+  .roll,
+  .go,
+  .go[data-on],
+  .chevron svg {
+    transition: none;
+  }
+
+  .roll > [data-place] {
+    transform: none;
+  }
+
+  .hit[data-failed] .segment,
+  .line[data-flash] .fill,
+  .turn {
+    animation: none;
+  }
+
+  .light {
+    width: 100%;
+    background: var(--line-dim);
+    transform: none;
+    animation: breathe 2s ease-in-out infinite;
+  }
+}

@@ -740,7 +740,7 @@ they belong to the card and not to the compaction.
   list itself (a `'workflow'` item with event `'started'`), not from the positions of rendered
   `[data-workflow-step]` DOM markers — the tail window can clip an early marker out of the DOM
   entirely, and a clipped-but-started step reports its segment as fully filled (its bounds
-  collapse to 0) rather than 0% filled. Clicking a stepper step always dispatches
+  collapse to 0) rather than 0% filled. When the whole transcript fits, every segment reads 100% filled, since the whole of it has been seen. Clicking a stepper step always dispatches
   `revealWorkflowStep()`/`REVEAL_STEP_EVENT` (`web/src/lib/workflowReveal.ts`); `Transcript.tsx`'s
   listener decides the rest — scroll to the marker in place if it's already mounted in that
   transcript's own viewport, otherwise drop the tail window and scroll once it mounts — see
