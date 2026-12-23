@@ -6,7 +6,8 @@ Covers: `kubi-design-pane`.
 
 A session can open a Design pane beside its chat: a Kubi document, framed inside Lines, where the
 session's agent draws, reads and changes designs built from the repo's own components. Design
-work stays in Kubi; code changes only when the user asks to sync. The pane is dev-only today.
+work stays in Kubi; code changes only when the user asks to sync. The pane is live wherever
+the web build has `VITE_KUBI_URL`, production included.
 
 - **Islands first.** The agent lists the repo's live components (`list_components`), writes
   missing definitions under `.kubi/` (its own setup, not the app's code), and places them as
@@ -98,9 +99,10 @@ work stays in Kubi; code changes only when the user asks to sync. The pane is de
 - Lines file routes: `kubiGuard` and `kubiCapture` (see [file-routes-over-ws](file-routes-over-ws.md)).
 - Session tool gating (see [permissions-and-plan-mode](permissions-and-plan-mode.md)).
 
-Current configuration is dev-only: the bridge enables the pane from `LINES_KUBI_DESIGN=1` or
-Kubi's dev-ports file, the web app finds Kubi through `VITE_KUBI_URL` or a dev route, and the
-runner comes from a Kubi checkout talking to a local API. Production values are not set.
+The bridge offers the design tools unless `LINES_KUBI_DESIGN=0`; whether a Design pane exists is
+the web build's `VITE_KUBI_URL` (in development, also a dev route). In production that is
+`https://kubi.design`, and the runner is the published `kubi-connect` against Kubi's own API; with
+Kubi's dev stack on the machine, it comes from the Kubi checkout and talks to the local API.
 
 ## Tests
 

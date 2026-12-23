@@ -5820,7 +5820,7 @@
         "kubi-empty-canvas",
         "kubi-canvas-notes"
       ],
-      "purpose": "A Design pane beside a session's chat, framing a Kubi document: the session's agent draws, reads and changes designs built from the repo's live components (islands), with a staged preparing splash, panels toggle, and the runner connected by the bridge. Dev-only today. Empty documents show Lines' own empty state; canvas notes collect comments on layers into one message.",
+      "purpose": "A Design pane beside a session's chat, framing a Kubi document: the session's agent draws, reads and changes designs built from the repo's live components (islands), with a staged preparing splash, panels toggle, and the runner connected by the bridge. Empty documents show Lines' own empty state; canvas notes collect comments on layers into one message.",
       "entryPoints": [
         "web/src/components/SessionView.tsx",
         "web/src/components/KubiPane.tsx",
