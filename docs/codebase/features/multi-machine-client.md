@@ -284,8 +284,8 @@ until a switch has happened, so before that a double-click is just two clicks, a
 tooltip names the target once one exists. Machines other than the active one that need the user
 are shown as a count badge on the control, not a second dot beside the health dot.
 `SHARING_ENABLED` gates the whole component — a local build has one machine and no grants — and on
-a phone, where the header has no room for it, the identical control renders as a named row at the
-top of the projects bottom sheet instead of an icon.
+a phone, where there is no header, the machines are their own layer (see
+[mobile-client](mobile-client.md)). Picking one that has no live link connects to it first.
 
 ### Session-row and composer differentiation
 

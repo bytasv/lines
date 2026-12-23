@@ -1,0 +1,858 @@
+/* The phone shell: three layers (the machines, one machine's sessions, the
+   session) and the open sessions, all on the chrome surface with one 48px bar.
+   What sits on that surface wears the composer card's skin, through its palette
+   (`.palette`, Composer.module.css). Type follows the ask cards on a phone: 14px
+   for a name, 11px for what goes under it. */
+
+.phone {
+  --phone-strong: light-dark(var(--mantine-color-black), #f4f4f4);
+  --phone-track: light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.08));
+  --phone-skin-edge: inset 0 0 2px 1px var(--composer-card-inset), inset 0 1px 0 var(--composer-card-top);
+  --phone-ease: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* --- layers -------------------------------------------------------------- */
+
+/* As tall as the screen above the keyboard, and it clips what is moved aside.
+   The page keeps its own scroll: iOS moves it to keep the caret in sight. */
+.shell {
+  position: relative;
+  height: var(--lines-viewport);
+  overflow: clip;
+  background: var(--lines-chrome);
+}
+
+:root:has(.shell),
+:root:has(.shell) body {
+  background: var(--lines-chrome);
+}
+
+/* A sideways drag is the shell's, on it and on everything in it that scrolls up
+   and down: a scroll container starts over with `auto`, and the browser would
+   then take the drag for itself. The cards that scroll set it on their own lists.
+   What scrolls sideways (a wide table) keeps its drag. */
+.shell,
+.shell :is(.scroll, :global(.mantine-ScrollArea-viewport), textarea, pre[style*='pre-wrap']) {
+  touch-action: pan-y pinch-zoom;
+}
+
+/* Where a layer stands is written by useLayerSwipe alone, straight on it. */
+.shell > .layer {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  overflow: clip;
+  isolation: isolate;
+  background: var(--lines-chrome);
+  transition:
+    transform 420ms var(--phone-ease),
+    border-radius 420ms var(--phone-ease),
+    visibility 0s;
+}
+
+/* Moved aside, it lifts off the one under it. In front, all of this is off screen. */
+.shell > .layer[data-layer='1'],
+.shell > .layer[data-layer='2'] {
+  box-shadow:
+    0 0 0 1px light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.09)),
+    -18px 0 44px light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.5));
+}
+
+/* No session to go forward to: off the screen, its shadow with it. */
+.shell > .layer[data-gone] {
+  visibility: hidden;
+  transition-delay: 0s, 0s, 420ms;
+}
+
+.content {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Clear of the edge of the layer over it. */
+.layer[data-layer='0'] > .content {
+  padding-right: 80px;
+}
+
+.layer[data-layer='1'][data-ahead] > .content {
+  padding-right: 56px;
+}
+
+/* Lays out what is in it as if it were not there: a desktop has no layers. */
+.through {
+  display: contents;
+}
+
+.shade {
+  position: absolute;
+  inset: 0;
+  background: light-dark(rgba(0, 0, 0, 0.35), #000);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 420ms var(--phone-ease);
+}
+
+/* The edge left in sight: one tap brings its layer back. */
+.edge {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  padding: 0;
+  border: 0;
+  background: light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.22));
+  opacity: 0;
+  visibility: hidden;
+  cursor: pointer;
+  transition:
+    opacity 420ms var(--phone-ease),
+    visibility 0s 420ms;
+}
+
+.edge[data-behind] {
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+/* Under the finger, and where one is put in place at once. */
+.shell[data-still] :is(.layer, .shade, .edge, [data-layer-turn]),
+.shell > .layer[data-still],
+.layer[data-still] :is(.shade, .edge, [data-layer-turn]) {
+  transition: none;
+}
+
+/* --- a screen's bar ------------------------------------------------------ */
+
+.bar {
+  flex: none;
+  box-sizing: border-box;
+  height: calc(48px + var(--lines-safe-top));
+  padding: var(--lines-safe-top) 6px 0 4px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.icon,
+.lead {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 18px;
+}
+
+.icon {
+  color: var(--composer-muted);
+}
+
+.icon:active:not(:disabled) {
+  color: var(--phone-strong);
+}
+
+.icon:disabled {
+  opacity: 0.5;
+}
+
+.glyph {
+  margin-left: 8px;
+}
+
+.turn {
+  display: flex;
+  transition: transform 420ms var(--phone-ease);
+}
+
+.brand {
+  flex: none;
+  margin: 0 2px 0 12px;
+}
+
+/* The desktop rail's machine button, a size down. */
+.chip:global(.lines-rail-button) {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  font-size: 11px;
+}
+
+.chip[data-off] {
+  opacity: 0.5;
+}
+
+.count {
+  flex: none;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  background: var(--mantine-color-yellow-5);
+  color: #1a1a1a;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 16px;
+  text-align: center;
+}
+
+.lead > .count {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  box-shadow: 0 0 0 2px var(--lines-chrome);
+}
+
+.heading {
+  flex: 1;
+  min-width: 0;
+  padding: 0 6px;
+}
+
+.heading[data-flush] {
+  padding-left: 14px;
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--phone-strong);
+}
+
+.titleText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--composer-muted);
+}
+
+.online {
+  flex: none;
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--mantine-color-green-6);
+  vertical-align: 1px;
+}
+
+.online[data-off] {
+  background: var(--composer-faint);
+}
+
+.mark > .online {
+  margin: 0;
+}
+
+/* The desktop panel's pencil: a quiet tile, not another white button. */
+.new > span {
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  background: var(--lines-selected);
+  color: var(--phone-strong);
+}
+
+.counter > span {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 2px;
+  box-sizing: border-box;
+  border: 1.6px solid var(--composer-muted);
+  border-radius: 6px;
+  color: var(--phone-strong);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
+}
+
+.counter > i {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mantine-color-yellow-5);
+  box-shadow: 0 0 0 2px var(--lines-chrome);
+}
+
+/* --- a screen outside the layers: settings, the documentation ------------- */
+
+.page {
+  height: var(--lines-viewport);
+  display: flex;
+  flex-direction: column;
+  background: var(--lines-chrome);
+}
+
+:root:has(.page),
+:root:has(.page) body {
+  background: var(--lines-chrome);
+}
+
+/* --- the session's card -------------------------------------------------- */
+
+.slot {
+  flex: 1;
+  min-height: 0;
+}
+
+.card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px 16px 0 0;
+  background: var(--lines-card);
+}
+
+/* --- lists --------------------------------------------------------------- */
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  padding: 4px 10px 16px;
+  mask-image: linear-gradient(#000 calc(100% - 20px), transparent);
+}
+
+.scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* Nothing under it: the list itself clears the home indicator. */
+.scroll:last-child {
+  padding-bottom: calc(var(--lines-phone-bottom, 10px) + 12px);
+}
+
+.notice {
+  flex: none;
+  padding: 0 14px 6px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--mantine-color-red-text);
+}
+
+.label {
+  padding: 14px 8px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+  color: var(--composer-faint);
+}
+
+.label:first-child {
+  padding-top: 0;
+}
+
+.row {
+  width: 100%;
+  min-height: 48px;
+  box-sizing: border-box;
+  padding: 8px 12px 8px 8px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  border-radius: 10px;
+}
+
+.row[data-selected] {
+  background: var(--lines-selected);
+}
+
+.rowText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.rowName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  line-height: 18px;
+}
+
+.rowMeta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  line-height: 15px;
+  color: var(--composer-muted);
+}
+
+.mark {
+  flex: 0 0 24px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* The mark says how a session is going, so only the words of one that waits on
+   you have a colour. */
+.needs {
+  color: light-dark(var(--mantine-color-yellow-8), var(--mantine-color-yellow-5));
+}
+
+.needs[data-tone='teal'] {
+  color: light-dark(var(--mantine-color-teal-8), var(--mantine-color-teal-4));
+}
+
+.needs[data-tone='violet'] {
+  color: light-dark(var(--mantine-color-violet-7), var(--mantine-color-violet-4));
+}
+
+.needs[data-tone='red'] {
+  color: var(--mantine-color-red-text);
+}
+
+/* The desktop panel's own sections and rows (Sidebar.tsx), at a thumb's size. */
+.sessions :global(.lines-project) {
+  margin-top: 10px;
+}
+
+.sessions :global(.lines-project + .lines-project) {
+  margin-top: 10px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.sessions :global(.lines-project-header) {
+  height: 36px;
+  padding: 0 2px 0 6px;
+  gap: 8px;
+}
+
+.sessions :global(.lines-project-header:hover) {
+  background: none;
+}
+
+.sessions :global(.lines-project-icon) {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+}
+
+/* No hover to bring it out, so it is always there, beside the chevron. */
+.sessions :global(.lines-project-actions) {
+  position: static;
+  display: flex;
+  transform: none;
+}
+
+.sessions :global(.lines-project-header .lines-project-chevron) {
+  visibility: visible;
+}
+
+.sessions :global(.lines-project-header:hover .lines-project-summary) {
+  display: flex;
+}
+
+.sessions :global(.lines-group-header) {
+  min-height: 32px;
+}
+
+.sessions :global(.lines-row) {
+  min-height: 48px;
+  box-sizing: border-box;
+  padding: 7px 10px 7px 6px;
+  border-radius: 10px;
+}
+
+.sessions :global(.lines-row:hover:not([data-selected])) {
+  background: none;
+}
+
+.sessions :global(.lines-row .status-dot) {
+  width: 8px;
+  height: 8px;
+}
+
+.sessions :global(.lines-row-kebab) {
+  top: 8px;
+  right: 4px;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.sessions :global(.lines-group-menu) {
+  opacity: 1;
+}
+
+.sessions :global(.lines-search-row) {
+  padding-block: 6px;
+}
+
+/* One on every line, so a step quieter than the words they stand beside. */
+.sessions :is(:global(.lines-row-kebab), :global(.lines-project-actions), :global(.lines-group-header)) :global(.mantine-ActionIcon-root) {
+  color: var(--composer-faint);
+}
+
+/* A level's bottom card: search over the sessions, the account under the
+   machines, exactly where the composer sits over a session. */
+.dock {
+  flex: none;
+  box-sizing: border-box;
+  margin: 6px 14px var(--lines-phone-bottom, 10px);
+  border-radius: 12px;
+  background: var(--composer-card);
+  box-shadow: var(--phone-skin-edge);
+  color: var(--composer-muted);
+}
+
+.field {
+  min-height: 48px;
+  padding: 0 6px 0 14px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  font: inherit;
+  font-size: 15px;
+  color: var(--phone-strong);
+}
+
+.input::placeholder {
+  color: var(--composer-faint);
+  opacity: 1;
+}
+
+/* iOS zooms the page into a focused field under 16px (index.css). */
+@supports (-webkit-touch-callout: none) {
+  .input {
+    font-size: 16px;
+  }
+}
+
+.scopes {
+  padding: 8px 8px 0;
+}
+
+.flags {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px 0;
+}
+
+.foot {
+  min-height: 48px;
+  padding: 0 4px 0 10px;
+  display: flex;
+  align-items: center;
+}
+
+.footName {
+  flex: 1;
+  min-width: 0;
+  padding: 0 9px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--mantine-color-text);
+}
+
+.foot :global(.mantine-ActionIcon-root) {
+  width: 36px;
+  height: 36px;
+  color: var(--composer-muted);
+}
+
+/* The rail's sync badge, on this card. */
+.foot :global(.lines-rail-sync-alert) {
+  left: 23px;
+  top: 24px;
+  border-color: var(--composer-card);
+}
+
+/* --- a machine being opened ---------------------------------------------- */
+
+/* Over the list of the machine before, which stays under it with its place kept. */
+.cover {
+  position: absolute;
+  inset: 0;
+  background: var(--lines-chrome);
+  box-sizing: border-box;
+  padding: inherit;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The boot splash's line of steps (loader.css), in the list's place. */
+.steps {
+  flex: 1;
+  padding: 0 8px 120px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: center;
+  text-wrap: balance;
+  color: var(--composer-faint);
+}
+
+.stepsLine {
+  width: 204px;
+  height: 3px;
+  margin-bottom: 14px;
+  display: flex;
+  gap: 6px;
+}
+
+.stepsLine > span {
+  position: relative;
+  flex: 54;
+  border-radius: 1.5px;
+  overflow: hidden;
+  background: var(--phone-track);
+  transition:
+    flex 420ms var(--phone-ease),
+    background-color 420ms ease;
+}
+
+.stepsLine > [data-now] {
+  flex: 144;
+}
+
+.stepsLine > [data-done] {
+  background: var(--phone-strong);
+}
+
+.stepsLine > [data-now]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 79px;
+  background: linear-gradient(90deg, transparent, var(--phone-strong), transparent);
+  animation: phone-pass 1500ms cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+@keyframes phone-pass {
+  from {
+    transform: translateX(-79px);
+  }
+  to {
+    transform: translateX(150px);
+  }
+}
+
+.steps[data-stuck] [data-now] {
+  background: light-dark(#b05f28, #eca072);
+}
+
+.steps[data-stuck] [data-now]::after {
+  display: none;
+}
+
+.stepsSaid {
+  color: var(--phone-strong);
+}
+
+/* --- the open sessions --------------------------------------------------- */
+
+/* Over the lists, under the session's layer, which follows it in the shell. */
+.over {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--lines-chrome);
+  transition: transform 420ms var(--phone-ease);
+}
+
+/* Left for the list under it, with no session to grow back. */
+.over[data-aside] {
+  transform: translateX(100%);
+}
+
+/* The session behind them, out of sight but as it was. */
+.shell > .layer[data-over] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.jumps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 4px;
+}
+
+.jump {
+  position: relative;
+  border-radius: 12px;
+  background: var(--composer-card);
+  box-shadow: var(--phone-skin-edge);
+}
+
+/* The one just seen: lit like a picked answer, not framed. */
+.jump[data-current] {
+  background: light-dark(var(--mantine-color-white), #2b2b2b);
+}
+
+.jumpPick {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 11px 40px 11px 4px;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+/* A title wraps rather than being cut: two lines hold all but the longest. */
+.jumpName {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.jump[data-current] .jumpName {
+  color: var(--phone-strong);
+}
+
+.jumpLast {
+  margin-top: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--composer-faint);
+}
+
+.jumpClose {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--composer-faint);
+}
+
+.none {
+  margin: 32px 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--composer-faint);
+}
+
+/* --- plan usage ---------------------------------------------------------- */
+
+.usages {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 0 4px;
+}
+
+.usage {
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-radius: 12px;
+  background: var(--composer-card);
+  box-shadow: var(--phone-skin-edge);
+}
+
+.usageName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.usageWindow {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 8px;
+  font-size: 11px;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
+  color: var(--composer-muted);
+}
+
+.usageTrack {
+  flex: 0 0 100%;
+  height: 3px;
+  border-radius: 1.5px;
+  overflow: hidden;
+  background: var(--phone-track);
+}
+
+.usageTrack > span {
+  display: block;
+  height: 100%;
+  border-radius: 1.5px;
+  background: var(--composer-muted);
+}
+
+.usageTrack > span[data-high] {
+  background: var(--mantine-color-yellow-5);
+}
+
+.usageTrack > span[data-full] {
+  background: var(--mantine-color-red-6);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shell :is(.layer, .shade, .edge, .over, [data-layer-turn]) {
+    transition: none;
+  }
+
+  .stepsLine > [data-now]::after {
+    animation: none;
+  }
+}

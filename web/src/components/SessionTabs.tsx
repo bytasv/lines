@@ -2,9 +2,8 @@ import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as Rea
 import { ActionIcon, Box, CloseButton, Loader, Stack, Text, Tooltip } from '@mantine/core';
 import { DragDropContext, Draggable, Droppable, type DropResult } from '@hello-pangea/dnd';
 import { IconFile, IconPlus } from '@tabler/icons-react';
-import type { SessionMeta, SessionTabRef } from '@lines/shared';
+import type { SessionMeta } from '@lines/shared';
 import { useStore } from '../store';
-import { useDevices } from '../lib/devices';
 import {
   formatAgo,
   formatDuration,
@@ -13,14 +12,9 @@ import {
   sessionRowMeta,
   sessionStatusDetail,
 } from '../lib/format';
-import { inProject } from '../lib/machines';
-import { SHARING_ENABLED } from '../lib/shares';
 import { fileTabId, tabFile } from '../lib/sessionTabs';
 import { newSessionHotkey } from '../lib/platform';
-
-function baseName(path: string): string {
-  return path.split('/').filter(Boolean).pop() ?? path;
-}
+import { useSessionTabLabels } from '../lib/useSessionTabLabels';
 
 function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -67,19 +61,14 @@ export function SessionTabs() {
   const dirtyFiles = useStore((s) => s.dirtyFiles);
   const sessions = useStore((s) => s.sessions);
   const sessionMachine = useStore((s) => s.sessionMachine);
-  const machines = useStore((s) => s.machines);
-  const projects = useStore((s) => s.projects);
-  const projectKeys = useStore((s) => s.projectKeys);
+  const { projectLabelOf, machineNameOf, showMachine, offlineOf } = useSessionTabLabels();
   const activateSessionTab = useStore((s) => s.activateSessionTab);
   const closeSessionTab = useStore((s) => s.closeSessionTab);
   const moveSessionTab = useStore((s) => s.moveSessionTab);
   const pinSessionTab = useStore((s) => s.pinSessionTab);
   const [dragging, setDragging] = useState(false);
-  const noteSessionTabLabels = useStore((s) => s.noteSessionTabLabels);
   const requestNewSession = useStore((s) => s.requestNewSession);
   const canCreate = useStore((s) => s.activeProject !== null);
-  const devices = useDevices((s) => s.devices);
-  const showMachine = SHARING_ENABLED && (devices?.length ?? 0) > 1;
 
   // The tab whose card is open. Driven by hovering the whole tab, but the card
   // is anchored on the status dot, so its arrow points at the dot rather than
@@ -101,41 +90,6 @@ export function SessionTabs() {
     },
     [],
   );
-
-  const projectLabelOf = (session: SessionMeta): string => {
-    const owner = projects.find((p) => inProject(session, projectKeys, p));
-    return baseName(owner?.path ?? session.cwd);
-  };
-  const machineNameOf = (deviceId: string | undefined): string | null =>
-    deviceId ? (devices?.find((d) => d.id === deviceId)?.name ?? null) : null;
-
-  // Keep each tab's cached labels current, so a tab whose machine later becomes
-  // unreachable is still drawn with its last name and project.
-  useEffect(() => {
-    for (const tab of tabs) {
-      const session = sessions[tab.id];
-      if (!session) continue;
-      const deviceId = sessionMachine[tab.id];
-      noteSessionTabLabels(tab.id, {
-        name: session.name,
-        project: projectLabelOf(session),
-        ...(deviceId !== undefined ? { deviceId } : {}),
-      });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tabs, sessions, sessionMachine, projects, projectKeys]);
-
-  const offlineOf = (tab: SessionTabRef): boolean => {
-    // A file tab is reachable while its machine is; there is no session to miss.
-    if (tabFile(tab)) {
-      const slice = tab.deviceId ? machines[tab.deviceId] : undefined;
-      return !!slice && (slice.connectionStatus !== 'connected' || slice.machineOffline);
-    }
-    if (!sessions[tab.id]) return true;
-    const deviceId = sessionMachine[tab.id] ?? tab.deviceId;
-    const slice = deviceId !== undefined ? machines[deviceId] : undefined;
-    return !!slice && (slice.connectionStatus !== 'connected' || slice.machineOffline);
-  };
 
   const hotkey = newSessionHotkey();
   // The active tab: the file tab showing, else the selected session's.

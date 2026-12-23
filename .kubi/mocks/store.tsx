@@ -15,28 +15,43 @@ export * from '../../web/src/store';
 
 type State = ReturnType<typeof appStore.getState>;
 
-const Overrides = createContext<Partial<State> | null>(null);
-
-export function StoreOverrides({ value, children }: { value: Partial<State>; children?: ReactNode }) {
-  const outer = useContext(Overrides);
-  const merged = useMemo(() => (outer ? { ...outer, ...value } : value), [outer, value]);
-  return <Overrides.Provider value={merged}>{children}</Overrides.Provider>;
+interface Scope {
+  fields: Partial<State>;
+  /** The live state with `fields` over it. */
+  read: (state: State) => State;
 }
 
-const whole = (s: State) => s;
+const Overrides = createContext<Scope | null>(null);
 
-function useScopedStore<T>(selector: (s: State) => T = whole as (s: State) => T): T {
-  const overrides = useContext(Overrides);
-  // Under an override, subscribe to the whole state (a stable reference until a
-  // write) and run the selector on the patched copy here, outside zustand's
-  // snapshot: `useShallow` selectors keep a ref, and running one on two
-  // different states inside useSyncExternalStore would never settle.
-  const picked = appStore(overrides ? (whole as (s: State) => T) : selector);
-  const patched = useMemo(
-    () => (overrides ? { ...(picked as unknown as State), ...overrides } : null),
-    [picked, overrides],
-  );
-  return patched ? selector(patched) : picked;
+// One copy per state, shared by every hook under the overrides. A selector meets
+// the same object until a write, so a `useShallow` one settles, and a write
+// renders only what picked something it changed: a canvas full of whole-app
+// islands would otherwise render all of them for every tap on one.
+function scopeOf(fields: Partial<State>): Scope {
+  let from: State | null = null;
+  let patched: State;
+  const read = (state: State) => {
+    if (state !== from) {
+      from = state;
+      patched = { ...state, ...fields };
+    }
+    return patched;
+  };
+  return { fields, read };
+}
+
+/** `null` lifts every override further out: the subtree reads the app's store as it is. */
+export function StoreOverrides({ value, children }: { value: Partial<State> | null; children?: ReactNode }) {
+  const outer = useContext(Overrides);
+  const scope = useMemo(() => value && scopeOf({ ...outer?.fields, ...value }), [outer, value]);
+  return <Overrides.Provider value={scope}>{children}</Overrides.Provider>;
+}
+
+const whole = (state: State) => state;
+
+function useScopedStore<T>(selector: (state: State) => T = whole as (state: State) => T): T {
+  const scope = useContext(Overrides);
+  return appStore(scope ? (state) => selector(scope.read(state)) : selector);
 }
 
 export const useStore = Object.assign(useScopedStore, appStore) as typeof appStore;

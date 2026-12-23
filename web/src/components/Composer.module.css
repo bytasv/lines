@@ -1,6 +1,7 @@
-/* The desktop composer: a card on a 1px wrap that carries the running ring.
-   Colours go through `.palette` so the dropdowns, which render in a portal
-   outside the card, read the same surface, border and text shades. */
+/* The composer: a card on a 1px wrap that carries the running ring, the same at
+   every width (a phone's sizes are at the end, under `data-phone`). Colours go
+   through `.palette` so the dropdowns, which render in a portal outside the card,
+   read the same surface, border and text shades. */
 
 .palette {
   --composer-surface: light-dark(var(--mantine-color-white), var(--mantine-color-dark-6));
@@ -61,20 +62,6 @@
 .wrap[data-drop] > .halo,
 .wrap[data-drop] > .ring {
   visibility: hidden;
-}
-
-/* The phone strip: same rise over the scrim. Auto at rest matters here: its
-   model pickers render unportalled. */
-.phoneSheet {
-  /* The phone composer only has a top border. */
-  --drop-panel-inset: -1px 0 0;
-  transition: z-index 0s linear 200ms;
-  transition-behavior: allow-discrete;
-}
-
-.phoneSheet[data-drop] {
-  z-index: 191;
-  transition-delay: 0s;
 }
 
 /* Running: a blurred, pulsing halo behind the card and a thin ring just
@@ -464,6 +451,11 @@
 .picker:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.pickerLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .cost {
@@ -1258,6 +1250,105 @@
   50% {
     opacity: 0.3;
   }
+}
+
+/* --- a phone --------------------------------------------------------------- */
+
+/* 14px from the screen's sides, in line with the ask cards and the queue. */
+.root[data-phone] {
+  padding: 0 0 var(--lines-phone-bottom, 10px);
+}
+
+[data-phone] > .wrap {
+  border-radius: 12px;
+}
+
+[data-phone] .card {
+  gap: 4px;
+  padding: 9px 8px 6px;
+  border-radius: 12px;
+}
+
+/* The ring alone, in a square just big enough to turn behind the card: a phone
+   holds the whole turning layer in memory, at three times its size. */
+[data-phone] .ring {
+  border-radius: 13px;
+}
+
+[data-phone] .spinner {
+  --turn: max(600px, 130vw);
+  top: calc(50% - var(--turn) / 2);
+  left: calc(50% - var(--turn) / 2);
+  width: var(--turn);
+  height: var(--turn);
+}
+
+[data-phone] .ringSpinner {
+  opacity: 1;
+  background: conic-gradient(
+    transparent 0deg 275deg,
+    light-dark(rgb(75, 132, 190), rgb(185, 218, 255)) 332deg,
+    transparent 360deg
+  );
+}
+
+/* One line at any phone width: the mode gives way first. */
+[data-phone] .toolbar,
+[data-phone] .tools {
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+
+[data-phone] .tools:first-child {
+  min-width: 0;
+}
+
+[data-phone] :is(.iconButton, .send, .stop) {
+  width: 32px;
+  height: 32px;
+  border-radius: 16px;
+}
+
+[data-phone] .picker {
+  flex-shrink: 1;
+  min-width: 32px;
+  height: 32px;
+  font-size: 12.5px;
+  color: var(--composer-muted);
+}
+
+[data-phone] .picker svg {
+  flex-shrink: 0;
+}
+
+/* Stop, Queue and Send at once, and the mode still whole. */
+@media (max-width: 374px) {
+  [data-phone] .toolbar,
+  [data-phone] .tools {
+    gap: 2px;
+  }
+
+  [data-phone] .picker {
+    padding-inline: 6px;
+  }
+}
+
+/* The mic, which the ask cards share, in the look of the buttons beside it. A
+   recording's check stays filled: it is what to press next. */
+[data-phone] .tools [data-dictate] button {
+  border-radius: 16px;
+}
+
+[data-phone] .tools [data-dictate] button[data-variant='subtle'] {
+  color: var(--composer-muted);
+}
+
+/* Recording: the prompt's place, taken by the waveform. */
+.waveform {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: var(--composer-card);
 }
 
 @media (prefers-reduced-motion: reduce) {

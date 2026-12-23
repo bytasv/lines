@@ -475,27 +475,33 @@ const DEVICE_SHARED = 'device-fixture-grace';
 const KUBI_CWD = '/Users/dev/projects/kubi';
 const SITE_CWD = '/Users/dev/projects/marketing-site';
 
-/** Paired machines, as storage lists them (read by MachineSwitcher and SessionView's share title). */
+/** Ahead, so the report stays fresh while a canvas is open: the app believes `online` from a fresh one only. */
+const SEEN_NOW = new Date(Date.now() + 30 * 86_400_000).toISOString();
+
+/**
+ * Paired machines, as storage lists them (read by MachineSwitcher and SessionView's share title).
+ * Last seen counts from now rather than from T0: the app says how long ago it was.
+ */
 export const FIXTURE_DEVICES = [
   {
     id: DEVICE_ID,
     name: 'Sam’s MacBook Pro',
     platform: 'darwin',
-    lastSeenAt: new Date(T0 + 600_000).toISOString(),
+    lastSeenAt: SEEN_NOW,
     online: true,
   },
   {
     id: DEVICE_MINI,
     name: 'Build Mac mini',
     platform: 'darwin',
-    lastSeenAt: new Date(T0 - 3 * 3_600_000).toISOString(),
+    lastSeenAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
     online: false,
   },
   {
     id: DEVICE_SHARED,
     name: 'Grace’s iMac',
     platform: 'darwin',
-    lastSeenAt: new Date(T0 + 540_000).toISOString(),
+    lastSeenAt: SEEN_NOW,
     online: true,
     shared: true,
     scope: 'machine' as const,
@@ -609,7 +615,7 @@ export const CLAUDE_USAGE_NEAR_LIMIT = {
 export const OPENAI_USAGE = {
   windows: [
     { id: 'primary', label: '5-hour limit', utilization: 12, resetsAt: new Date(T0 + 4 * HOUR).toISOString() },
-    { id: 'secondary', label: 'Weekly', utilization: 27, resetsAt: new Date(T0 + 5 * 24 * HOUR).toISOString() },
+    { id: 'secondary', label: 'Weekly limit', utilization: 27, resetsAt: new Date(T0 + 5 * 24 * HOUR).toISOString() },
   ],
   fetchedAt: T0 + 600_000,
   plan: 'Pro',

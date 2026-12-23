@@ -266,10 +266,10 @@ session. This replaces the old `Date.now() - session.createdAt < 5000` heuristic
 `createdAt` off the *bridge* machine's clock and could silently never fire when that clock ran
 ahead of the browser's — see session-create auto-select for the same failure mode.
 
-On a phone, closing the sidebar drawer on create (see [mobile-client](mobile-client.md)) leaves a
-gap between the tap and this effect running (a `sessionUpsert` round-trip), during which iOS would
-otherwise drop the keyboard it needs a synchronous in-gesture `focus()` to keep open — the sidebar
-covers that half with a keyboard-primer input; see mobile-client's business rules.
+On a phone, creating a session brings its layer forward when the `sessionUpsert` arrives (see
+[mobile-client](mobile-client.md)). The gap between the tap and that round-trip would let iOS drop
+the keyboard it needs a synchronous in-gesture `focus()` to keep open, so the tap focuses a hidden
+keyboard-primer input first; see mobile-client's business rules.
 
 ### New-session workflow picker
 
@@ -399,7 +399,7 @@ user dismiss by clicking it) instead of the delete looking like it silently did 
 A session's title can be set by the user as well as by the auto-namer. On desktop, double-clicking
 the title in the sidebar row or the session header swaps it for `InlineSessionName`, a bare input
 with the title's own font and line box, so nothing shifts. On a phone, the row's overflow menu and
-the header's "Session actions" menu both have a "Rename" item that opens the same input. Enter or
+the session bar's ⋯ menu both have a "Rename" item that opens the same input. Enter or
 blur sends `renameSession`; Escape cancels. The input keeps the typed text until the
 `sessionUpsert` echo updates the name, with no optimistic store write.
 
@@ -459,7 +459,8 @@ A tab whose machine is offline stays open and says so in the card; it is never c
 unreachable. Tabs shrink evenly down to a minimum width, then the strip scrolls sideways (a
 mouse wheel's vertical turn is mapped onto it) with no scrollbar; a shadow at either end marks
 tabs scrolled out of sight there, the new-session "+" stays outside the scroll, and the active tab
-is always scrolled into view. The phone keeps its header bar and drawer.
+is always scrolled into view. A phone has no tab strip: its open sessions are a counter in the
+session bar (see [mobile-client](mobile-client.md)).
 
 The machine rail's buttons show each machine's look (see [multi-machine-client](multi-machine-client.md)).
 The rail's machine list scrolls, and its top padding keeps the first machine's badge inside the

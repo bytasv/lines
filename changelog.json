@@ -1,6 +1,20 @@
 {
   "web": [
     {
+      "version": "0.1.83",
+      "date": "2026-12-23",
+      "items": [
+        {
+          "text": "Lines on a phone has a new look: swipe between your machines, sessions and the open chat, and jump between open sessions from the counter at the top.",
+          "image": "web-0.1.83-phone-layers.png"
+        },
+        {
+          "text": "Deleting a session from the list no longer opens it first or leaves an empty tab behind.",
+          "image": "web-0.1.83-delete-stays-put.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.82",
       "date": "2026-12-22",
       "items": [

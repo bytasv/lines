@@ -73,18 +73,17 @@ export function FlagToggle({
 /**
  * The sidebar search's Files scope: content matches across the active project's
  * roots, laid out like the session results — one header per file, then its
- * matching lines. A click opens the file at that line in the main pane, beside
- * the results rather than instead of them.
+ * matching lines. A click opens the file at that line, beside the results on a
+ * desktop and over them on a phone.
  */
-export function FileSearchResults({ query, onNavigate }: { query: string; onNavigate?: () => void }) {
+export function FileSearchResults({ query }: { query: string }) {
   const projects = useStore((s) => s.projects);
   const activeProject = useStore((s) => s.activeProject);
   const search = useStore((s) => s.fileSearch);
   const setSearch = useStore((s) => s.setFileSearch);
   const hideIgnored = useStore((s) => s.hideIgnored);
-  const preview = useStore((s) => s.searchPreview);
-  const setSearchPreview = useStore((s) => s.setSearchPreview);
   const openFileTab = useStore((s) => s.openFileTab);
+  const openFilePreview = useStore((s) => s.openFilePreview);
   const isPhone = useIsPhone();
   const seqRef = useRef(0);
 
@@ -168,11 +167,10 @@ export function FileSearchResults({ query, onNavigate }: { query: string; onNavi
 
   const open = (hit: GrepHit, line: number, col: number) => {
     const path = `${hit.root}/${hit.rel}`;
-    // Desktop: a file tab in the header strip, at the hit's line; the results
-    // stay in the sidebar. A phone keeps its preview.
-    if (isPhone) setSearchPreview({ path, line, col });
+    // Desktop: a file tab in the header strip, at the hit's line. A phone has no
+    // tabs, and opens what a file link does there.
+    if (isPhone) openFilePreview(`${path}:${line}:${col}`);
     else openFileTab(path, { line, col });
-    onNavigate?.();
   };
 
   return (
@@ -184,16 +182,7 @@ export function FileSearchResults({ query, onNavigate }: { query: string; onNavi
         const rootLabel = hit.root === roots[0] ? '' : (hit.root.split('/').filter(Boolean).pop() ?? hit.root);
         return (
           <Stack key={path} gap={0}>
-            <Group
-              gap={6}
-              wrap="nowrap"
-              px="sm"
-              py={4}
-              style={{
-                borderRadius: 8,
-                background: preview?.path === path ? 'var(--mantine-color-default-hover)' : undefined,
-              }}
-            >
+            <Group gap={6} wrap="nowrap" px="sm" py={4}>
               <IconFile size={13} color="var(--mantine-color-blue-6)" style={{ flexShrink: 0 }} />
               <Text size="sm" fw={500} style={{ flexShrink: 0 }}>
                 {name}
@@ -205,33 +194,24 @@ export function FileSearchResults({ query, onNavigate }: { query: string; onNavi
                 {hit.matches.length}
               </Badge>
             </Group>
-            {hit.matches.map((m) => {
-              const selected = preview?.path === path && preview.line === m.line;
-              return (
-                <UnstyledButton
-                  key={m.line}
-                  className="lines-search-row"
-                  pl={24}
-                  pr="sm"
-                  py={2}
-                  onClick={() => open(hit, m.line, m.col)}
-                  style={{
-                    display: 'flex',
-                    gap: 6,
-                    width: '100%',
-                    borderRadius: 6,
-                    background: selected ? 'var(--mantine-color-default-hover)' : undefined,
-                  }}
-                >
-                  <Text size="xs" c="dimmed" ff="monospace" style={{ flexShrink: 0 }}>
-                    {m.line}
-                  </Text>
-                  <Text size="xs" c="dimmed" lineClamp={2} ff="monospace" style={{ wordBreak: 'break-word', minWidth: 0 }}>
-                    <HighlightedText text={m.text} query={query} opts={opts} />
-                  </Text>
-                </UnstyledButton>
-              );
-            })}
+            {hit.matches.map((m) => (
+              <UnstyledButton
+                key={m.line}
+                className="lines-search-row"
+                pl={24}
+                pr="sm"
+                py={2}
+                onClick={() => open(hit, m.line, m.col)}
+                style={{ display: 'flex', gap: 6, width: '100%', borderRadius: 6 }}
+              >
+                <Text size="xs" c="dimmed" ff="monospace" style={{ flexShrink: 0 }}>
+                  {m.line}
+                </Text>
+                <Text size="xs" c="dimmed" lineClamp={2} ff="monospace" style={{ wordBreak: 'break-word', minWidth: 0 }}>
+                  <HighlightedText text={m.text} query={query} opts={opts} />
+                </Text>
+              </UnstyledButton>
+            ))}
           </Stack>
         );
       })}

@@ -1,15 +1,19 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { Route, Routes, useNavigate, useParams } from 'react-router-dom';
-import { AppShell, Box, Burger, Button, Center, Loader, Modal, Stack, Text, Title } from '@mantine/core';
-import { useDisclosure, useHotkeys } from '@mantine/hooks';
+import { AppShell, Box, Button, Center, Loader, Modal, Stack, Text, Title } from '@mantine/core';
+import { useHotkeys } from '@mantine/hooks';
 import { IconCloudOff, IconMessageChatbot } from '@tabler/icons-react';
-import { selectSidebarMode, useStore } from './store';
+import { sessionInFront, useStore } from './store';
 import { inProject } from './lib/machines';
 import { Sidebar } from './components/Sidebar';
 import { SessionView } from './components/SessionView';
 import { KubiHosts } from './components/KubiPane';
-import { ProjectTabs } from './components/ProjectTabs';
+import { MachineConnecting } from './components/MachineConnecting';
+import { MachineList } from './components/MachineList';
 import { MachineRail } from './components/MachineRail';
+import { OpenSessions } from './components/OpenSessions';
+import { PHONE_SHELL, PhoneLayer, PhoneShellParts, SessionLayer } from './components/PhoneLayer';
+import { SessionBar } from './components/SessionBar';
 import { SessionTabs } from './components/SessionTabs';
 import { SidebarEdge } from './components/SidebarEdge';
 import { ConnectionBanner } from './components/ConnectionBanner';
@@ -30,7 +34,9 @@ import { FilePalette } from './components/FilePalette';
 import { DocsPage } from './components/docs/DocsPage';
 import { useIsPhone } from './lib/layout';
 import { isDesktop, overlayOpen } from './lib/platform';
+import { isIos } from './lib/push';
 import { send } from './ws';
+import phone from './components/Phone.module.css';
 
 /**
  * The two editor surfaces reachable from here, split out of the entry chunk.
@@ -41,27 +47,22 @@ import { send } from './ws';
  * actually opened. Each of these modules imports `lib/monacoSetup` itself, so
  * the CDN override still runs before the editor mounts.
  */
-const FilesView = lazy(() => import('./components/FilesView').then((m) => ({ default: m.FilesView })));
 const FileTabPane = lazy(() => import('./components/FilesView').then((m) => ({ default: m.FileTabPane })));
-const SearchPreviewView = lazy(() =>
-  import('./components/FilesView').then((m) => ({ default: m.SearchPreviewView })),
-);
 const MonacoPreviewModal = lazy(() =>
   import('./components/MonacoPreviewModal').then((m) => ({ default: m.MonacoPreviewModal })),
 );
 /** Shown when one of the above cannot be fetched or fails to render. */
 const FILE_VIEW_FAILED = 'This file view failed to load';
 
-// The visible bar, and the header box it sits in: in a standalone iOS app the
-// header also reaches up under the status bar.
-const HEADER_BAR = 56;
-const HEADER_HEIGHT = `calc(${HEADER_BAR}px + var(--lines-safe-top))`;
 /**
  * The desktop shell's header is the session tab strip. The tabs sit at its
- * bottom, opening into the card; the rest is air above them.
+ * bottom, opening into the card; the rest is air above them. The box it sits in
+ * also reaches up under a status bar, where there is one.
  */
 const TAB_BAR = 54;
 const TAB_BAR_HEIGHT = `calc(${TAB_BAR}px + var(--lines-safe-top))`;
+/** The bar over each of a phone's layers (Phone.module.css). */
+const PHONE_BAR = 48;
 /** The desktop shell's machine rail, always shown left of the projects panel. */
 const RAIL_WIDTH = 68;
 /**
@@ -164,20 +165,15 @@ function Shell() {
   const activeProject = useStore((s) => s.activeProject);
   const projectKeys = useStore((s) => s.projectKeys);
   const setActiveProject = useStore((s) => s.setActiveProject);
-  const sidebarMode = useStore(selectSidebarMode);
-  const hasSearchPreview = useStore((s) => s.searchPreview !== null);
+  const setPhoneView = useStore((s) => s.setPhoneView);
   const [workflowEditorOpen, setWorkflowEditorOpen] = useState(false);
   // Which library the modal lands on — the sidebar has an entry point per library.
   const [workflowEditorView, setWorkflowEditorView] = useState<WorkflowEditorView>('workflows');
   const isPhone = useIsPhone();
-  // Real drawer state, rather than the desktop rule reused. On a phone the
-  // navbar is the only way to reach another session, so "collapsed" has to mean
-  // "closed until asked for" and not "there is no workspace".
-  const [navOpen, { toggle: toggleNav, close: closeNav }] = useDisclosure(false);
   const [sidebarWidth, setSidebarWidth] = useState(() => {
     const saved = Number(localStorage.getItem(SIDEBAR_STORAGE_KEY));
     // Clamped against the viewport too: a width saved on a 27" display would
-    // otherwise open a 560px drawer over a 390px screen.
+    // otherwise leave a small window no room for the session.
     return clampSidebar(saved || SIDEBAR_MIN);
   });
   // Desktop: the projects panel hidden, the rail and the tabs kept. Its width is
@@ -240,13 +236,12 @@ function Shell() {
   const hasWorkspace = hasProjects || (guest && sessionCount > 0);
 
   const openWorkflowEditor = (view: WorkflowEditorView) => {
-    if (isPhone) closeNav();
     setWorkflowEditorView(view);
     setWorkflowEditorOpen(true);
   };
 
-  // ⌘B / Ctrl+B shows and hides the projects panel. Desktop only — a phone's
-  // sidebar is a drawer with its own burger — and only with something to show.
+  // ⌘B / Ctrl+B shows and hides the projects panel. Desktop only — on a phone it
+  // is a layer of its own — and only with something to show.
   // Not ignored in text fields: like ⌘F, it has to work from the composer.
   const canToggleSidebar = !isPhone && hasWorkspace;
   useHotkeys(
@@ -315,28 +310,40 @@ function Shell() {
       : null,
   );
 
+  // A phone starts on the session there is, else on the list. Before the first
+  // paint, and once: turning it, or going to the docs and back, changes nothing.
+  useLayoutEffect(() => {
+    const { phoneView, selectedSessionId: selected } = useStore.getState();
+    if (isPhone && !phoneView) setPhoneView(urlSessionId || selected ? 'session' : 'sessions');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPhone]);
+
   // URL -> store (reload, back/forward, pasted links).
   useEffect(() => {
     const target = urlSessionId ?? null;
-    if (target !== useStore.getState().selectedSessionId) selectSession(target);
+    if (target === useStore.getState().selectedSessionId) return;
+    selectSession(target);
+    // On a phone it may be under the list: what the URL names comes forward.
+    if (target && useStore.getState().phoneView) setPhoneView('session');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urlSessionId]);
 
-  // store -> URL (session created/auto-selected, deleted, sidebar clicks).
+  // store -> URL (session created/auto-selected, deleted, sidebar clicks). On an
+  // iPhone no history entry: Safari's edge swipe would walk back through every
+  // session opened, on the same finger as the shell's own way back.
   useEffect(() => {
     if ((urlSessionId ?? null) !== selectedSessionId) {
-      navigate(selectedSessionId ? `/session/${selectedSessionId}` : '/');
+      navigate(selectedSessionId ? `/session/${selectedSessionId}` : '/', { replace: isIos() });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedSessionId]);
 
-  // Viewing a session clears its post-turn "done" (pulsating green) badge.
-  // Covers both clicking a done session and one finishing while already open.
+  // A phone's session went away while it was in front (deleted, or closed): the
+  // list is what is left.
   useEffect(() => {
-    if (selectedSession?.status === 'done') {
-      send({ type: 'ackSession', sessionId: selectedSession.id });
-    }
-  }, [selectedSession?.id, selectedSession?.status]);
+    const { phoneView, selectedSessionId: selected } = useStore.getState();
+    if (isPhone && phoneView === 'session' && !selected) setPhoneView('sessions');
+  }, [isPhone, selectedSessionId, setPhoneView]);
 
   // Selecting a session (URL, auto-select) activates its project tab. Key-aware,
   // like the sidebar's `sessionsInProject`: a work-tree or extra-root session's
@@ -350,62 +357,73 @@ function Shell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedSessionId, selectedSession?.cwd, projects, projectKeys]);
 
+  // A guest cannot open a project on somebody else's machine, so the picker would
+  // be a dead end offering an action they do not have.
+  const noWorkspace = guest ? (
+    <Center h="100%">
+      <Stack align="center" gap="xs" maw={420}>
+        <IconMessageChatbot size={48} stroke={1.2} opacity={0.4} />
+        <Title order={4} c="dimmed">
+          Nothing shared with you yet
+        </Title>
+        <Text size="sm" c="dimmed" ta="center">
+          When someone shares a session on this machine it appears here.
+        </Text>
+      </Stack>
+    </Center>
+  ) : (
+    <ProjectPicker />
+  );
   const sidebar = (
     <Sidebar
       onEditWorkflows={() => openWorkflowEditor('workflows')}
       onBrowseRecipes={() => openWorkflowEditor('recipes')}
-      // Picking a session on a phone has to close the drawer, or the thing just
-      // picked is behind it.
-      onNavigate={isPhone ? closeNav : undefined}
+      empty={isPhone && !hasWorkspace ? noWorkspace : undefined}
     />
   );
-  const headerBar = isPhone ? HEADER_BAR : TAB_BAR;
-  const headerHeight = isPhone ? HEADER_HEIGHT : TAB_BAR_HEIGHT;
+  const barHeight = isPhone ? PHONE_BAR : TAB_BAR;
 
   return (
     <AppShell
-      // Desktop: the rail and the projects panel run the full height and the
-      // tab strip sits over the session only. A phone keeps its header bar.
-      layout={isPhone ? 'default' : 'alt'}
-      header={{ height: headerHeight }}
-      navbar={{
-        width: isPhone ? sidebarWidth : RAIL_WIDTH + (panelShown ? PANEL_GUTTER + sidebarWidth : 0),
-        breakpoint: 'sm',
-        // On a desktop the navbar always holds the rail; the panel beside it is
-        // what hides (no workspace, or collapsed). On a phone it is a drawer the
-        // burger opens.
-        collapsed: { desktop: false, mobile: !hasWorkspace || !navOpen },
-      }}
-      withBorder={isPhone}
+      className={isPhone ? PHONE_SHELL : undefined}
+      // Desktop: the rail and the projects panel run the full height and the tab
+      // strip sits over the session only. A phone has neither: its three layers
+      // fill the shell, and Main is the one on top.
+      layout="alt"
+      header={isPhone ? undefined : { height: TAB_BAR_HEIGHT }}
+      navbar={
+        isPhone
+          ? undefined
+          : {
+              width: RAIL_WIDTH + (panelShown ? PANEL_GUTTER + sidebarWidth : 0),
+              breakpoint: 'sm',
+              // It always holds the rail; the panel beside it is what hides (no
+              // workspace, or collapsed).
+              collapsed: { desktop: false, mobile: false },
+            }
+      }
+      withBorder={false}
       padding={0}
     >
-      <AppShell.Header className={isPhone ? 'lines-safe-top' : 'lines-safe-top lines-shell-header'}>
-        {isPhone ? (
-          <Box style={{ display: 'flex', alignItems: 'center', height: '100%' }}>
-            {hasWorkspace && (
-              <Burger
-                opened={navOpen}
-                onClick={toggleNav}
-                size="sm"
-                ml="xs"
-                hiddenFrom="sm"
-                aria-label="Sessions"
-              />
-            )}
-            <Box style={{ flex: 1, minWidth: 0, height: '100%' }}>
-              <ProjectTabs />
-            </Box>
-          </Box>
-        ) : (
+      {!isPhone && (
+        <AppShell.Header className="lines-safe-top lines-shell-header">
           <SessionTabs />
-        )}
-      </AppShell.Header>
-      <ConnectionBanner headerHeight={headerBar} />
-      <SkewBanner headerHeight={headerBar} />
-      <WorkerBanner headerHeight={headerBar} />
-      <UpdateBanner headerHeight={headerBar} />
+        </AppShell.Header>
+      )}
+      <ConnectionBanner headerHeight={barHeight} />
+      <SkewBanner headerHeight={barHeight} />
+      <WorkerBanner headerHeight={barHeight} />
+      <UpdateBanner headerHeight={barHeight} />
       {isPhone ? (
-        <AppShell.Navbar>{sidebar}</AppShell.Navbar>
+        <>
+          <PhoneLayer level={0} label="Machines">
+            <MachineList />
+          </PhoneLayer>
+          <PhoneLayer level={1} label="Sessions">
+            <MachineConnecting>{sidebar}</MachineConnecting>
+          </PhoneLayer>
+          <OpenSessions />
+        </>
       ) : (
         <AppShell.Navbar className="lines-shell-navbar">
           <MachineRail />
@@ -432,120 +450,88 @@ function Shell() {
           )}
         </AppShell.Navbar>
       )}
-      <AppShell.Main className={isPhone ? undefined : 'lines-shell-main'}>
+      <SessionLayer phone={isPhone} className="lines-shell-main">
+        {isPhone && <SessionBar />}
         {/* `--lines-viewport`, not `100vh`: on a phone they differ by the
             browser toolbar and by the keyboard, and the composer lives at the
             bottom of this box. See lib/viewport.ts. */}
         <Box
-          h={`calc(var(--lines-viewport) - ${headerHeight})`}
+          className={isPhone ? phone.slot : undefined}
+          h={isPhone ? undefined : `calc(var(--lines-viewport) - ${TAB_BAR_HEIGHT})`}
           // Left: the gap between the projects panel and the card, which the
           // tab strip repeats so the first tab still lines up with the card.
           style={isPhone ? undefined : { padding: '0 8px 8px var(--lines-card-gap)' }}
         >
           <Box
             id={isPhone ? undefined : 'lines-session-card'}
-            className={isPhone ? undefined : 'lines-shell-card'}
+            className={isPhone ? phone.card : 'lines-shell-card'}
             data-first-tab-active={(!isPhone && firstTabActive) || undefined}
             h="100%"
           >
-          {!hasWorkspace ? (
-            // A guest cannot open a project on somebody else's machine, so the
-            // picker would be a dead end offering an action they do not have.
-            guest ? (
+            {!hasWorkspace && !isPhone ? (
+              noWorkspace
+            ) : activeFileTab ? (
+              // A file tab: its own pane, keyed so switching files remounts the editor
+              // and clears a failed one.
+              <ErrorBoundary key={activeFileTab} title={FILE_VIEW_FAILED}>
+                <Suspense
+                  fallback={
+                    <Center h="100%">
+                      <Loader />
+                    </Center>
+                  }
+                >
+                  <FileTabPane path={activeFileTab} />
+                </Suspense>
+              </ErrorBoundary>
+            ) : selectedSessionId && selectedSession ? (
+              <ErrorBoundary key={selectedSessionId}>
+                <SessionView sessionId={selectedSessionId} onEditWorkflows={() => openWorkflowEditor('workflows')} />
+              </ErrorBoundary>
+            ) : unreachableTab ? (
+              // A tab is never closed for being unreachable; it says so instead.
               <Center h="100%">
-                <Stack align="center" gap="xs" maw={420}>
-                  <IconMessageChatbot size={48} stroke={1.2} opacity={0.4} />
-                  <Title order={4} c="dimmed">
-                    Nothing shared with you yet
+                <Stack align="center" gap="xs" maw={420} px="md">
+                  <IconCloudOff size={44} stroke={1.2} opacity={0.4} />
+                  <Title order={4} c="dimmed" ta="center">
+                    {unreachableTab.name ?? 'This session'} isn’t reachable
                   </Title>
                   <Text size="sm" c="dimmed" ta="center">
-                    When someone shares a session on this machine it appears here.
+                    Its machine is offline or not linked right now. {isPhone ? 'It' : 'The tab'} stays open and picks
+                    up where it left off once the machine is back.
+                  </Text>
+                  <Button
+                    variant="default"
+                    mt="xs"
+                    onClick={() => closeSessionTab(unreachableTab.id, { alone: isPhone })}
+                  >
+                    {isPhone ? 'Close session' : 'Close tab'}
+                  </Button>
+                </Stack>
+              </Center>
+            ) : isPhone ? // Off the screen, or the edge of one a move elsewhere let go of.
+            null : (
+              <Center h="100%">
+                <Stack align="center" gap="xs">
+                  <IconMessageChatbot size={48} stroke={1.2} opacity={0.4} />
+                  <Title order={4} c="dimmed">
+                    No session selected
+                  </Title>
+                  <Text size="sm" c="dimmed">
+                    {guest
+                      ? 'Pick a shared session from the sidebar.'
+                      : `Start one with New session — it runs right away in ${
+                          activeProject?.split('/').filter(Boolean).pop() ?? 'the active project'
+                        }.`}
                   </Text>
                 </Stack>
               </Center>
-            ) : (
-              <ProjectPicker />
-            )
-          ) : activeFileTab ? (
-            // A file tab: its own pane, keyed so switching files remounts the editor
-            // and clears a failed one.
-            <ErrorBoundary key={activeFileTab} title={FILE_VIEW_FAILED}>
-              <Suspense
-                fallback={
-                  <Center h="100%">
-                    <Loader />
-                  </Center>
-                }
-              >
-                <FileTabPane path={activeFileTab} />
-              </Suspense>
-            </ErrorBoundary>
-          ) : sidebarMode === 'files' && isPhone ? (
-            <ErrorBoundary key="files" title={FILE_VIEW_FAILED}>
-              <Suspense
-                fallback={
-                  <Center h="100%">
-                    <Loader />
-                  </Center>
-                }
-              >
-                <FilesView />
-              </Suspense>
-            </ErrorBoundary>
-          ) : hasSearchPreview ? (
-            // A file-search hit: shown here so the sidebar keeps the results.
-            <ErrorBoundary key="search" title={FILE_VIEW_FAILED}>
-              <Suspense
-                fallback={
-                  <Center h="100%">
-                    <Loader />
-                  </Center>
-                }
-              >
-                <SearchPreviewView />
-              </Suspense>
-            </ErrorBoundary>
-          ) : selectedSessionId && selectedSession ? (
-            <ErrorBoundary key={selectedSessionId}>
-              <SessionView sessionId={selectedSessionId} onEditWorkflows={() => openWorkflowEditor('workflows')} />
-            </ErrorBoundary>
-          ) : unreachableTab ? (
-            // A tab is never closed for being unreachable; it says so instead.
-            <Center h="100%">
-              <Stack align="center" gap="xs" maw={420}>
-                <IconCloudOff size={44} stroke={1.2} opacity={0.4} />
-                <Title order={4} c="dimmed">
-                  {unreachableTab.name ?? 'This session'} isn’t reachable
-                </Title>
-                <Text size="sm" c="dimmed" ta="center">
-                  Its machine is offline or not linked right now. The tab stays open and picks up
-                  where it left off once the machine is back.
-                </Text>
-                <Button variant="default" mt="xs" onClick={() => closeSessionTab(unreachableTab.id)}>
-                  Close tab
-                </Button>
-              </Stack>
-            </Center>
-          ) : (
-            <Center h="100%">
-              <Stack align="center" gap="xs">
-                <IconMessageChatbot size={48} stroke={1.2} opacity={0.4} />
-                <Title order={4} c="dimmed">
-                  No session selected
-                </Title>
-                <Text size="sm" c="dimmed">
-                  {guest
-                    ? 'Pick a shared session from the sidebar.'
-                    : `Start one with New session — it runs right away in ${
-                        activeProject?.split('/').filter(Boolean).pop() ?? 'the active project'
-                      }.`}
-                </Text>
-              </Stack>
-            </Center>
-          )}
+            )}
           </Box>
         </Box>
-      </AppShell.Main>
+      </SessionLayer>
+      {isPhone && <PhoneShellParts />}
+      <AckSession />
       {/* Design panes outlive the session view, so switching sessions never interrupts them. */}
       <KubiHosts />
       <WorkflowEditor
@@ -555,4 +541,22 @@ function Shell() {
       />
     </AppShell>
   );
+}
+
+/**
+ * Viewing a session clears its post-turn "done" (pulsating green) badge: opening a
+ * done one, or one finishing while it is open. On a phone selected is not seen, the
+ * list may be over it. A component of its own, so that a layer moving does not
+ * render the shell.
+ */
+function AckSession() {
+  useIsPhone(); // read again when a phone is turned: `sessionInFront` asks the window
+  const seen = useStore((s) => {
+    const id = s.selectedSessionId;
+    return id && s.sessions[id]?.status === 'done' && sessionInFront(s) ? id : null;
+  });
+  useEffect(() => {
+    if (seen) send({ type: 'ackSession', sessionId: seen });
+  }, [seen]);
+  return null;
 }

@@ -1,4 +1,10 @@
-import { isSessionActive, isSessionMuted, packageStepReady, resolveStepContent } from '@lines/shared';
+import {
+  hasEstimatedSpend,
+  isSessionActive,
+  isSessionMuted,
+  packageStepReady,
+  resolveStepContent,
+} from '@lines/shared';
 import type { SessionGroup, SessionMeta, SessionSort, SessionStatus, StepContent, WorkflowDef, WorkflowStep } from '@lines/shared';
 
 const STATUS_META: Record<SessionStatus, { color: string; label: string }> = {
@@ -78,14 +84,18 @@ export function workflowStepProgress(session: SessionMeta): { step: number; tota
  * What a session row's or tab's status adds after the status itself: the tool
  * waited on, the error, that an interrupted turn can continue, that a finished
  * one has not been looked at, or a running workflow's step and whose turn it is.
- * Null when there is nothing to add.
+ * Null when there is nothing to add, as for a question or a plan: "needs answer"
+ * and "plan ready" already say what the tool's name would.
  */
 export function sessionStatusDetail(
   session: SessionMeta,
   opts: { actorName?: string | null; finished?: boolean } = {},
 ): string | null {
   if (session.archived || opts.finished) return null;
-  if (session.status === 'waiting-permission') return session.pendingPermissionTool ?? null;
+  if (session.status === 'waiting-permission') {
+    const tool = session.pendingPermissionTool;
+    return !tool || tool === 'AskUserQuestion' || tool === 'ExitPlanMode' ? null : tool;
+  }
   if (session.status === 'error') return session.errorMessage ?? null;
   if (session.interruptedAt && !isSessionActive(session.status)) return 'can continue';
   if (session.status === 'done') return 'not seen yet';
@@ -444,6 +454,13 @@ export function withLiveSpend(
     usd: baseUsd == null && live == null ? undefined : (baseUsd ?? 0) + (live?.costUsd ?? 0),
     estimated: baseEstimated || live != null,
   };
+}
+
+/** What the turn running now, or the last one, cost: "this turn ~$0.12". Null with neither. */
+export function turnCostLabel(session: SessionMeta, live: { costUsd: number } | undefined): string | null {
+  if (live) return `this turn ${formatSpendUsd(live.costUsd, true)}`;
+  if (session.lastCostUsd == null) return null;
+  return `last turn ${formatSpendUsd(session.lastCostUsd, hasEstimatedSpend(session.costByModel))}`;
 }
 
 /** Human-friendly duration for step/session scale: `Xs` under a minute,

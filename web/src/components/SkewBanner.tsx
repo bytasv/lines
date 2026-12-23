@@ -1,5 +1,6 @@
 import { Box, Text, UnstyledButton } from '@mantine/core';
 import { APP_PROTOCOL_VERSION } from '@lines/shared';
+import { bannerPlace, useIsPhone } from '../lib/layout';
 import { useStore } from '../store';
 
 /**
@@ -19,6 +20,7 @@ import { useStore } from '../store';
  * contain it), so this protects the *next* skew, not the one that prompted it.
  */
 export function SkewBanner({ headerHeight }: { headerHeight: number }) {
+  const isPhone = useIsPhone();
   const skew = useStore((s) => s.protocolSkew);
   const bridge = useStore((s) => s.bridge);
   const connection = useStore((s) => s.connectionStatus);
@@ -36,11 +38,7 @@ export function SkewBanner({ headerHeight }: { headerHeight: number }) {
   return (
     <Box
       style={{
-        position: 'fixed',
-        top: `calc(var(--lines-safe-top) + ${headerHeight / 2}px)`,
-        left: '50%',
-        transform: 'translate(-50%, -50%)',
-        zIndex: 200,
+        ...bannerPlace(headerHeight, isPhone),
         display: 'flex',
         alignItems: 'center',
         gap: 8,
@@ -49,8 +47,8 @@ export function SkewBanner({ headerHeight }: { headerHeight: number }) {
         borderRadius: 'var(--mantine-radius-xl)',
         padding: '4px 14px',
         boxShadow: 'var(--mantine-shadow-sm)',
-        whiteSpace: 'nowrap',
-        maxWidth: '80vw',
+        whiteSpace: isPhone ? undefined : 'nowrap',
+        maxWidth: isPhone ? 'calc(100vw - 2rem)' : '80vw',
       }}
     >
       <Text size="sm" fw={500}>

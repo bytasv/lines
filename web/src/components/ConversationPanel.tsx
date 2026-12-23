@@ -83,8 +83,8 @@ function captionOf(ui: ConversationUi, confirming: boolean, hint: string | null)
  * its buttons. Background tasks sit on top, as they do in the composer.
  *
  * When the agent asks something — a question, a permission, a plan — it is
- * answered on its card in the transcript, by voice or by hand: the dock draws no
- * sheet of its own, and its caption says what to say.
+ * answered on its card, by voice or by hand: the dock draws none of its own, and
+ * its caption says what to say.
  */
 export function ConversationPanel({ session }: { session: SessionMeta }) {
   useConversationPanelLifetime();
@@ -136,7 +136,7 @@ export function ConversationPanel({ session }: { session: SessionMeta }) {
   const dock = (
     <div
       ref={dockRef}
-      className={isPhone ? `${cs.palette} ${styles.strip}` : styles.card}
+      className={styles.card}
       data-phase={ui.phase}
       data-muted={ui.muted || undefined}
       data-ask={ask?.kind}
@@ -201,12 +201,10 @@ export function ConversationPanel({ session }: { session: SessionMeta }) {
     </div>
   );
 
-  // A phone gets the composer's strip across the bottom; elsewhere the dock sits
-  // where the composer's card does. No running ring: the voice bars say it's
-  // working, and the dock's glow follows whoever is talking.
-  if (isPhone) return dock;
+  // Where the composer's card sits, at its sizes. No running ring: the voice bars
+  // say it's working, and the dock's glow follows whoever is talking.
   return (
-    <div className={`${cs.palette} ${cs.root} lines-transcript-column`}>
+    <div className={`${cs.palette} ${cs.root} lines-transcript-column`} data-phone={isPhone || undefined}>
       <div className={cs.wrap}>{dock}</div>
     </div>
   );

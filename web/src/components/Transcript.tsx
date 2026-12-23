@@ -1,11 +1,14 @@
 import {
+  createContext,
   memo,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from 'react';
 import {
@@ -58,7 +61,8 @@ import type {
 import { buildMatcher, hasEstimatedSpend, rewindBlock } from '@lines/shared';
 import { agentLabel, sessionCaps } from '../lib/capabilities';
 import { useStore } from '../store';
-import { useIsPhone, useReveal } from '../lib/layout';
+import { useIsCoarse, useIsPhone } from '../lib/layout';
+import { messageActionsShown, tapsMessage } from '../lib/pointer';
 import { send } from '../ws';
 import {
   buildTranscript,
@@ -460,12 +464,35 @@ function FailedTurnActions({ sessionId }: { sessionId: string }) {
   );
 }
 
+/**
+ * The message whose actions a tap has brought up, one at a time in a transcript.
+ * A context, so a tap re-renders the messages and none of the rows between them.
+ */
+const TappedMessage = createContext<{ key: string | null; toggle: (key: string) => void }>({
+  key: null,
+  toggle: () => {},
+});
+
+/** Whether a message shows its own actions, and the click on it that a finger does that with. */
+function useMessageActions(key: string, hovered: boolean) {
+  const coarse = useIsCoarse();
+  const tapped = useContext(TappedMessage);
+  return {
+    coarse,
+    show: messageActionsShown({ hovered, coarse, tapped: tapped.key === key }),
+    onClick: (e: ReactMouseEvent) => {
+      const onControl = (e.target as Element).closest('a, button, img, [role="button"]') !== null;
+      if (tapsMessage({ coarse, onControl, selecting: !!window.getSelection()?.toString() })) tapped.toggle(key);
+    },
+  };
+}
+
 /** What a confirmed rewind does with the message it rewound to. */
 type RewindIntent = 'edit' | 'rewind';
 
 /**
  * A sent prompt, with its Copy / Edit / Rewind actions revealed under the bubble
- * on hover. Edit and Rewind both discard this message and everything after it;
+ * on hover, or by a tap on it. Edit and Rewind both discard this message and everything after it;
  * Edit additionally hands the text back to the composer. Copy is a plain
  * clipboard read and is never gated.
  *
@@ -482,7 +509,7 @@ function UserBubble({
   onImage: (src: string) => void;
 }) {
   const { hovered, ref } = useHover<HTMLDivElement>();
-  const show = useReveal(hovered);
+  const { coarse, show, onClick } = useMessageActions(item.key, hovered);
   const clipboard = useClipboard({ timeout: 1500 });
   /** The action awaiting confirmation, or null when the dialog is closed. */
   const [confirming, setConfirming] = useState<RewindIntent | null>(null);
@@ -617,6 +644,7 @@ function UserBubble({
           px="sm"
           py={6}
           data-testid="user-message"
+          onClick={onClick}
           bg={stepOnly ? 'transparent' : 'var(--mantine-color-default-hover)'}
           withBorder={stepOnly}
           // maxWidth: 80% resolves against the full-width row above, so the
@@ -677,15 +705,15 @@ function UserBubble({
       </Box>
       {/* Under the bubble, right-aligned so it sits beneath the avatar. The row
           keeps its height when hidden: revealing it on hover must not shift the
-          transcript under the pointer. */}
+          transcript under the pointer. A tap is a choice to see it, and under a
+          finger an empty row per message is a lot of screen. */}
       <Group
         gap={4}
         h={28}
         pr={30}
         justify="flex-end"
+        display={coarse && !show && !confirming ? 'none' : undefined}
         style={{
-          // `show`, not `hovered`: a finger never hovers, and these were the
-          // only way to copy, edit or rewind a message. See lib/pointer.ts.
           opacity: show || confirming ? 1 : 0,
           transition: 'opacity 120ms',
           pointerEvents: show || confirming ? 'auto' : 'none',
@@ -755,7 +783,7 @@ function UserBubble({
  */
 function InterjectionRow({ item }: { item: Extract<TranscriptItem, { kind: 'interject' }> }) {
   const { hovered, ref } = useHover<HTMLDivElement>();
-  const show = useReveal(hovered);
+  const { coarse, show, onClick } = useMessageActions(item.key, hovered);
   const clipboard = useClipboard({ timeout: 1500 });
   return (
     <Stack ref={ref} gap={2} align="flex-end">
@@ -784,6 +812,7 @@ function InterjectionRow({ item }: { item: Extract<TranscriptItem, { kind: 'inte
           py={4}
           withBorder
           bg="transparent"
+          onClick={onClick}
           style={{ maxWidth: '80%', minWidth: 0, overflowWrap: 'anywhere' }}
         >
           <UserText text={item.text} />
@@ -809,14 +838,14 @@ function InterjectionRow({ item }: { item: Extract<TranscriptItem, { kind: 'inte
         </Paper>
         <PromptAuthor actor={item.actor} ts={item.ts} />
       </Box>
-      {/* Under the bubble and right-aligned, as UserBubble's actions are. Keeps its
-          height when hidden: revealing it on hover must not shift the transcript
-          under the pointer. */}
+      {/* Under the bubble and right-aligned, and shown and hidden as UserBubble's
+          actions are. */}
       <Group
         gap={4}
         h={24}
         pr={30}
         justify="flex-end"
+        display={coarse && !show ? 'none' : undefined}
         style={{
           opacity: show ? 1 : 0,
           transition: 'opacity 120ms',
@@ -1569,6 +1598,14 @@ export function Transcript({
       ? trailing.key
       : null;
   const [lightbox, setLightbox] = useState<string | null>(null);
+  const [tappedKey, setTappedKey] = useState<string | null>(null);
+  const tapped = useMemo(
+    () => ({
+      key: tappedKey,
+      toggle: (key: string) => setTappedKey((current) => (current === key ? null : key)),
+    }),
+    [tappedKey],
+  );
   const viewportRef = useRef<HTMLDivElement>(null);
   // Pinned = follow the stream. Scrolling up unpins; scrolling back down repins.
   const pinnedRef = useRef(true);
@@ -1639,6 +1676,8 @@ export function Transcript({
   // commit. Rows that appear above it, from a window growth or a backfill page,
   // would otherwise push the content down and jump the view.
   const anchorRef = useRef<RowAnchor | null>(null);
+  // The width the rows on screen were last seen wrapped at.
+  const widthRef = useRef(0);
   // While > now, the viewport is still moving (a gesture, or momentum after
   // one). Growth waits for it: the anchor correction is a scrollTop write, and
   // on iOS that write kills momentum.
@@ -1669,6 +1708,18 @@ export function Transcript({
       box && rows[i].dataset.itemKey
         ? { key: rows[i].dataset.itemKey!, top: box.top - viewportTop, scrollHeight: viewport.scrollHeight }
         : null;
+  };
+
+  /** Put the recorded row back where the reader had it. */
+  const holdAnchor = () => {
+    const viewport = viewportRef.current;
+    const anchor = anchorRef.current;
+    if (!viewport || !anchor) return;
+    const row = contentRef.current?.querySelector(`:scope > [data-item-key="${CSS.escape(anchor.key)}"]`);
+    const box = row ? rowBox(row) : null;
+    const top = box ? box.top - viewport.getBoundingClientRect().top : null;
+    const moved = anchorDelta(anchor, top, viewport.scrollHeight);
+    if (moved) viewport.scrollTop += moved;
   };
 
   // The stepper asked for a step whose start marker is still outside the window.
@@ -1838,7 +1889,9 @@ export function Transcript({
 
   const onScroll = () => {
     const el = viewportRef.current;
-    if (!el) return;
+    // Wrapped anew and not put back yet (the resize observer below): that is the
+    // browser moving the view, and where it moved it is nobody's place.
+    if (!el || el.clientWidth !== widthRef.current) return;
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
     if (nearBottom) {
       pinnedRef.current = true;
@@ -1909,15 +1962,7 @@ export function Transcript({
   // painted. Following the stream needs no anchor; the pin check takes the view
   // to the bottom anyway.
   useLayoutEffect(() => {
-    const viewport = viewportRef.current;
-    const anchor = anchorRef.current;
-    if (viewport && anchor && !following()) {
-      const row = contentRef.current?.querySelector(`:scope > [data-item-key="${CSS.escape(anchor.key)}"]`);
-      const box = row ? rowBox(row) : null;
-      const top = box ? box.top - viewport.getBoundingClientRect().top : null;
-      const moved = anchorDelta(anchor, top, viewport.scrollHeight);
-      if (moved) viewport.scrollTop += moved;
-    }
+    if (!following()) holdAnchor();
     recordAnchor();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visibleItems]);
@@ -1939,13 +1984,19 @@ export function Transcript({
     const viewport = viewportRef.current;
     const content = contentRef.current;
     if (!viewport || !content) return;
+    widthRef.current = viewport.clientWidth;
     const observer = new ResizeObserver(() => {
+      const rewrapped = viewport.clientWidth !== widthRef.current;
+      widthRef.current = viewport.clientWidth;
       if (following()) {
         // Keep following through the resize burst (collapse/expand animation)
         // and hold off the scroll-driven unpin it would otherwise trigger.
         suppressUnpinUntilRef.current = Date.now() + 200;
         scrollToBottom();
       } else {
+        // A phone turned, a panel dragged: every row above has a new height, and
+        // only some browsers keep the view's place through that.
+        if (rewrapped) holdAnchor();
         // A row resizing on its own (a Collapse) moves the anchor
         // without a commit; refresh it so the next commit doesn't undo that.
         recordAnchor();
@@ -2013,12 +2064,14 @@ export function Transcript({
           style={{
             position: 'absolute',
             top: 0,
-            left: 0,
-            right: 0,
-            height: 3,
+            // A phone's card has round top corners: a hairline between them, with
+            // no track behind it.
+            left: isPhone ? 16 : 0,
+            right: isPhone ? 16 : 0,
+            height: isPhone ? 2 : 3,
             zIndex: 2,
             display: 'none',
-            background: 'var(--mantine-color-default-border)',
+            background: isPhone ? undefined : 'var(--mantine-color-default-border)',
           }}
         >
           <Box
@@ -2058,6 +2111,7 @@ export function Transcript({
           )}
           {/* `display: contents` keeps each row a direct child of the Stack for
               layout, while giving a search jump something to find by key. */}
+          <TappedMessage.Provider value={tapped}>
           {visibleItems.map((item) => (
             <div key={item.key} data-item-key={item.key} style={{ display: 'contents' }}>
               <Item
@@ -2074,6 +2128,7 @@ export function Transcript({
               />
             </div>
           ))}
+          </TappedMessage.Provider>
           {renderWorkflowQuestion?.(built)}
           {activitySettled && (
             <ActivityRow

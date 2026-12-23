@@ -65,8 +65,8 @@ import {
   resolveModelId,
   worktreePaths,
 } from '@lines/shared';
-import { send, sendToMachine, switchDevice } from './ws';
-import { clearRefusalFor, setRefusalFor, type ConnectRefusals } from './lib/connectRefusal';
+import { canConnectMachine, connectMachine, releaseMachine, send, sendToMachine, switchDevice } from './ws';
+import { clearRefusalFor, refusalFor, setRefusalFor, type ConnectRefusals } from './lib/connectRefusal';
 import {
   clearSent,
   failSending,
@@ -122,6 +122,8 @@ import { setBridgeOwnerId } from './lib/clerk';
 import { ensurePushSubscription, removePushSubscription } from './lib/push';
 import { mergeTranscriptPage } from './lib/transcriptPage';
 import { rememberDeviceId } from './lib/storage';
+import { isPhoneNow } from './lib/layout';
+import { viewOf, type Level, type PhoneView } from './lib/phoneLayers';
 import { updateFavicon } from './lib/favicon';
 import {
   compareSessions,
@@ -132,6 +134,7 @@ import {
 } from './lib/format';
 import type { MentionValue } from './lib/mentions';
 import {
+  closeAlone,
   loadSessionTabs,
   loadSessionTabsSync,
   mergeSessionTabs,
@@ -148,6 +151,7 @@ import {
   tabAfterClose,
   tabFile,
   withLocalPreview,
+  withoutOtherSessions,
   withSessionTab,
 } from './lib/sessionTabs';
 import { addKubiRequest, dropKubiRequest, kubiRequestClaimed } from './lib/kubiRequests';
@@ -157,7 +161,6 @@ const ACTIVE_PROJECT_KEY = 'lines.activeProject';
 const NEW_SESSION_DEFAULTS_KEY = 'lines.newSessionDefaults';
 const SIDEBAR_MODE_KEY = 'lines.sidebarMode';
 const HIDE_IGNORED_KEY = 'lines.hideIgnored';
-const OPEN_FILES_KEY = 'lines.openFiles';
 const LAST_SESSION_BY_PROJECT_KEY = 'lines.lastSessionByProject';
 const SEEN_SESSION_STATUS_KEY = 'lines.seenSessionStatus';
 const COMPACTION_LEVEL_KEY = 'lines.compactionLevel';
@@ -293,13 +296,6 @@ export interface FileSearchState {
   error: string | null;
 }
 
-/** A file-search hit shown in the main pane, beside the results that found it. */
-export interface SearchPreview {
-  path: string;
-  line?: number;
-  col?: number;
-}
-
 /** A session-search hit the transcript should scroll to and highlight. */
 export interface TranscriptJump {
   sessionId: string;
@@ -325,12 +321,6 @@ export interface QueuedPrompt {
   /** Display-only @mention badges; the expansion is already baked into `text`. */
   mentions?: PromptMention[];
   queuedAt: number;
-}
-
-/** Open editor tabs for one project (files mode). */
-export interface OpenFilesState {
-  tabs: string[];
-  active: string | null;
 }
 
 function loadSidebarMode(): SidebarMode {
@@ -388,19 +378,6 @@ function loadClaudeCodeMode(): boolean {
 
 function loadVoiceLanguage(): string {
   return localStorage.getItem(VOICE_LANGUAGE_KEY) ?? 'auto';
-}
-
-function loadOpenFiles(): Record<string, OpenFilesState> {
-  try {
-    const raw = localStorage.getItem(OPEN_FILES_KEY);
-    return raw ? (JSON.parse(raw) as Record<string, OpenFilesState>) : {};
-  } catch {
-    return {};
-  }
-}
-
-function persistOpenFiles(openFiles: Record<string, OpenFilesState>) {
-  localStorage.setItem(OPEN_FILES_KEY, JSON.stringify(openFiles));
 }
 
 /** Last session the user selected in each project, project path -> session id. */
@@ -963,6 +940,15 @@ function isPrimary(state: { primaryDeviceId: string | null }, deviceId: string):
   return deviceId === (state.primaryDeviceId ?? '');
 }
 
+/** Whether a machine can be moved to as it is: it is on screen, or has loaded over a link that is up. */
+function isLive(
+  state: { primaryDeviceId: string | null; machines: Record<string, MachineSlice> },
+  deviceId: string,
+): boolean {
+  const slice = state.machines[deviceId];
+  return isPrimary(state, deviceId) || (!!slice?.bootstrapped && slice.connectionStatus === 'connected');
+}
+
 /** What the header's sync dot shows. See SyncIndicator. */
 export type SyncIndicatorState =
   /** Cloud reachable, nothing waiting. */
@@ -1458,8 +1444,6 @@ interface UiState {
   /** Bumped when the search is opened, so its input takes focus even when the
    *  search was already open. */
   searchFocus: number;
-  /** Set while a file-search hit is open in the main pane. */
-  searchPreview: SearchPreview | null;
   /** Files with an unsaved edit in some open editor. Local-only, never synced:
    *  the drafts themselves live in the editor's component state. */
   dirtyFiles: Record<string, true>;
@@ -1506,8 +1490,6 @@ interface UiState {
   planReasoningEffort?: ReasoningEffort;
   /** Per-turn model/effort routing through JEV. Global, synced with the settings. */
   smartRouting?: UserUiSettings['smartRouting'];
-  /** Open editor tabs per project path; persisted in localStorage. */
-  openFiles: Record<string, OpenFilesState>;
   /**
    * Open session tabs, in strip order (see lib/sessionTabs.ts). The active tab is
    * `selectedSessionId`. A tab whose machine is unreachable stays, drawn from its
@@ -1524,6 +1506,21 @@ interface UiState {
   sessionTabsSync: boolean;
   /** Bumped by the tab strip's "+"; the sidebar answers with a new session. */
   newSessionRequest: number;
+  /**
+   * What a phone shows in front (lib/phoneLayers.ts). Null until the phone shell
+   * first mounts, kept while the phone is turned sideways, and ignored on a desktop.
+   */
+  phoneView: PhoneView | null;
+  /**
+   * Phone: the session a move to another machine or project let go of. Its layer
+   * keeps its edge in sight, and going forward opens it again (`sessionAhead`).
+   */
+  phoneLetGo: string | null;
+  /**
+   * Phone: the machine being opened. It connects first; its `hello` is what moves
+   * the app to it, so the machine on screen is always a loaded one.
+   */
+  phoneOpening: { deviceId: string; since: number; sessionId?: string } | null;
 
   /** `deviceId` is the link the frame arrived on — '' for a direct bridge. */
   applyServerMessage: (msg: ServerMessage, deviceId?: string) => void;
@@ -1581,8 +1578,13 @@ interface UiState {
   moveSessionTab: (from: number, to: number) => void;
   /** Make a tab the active one: its machine, its project, then the session. */
   activateSessionTab: (id: string) => void;
-  /** Close a tab. Closing the active one lands on its neighbour (right, else left). */
-  closeSessionTab: (id: string) => void;
+  /**
+   * Close a tab. Closing the active one lands on its neighbour (right, else left);
+   * `alone` opens nothing in its place, as a phone closes a session.
+   */
+  closeSessionTab: (id: string, opts?: { alone?: boolean }) => void;
+  /** Close every session tab but the selected one. File tabs stay. */
+  closeOtherSessionTabs: () => void;
   /**
    * Close whatever the user is looking at (desktop Cmd+W): the file preview
    * overlay first, else the active tab. False when there is nothing to close.
@@ -1606,6 +1608,26 @@ interface UiState {
    * machine or tab, so the click read as "only focused Lines".
    */
   openSessionFromAlert: (id: string) => void;
+  /**
+   * `openSessionFromAlert`, and on a phone the session's layer comes forward. Kept
+   * apart from it because closing a tab opens the next one that way too, and
+   * closing or archiving a session must not jump into another. A session whose
+   * machine has no link connects to it first (see `openMachine`).
+   */
+  showSession: (id: string) => void;
+  /** Phone: bring a view to the front. */
+  setPhoneView: (view: PhoneView) => void;
+  /** Phone: bring a layer to the front; the session's opens the one it was left on. */
+  showLayer: (level: Level) => void;
+  /**
+   * Phone: go to a machine, and then to `sessionId` there. One with no live link
+   * connects first and is moved to once it has answered (`phoneOpening`).
+   */
+  openMachine: (deviceId: string, sessionId?: string) => void;
+  /** Phone: stop waiting for the machine being opened. */
+  cancelOpening: () => void;
+  /** Phone: move to the machine being opened now, so the full connecting screen helps with it. */
+  helpOpening: () => void;
   /** Fetch the live `/context` breakdown for a session (hover-triggered). */
   requestContextBreakdown: (sessionId: string) => void;
   /** Consume a session's rewind prefill — returns it and clears it, so the text is
@@ -1710,10 +1732,9 @@ interface UiState {
   /** Open the sidebar search (on the session list) and focus its input;
    *  `scope` switches it too, as Cmd/Ctrl+Shift+F does for Files. */
   openSidebarSearch: (scope?: SidebarSearchScope) => void;
-  /** `null` closes the search, restores the session list and drops the preview. */
+  /** `null` closes the search and restores the session list. */
   setSidebarSearch: (patch: Partial<SidebarSearchState> | null) => void;
   setFileSearch: (patch: Partial<FileSearchState>) => void;
-  setSearchPreview: (preview: SearchPreview | null) => void;
   setFileDirty: (path: string, dirty: boolean) => void;
   noteFileSaved: (path: string) => void;
   /** Select `sessionId` and ask its transcript to scroll to the event at `seq`. */
@@ -1746,8 +1767,6 @@ interface UiState {
   openFileTab: (path: string, at?: { line?: number; col?: number }) => void;
   /** The line an `openFileTab` asked to land on; `seq` tells two jumps to the same line apart. */
   fileTabJump: { path: string; line?: number; col?: number; seq: number } | null;
-  closeFileTab: (path: string) => void;
-  setActiveFileTab: (path: string) => void;
   /** The file tree's cut/copy clipboard. In memory only, shared by every tree. */
   fileClipboard: { paths: string[]; mode: 'cut' | 'copy' } | null;
   setFileClipboard: (clip: { paths: string[]; mode: 'cut' | 'copy' } | null) => void;
@@ -1776,6 +1795,26 @@ function isAtOrUnder(base: string, p: string): boolean {
 function confirmDiscard(state: Pick<UiState, 'dirtyFiles'>, path: string | null | undefined): boolean {
   if (!path || !state.dirtyFiles[path]) return true;
   return window.confirm(`Discard unsaved changes to ${path.split('/').pop() ?? path}?`);
+}
+
+/**
+ * The session a phone's top layer holds, and going forward leads to: the selected
+ * one, else the one a move elsewhere let go of while its tab is still open.
+ */
+export function sessionAhead(
+  state: Pick<UiState, 'selectedSessionId' | 'phoneLetGo' | 'sessionTabs'>,
+): string | null {
+  const { selectedSessionId, phoneLetGo, sessionTabs } = state;
+  if (selectedSessionId) return selectedSessionId;
+  return phoneLetGo && sessionTabs.some((t) => t.id === phoneLetGo) ? phoneLetGo : null;
+}
+
+/**
+ * Whether the user is looking at the selected session, rather than having it
+ * selected: on a phone it can sit under the list, or aside from it.
+ */
+export function sessionInFront(state: Pick<UiState, 'phoneView'>): boolean {
+  return state.phoneView === null || state.phoneView === 'session' || !isPhoneNow();
 }
 
 /** The id of the tab on screen: the active file tab, else the selected session. */
@@ -2087,6 +2126,22 @@ export const useStore = create<UiState>((set, get) => {
     pushSettings();
   };
 
+  // --- Phone shell -----------------------------------------------------------
+  /**
+   * The phone's layers are up. A list there is a screen of its own, so nothing
+   * but the user opens a session: not a project change, not a reconnect.
+   */
+  const onPhone = () => get().phoneView !== null && isPhoneNow();
+
+  /** A machine that will not just open: move to it as it is, and let the full connecting screen say why. */
+  const takeOver = (deviceId: string) => {
+    set({ phoneOpening: null });
+    rememberDeviceId(deviceId);
+    switchDevice(deviceId);
+    // One that loaded earlier on this page still reads as loaded; its link is what needs the help.
+    set({ bootstrapped: false });
+  };
+
   return {
   connectionStatus: 'reconnecting',
   bootstrapped: false,
@@ -2193,7 +2248,6 @@ export const useStore = create<UiState>((set, get) => {
     error: null,
   },
   searchFocus: 0,
-  searchPreview: null,
   dirtyFiles: {},
   fileClipboard: null,
   treeChange: null,
@@ -2218,12 +2272,14 @@ export const useStore = create<UiState>((set, get) => {
   conversationSettings: loadConversationSettings(),
   planReasoningEffort: loadPlanReasoningEffort(),
   smartRouting: loadSmartRouting(),
-  openFiles: loadOpenFiles(),
   sessionTabs: loadSessionTabs(),
   activeFileTab: null,
   fileTabJump: null,
   sessionTabsSync: loadSessionTabsSync(),
   newSessionRequest: 0,
+  phoneView: null,
+  phoneLetGo: null,
+  phoneOpening: null,
 
   setConnectionStatus: (status, deviceId) =>
     set((state) => {
@@ -2245,6 +2301,8 @@ export const useStore = create<UiState>((set, get) => {
       // refresh from reverting the globals to that machine's last `hello`.
       if (state.primaryDeviceId === deviceId) return {};
       const slice = state.machines[deviceId] ?? emptyMachine(deviceId);
+      const selected = state.selectedSessionId;
+      const hosted = selected !== null && (state.sessionMachine[selected] ?? deviceId) === deviceId;
       // Re-derive every scalar from the machine now in front of the user, so the
       // banners describe it rather than whichever machine spoke last.
       return {
@@ -2266,11 +2324,8 @@ export const useStore = create<UiState>((set, get) => {
         // view would be pointed at another computer's session while every control
         // around it describes this one, and App.tsx re-activates a selected
         // session's project, which would drag the tab back across with it.
-        selectedSessionId:
-          state.selectedSessionId &&
-          (state.sessionMachine[state.selectedSessionId] ?? deviceId) === deviceId
-            ? state.selectedSessionId
-            : null,
+        selectedSessionId: hosted ? selected : null,
+        ...(selected && !hosted ? { phoneLetGo: selected } : {}),
         connectionStatus: slice.connectionStatus,
         machineOffline: slice.machineOffline,
         bootstrapped: slice.bootstrapped,
@@ -2437,10 +2492,16 @@ export const useStore = create<UiState>((set, get) => {
     if (get().sessions[id]) get().openSessionFromAlert(id);
     else get().selectSession(id);
   },
-  closeSessionTab: (id) => {
+  closeSessionTab: (id, opts) => {
     const state = get();
     const closing = state.sessionTabs.find((t) => t.id === id);
     const file = closing ? tabFile(closing) : null;
+    if (opts?.alone && !file) {
+      const { tabs, selected } = closeAlone(state.sessionTabs, id, state.selectedSessionId);
+      commitTabs(tabs);
+      if (selected !== state.selectedSessionId) set({ selectedSessionId: selected });
+      return;
+    }
     if (file) {
       if (state.dirtyFiles[file] && !confirmDiscard(state, file)) return;
       if (state.dirtyFiles[file]) {
@@ -2469,6 +2530,7 @@ export const useStore = create<UiState>((set, get) => {
     // card does not fall back to a session whose tab is gone.
     if (state.selectedSessionId === id) set({ selectedSessionId: null });
   },
+  closeOtherSessionTabs: () => commitTabs(withoutOtherSessions(get().sessionTabs, get().selectedSessionId)),
   closeVisibleTab: () => {
     const state = get();
     if (state.filePreview) {
@@ -2478,7 +2540,7 @@ export const useStore = create<UiState>((set, get) => {
     }
     const id = visibleTabId(state);
     if (!id || !state.sessionTabs.some((t) => t.id === id)) return false;
-    state.closeSessionTab(id);
+    state.closeSessionTab(id, { alone: onPhone() });
     return true;
   },
   stepSessionTab: (delta) => {
@@ -2544,6 +2606,58 @@ export const useStore = create<UiState>((set, get) => {
     }
     get().selectSession(id);
   },
+  showSession: (id) => {
+    const state = get();
+    if (state.phoneView === null) {
+      state.openSessionFromAlert(id);
+      return;
+    }
+    const deviceId = state.sessionMachine[id] ?? state.sessionTabs.find((t) => t.id === id)?.deviceId;
+    if (onPhone() && deviceId !== undefined && !isLive(state, deviceId)) {
+      state.openMachine(deviceId, id);
+      return;
+    }
+    state.openSessionFromAlert(id);
+    get().setPhoneView('session');
+  },
+  setPhoneView: (view) => {
+    if (get().phoneView !== view) set({ phoneView: view });
+    // Back to the session: the machine being opened is no longer wanted.
+    if (view === 'session' || view === 'open') get().cancelOpening();
+  },
+  showLayer: (level) => {
+    const ahead = sessionAhead(get());
+    if (level < 2) get().setPhoneView(viewOf(level));
+    else if (ahead && ahead === get().selectedSessionId) get().setPhoneView('session');
+    else if (ahead) get().showSession(ahead);
+  },
+  openMachine: (deviceId, sessionId) => {
+    const since = get().phoneOpening?.deviceId === deviceId ? get().phoneOpening!.since : Date.now();
+    get().cancelOpening();
+    get().setPhoneView('sessions');
+    if (isPrimary(get(), deviceId)) return;
+    if (isLive(get(), deviceId)) {
+      rememberDeviceId(deviceId);
+      switchDevice(deviceId);
+      return;
+    }
+    if (refusalFor(get().e2eeRefusals, deviceId) || !canConnectMachine(deviceId)) {
+      takeOver(deviceId);
+      return;
+    }
+    set({ phoneOpening: { deviceId, since, ...(sessionId ? { sessionId } : {}) } });
+    void connectMachine(deviceId);
+  },
+  cancelOpening: () => {
+    const opening = get().phoneOpening;
+    if (!opening) return;
+    set({ phoneOpening: null });
+    releaseMachine(opening.deviceId);
+  },
+  helpOpening: () => {
+    const opening = get().phoneOpening;
+    if (opening) takeOver(opening.deviceId);
+  },
   setFolderPickPending: (pending) => set({ folderPickPending: pending }),
   setFolderPickTarget: (project) => set({ folderPickTarget: project }),
   setWorktreePending: (pending) => set({ worktreePending: pending }),
@@ -2560,9 +2674,8 @@ export const useStore = create<UiState>((set, get) => {
   },
   openFileLink: (raw) => {
     const state = get();
-    const phone = typeof window !== 'undefined' && window.matchMedia?.('(max-width: 48em)').matches;
     const link = resolveFileLink(state, raw);
-    if (!link || phone || !state.activeProject || state.filePreview) {
+    if (!link || isPhoneNow() || !state.activeProject || state.filePreview) {
       get().openFilePreview(raw);
       return;
     }
@@ -2616,11 +2729,14 @@ export const useStore = create<UiState>((set, get) => {
       memoryReviewOpen: false,
       memoryReviewDismissedAt: state.memoryReview?.detectedAt ?? state.memoryReviewDismissedAt,
     })),
-  setE2eeRefusal: (deviceId, reason) =>
+  setE2eeRefusal: (deviceId, reason) => {
     set((s) => {
       const next = setRefusalFor(s.e2eeRefusals, deviceId, reason);
       return next === s.e2eeRefusals ? {} : { e2eeRefusals: next };
-    }),
+    });
+    // Waiting will not open it: its enrol or invite form will.
+    if (get().phoneOpening?.deviceId === deviceId) takeOver(deviceId);
+  },
   clearE2eeRefusal: (deviceId) =>
     set((s) => {
       const next = clearRefusalFor(s.e2eeRefusals, deviceId);
@@ -2676,13 +2792,9 @@ export const useStore = create<UiState>((set, get) => {
     get().setSidebarSearch(scope ? { scope } : {});
     set((state) => ({ searchFocus: state.searchFocus + 1 }));
   },
-  setSidebarSearch: (patch) => {
-    // Closing the search, or leaving its Files scope, drops the preview below.
-    const open = get().searchPreview?.path;
-    const dropsPreview = patch === null || (patch.scope !== undefined && patch.scope !== 'files');
-    if (open && dropsPreview && !confirmDiscard(get(), open)) return;
+  setSidebarSearch: (patch) =>
     set((state) => {
-      if (patch === null) return { sidebarSearch: null, searchPreview: null };
+      if (patch === null) return { sidebarSearch: null };
       const base: SidebarSearchState = state.sidebarSearch ?? {
         query: '',
         scope: 'all',
@@ -2691,21 +2803,9 @@ export const useStore = create<UiState>((set, get) => {
         loading: false,
         error: null,
       };
-      const next = { ...base, ...patch };
-      // The preview belongs to the Files scope's results; leaving it hands the
-      // main pane back to the session.
-      return next.scope === 'files'
-        ? { sidebarSearch: next }
-        : { sidebarSearch: next, searchPreview: null };
-    });
-  },
+      return { sidebarSearch: { ...base, ...patch } };
+    }),
   setFileSearch: (patch) => set((state) => ({ fileSearch: { ...state.fileSearch, ...patch } })),
-  setSearchPreview: (preview) => {
-    // The preview's editor is keyed by path: another hit in the same file keeps it.
-    const open = get().searchPreview?.path;
-    if (open && open !== preview?.path && !confirmDiscard(get(), open)) return;
-    set({ searchPreview: preview });
-  },
   setFileDirty: (path, dirty) =>
     set((state) => {
       if (!!state.dirtyFiles[path] === dirty) return state;
@@ -2844,7 +2944,7 @@ export const useStore = create<UiState>((set, get) => {
     const project = get().activeProject;
     if (!project) return;
     // Only the active tab's editor is mounted; switching away unmounts it.
-    const active = get().activeFileTab ?? get().openFiles[project]?.active;
+    const active = get().activeFileTab;
     if (active && active !== path && !confirmDiscard(get(), active)) return;
     // A jump into the open file reloads its editor: unsaved edits would go.
     if (active === path && at?.line && !confirmDiscard(get(), path)) return;
@@ -2864,33 +2964,6 @@ export const useStore = create<UiState>((set, get) => {
       activeFileTab: path,
       fileTabJump: { path, ...(at?.line ? { line: at.line } : {}), ...(at?.col ? { col: at.col } : {}), seq: (s.fileTabJump?.seq ?? 0) + 1 },
     }));
-    set((state) => {
-      const current = state.openFiles[project] ?? { tabs: [], active: null };
-      const tabs = current.tabs.includes(path) ? current.tabs : [...current.tabs, path];
-      const openFiles = { ...state.openFiles, [project]: { tabs, active: path } };
-      persistOpenFiles(openFiles);
-      return { openFiles };
-    });
-  },
-
-  closeFileTab: (path) => {
-    const project = get().activeProject;
-    if (!project) return;
-    if (get().openFiles[project]?.active === path && !confirmDiscard(get(), path)) return;
-    set((state) => {
-      const current = state.openFiles[project];
-      if (!current) return state;
-      const tabs = current.tabs.filter((t) => t !== path);
-      // Closing the active tab falls back to its neighbor (previous index, clamped).
-      let active = current.active;
-      if (active === path) {
-        const idx = current.tabs.indexOf(path);
-        active = tabs[Math.min(idx, tabs.length - 1)] ?? null;
-      }
-      const openFiles = { ...state.openFiles, [project]: { tabs, active } };
-      persistOpenFiles(openFiles);
-      return { openFiles };
-    });
   },
 
   setFileClipboard: (clip) => set({ fileClipboard: clip }),
@@ -2915,17 +2988,9 @@ export const useStore = create<UiState>((set, get) => {
       }),
     );
     set((s) => {
-      const openFiles = Object.fromEntries(
-        Object.entries(s.openFiles).map(([project, o]) => [
-          project,
-          { tabs: o.tabs.map((t) => move(t) ?? t), active: move(o.active) ?? o.active },
-        ]),
-      );
-      persistOpenFiles(openFiles);
       // The editor remounts on the new path and reloads from disk.
       const dirtyFiles = Object.fromEntries(Object.entries(s.dirtyFiles).filter(([f]) => !move(f)));
       return {
-        openFiles,
         dirtyFiles,
         activeFileTab: move(s.activeFileTab) ?? s.activeFileTab,
         fileTabJump: s.fileTabJump && move(s.fileTabJump.path) ? null : s.fileTabJump,
@@ -2939,29 +3004,6 @@ export const useStore = create<UiState>((set, get) => {
     // so closing does not ask again.
     set((s) => ({ dirtyFiles: Object.fromEntries(Object.entries(s.dirtyFiles).filter(([f]) => !gone(f))) }));
     for (const tab of get().sessionTabs.filter((t) => gone(tabFile(t)))) get().closeSessionTab(tab.id);
-    set((s) => {
-      const openFiles = Object.fromEntries(
-        Object.entries(s.openFiles).map(([project, o]) => {
-          const tabs = o.tabs.filter((t) => !gone(t));
-          return [project, { tabs, active: gone(o.active) ? (tabs[tabs.length - 1] ?? null) : o.active }];
-        }),
-      );
-      persistOpenFiles(openFiles);
-      return { openFiles };
-    });
-  },
-
-  setActiveFileTab: (path) => {
-    const project = get().activeProject;
-    if (!project) return;
-    const active = get().openFiles[project]?.active;
-    if (active && active !== path && !confirmDiscard(get(), active)) return;
-    set((state) => {
-      const current = state.openFiles[project] ?? { tabs: [], active: null };
-      const openFiles = { ...state.openFiles, [project]: { ...current, active: path } };
-      persistOpenFiles(openFiles);
-      return { openFiles };
-    });
   },
 
   setAlertsEnabled: async (on) => {
@@ -3095,6 +3137,7 @@ export const useStore = create<UiState>((set, get) => {
   setActiveProject: (path) => {
     if (path) localStorage.setItem(ACTIVE_PROJECT_KEY, path);
     else localStorage.removeItem(ACTIVE_PROJECT_KEY);
+    const phone = onPhone();
     set((state) => {
       let selected = state.selectedSessionId;
       const current = selected ? state.sessions[selected] : undefined;
@@ -3113,7 +3156,8 @@ export const useStore = create<UiState>((set, get) => {
           sessionsInProject(state.sessions, state.projectKeys, project).some((s) => s.id === current.id);
         // Otherwise switching tabs lands where the user last was in that project,
         // or on its latest active session when that one is gone or archived.
-        if (!inProject) {
+        if (!inProject && phone) selected = null;
+        else if (!inProject) {
           selected =
             rememberedSessionIn(state.sessions, state.projectKeys, project, knownSessionGroups(state))?.id ??
             latestSessionIn(
@@ -3127,13 +3171,26 @@ export const useStore = create<UiState>((set, get) => {
             null;
         }
       }
-      return { activeProject: path, selectedSessionId: selected };
+      return {
+        activeProject: path,
+        selectedSessionId: selected,
+        ...(!selected && state.selectedSessionId ? { phoneLetGo: state.selectedSessionId } : {}),
+      };
     });
   },
 
   applyServerMessage: (msg, deviceId) => {
     /** The link this frame arrived on. '' is a direct bridge. */
     const from = deviceId ?? get().primaryDeviceId ?? '';
+    // The machine a phone is opening has answered: move to it, as a pick on the
+    // desktop's rail does. Before anything reads whose frame this is, so its
+    // `hello` lands as that of the machine on screen.
+    const opening = msg.type === 'hello' && get().phoneOpening?.deviceId === from ? get().phoneOpening : null;
+    if (opening) {
+      set({ phoneOpening: null });
+      rememberDeviceId(from);
+      switchDevice(from);
+    }
     /** Is this the machine whose state the banners and account UI describe? */
     const fromPrimary = from === (get().primaryDeviceId ?? '');
     // Any handler that reads or replaces `transcripts` — 'transcript', 'hello',
@@ -3320,10 +3377,11 @@ export const useStore = create<UiState>((set, get) => {
         // A cold launch at `/` restores the tab but nothing ever picked a session
         // for it — `projects` only arrives on change. Run the tab's own pick
         // (remembered, else top sidebar row). Not while a create is pending: its
-        // claim hands the selection to the new session instead.
+        // claim hands the selection to the new session instead. Nor on a phone
+        // past that launch: it was left with no session open, and stays that way.
         {
           const { activeProject, pendingCreate } = get();
-          if (fromPrimary && activeProject && !get().selectedSessionId && !pendingCreate) {
+          if (fromPrimary && activeProject && !get().selectedSessionId && !pendingCreate && !onPhone()) {
             get().setActiveProject(activeProject);
           }
         }
@@ -3495,8 +3553,16 @@ export const useStore = create<UiState>((set, get) => {
           set({ worktreePending: false });
           get().markSessionCreatePending();
         }
-        // Re-validate the active tab (it may have just been closed).
-        get().setActiveProject(pickActive(projects, get().activeProject));
+        // Re-validate the active tab (it may have just been closed). On a phone
+        // that is all it does: the session in front is not the project's to change.
+        const active = pickActive(projects, get().activeProject);
+        if (onPhone()) {
+          if (active) localStorage.setItem(ACTIVE_PROJECT_KEY, active);
+          else localStorage.removeItem(ACTIVE_PROJECT_KEY);
+          set({ activeProject: active });
+        } else {
+          get().setActiveProject(active);
+        }
         break;
       }
       case 'sessionUpsert': {
@@ -3545,6 +3611,9 @@ export const useStore = create<UiState>((set, get) => {
             replaceOnCreate: claim ? null : state.replaceOnCreate,
             selectedSessionId: claim ? msg.session.id : state.selectedSessionId,
             focusComposerFor: claim ? msg.session.id : state.focusComposerFor,
+            // In the same update: its composer takes the focus as it mounts, and a
+            // layer that is not in front cannot hold any.
+            phoneView: claim && state.phoneView ? 'session' : state.phoneView,
           };
         });
         // Creating a session is a deliberate open: its tab is kept, so it never
@@ -3560,9 +3629,9 @@ export const useStore = create<UiState>((set, get) => {
         maybeAlert(prev, msg.session, {
           enabled: get().alertsEnabled,
           sound: get().alertSound,
-          selectedSessionId: get().selectedSessionId,
+          selectedSessionId: sessionInFront(get()) ? get().selectedSessionId : null,
           muted: isSessionMuted(msg.session, knownSessionGroups(get())),
-          onClickNotification: () => get().openSessionFromAlert(msg.session.id),
+          onClickNotification: () => get().showSession(msg.session.id),
         });
         break;
       }
@@ -3665,7 +3734,10 @@ export const useStore = create<UiState>((set, get) => {
       case 'recipeRun':
         // Deterministic selection: the run's session id, rather than leaning on
         // `sessionUpsert`'s just-created heuristic (which a slow spawn loses).
-        set({ selectedSessionId: msg.sessionId });
+        set((state) => ({
+          selectedSessionId: msg.sessionId,
+          phoneView: state.phoneView ? 'session' : state.phoneView,
+        }));
         break;
       case 'event': {
         // Buffered, not applied: flushPendingEvents does the dedupe, the
@@ -3900,6 +3972,13 @@ export const useStore = create<UiState>((set, get) => {
         });
         break;
     }
+    // The row in the open sessions that led to this machine. Gone from it since:
+    // its list is where that ends.
+    if (opening?.sessionId && get().sessions[opening.sessionId]) {
+      if (get().phoneView === 'sessions') get().showSession(opening.sessionId);
+      // Gone on to look at something else meanwhile: ready behind it, not in front.
+      else get().openSessionFromAlert(opening.sessionId);
+    }
     // Keep the app/dock badge and favicon in sync with session state.
     const sessions = get().sessions;
     setBadge(countAttention(sessions));
@@ -3946,6 +4025,11 @@ useStore.subscribe((state, prev) => {
   const was = prev.activeFileTab ? fileTabId(prev.activeFileTab) : prev.selectedSessionId;
   if (visible === was || !visible) return;
   tabRecency = noteVisibleTab(tabRecency, visible);
+});
+
+// A phone's let-go session is one to go back to only until another is picked.
+useStore.subscribe((state) => {
+  if (state.phoneLetGo && state.selectedSessionId) useStore.setState({ phoneLetGo: null });
 });
 
 // What `setActiveProject` returns to: recorded here, off the one field, rather

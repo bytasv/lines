@@ -1,5 +1,9 @@
+import type { CSSProperties } from 'react';
 import { useMediaQuery } from '@mantine/hooks';
 import { revealActions } from './pointer';
+
+/** Below a tablet in portrait: Mantine's own `sm` (48em/768px), not a breakpoint of ours. */
+const PHONE_QUERY = '(max-width: 48em)';
 
 /**
  * Which shape the app is being driven in.
@@ -9,15 +13,33 @@ import { revealActions } from './pointer';
  * anything else that only exists in a browser. Keeping the two apart is what
  * stops a merge-rule test from failing on a missing DOM global.
  *
- * Mantine's default breakpoints, not custom ones. `sm` is 48em/768px, so
- * "phone" here means everything below a tablet in portrait — which is the line
- * the layout actually cares about.
+ * Read on the first render, not in an effect after it: a component that answers
+ * "desktop" once on every mount builds its whole desktop tree first, on the
+ * device least able to afford it.
  */
 export function useIsPhone(): boolean {
-  // `false` as the initial value, because the first render happens before the
-  // query resolves: a desktop layout that reflows once is a flicker, whereas a
-  // phone layout that appears briefly on a desktop is a bug report.
-  return useMediaQuery('(max-width: 48em)', false) ?? false;
+  return useMediaQuery(PHONE_QUERY, undefined, { getInitialValueInEffect: false });
+}
+
+/** The same question outside React, for store actions. */
+export function isPhoneNow(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia?.(PHONE_QUERY).matches === true;
+}
+
+/**
+ * Where a status pill stands, the same place for all four: centred on a desktop's
+ * header, whose middle is empty, and under a phone's bar, which has a title there.
+ */
+export function bannerPlace(headerHeight: number, phone: boolean): CSSProperties {
+  return {
+    position: 'fixed',
+    top: `calc(var(--lines-safe-top) + ${phone ? headerHeight + 6 : headerHeight / 2}px)`,
+    left: '50%',
+    transform: phone ? 'translateX(-50%)' : 'translate(-50%, -50%)',
+    zIndex: 200,
+    // From the middle of the screen a box is offered only half of it to fill.
+    ...(phone ? { width: 'max-content' } : {}),
+  };
 }
 
 /**
@@ -29,7 +51,7 @@ export function useIsPhone(): boolean {
  * keys off this.
  */
 export function useIsCoarse(): boolean {
-  return useMediaQuery('(pointer: coarse)', false) ?? false;
+  return useMediaQuery('(pointer: coarse)', undefined, { getInitialValueInEffect: false });
 }
 
 /**

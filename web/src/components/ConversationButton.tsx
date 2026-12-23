@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { ActionIcon, Tooltip, UnstyledButton } from '@mantine/core';
+import { Tooltip, UnstyledButton } from '@mantine/core';
 import { enterConversation, useConversationBlock } from '../lib/useConversation';
 import { useStore } from '../store';
 import styles from './ConversationButton.module.css';
@@ -34,12 +34,10 @@ export function ConversationButton({
   sessionId,
   className,
   iconSize = 16,
-  phone,
 }: {
   sessionId: string;
   className?: string;
   iconSize?: number;
-  phone?: boolean;
 }) {
   const block = useConversationBlock(sessionId);
   const active = useStore((s) => s.conversation !== null);
@@ -47,19 +45,13 @@ export function ConversationButton({
   const label = 'Conversation mode: talk, and hear the answers';
   return (
     <Tooltip label={label} withArrow multiline maw={260}>
-      {phone ? (
-        <ActionIcon variant="subtle" className={styles.button} aria-label={label} onClick={enterConversation}>
-          <VoiceBarsIcon size={iconSize} />
-        </ActionIcon>
-      ) : (
-        <UnstyledButton
-          className={className ? `${className} ${styles.button}` : styles.button}
-          aria-label={label}
-          onClick={enterConversation}
-        >
-          <VoiceBarsIcon size={iconSize} />
-        </UnstyledButton>
-      )}
+      <UnstyledButton
+        className={className ? `${className} ${styles.button}` : styles.button}
+        aria-label={label}
+        onClick={enterConversation}
+      >
+        <VoiceBarsIcon size={iconSize} />
+      </UnstyledButton>
     </Tooltip>
   );
 }

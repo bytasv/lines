@@ -1,13 +1,14 @@
 import { Box, Text } from '@mantine/core';
 import { useEffect, useReducer, useState } from 'react';
 import { DISCONNECT_BANNER_GRACE_MS, showDisconnectBanner } from '../lib/wake';
+import { bannerPlace, useIsPhone } from '../lib/layout';
 import { LOCAL_SHELL } from '../lib/localShell';
 import { useStore } from '../store';
 
 /**
- * Floating pill centered in the header while the desktop's local window has
- * lost its loopback link to this machine's bridge — the bridge process is gone,
- * and nothing can be done until it is back. `headerHeight` centers it vertically.
+ * Floating pill at the header (see `bannerPlace`) while the desktop's local window
+ * has lost its loopback link to this machine's bridge — the bridge process is gone,
+ * and nothing can be done until it is back.
  *
  * Local window only (see showDisconnectBanner). In the hosted app every link,
  * and the relay's word on whether the machine is attached, runs through the
@@ -16,6 +17,7 @@ import { useStore } from '../store';
  * it is relay truth, and the local window has no relay.
  */
 export function ConnectionBanner({ headerHeight }: { headerHeight: number }) {
+  const isPhone = useIsPhone();
   const status = useStore((s) => s.connectionStatus);
   const queued = useStore((s) => s.queuedPrompts.length);
   // When the link left `connected`. Keyed on up/down rather than on the status
@@ -42,11 +44,7 @@ export function ConnectionBanner({ headerHeight }: { headerHeight: number }) {
   return (
     <Box
       style={{
-        position: 'fixed',
-        top: `calc(var(--lines-safe-top) + ${headerHeight / 2}px)`,
-        left: '50%',
-        transform: 'translate(-50%, -50%)',
-        zIndex: 200,
+        ...bannerPlace(headerHeight, isPhone),
         background: 'var(--mantine-color-red-filled)',
         color: 'var(--mantine-color-white)',
         borderRadius: 'var(--mantine-radius-xl)',

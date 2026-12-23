@@ -1,4 +1,5 @@
 import { Box, Text } from '@mantine/core';
+import { bannerPlace, useIsPhone } from '../lib/layout';
 import { useStore } from '../store';
 
 /**
@@ -15,6 +16,7 @@ import { useStore } from '../store';
  * update (see UpdateBanner).
  */
 export function WorkerBanner({ headerHeight }: { headerHeight: number }) {
+  const isPhone = useIsPhone();
   const status = useStore((s) => s.workerStatus);
   const connection = useStore((s) => s.connectionStatus);
   const skew = useStore((s) => s.protocolSkew);
@@ -38,17 +40,15 @@ export function WorkerBanner({ headerHeight }: { headerHeight: number }) {
   return (
     <Box
       style={{
-        position: 'fixed',
-        top: `calc(var(--lines-safe-top) + ${headerHeight / 2}px)`,
-        left: '50%',
-        transform: 'translate(-50%, -50%)',
-        zIndex: 200,
+        ...bannerPlace(headerHeight, isPhone),
         background: 'var(--mantine-color-orange-filled)',
         color: 'var(--mantine-color-black)',
         borderRadius: 'var(--mantine-radius-xl)',
         padding: '4px 14px',
         boxShadow: 'var(--mantine-shadow-sm)',
-        whiteSpace: 'nowrap',
+        whiteSpace: isPhone ? undefined : 'nowrap',
+        maxWidth: 'calc(100vw - 2rem)',
+        textAlign: 'center',
       }}
     >
       <Text size="sm" fw={500}>

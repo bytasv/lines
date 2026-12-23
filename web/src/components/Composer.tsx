@@ -23,6 +23,7 @@ import { useHover } from '@mantine/hooks';
 import {
   IconAdjustmentsHorizontal,
   IconAlertTriangle,
+  IconArrowUp,
   IconBrush,
   IconCheck,
   IconChevronDown,
@@ -301,6 +302,14 @@ const SPRING_EASE = 'cubic-bezier(0.22, 1.15, 0.36, 1)';
 /** How long the pointer rests on a composer control before its tooltip shows. */
 const TOOLTIP_OPEN_DELAY = 900;
 
+/**
+ * The Options sheet's menus: over the sheet, not inside it, where one as short as
+ * its content would cut them off at its top edge. From the field's own left side:
+ * centred, a menu starts half off the screen before it is measured, and a phone's
+ * browser zooms the page out to fit it, over and over.
+ */
+const SHEET_COMBOBOX = { position: 'bottom-start' as const };
+
 /** Why a dev bridge's read-only session's controls are disabled. */
 const READ_ONLY_REASON = 'This session runs in the installed Lines app. Continue here to work on a dev copy.';
 
@@ -375,21 +384,6 @@ export function Composer({ session }: { session: SessionMeta }) {
       : workflowRunning
         ? 'Set a goal for this step — it keeps working until the goal is met'
         : 'Set a goal — keep going until a condition is met');
-  const goalButton = (size: 'lg' | undefined, iconSize: number) => (
-    <Tooltip label={goalTooltip}>
-      <span style={{ display: 'inline-flex' }}>
-        <ActionIcon
-          variant={shownGoal ? 'light' : 'subtle'}
-          size={size}
-          aria-label="Goal"
-          disabled={goalDisabledReason !== null}
-          onClick={() => setGoalOpen(true)}
-        >
-          <IconTarget size={iconSize} />
-        </ActionIcon>
-      </span>
-    </Tooltip>
-  );
   // The one that actually matters: an accented composer makes typing a prompt
   // into somebody else's machine unaware impossible.
   const remote = useSessionMachine(session.id);
@@ -511,7 +505,7 @@ export function Composer({ session }: { session: SessionMeta }) {
   const attachmentsLoaded = useRef(false);
   const [lightbox, setLightbox] = useState<string | null>(null);
   const [composerFocused, setComposerFocused] = useState(false);
-  /** The card (desktop) or sheet (phone): the window-wide file drop's target. */
+  /** The card: the window-wide file drop's target. */
   const dropRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -572,7 +566,7 @@ export function Composer({ session }: { session: SessionMeta }) {
   // with a background task.
   const bgTasks = session.backgroundTasks?.length ?? 0;
   const awaitingApproval = session.status === 'waiting-approval';
-  // The desktop card's running ring, kept mounted while it fades out.
+  // The card's running ring, kept mounted while it fades out.
   const runningFx = useExitDelay(session.status === 'running', 400);
 
   /**
@@ -865,19 +859,20 @@ export function Composer({ session }: { session: SessionMeta }) {
   const permissionModeMenu = (
     <Menu position="top-start" width={260} withinPortal>
       <Menu.Target>
-        <Button
-          variant="subtle"
-          px={8}
+        <UnstyledButton
+          className={styles.picker}
           disabled={!canSetMode || !caps.approvals}
-          rightSection={caps.approvals ? <IconChevronDown size={14} /> : undefined}
           aria-label="Permission mode"
         >
-          {caps.approvals
-            ? designing
-              ? `${permissionModeLabel(session.permissionMode)} · Design`
-              : permissionModeLabel(session.permissionMode)
-            : 'Sandboxed'}
-        </Button>
+          <span className={styles.pickerLabel}>
+            {caps.approvals
+              ? designing
+                ? `${permissionModeLabel(session.permissionMode)} · Design`
+                : permissionModeLabel(session.permissionMode)
+              : 'Sandboxed'}
+          </span>
+          {caps.approvals && <IconChevronDown size={14} />}
+        </UnstyledButton>
       </Menu.Target>
       <Menu.Dropdown>
         {SEGMENT_MODES.map((value) => {
@@ -967,7 +962,7 @@ export function Composer({ session }: { session: SessionMeta }) {
         label={isPhone ? 'Model' : undefined}
         maw={isPhone ? undefined : 'calc(100vw - 8rem)'}
         disabled={!canSetModel}
-        comboboxProps={isPhone ? { withinPortal: false } : modelComboboxProps}
+        comboboxProps={isPhone ? SHEET_COMBOBOX : modelComboboxProps}
         dropdownOpened={modelDropdownOpen}
         onDropdownOpen={() => setModelDropdownOpen(true)}
         onDropdownClose={() => setModelDropdownOpen(false)}
@@ -1012,7 +1007,7 @@ export function Composer({ session }: { session: SessionMeta }) {
             label={isPhone ? 'Reasoning effort' : undefined}
             maw={isPhone ? undefined : 'calc(100vw - 8rem)'}
             disabled={!canSetModel || caps.reasoningEfforts.length === 0}
-            comboboxProps={isPhone ? { withinPortal: false } : modelComboboxProps}
+            comboboxProps={isPhone ? SHEET_COMBOBOX : modelComboboxProps}
             data={effortSelectData(caps.reasoningEfforts, session.reasoningEffort)}
             renderOption={renderOptionWithDescription}
             value={session.reasoningEffort ?? AUTO_EFFORT}
@@ -1268,6 +1263,33 @@ export function Composer({ session }: { session: SessionMeta }) {
   const showCost =
     sessionCost.usd != null &&
     (!caps.contextWindow || (!session.contextSummary && !session.contextUsage));
+  const goalButton = (
+    <Tooltip label={goalTooltip}>
+      <span className={styles.anchor}>
+        <UnstyledButton
+          className={styles.iconButton}
+          data-active={shownGoal ? true : undefined}
+          aria-label="Goal"
+          disabled={goalDisabledReason !== null}
+          onClick={() => setGoalOpen(true)}
+        >
+          <IconTarget size={isPhone ? 18 : 14} />
+        </UnstyledButton>
+      </span>
+    </Tooltip>
+  );
+  const stopButton = interruptible && (
+    <Tooltip label={stopLabel}>
+      <UnstyledButton
+        className={styles.stop}
+        disabled={!canInterrupt}
+        aria-label="Stop current turn"
+        onClick={stopTurn}
+      >
+        <span className={styles.stopSquare} />
+      </UnstyledButton>
+    </Tooltip>
+  );
 
   // One delay group for every tooltip in the composer: the first waits
   // TOOLTIP_OPEN_DELAY before showing, and moving on to a neighbour while one
@@ -1475,187 +1497,139 @@ export function Composer({ session }: { session: SessionMeta }) {
           readOnly={voice !== 'idle'}
         />
         {isPhone && voice === 'recording' && voiceLevel && (
-          // ChatGPT-style: while recording, the input *is* the waveform. A Paper
-          // so it takes the composer's own background, whatever the theme. On a
-          // desktop the mic's own popover carries the recording instead.
-          <Paper
-            style={{ position: 'absolute', inset: 0, zIndex: 2, display: 'flex', alignItems: 'center' }}
-            px={4}
-          >
-            <Group gap="xs" wrap="nowrap" w="100%">
-              <Box style={{ flex: 1, minWidth: 0 }} c="dimmed">
-                <VoiceWaveform level={voiceLevel} height={isPhone ? 24 : 32} />
-              </Box>
-              {/* Near the limit the timer gives way to the countdown and its
-                  "+2 min"; pressing it must not take focus off the textarea. */}
-              {dictation.remainingMs !== null ? (
-                <VoiceLimitNotice dictation={dictation} keepFocus />
-              ) : (
-                <Text size="xs" c="dimmed" style={{ fontVariantNumeric: 'tabular-nums' }}>
-                  {formatElapsed(dictation.elapsed)}
-                </Text>
-              )}
-            </Group>
-          </Paper>
+          // ChatGPT-style: while recording, the input *is* the waveform, on the
+          // card's own fill. On a desktop a bar over the prompt carries the
+          // recording instead.
+          <Group gap="xs" px={4} wrap="nowrap" className={styles.waveform}>
+            <Box style={{ flex: 1, minWidth: 0 }} c="dimmed">
+              <VoiceWaveform level={voiceLevel} height={24} />
+            </Box>
+            {/* Near the limit the timer gives way to the countdown and its
+                "+2 min"; pressing it must not take focus off the textarea. */}
+            {dictation.remainingMs !== null ? (
+              <VoiceLimitNotice dictation={dictation} keepFocus />
+            ) : (
+              <Text size="xs" c="dimmed" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                {formatElapsed(dictation.elapsed)}
+              </Text>
+            )}
+          </Group>
         )}
       </Box>
-      {isPhone ? (
-        <Group justify="space-between" gap={4} wrap="nowrap" pt={4} className="lines-safe-bottom">
-          <Group gap={4} wrap="nowrap">
-            <ActionIcon
-              variant="subtle"
-              aria-label="Attach files"
-              disabled={!canPrompt}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <IconPaperclip size={18} />
-            </ActionIcon>
-            {/* The mode is the one setting worth knowing before you send, so it
-                is its own dropdown; the rarer model/context settings sit behind
-                a separate Options sheet. */}
-            {permissionModeMenu}
-            <ActionIcon variant="subtle" aria-label="Options" onClick={() => setOptionsOpen(true)}>
-              <IconAdjustmentsHorizontal size={18} />
-            </ActionIcon>
-            {goalButton(undefined, 18)}
-          </Group>
-          <Group gap={4} wrap="nowrap">
-            {/* Conversation mode, then the mic beside Send, where a mic is expected
-                to be: dictating is the other way of writing the message that
-                button sends. */}
-            {canPrompt && voice === 'idle' && <ConversationButton sessionId={session.id} iconSize={18} phone />}
-            {canPrompt && (
-              <DictateButton dictation={dictation} iconSize={18} onBlockedClick={() => setSettingsSection('voice')} />
-            )}
-            {interruptible && (
-              <Button
-                variant="default"
-                px={8}
-                disabled={!canInterrupt}
-                onClick={stopTurn}
-                aria-label="Stop current turn"
+      <div className={styles.toolbar}>
+        <div className={styles.tools}>
+          <div className={styles.toolPair}>
+            <Tooltip label="Attach files">
+              <UnstyledButton
+                className={styles.iconButton}
+                aria-label="Attach files"
+                disabled={!canPrompt}
+                onClick={() => fileInputRef.current?.click()}
               >
-                Stop
-              </Button>
-            )}
-            {steers && (
-              <ActionIcon
-                variant="default"
-                size="lg"
-                disabled={cannotSend}
-                aria-label="Queue message"
-                onClick={() => submit({ queue: true })}
-              >
-                <IconClock size={18} />
-              </ActionIcon>
-            )}
-            <Button px={10} disabled={cannotSend} onClick={() => submit()}>
-              {interruptible && !steers ? 'Queue' : 'Send'}
-            </Button>
-          </Group>
-        </Group>
-      ) : (
-        // `wrap`: a narrow window must not clip the send button off the row.
-        <div className={`${styles.toolbar} lines-safe-bottom`}>
-          <div className={styles.tools}>
-            <div className={styles.toolPair}>
-              <Tooltip label="Attach files">
-                <UnstyledButton
-                  className={styles.iconButton}
-                  aria-label="Attach files"
-                  disabled={!canPrompt}
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  <IconPaperclip size={14} />
-                </UnstyledButton>
-              </Tooltip>
-              <Tooltip label={goalTooltip}>
-                <span className={styles.anchor}>
-                  <UnstyledButton
-                    className={styles.iconButton}
-                    data-active={shownGoal ? true : undefined}
-                    aria-label="Goal"
-                    disabled={goalDisabledReason !== null}
-                    onClick={() => setGoalOpen(true)}
-                  >
-                    <IconTarget size={14} />
-                  </UnstyledButton>
-                </span>
-              </Tooltip>
-            </div>
-            {/* Visible but disabled for a codex session, deliberately: its absence
-                would read as a bug, and the tooltip is where the reduced surface
-                gets explained. Only wrapped in that disabled state — each mode
-                carries its own description tooltip otherwise. */}
-            {caps.approvals ? (
-              modeSwitch
-            ) : (
-              <Tooltip
-                label={
-                  'This session runs sandboxed and approves its own tool calls. ' +
-                  'Plan mode is read-only here, and your MCP connections do not apply.'
-                }
-                withArrow
-                openDelay={400}
-              >
-                <span className={styles.anchor}>{modeSwitch}</span>
-              </Tooltip>
-            )}
-            {designControl}
-            {modelMenu}
-            {effortMenu}
-            {routingBadge}
+                <IconPaperclip size={isPhone ? 18 : 14} />
+              </UnstyledButton>
+            </Tooltip>
+            {!isPhone && goalButton}
           </div>
-          <div className={styles.tools}>
-            <ContextWindowIndicator session={session} />
-            {showCost && (
-              <span className={styles.cost}>{formatSpendUsd(sessionCost.usd!, sessionCost.estimated)}</span>
-            )}
-            {/* Conversation mode just before the mic: both are the voice way in. */}
-            {canPrompt && voice === 'idle' && (
-              <div className={styles.anchor}>
-                <ConversationButton sessionId={session.id} className={styles.iconButton} />
-              </div>
-            )}
-            {canPrompt && dictateControl}
-            {/* Running, Send gives way to Stop; it comes back beside Stop once
-                there is something to steer in (or queue, ⌥↵). */}
-            {(!interruptible || !nothingToSend) && (
-              <Tooltip
-                label={
-                  interruptible
-                    ? steers
-                      ? 'Send into the current turn — ⌥↵ to queue for after'
-                      : 'Queue message — sends after the current turn'
-                    : sendLabel
-                }
-              >
-                <UnstyledButton
-                  className={styles.send}
-                  data-ready={!cannotSend || undefined}
-                  aria-label={interruptible && !steers ? 'Queue message' : 'Send message'}
-                  onClick={() => submit()}
-                  disabled={cannotSend}
+          {isPhone ? (
+            <>
+              {/* The mode is the one setting worth knowing before you send, so it
+                  is its own dropdown; the rarer model/context settings sit behind
+                  a separate Options sheet. */}
+              {permissionModeMenu}
+              <UnstyledButton className={styles.iconButton} aria-label="Options" onClick={() => setOptionsOpen(true)}>
+                <IconAdjustmentsHorizontal size={18} />
+              </UnstyledButton>
+              {goalButton}
+            </>
+          ) : (
+            <>
+              {/* Visible but disabled for a codex session, deliberately: its absence
+                  would read as a bug, and the tooltip is where the reduced surface
+                  gets explained. Only wrapped in that disabled state — each mode
+                  carries its own description tooltip otherwise. */}
+              {caps.approvals ? (
+                modeSwitch
+              ) : (
+                <Tooltip
+                  label={
+                    'This session runs sandboxed and approves its own tool calls. ' +
+                    'Plan mode is read-only here, and your MCP connections do not apply.'
+                  }
+                  withArrow
+                  openDelay={400}
                 >
-                  <IconSend size={16} />
-                </UnstyledButton>
-              </Tooltip>
-            )}
-            {interruptible && (
-              <Tooltip label={stopLabel}>
-                <UnstyledButton
-                  className={styles.stop}
-                  disabled={!canInterrupt}
-                  aria-label="Stop current turn"
-                  onClick={stopTurn}
-                >
-                  <span className={styles.stopSquare} />
-                </UnstyledButton>
-              </Tooltip>
-            )}
-          </div>
+                  <span className={styles.anchor}>{modeSwitch}</span>
+                </Tooltip>
+              )}
+              {designControl}
+              {modelMenu}
+              {effortMenu}
+              {routingBadge}
+            </>
+          )}
         </div>
-      )}
+        <div className={styles.tools}>
+          {!isPhone && <ContextWindowIndicator session={session} />}
+          {!isPhone && showCost && (
+            <span className={styles.cost}>{formatSpendUsd(sessionCost.usd!, sessionCost.estimated)}</span>
+          )}
+          {/* Conversation mode just before the mic: both are the voice way in. On
+              a phone it gives way once something is typed, or Stop, Queue and Send
+              would not fit beside the mode. */}
+          {canPrompt && voice === 'idle' && (!isPhone || nothingToSend) && (
+            <div className={styles.anchor}>
+              <ConversationButton
+                sessionId={session.id}
+                className={styles.iconButton}
+                iconSize={isPhone ? 18 : 16}
+              />
+            </div>
+          )}
+          {canPrompt &&
+            (isPhone ? (
+              <DictateButton dictation={dictation} iconSize={18} onBlockedClick={() => setSettingsSection('voice')} />
+            ) : (
+              dictateControl
+            ))}
+          {/* Running, Send gives way to Stop; it comes back beside Stop once
+              there is something to steer in (or queue, ⌥↵ — a button of its own
+              on a phone, which has no ⌥). */}
+          {isPhone && stopButton}
+          {isPhone && steers && !nothingToSend && (
+            <UnstyledButton
+              className={styles.iconButton}
+              disabled={cannotSend}
+              aria-label="Queue message"
+              onClick={() => submit({ queue: true })}
+            >
+              <IconClock size={18} />
+            </UnstyledButton>
+          )}
+          {(!interruptible || !nothingToSend) && (
+            <Tooltip
+              label={
+                interruptible
+                  ? steers
+                    ? 'Send into the current turn — ⌥↵ to queue for after'
+                    : 'Queue message — sends after the current turn'
+                  : sendLabel
+              }
+            >
+              <UnstyledButton
+                className={styles.send}
+                data-ready={!cannotSend || undefined}
+                aria-label={interruptible && !steers ? 'Queue message' : 'Send message'}
+                onClick={() => submit()}
+                disabled={cannotSend}
+              >
+                {isPhone ? <IconArrowUp size={18} stroke={2.4} /> : <IconSend size={16} />}
+              </UnstyledButton>
+            </Tooltip>
+          )}
+          {!isPhone && stopButton}
+        </div>
+      </div>
       {/* Sized by its content, not by a share of the screen: a sheet pinned at
           80dvh is the same height whether it holds four controls or one, and
           four controls do not fill a phone. The top padding on
@@ -1782,47 +1756,26 @@ export function Composer({ session }: { session: SessionMeta }) {
     </MantineTooltip.Group>
   );
 
-  if (isPhone) {
-    return (
-      // On a phone the composer is a strip across the bottom rather than a card:
-      // no corners, no side or bottom border, no margin. The footer row's
-      // `lines-safe-bottom` still keeps Send above the home indicator.
-      <Paper
-        ref={dropRef}
-        className={styles.phoneSheet}
-        data-drop={drop.zone !== 'off' ? drop.zone : undefined}
-        withBorder
-        radius={0}
-        p="xs"
-        pb={0}
-        m={0}
-        maw={920}
-        w="100%"
-        style={{
-          position: 'relative',
-          borderLeft: 'none',
-          borderRight: 'none',
-          borderBottom: 'none',
-          borderColor,
-        }}
-      >
-        {body}
-        <FileDropScrim active={drop.zone !== 'off'} />
-      </Paper>
-    );
-  }
-
   return (
-    <div className={`${styles.palette} ${styles.root} lines-transcript-column`} data-testid="composer">
+    // One root at both widths: turning a phone must not remount the prompt, or
+    // take a dictation in progress away from under the mic.
+    <div
+      className={`${styles.palette} ${styles.root} lines-transcript-column`}
+      data-testid="composer"
+      data-phone={isPhone || undefined}
+    >
       <div
         className={styles.wrap}
         data-drop={drop.zone !== 'off' ? drop.zone : undefined}
       >
         {runningFx !== 'hidden' && (
           <>
-            <div className={styles.halo} data-exiting={runningFx === 'exiting' || undefined} aria-hidden>
-              <div className={`${styles.spinner} ${styles.haloSpinner}`} />
-            </div>
+            {/* Not on a phone: a blur repainted for as long as a turn runs. */}
+            {!isPhone && (
+              <div className={styles.halo} data-exiting={runningFx === 'exiting' || undefined} aria-hidden>
+                <div className={`${styles.spinner} ${styles.haloSpinner}`} />
+              </div>
+            )}
             <div className={styles.ring} data-exiting={runningFx === 'exiting' || undefined} aria-hidden>
               <div className={`${styles.spinner} ${styles.ringSpinner}`} />
             </div>

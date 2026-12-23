@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 
 import { createPortal } from 'react-dom';
 import {
   Alert,
-  ActionIcon,
   Box,
   Button,
   Center,
@@ -12,66 +11,21 @@ import {
   SegmentedControl,
   Stack,
   Text,
-  Tooltip,
-  UnstyledButton,
 } from '@mantine/core';
 import { useComputedColorScheme } from '@mantine/core';
-import { IconCode, IconEye, IconFiles, IconX } from '@tabler/icons-react';
+import { IconCode, IconEye } from '@tabler/icons-react';
 import { Editor, type OnMount } from '@monaco-editor/react';
 // See MonacoPreviewModal: every module that mounts an editor owns this import,
 // and React.lazy is what keeps it out of the entry chunk.
 import '../lib/monacoSetup';
 import { docDirname, normalizeDocPath } from '@lines/shared';
 import { useStore } from '../store';
-import { useIsPhone } from '../lib/layout';
-import { BestOnDesktop } from './BestOnDesktop';
 import { useIsGuest } from '../lib/can';
 import { MOD } from '../lib/platform';
 import { saveFile, useFileContent, useMediaUrl } from '../lib/files';
 import { hasRenderedPreview, isHtmlPath, languageFor, mediaKindFor, type MediaKind } from '../lib/language';
 import { Markdown } from './Markdown';
 import { HtmlFrame } from './HtmlFrame';
-
-function FileTab({ path, project, active }: { path: string; project: string; active: boolean }) {
-  const setActiveFileTab = useStore((s) => s.setActiveFileTab);
-  const closeFileTab = useStore((s) => s.closeFileTab);
-  const dirty = useStore((s) => !!s.dirtyFiles[path]);
-  const name = path.split('/').pop() ?? path;
-  const rel = path.startsWith(project + '/') ? path.slice(project.length + 1) : path;
-
-  return (
-    <UnstyledButton
-      onClick={() => setActiveFileTab(path)}
-      px={8}
-      py={4}
-      style={{
-        borderRadius: 6,
-        background: active ? 'var(--mantine-color-default-hover)' : undefined,
-        flexShrink: 0,
-      }}
-      title={rel}
-    >
-      <Group gap={4} wrap="nowrap">
-        <Text size="xs" ff="monospace" fw={active ? 600 : 400}>
-          {name}
-        </Text>
-        {dirty && <DirtyDot />}
-        <ActionIcon
-          component="span"
-          size={14}
-          variant="subtle"
-          color="gray"
-          onClick={(e) => {
-            e.stopPropagation();
-            closeFileTab(path);
-          }}
-        >
-          <IconX size={11} />
-        </ActionIcon>
-      </Group>
-    </UnstyledButton>
-  );
-}
 
 type MonacoEditor = Parameters<OnMount>[0];
 
@@ -113,8 +67,8 @@ function MonacoView({
     };
   }, [editor, editorRef]);
 
-  // Re-run on every line change, not only on mount: the search preview keeps one
-  // editor per file and moves it between that file's hits.
+  // Re-run on every line change, not only on mount: a link into the file that is
+  // already open moves its editor.
   useEffect(() => {
     if (!editor || !line) return;
     const model = editor.getModel();
@@ -513,64 +467,6 @@ function SaveControls({
   );
 }
 
-/** Main-pane files mode: tab bar of opened files + a Monaco editor. */
-export function FilesView() {
-  const activeProject = useStore((s) => s.activeProject);
-  const openFiles = useStore((s) => activeProject ? s.openFiles[activeProject] : undefined);
-  const isPhone = useIsPhone();
-  const mdMode = useMarkdownMode(openFiles?.active ?? undefined);
-  const [actionsSlot, setActionsSlot] = useState<HTMLDivElement | null>(null);
-
-  const empty = (
-    <Center h="100%">
-      <Stack align="center" gap="xs">
-        <IconFiles size={48} stroke={1.2} opacity={0.4} />
-        <Text size="sm" c="dimmed">
-          Pick a file from the tree in the sidebar
-        </Text>
-      </Stack>
-    </Center>
-  );
-
-  // Monaco on a 390px screen is a text field you cannot navigate: no gutter
-  // room, no keyboard shortcuts, and a virtual keyboard over half the viewport.
-  // Said plainly rather than shipped shrunk.
-  if (isPhone) return <BestOnDesktop what="Browsing files" />;
-
-  if (!activeProject || !openFiles || openFiles.tabs.length === 0) return empty;
-
-  return (
-    <Stack gap={0} h="100%">
-      <Group gap={6} px="xs" py={6} wrap="nowrap">
-        <Group gap={4} wrap="nowrap" style={{ flex: 1, minWidth: 0, overflowX: 'auto' }}>
-          {openFiles.tabs.map((path) => (
-            <FileTab
-              key={path}
-              path={path}
-              project={activeProject}
-              active={path === openFiles.active}
-            />
-          ))}
-        </Group>
-        <FileActionsSlot onSlot={setActionsSlot} />
-        <MarkdownModeToggle state={mdMode} />
-      </Group>
-      <Box style={{ flex: 1, minHeight: 0 }}>
-        {openFiles.active ? (
-          <FileContentView
-            key={openFiles.active}
-            path={openFiles.active}
-            mode={mdMode?.[0]}
-            actionsSlot={actionsSlot}
-          />
-        ) : (
-          empty
-        )}
-      </Box>
-    </Stack>
-  );
-}
-
 /**
  * Desktop: one open file, the active tab of the header strip. Files are tabs
  * there beside sessions, so this pane has no tab row of its own — only the
@@ -604,56 +500,6 @@ export function FileTabPane({ path }: { path: string }) {
           path={path}
           line={jump?.line}
           col={jump?.col}
-          mode={mdMode?.[0]}
-          actionsSlot={actionsSlot}
-        />
-      </Box>
-    </Stack>
-  );
-}
-
-/**
- * A file-search hit, open in the main pane while the results stay in the
- * sidebar — the files mode would swap the sidebar for its tree and lose them.
- */
-export function SearchPreviewView() {
-  const preview = useStore((s) => s.searchPreview);
-  const activeProject = useStore((s) => s.activeProject);
-  const setSearchPreview = useStore((s) => s.setSearchPreview);
-  const isPhone = useIsPhone();
-  // Keyed by the hit, so picking another hit in a file left on Preview goes
-  // back to Raw, where its line is visible.
-  const mdMode = useMarkdownMode(preview?.path, { line: preview?.line, openKey: preview });
-  const [actionsSlot, setActionsSlot] = useState<HTMLDivElement | null>(null);
-  if (!preview) return null;
-  if (isPhone) return <BestOnDesktop what="Reading source" onClose={() => setSearchPreview(null)} />;
-  const rel =
-    activeProject && preview.path.startsWith(activeProject + '/')
-      ? preview.path.slice(activeProject.length + 1)
-      : preview.path;
-  return (
-    <Stack gap={0} h="100%">
-      <Group gap={6} px="xs" py={6} wrap="nowrap" justify="space-between">
-        <Text size="xs" ff="monospace" fw={600} truncate title={preview.path}>
-          {rel}
-          {preview.line ? `:${preview.line}` : ''}
-        </Text>
-        <Group gap={6} wrap="nowrap">
-          <FileActionsSlot onSlot={setActionsSlot} />
-          <MarkdownModeToggle state={mdMode} />
-          <Tooltip label="Close preview">
-            <ActionIcon size="sm" variant="subtle" color="gray" onClick={() => setSearchPreview(null)}>
-              <IconX size={13} />
-            </ActionIcon>
-          </Tooltip>
-        </Group>
-      </Group>
-      <Box style={{ flex: 1, minHeight: 0 }}>
-        <FileContentView
-          key={preview.path}
-          path={preview.path}
-          line={preview.line}
-          col={preview.col}
           mode={mdMode?.[0]}
           actionsSlot={actionsSlot}
         />

@@ -21,13 +21,17 @@ export interface AskSurfaceArgs {
   scheme?: 'light';
 }
 
-/** index.css's phone rules (`max-width: 48em`), which ask the window and so never match an island. */
+/**
+ * index.css's phone rules (`max-width: 48em`) and Mantine's own breakpoints, which ask the window
+ * and so never match an island.
+ */
 const PHONE_CSS = `
 .ask-frame[data-phone] .lines-safe-bottom { padding-bottom: 0.25rem; }
 .ask-frame[data-phone] :is(.mantine-ActionIcon-root, .mantine-CloseButton-root, .lines-touch-target) { min-height: 32px; min-width: 32px; }
-.ask-frame[data-phone] .lines-mobile-sheet-inner { padding-top: 10px; }
+.ask-frame[data-phone] .lines-mobile-sheet-inner { padding-top: calc(var(--lines-safe-top) + var(--mantine-spacing-xs)); }
 .ask-frame[data-phone] .mantine-Input-input { font-size: 16px; }
 .ask-frame[data-phone] .mantine-Textarea-input { font-size: 15px; }
+.ask-frame[data-phone] :is(.mantine-visible-from-xs, .mantine-visible-from-sm) { display: none !important; }
 `;
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -59,7 +63,17 @@ function usePresses(root: React.RefObject<HTMLDivElement | null>, press: string[
 }
 
 /** A box the app's fixed layers (sheets, full screen) open inside of, instead of over the canvas. */
-function Frame({ phone, height, children }: { phone?: boolean; height?: number; children: ReactNode }) {
+export function Frame({
+  phone,
+  height,
+  style,
+  children,
+}: {
+  phone?: boolean;
+  height?: number;
+  style?: CSSProperties;
+  children: ReactNode;
+}) {
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const contained = useMemo(() => {
     // An open sheet must not lock the canvas's scroll, take its focus, or close on its Escape.
@@ -91,6 +105,7 @@ function Frame({ phone, height, children }: { phone?: boolean; height?: number; 
           background: 'var(--mantine-color-body)',
           ...(height ? { '--lines-viewport': `${height}px`, '--kubi-shell-height': `${height}px` } : {}),
           ...(phone ? { '--kubi-main-width': '390px' } : {}),
+          ...style,
         } as CSSProperties
       }
     >

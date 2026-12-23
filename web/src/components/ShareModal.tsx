@@ -36,7 +36,9 @@ import {
   type ShareGrant,
   type ShareInvite,
 } from '../lib/shares';
+import { useDevices } from '../lib/devices';
 import { desktopJoinUrl } from '../lib/joinLink';
+import { rememberedDeviceId } from '../lib/storage';
 import { mintGuestGrant, sendToMachine } from '../ws';
 import type { DescribedItem } from '../lib/modelSelect';
 
@@ -61,6 +63,23 @@ const renderContactOption: AutocompleteProps['renderOption'] = ({ option }) => {
     </div>
   );
 };
+
+/** Share this session, from its header on a desktop or its bar on a phone. */
+export function ShareSessionModal({ session, onClose }: { session: { id: string; name: string }; onClose: () => void }) {
+  const deviceId = rememberedDeviceId();
+  // Named in the title, so "share the whole machine" says which machine.
+  const machineName = useDevices((d) => d.devices?.find((device) => device.id === deviceId)?.name ?? null);
+  if (!deviceId) return null;
+  return (
+    <ShareModal
+      opened
+      onClose={onClose}
+      deviceId={deviceId}
+      machineName={machineName}
+      session={{ id: session.id, name: session.name }}
+    />
+  );
+}
 
 /**
  * Share one session, or a whole machine.

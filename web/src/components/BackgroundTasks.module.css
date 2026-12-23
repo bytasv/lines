@@ -97,6 +97,7 @@
 .list {
   max-height: 160px;
   overflow-y: auto;
+  touch-action: pan-y pinch-zoom;
   padding-top: 6px;
   scrollbar-width: thin;
 }

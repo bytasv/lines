@@ -482,7 +482,7 @@ session-level `hasEstimatedSpend` reading.
 - The client renders `usage: null` (or a snapshot with zero windows) while logged in as the empty
   state: an empty ring with a dash, and a hover card saying usage is not available yet, with spend
   and Disconnect still shown. The wire meaning of `usage: null` is unchanged. On a phone, the
-  grouped ring picks a provider with data over an empty one.
+  cards show a provider without data as "Not available yet".
 - `{type: 'usage', usage: null}` means auth is gone (logout or a revoked/expired OAuth session) —
   nothing else. The poller is not the only discoverer of a dead session: a turn rejected for a
   bad token recovers or logs out on the spot (see [turn-recovery](turn-recovery.md)).

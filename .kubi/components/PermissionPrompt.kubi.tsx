@@ -19,8 +19,13 @@ type Props = React.ComponentProps<typeof PermissionPrompt>;
  */
 export default {
   component: PermissionPrompt,
+  // On a phone it is the card docked above the composer: its row in the transcript is empty there.
   render: ({ ask, ...props }: Props & AskSurfaceArgs & { ask?: string }) => (
-    <PermissionPrompt {...props} {...(ask && CASES[ask] ? askProps(CASES[ask]) : {})} />
+    <PermissionPrompt
+      {...props}
+      {...(ask && CASES[ask] ? askProps(CASES[ask]) : {})}
+      docked={props.phone ? { more: 0 } : undefined}
+    />
   ),
   title: 'Transcript/PermissionPrompt',
   argTypes: {
@@ -104,7 +109,7 @@ export const Denied = {
 };
 
 // The states of the real card, one word each (askCases.tsx). `phone: true` and `scheme: 'light'` go
-// with any of them; a phone puts a waiting permission in its bottom sheet, so give it a `frameHeight`.
+// with any of them.
 export const Routine = { args: { ask: 'routine' } };
 export const Flagged = { args: { ask: 'flagged' } };
 export const FlaggedNoAlways = { args: { ask: 'noAlways' } };
@@ -126,7 +131,7 @@ export const LogAllowedEdit = { args: { ask: 'allowedEdit' } };
 export const LogDenied = { args: { ask: 'denied' } };
 export const LogAutomatic = { args: { ask: 'automatic' } };
 export const LogExpired = { args: { ask: 'expired' } };
-export const SheetFlagged = { args: { ask: 'flagged', phone: true, frameHeight: 420 } };
+export const DockedFlagged = { args: { ask: 'flagged', phone: true } };
 
 export const PlanCard = { args: { ask: 'plan' } };
 export const PlanCardComments = { args: { ask: 'planComments' } };

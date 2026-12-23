@@ -143,6 +143,7 @@ button.head:hover:not([aria-disabled]) :is(.title, .next, .toggle) {
   min-height: 0;
   max-height: 154px;
   overflow-y: auto;
+  touch-action: pan-y pinch-zoom;
   scrollbar-width: thin;
 }
 

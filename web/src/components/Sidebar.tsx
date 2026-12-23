@@ -105,14 +105,25 @@ import {
   useStore,
 } from '../store';
 import { send } from '../ws';
-import { useDevices } from '../lib/devices';
+import { primeKeyboard } from '../lib/keyboardPrimer';
 import { InlineSessionName } from './InlineSessionName';
-import { OpenProjectButton, ProjectActionsMenu } from './ProjectTabs';
+import { MachineChip, machineState, useThisMachine } from './MachineState';
+import {
+  NewSessionTile,
+  OnlineDot,
+  PHONE_PALETTE,
+  PhoneBar,
+  PhoneIconButton,
+  PhoneNotice,
+  StatusLine,
+} from './PhoneBar';
+import { OpenProjectButton, OpenProjectItems, ProjectActionsMenu } from './ProjectTabs';
 import { FileSearchResults, FlagToggle } from './FileSearchPanel';
 import { FileTree } from './FileTree';
 import { PillSwitch } from './PillSwitch';
 import { SearchPlaceholder, SessionSearchResults } from './SessionSearchResults';
 import { GroupNamePopover, MUTE_TOOLTIP, SessionGroupSection } from './SessionGroupSection';
+import phone from './Phone.module.css';
 
 /**
  * Archived rows rendered before the "show more" step. Uncapped, a project with a
@@ -219,7 +230,6 @@ function useOverflow() {
 const SessionRow = memo(function SessionRow({
   session,
   selected,
-  onSelect,
   groups,
   groupKey,
   onLeave,
@@ -231,10 +241,9 @@ const SessionRow = memo(function SessionRow({
    *  new-session view rather than stay on it. */
   onLeave?: (sessionId: string) => void;
   /** Complete or archive was sent for this row: close its tab, landing on the
-   *  previously visible tab (or the new-session view when none is left). */
+   *  previously visible tab (or the new-session view when none is left). A phone
+   *  stays on its list either way. */
   onFinish?: (sessionId: string) => void;
-  /** Phone only: the sidebar is a drawer there, and it covers what was picked. */
-  onSelect?: () => void;
   /** The project's sidebar groups, for "Move to group". */
   groups?: SessionGroup[];
   /** Where the project's groups are stored; absent hides "Move to group" (guests, shared rows). */
@@ -272,7 +281,7 @@ const SessionRow = memo(function SessionRow({
   // The selected row scrolls into view when it becomes selected (a tab switch,
   // ⌘1–⌘9, closing onto a neighbour) or mounts selected (sidebar mode switched
   // back, group expanded). `nearest` leaves an already visible row alone, so a
-  // click in the sidebar never jumps; a hidden row (closed drawer) is skipped.
+  // click in the sidebar never jumps; a hidden row (folded panel) is skipped.
   const rowRef = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
     if (!selected) return;
@@ -344,6 +353,7 @@ const SessionRow = memo(function SessionRow({
   );
 
   const openSessionTab = useStore((s) => s.openSessionTab);
+  const showSession = useStore((s) => s.showSession);
   const [menuOpen, setMenuOpen] = useState(false);
   const archivedOnly = session.archived && !session.completed;
   // Left of the name, in the status margin: what the session is doing, or how it
@@ -400,14 +410,19 @@ const SessionRow = memo(function SessionRow({
       component={Link}
       to={`/session/${session.id}`}
       onClick={(e: ReactMouseEvent) => {
-        // ⌘-click opens a background tab, as a browser does with a link —
-        // instead of the browser's own new window. Not on a phone.
-        if (!isPhone && (e.metaKey || e.ctrlKey)) {
+        // A phone brings the session forward over its list. The shell writes the
+        // URL, which on an iPhone must not add a history entry (App.tsx).
+        if (isPhone) {
           e.preventDefault();
-          openSessionTab(session.id);
+          showSession(session.id);
           return;
         }
-        onSelect?.();
+        // ⌘-click opens a background tab, as a browser does with a link —
+        // instead of the browser's own new window.
+        if (e.metaKey || e.ctrlKey) {
+          e.preventDefault();
+          openSessionTab(session.id);
+        }
       }}
       className="lines-row"
       data-selected={selected || undefined}
@@ -419,11 +434,11 @@ const SessionRow = memo(function SessionRow({
           : undefined
       }
     >
-      <Center w={16} h={18} style={{ flex: '0 0 16px' }}>
+      <Center h={18} style={{ flex: isPhone ? '0 0 24px' : '0 0 16px' }}>
         {statusIcon}
       </Center>
       {/* On a phone the ⋯ is always there, so the text keeps clear of it. */}
-      <Box style={{ flex: 1, minWidth: 0, paddingRight: isPhone && canMenu ? 32 : 0 }}>
+      <Box style={{ flex: 1, minWidth: 0, paddingRight: isPhone && canMenu ? 28 : 0 }}>
           <Group gap={5} wrap="nowrap" h={18}>
             {/* Whose machine this runs on, when it is not yours. */}
             {host && (
@@ -492,7 +507,7 @@ const SessionRow = memo(function SessionRow({
                 maw={280}
               >
                 <Text
-                  fz={13}
+                  fz={isPhone ? 14 : 13}
                   lh="18px"
                   fw={selected ? 500 : 400}
                   truncate
@@ -513,7 +528,7 @@ const SessionRow = memo(function SessionRow({
               </Tooltip>
             )}
             {/* Under the ⋮ when hovered, which floats over it rather than pushing
-                the name. A phone shows the ⋯ there instead. */}
+                the name. A phone shows the ⋯ there, and the time in the line below. */}
             {!isPhone && !renaming && (
               <Text className="lines-row-time" fz={10} c="dimmed" style={{ flex: '0 0 auto' }}>
                 {formatAgo(sessionActivityAt(session))}
@@ -523,16 +538,9 @@ const SessionRow = memo(function SessionRow({
           {/* One line on a desktop: the status and the details are in the
               hover card. A phone has no hover, so it keeps the status here. */}
           {isPhone && (
-            <Group className="lines-row-status" gap={4} wrap="nowrap" h={13} mt={1}>
-              <Text fz={10.5} lh="13px" c={statusColor} style={{ flex: '0 0 auto', whiteSpace: 'nowrap' }}>
-                {statusWords}
-              </Text>
-              {statusDetail && (
-                <Text fz={10.5} lh="13px" c="dimmed" truncate style={{ minWidth: 0 }}>
-                  · {statusDetail}
-                </Text>
-              )}
-            </Group>
+            <div className={phone.rowMeta} style={{ marginTop: 1 }}>
+              <StatusLine session={session} words={statusWords} detail={statusDetail} />
+            </div>
           )}
       </Box>
         <GroupNamePopover
@@ -683,20 +691,22 @@ const SessionRow = memo(function SessionRow({
                 </Menu.Dropdown>
               </Menu>
             )}
+            {/* In here for the `stop` above: its clicks bubble to the row through
+                React's tree, and confirming a delete opened the session first. */}
+            <ConfirmModal
+              opened={confirmingDelete}
+              title="Delete session"
+              message={`Delete session “${session.name}”? Its transcript goes with it.`}
+              confirmLabel="Delete"
+              confirmColor="red"
+              onCancel={() => setConfirmingDelete(false)}
+              onConfirm={() => {
+                setConfirmingDelete(false);
+                deleteSession({ confirmFirst: false });
+              }}
+            />
           </Box>
         </GroupNamePopover>
-      <ConfirmModal
-        opened={confirmingDelete}
-        title="Delete session"
-        message={`Delete session “${session.name}”? Its transcript goes with it.`}
-        confirmLabel="Delete"
-        confirmColor="red"
-        onCancel={() => setConfirmingDelete(false)}
-        onConfirm={() => {
-          setConfirmingDelete(false);
-          deleteSession({ confirmFirst: false });
-        }}
-      />
     </UnstyledButton>
   );
 
@@ -1049,7 +1059,6 @@ function ProjectSection({
   onToggleCollapsed,
   collapsedGroups,
   setCollapsedGroups,
-  onNavigate,
   onLeave,
   onFinish,
   onNewSession,
@@ -1063,7 +1072,6 @@ function ProjectSection({
   onToggleCollapsed: () => void;
   collapsedGroups: Record<string, string[]>;
   setCollapsedGroups: (update: (all: Record<string, string[]>) => Record<string, string[]>) => void;
-  onNavigate?: () => void;
   onLeave: (sessionId: string) => void;
   onFinish: (sessionId: string) => void;
   onNewSession: (project: Project, e: ReactMouseEvent) => void;
@@ -1098,6 +1106,7 @@ function ProjectSection({
   const [menuOpen, setMenuOpen] = useState(false);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const guest = useIsGuest();
+  const isPhone = useIsPhone();
   const label = projectLabel(project.path);
 
   // Collapse state is this browser's own, keyed like the owner's groups.
@@ -1131,7 +1140,10 @@ function ProjectSection({
     ? projectStatusMeta(projectSessions, seen, Date.now(), knownSessionGroups({ sessionGroups, guestLayouts }))
     : null;
 
-  const canDragSessions = !!groupKey && canManageGroups;
+  // Not on a phone: a finger resting on a row would lift it, and that is how a slow
+  // swipe starts. "Move to group" and "Move up" are in the menus; hand order is a
+  // desktop's to set.
+  const canDragSessions = !!groupKey && canManageGroups && !isPhone;
   const sessionRows = (rows: SessionMeta[]) =>
     rows.map((s, i) => (
       <Draggable key={s.id} draggableId={s.id} index={i} isDragDisabled={!canDragSessions || !!s.readOnly}>
@@ -1140,7 +1152,6 @@ function ProjectSection({
             <SessionRow
               session={s}
               selected={s.id === selectedSessionId}
-              onSelect={onNavigate}
               groups={groups}
               groupKey={groupKey}
               onLeave={onLeave}
@@ -1271,8 +1282,9 @@ function ProjectSection({
             </Group>
           )}
           {/* The ⋮, over the chevron while the header is hovered or its menu is
-              open; a click anywhere else on the header folds the project. New
-              session lives in its menu, beside New group. */}
+              open (on a phone always there, beside it); a click anywhere else on
+              the header folds the project. New session lives in its menu, beside
+              New group. */}
           <Group
             className="lines-project-actions"
             data-open={menuOpen || undefined}
@@ -1305,9 +1317,15 @@ function ProjectSection({
                 ) : undefined
               }
               target={
-                <ActionIcon size="sm" variant="default" aria-label={`${label} actions`}>
-                  <IconDotsVertical size={14} />
-                </ActionIcon>
+                isPhone ? (
+                  <ActionIcon size={32} variant="subtle" color="gray" aria-label={`${label} actions`}>
+                    <IconDots size={16} />
+                  </ActionIcon>
+                ) : (
+                  <ActionIcon size="sm" variant="default" aria-label={`${label} actions`}>
+                    <IconDotsVertical size={14} />
+                  </ActionIcon>
+                )
               }
             />
           </Group>
@@ -1350,7 +1368,7 @@ function ProjectSection({
                       key={group.id}
                       draggableId={`group:${group.id}`}
                       index={i}
-                      isDragDisabled={!canManageGroups}
+                      isDragDisabled={!canManageGroups || isPhone}
                       // The header is a button (it toggles the section); without
                       // this the library refuses to start a drag from it.
                       disableInteractiveElementBlocking
@@ -1391,7 +1409,7 @@ function ProjectSection({
             </Droppable>
           )}
           {live.length === 0 && archived.length === 0 && !draggingSession && (
-            <Text fz={11} c="dimmed" px={30} py={4}>
+            <Text fz={isPhone ? 12 : 11} c="dimmed" pl={isPhone ? 38 : 30} pr={30} py={4}>
               No sessions yet
             </Text>
           )}
@@ -1446,29 +1464,34 @@ function ProjectSection({
   );
 }
 
+/**
+ * One machine's projects and their sessions: the desktop's projects panel, and a
+ * phone's middle layer, whose list and search stand between a bar and a card of
+ * their own.
+ */
 export function Sidebar({
   onEditWorkflows,
   onBrowseRecipes,
-  onNavigate,
+  empty,
 }: {
   onEditWorkflows: () => void;
   onBrowseRecipes: () => void;
-  /** Called when the user picks something. Supplied only on a phone, where this
-   *  list is a drawer sitting on top of the thing they just picked. */
-  onNavigate?: () => void;
+  /** On a phone, in the list's place: there is no project open, or nothing shared yet. */
+  empty?: ReactNode;
 }) {
   const sessions = useStore((s) => s.sessions);
   const sessionMachine = useStore((s) => s.sessionMachine);
   const primaryDeviceId = useStore((s) => s.primaryDeviceId);
-  // The panel's title on a desktop: the machine whose projects it lists.
-  const machineName = useDevices((s) => s.devices?.find((d) => d.id === primaryDeviceId)?.name);
+  // Named in the title: the machine whose projects these are.
+  const here = useThisMachine();
   const { workflows, ownWorkflows, foreignWorkflows, resolveWorkflow, all } =
     useLaunchableWorkflows();
   const selectedSessionId = useStore((s) => s.selectedSessionId);
   const selectSession = useStore((s) => s.selectSession);
   const requestComposerFocus = useStore((s) => s.requestComposerFocus);
+  const showSession = useStore((s) => s.showSession);
+  const showLayer = useStore((s) => s.showLayer);
   const canCreate = useCan('createSessions');
-  const canManageGroups = useCan('manageSessions');
   const activeProject = useStore((s) => s.activeProject);
   const isGuest = useIsGuest();
   const access = useStore((s) => s.access);
@@ -1508,10 +1531,8 @@ export function Sidebar({
   const groupKey =
     activeProject && (!access || access.scope === 'machine') ? groupKeyOf(projectKeys, activeProject) : null;
   const groups = useStore((s) => (groupKey ? sidebarLayout(s).sessionGroups[groupKey] : undefined)) ?? NO_GROUPS;
-  const createGroup = useStore((s) => s.createGroup);
   const manualOrder = useStore((s) => (groupKey ? sidebarLayout(s).sessionOrder[groupKey] : undefined));
   const compare = useMemo(() => compareSessions(sessionSort, manualOrder), [sessionSort, manualOrder]);
-  const [namingGroup, setNamingGroup] = useState(false);
   // Collapse state is this browser's own, so a guest keeps one too (Archived at
   // least), keyed the same way as the owner's groups. Read and written per
   // project by `ProjectSection`; only the legacy migration below runs here.
@@ -1574,37 +1595,12 @@ export function Sidebar({
   const actionError = useStore((s) => s.actionError);
   const setSidebarActionError = useStore((s) => s.setActionError);
   const worktreePending = useStore((s) => s.worktreePending);
-  const pendingCreate = useStore((s) => s.pendingCreate);
-  const focusComposerFor = useStore((s) => s.focusComposerFor);
   const isPhone = useIsPhone();
-  // iOS raises the keyboard only for a focus() made inside the tap itself, and the
-  // new session's composer mounts a round-trip later. Focusing this offscreen field
-  // in the tap brings the keyboard up; the composer then takes focus from it and
-  // the keyboard stays.
-  const keyboardPrimer = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    const primer = keyboardPrimer.current;
-    if (!primer || document.activeElement !== primer) return;
-    // Still waiting: the create is in flight, or it landed and its composer is
-    // about to take focus.
-    if (!actionError && (pendingCreate || worktreePending || focusComposerFor)) return;
-    // The create failed or its intent expired — nothing will take the focus over.
-    primer.blur();
-  }, [pendingCreate, worktreePending, focusComposerFor, actionError]);
-  /**
-   * Launch a new session (see `useCreateSession`), plus what only the sidebar
-   * does around it: the phone keyboard primer and closing the drawer.
-   */
   const createSessionNow = useCreateSession();
   const createSession = (workflowId?: string, opts?: CreateSessionOptions) => {
-    if (isPhone) {
-      // A stale error would blur the primer on the spot.
-      setSidebarActionError(null);
-      keyboardPrimer.current?.focus();
-    }
-    if (!createSessionNow(workflowId, opts)) return;
-    // On a phone the drawer sits over the composer the user is about to type in.
-    onNavigate?.();
+    // On a phone the session comes forward once it is there (the claim in
+    // `sessionUpsert`), its composer taking the keyboard over from the primer.
+    if (createSessionNow(workflowId, opts) && isPhone) primeKeyboard();
   };
 
   /** The Single run window's starting workflow: '' = bare, null = closed. */
@@ -1641,9 +1637,13 @@ export function Sidebar({
     return candidates.find((s) => s.id === state.selectedSessionId) ?? candidates[0];
   };
   const reopen = (session: SessionMeta) => {
-    selectSession(session.id);
+    if (isPhone) {
+      primeKeyboard();
+      showSession(session.id);
+    } else {
+      selectSession(session.id);
+    }
     requestComposerFocus(session.id);
-    onNavigate?.();
   };
   // The workflow a new session opens with: the last one picked on the
   // new-session view ('' = bare), as long as it still exists.
@@ -1679,12 +1679,14 @@ export function Sidebar({
   /**
    * Deleting the open session lands on the new-session view instead of
    * whatever row happens to be next. Through a ref so the memoized rows get one
-   * stable callback.
+   * stable callback. A phone is on its list, and stays there: the session is only
+   * closed behind it.
    */
   const leaveRef = useRef<(sessionId: string) => void>(() => {});
   leaveRef.current = (sessionId) => {
-    if (useStore.getState().selectedSessionId !== sessionId) return;
-    landOnNewSession(sessionId);
+    const state = useStore.getState();
+    if (isPhone) state.closeSessionTab(sessionId, { alone: true });
+    else if (state.selectedSessionId === sessionId) landOnNewSession(sessionId);
   };
   const leaveSession = useCallback((sessionId: string) => leaveRef.current(sessionId), []);
   /**
@@ -1692,10 +1694,11 @@ export function Sidebar({
    * close: the view lands on the previously visible tab. Only when nothing is
    * left (or the session had no tab) does it fall back to the new-session view.
    * The tab closes first: the fallback may create a session asynchronously, and
-   * closing afterwards would race it.
+   * closing afterwards would race it. A phone opens nothing in its place.
    */
   const finishRef = useRef<(sessionId: string) => void>(() => {});
   finishRef.current = (sessionId) => {
+    if (isPhone) return leaveRef.current(sessionId);
     const before = useStore.getState();
     const wasSelected = before.selectedSessionId === sessionId;
     if (before.sessionTabs.some((t) => t.id === sessionId)) before.closeSessionTab(sessionId);
@@ -1755,8 +1758,8 @@ export function Sidebar({
     if (canCreate && activeProject && !worktreePending) openNewSession();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [newSessionRequest]);
-  // Mirrors the primary button: a bare new session. Not on a
-  // phone (no keyboard to speak of), and not while a modal or menu owns the keys.
+  // Mirrors the header's pencil: a bare new session. Not on a phone (no keyboard
+  // to speak of), and not while a modal or menu owns the keys.
   const hotkey = newSessionHotkey();
   const canHotkeyCreate = !isPhone && canCreate && !!activeProject && !worktreePending;
   useHotkeys(
@@ -1773,19 +1776,18 @@ export function Sidebar({
   );
   const modHint = `${MOD}-click for a single run`;
 
-  const sidebarMode = useStore(selectSidebarMode);
+  // A phone has no file tree: always the sessions, whatever the synced setting says.
+  const syncedMode = useStore(selectSidebarMode);
+  const sidebarMode = isPhone ? 'sessions' : syncedMode;
   const setSidebarMode = useStore((s) => s.setSidebarMode);
   const openFileTab = useStore((s) => s.openFileTab);
   // The same flag the Cmd+P palette reads, so one toggle governs both views.
   const hideIgnored = useStore((s) => s.hideIgnored);
   const setHideIgnored = useStore((s) => s.setHideIgnored);
-  // Desktop: the file of the active tab in the strip; a phone keeps its list.
-  const activeFile = useStore((s) =>
-    s.activeFileTab ?? (activeProject ? (s.openFiles[activeProject]?.active ?? null) : null),
-  );
+  const activeFile = useStore((s) => s.activeFileTab);
 
-  // The sidebar search, open over the session list. Its input takes the New
-  // session row's place, and the scope toggle under it picks what is searched.
+  // The sidebar search, open over the session list. The scope toggle by its input
+  // picks what is searched.
   const sidebarSearch = useStore((s) => s.sidebarSearch);
   const setSidebarSearch = useStore((s) => s.setSidebarSearch);
   const openSidebarSearch = useStore((s) => s.openSidebarSearch);
@@ -1812,7 +1814,7 @@ export function Sidebar({
   // over the browser's find-in-page — the transcript is windowed, so that only
   // ever searched the rows that happened to be mounted. Same rule as Cmd+P: with
   // no project (a guest, the folder picker) both keys are left to the browser,
-  // and on a phone the search icon is the way in. A Monaco editor keeps its own
+  // and on a phone the search card is the way in. A Monaco editor keeps its own
   // Cmd+F: it handles and stops the key before it reaches the document.
   const canSearch = !isPhone && roots.length > 0;
   useHotkeys(
@@ -1902,90 +1904,316 @@ export function Sidebar({
   }, [searching, setSidebarSearch]);
   // The session list itself — one section per project, each with its own drag
   // and drop, groups and Archived — is `ProjectSection` below.
-  const toggleSearch = () => (sidebarSearch ? setSidebarSearch(null) : openSidebarSearch());
   const searchLoading = searchScope === 'files' ? fileSearch.loading : !!sidebarSearch?.loading;
-  // The active project's sort. A phone keeps it beside the list's label; a
-  // desktop puts it beside the search field.
-  const sortMenu = (
-    <Menu position="bottom-start" width={180}>
-      <Menu.Target>
-        <Tooltip label="Sort sessions">
-          <ActionIcon variant="subtle" color="gray" size={isPhone ? 'sm' : 28} aria-label="Sort sessions">
-            <IconArrowsSort size={15} />
-          </ActionIcon>
-        </Tooltip>
-      </Menu.Target>
-      <Menu.Dropdown>
-        {SORT_OPTIONS.map((opt) => (
-          <Menu.Item
-            key={opt.value}
-            onClick={() => setPrefs({ sort: opt.value })}
-            rightSection={sessionSort === opt.value ? <IconCircleCheck size={14} /> : undefined}
-          >
-            {opt.label}
-          </Menu.Item>
-        ))}
-      </Menu.Dropdown>
-    </Menu>
+  // The active project's sort, beside the search field, or in the menu of a phone's bar.
+  const sortItems = SORT_OPTIONS.map((opt) => (
+    <Menu.Item
+      key={opt.value}
+      onClick={() => setPrefs({ sort: opt.value })}
+      rightSection={sessionSort === opt.value ? <IconCircleCheck size={14} /> : undefined}
+    >
+      {opt.label}
+    </Menu.Item>
+  ));
+  /** How the Files scope matches, beside its input or on a line of its own. */
+  const fileFlags = (
+    <>
+      <FlagToggle
+        label="Aa"
+        tip="Match case"
+        on={fileSearch.caseSensitive}
+        onToggle={() => setFileSearch({ caseSensitive: !fileSearch.caseSensitive })}
+      />
+      <FlagToggle
+        label="ab"
+        tip="Match whole word"
+        on={fileSearch.wholeWord}
+        onToggle={() => setFileSearch({ wholeWord: !fileSearch.wholeWord })}
+      />
+      <FlagToggle
+        label=".*"
+        tip="Use regular expression"
+        on={fileSearch.regex}
+        onToggle={() => setFileSearch({ regex: !fileSearch.regex })}
+      />
+      {/* The same flag the file tree and Cmd+P read, as a toggle in the row
+          rather than a switch under it: a row of its own made the results area —
+          and its placeholder — jump on a scope flip. */}
+      <Tooltip label={hideIgnored ? 'Show ignored files' : 'Hide ignored files'} openDelay={300}>
+        <ActionIcon
+          size="sm"
+          variant={hideIgnored ? 'filled' : 'subtle'}
+          color="gray"
+          aria-pressed={hideIgnored}
+          aria-label="Hide ignored files"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => setHideIgnored(!hideIgnored)}
+        >
+          <IconEyeOff size={13} />
+        </ActionIcon>
+      </Tooltip>
+    </>
   );
+  const scopeSwitch = (
+    <Tooltip.Group openDelay={600} closeDelay={100}>
+      <PillSwitch
+        fullWidth
+        aria-label="Search scope"
+        value={searchScope}
+        onChange={(scope) => {
+          setSidebarSearch({ scope });
+          searchInput.current?.focus();
+        }}
+        items={[
+          { value: 'all', label: 'All', tooltip: 'All sessions', 'aria-label': 'All sessions' },
+          {
+            value: 'session',
+            label: 'Current',
+            tooltip: 'This session',
+            'aria-label': 'This session',
+            disabled: !selectedSessionId,
+          },
+          {
+            value: 'files',
+            label: 'Files',
+            tooltip: 'Files in this project',
+            'aria-label': 'Files in this project',
+            disabled: roots.length === 0,
+          },
+        ]}
+      />
+    </Tooltip.Group>
+  );
+  const searchError = searchScope !== 'files' && sidebarSearch?.error;
+  const searchResults =
+    searchScope === 'files' ? (
+      <FileSearchResults query={searchQuery} />
+    ) : sidebarSearch?.results && sidebarSearch.resultsFor === sessionSearchKey ? (
+      <SessionSearchResults
+        results={sidebarSearch.results}
+        query={searchQuery}
+        onNavigate={isPhone ? () => showLayer(2) : undefined}
+      />
+    ) : null;
+  const sessionList = (
+    <Stack gap={2} pb="sm">
+      {shared.length > 0 && (
+        <>
+          <Text size="xs" fw={600} c="dimmed" tt="uppercase" px="sm" pt={4} pb={2}>
+            Shared with me
+          </Text>
+          {shared.map((s) => (
+            <SessionRow
+              key={s.id}
+              session={s}
+              selected={s.id === selectedSessionId}
+              onLeave={leaveSession}
+              onFinish={finishSession}
+            />
+          ))}
+        </>
+      )}
+      {/* Every project on this machine, each its own collapsible section:
+          its sessions, its groups, its Archived. */}
+      {projects.map((p) => (
+        <ProjectSection
+          key={p.path}
+          project={p}
+          machineSessions={machineSessions}
+          selectedSessionId={selectedSessionId}
+          isActive={p.path === activeProject}
+          collapsed={collapsedProjects.includes(p.path)}
+          onToggleCollapsed={() => toggleProject(p.path)}
+          collapsedGroups={collapsedGroups}
+          setCollapsedGroups={setCollapsedGroups}
+          onLeave={leaveSession}
+          onFinish={finishSession}
+          onNewSession={newSessionIn}
+          canCreate={canCreate}
+        />
+      ))}
+      {projects.length === 0 && shared.length === 0 && (
+        <Text size="xs" c="dimmed" ta="center" pt="lg">
+          {access?.scope === 'session' ? 'Nothing has been shared with you yet' : 'No projects open yet'}
+        </Text>
+      )}
+    </Stack>
+  );
+
+  // Opened by a ⌘-click on the header's pencil or in a project's menu. A guest
+  // creates sessions only with an explicit machine-scope grant: a session share has
+  // no folder to create in, and the bridge refuses it.
+  const singleRun = singleRunFor !== null && (
+    <SingleRunModal
+      workflows={workflows}
+      ownWorkflows={ownWorkflows}
+      foreignWorkflows={foreignWorkflows}
+      resolveWorkflow={resolveWorkflow}
+      initialWorkflowId={singleRunFor}
+      defaults={newSessionDefaults}
+      worktree={worktreeMode}
+      onConfirm={(choice) => createSession(choice.workflowId, choice)}
+      onClose={() => setSingleRunFor(null)}
+    />
+  );
+
+  if (isPhone) {
+    return (
+      <>
+        <PhoneBar
+          lead={
+            <UnstyledButton
+              className={`${phone.lead} ${phone.glyph}`}
+              aria-label="Machines"
+              onClick={() => showLayer(0)}
+            >
+              <MachineChip device={here.device} off={!here.on} />
+            </UnstyledButton>
+          }
+          title={here.device?.name ?? 'This machine'}
+          meta={
+            <>
+              <OnlineDot on={here.on} />
+              {machineState(here)}
+              {here.on && ` · ${projects.length} project${projects.length === 1 ? '' : 's'}`}
+            </>
+          }
+        >
+          {!empty && <NewSessionTile onClick={() => openNewSession()} />}
+          <Menu position="bottom-end" width={220}>
+            <Menu.Target>
+              <PhoneIconButton label="Sort, workflows and recipes">
+                <IconDots size={18} />
+              </PhoneIconButton>
+            </Menu.Target>
+            <Menu.Dropdown>
+              <Menu.Item leftSection={<IconRoute size={14} />} onClick={onEditWorkflows}>
+                Workflows
+              </Menu.Item>
+              <Menu.Item leftSection={<IconBook size={14} />} onClick={onBrowseRecipes}>
+                Recipes
+              </Menu.Item>
+              {!isGuest && (
+                <Menu.Sub>
+                  <Menu.Sub.Target>
+                    <Menu.Sub.Item leftSection={<IconFolderPlus size={14} />}>Open project</Menu.Sub.Item>
+                  </Menu.Sub.Target>
+                  <Menu.Sub.Dropdown>
+                    <OpenProjectItems />
+                  </Menu.Sub.Dropdown>
+                </Menu.Sub>
+              )}
+              <Menu.Divider />
+              <Menu.Label>Sort sessions by</Menu.Label>
+              {sortItems}
+            </Menu.Dropdown>
+          </Menu>
+        </PhoneBar>
+        <PhoneNotice />
+        <div className={`${PHONE_PALETTE} ${phone.scroll} ${phone.sessions}`}>
+          {empty ??
+            (!searching ? sessionList : searchQuery ? searchResults : <SearchPlaceholder scope={searchScope} />)}
+        </div>
+        {!empty && (
+          <div className={`${PHONE_PALETTE} ${phone.dock}`}>
+            {searching && <div className={phone.scopes}>{scopeSwitch}</div>}
+            {searching && searchScope === 'files' && <div className={phone.flags}>{fileFlags}</div>}
+            {searchError && (
+              <Text size="xs" c="red" px={14} pt={8}>
+                {searchError}
+              </Text>
+            )}
+            {/* Always the field itself: iOS raises the keyboard only for a focus
+                made in the tap, so there is nothing to swap in after it. */}
+            <div className={phone.field}>
+              {searchLoading ? <Loader size={14} /> : <IconSearch size={16} style={{ flex: 'none' }} />}
+              <input
+                ref={searchInput}
+                className={phone.input}
+                value={searchQuery}
+                placeholder={searchScope === 'files' ? 'Search in files' : 'Search sessions'}
+                aria-label={searchScope === 'files' ? 'Search in files' : 'Search sessions'}
+                enterKeyHint="search"
+                autoComplete="off"
+                onFocus={() => !sidebarSearch && setSidebarSearch({})}
+                onChange={(e) => setSidebarSearch({ query: e.currentTarget.value })}
+                // The results are up already; Search on the keyboard puts it away to show them.
+                onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && e.currentTarget.blur()}
+              />
+              {searching && (
+                <PhoneIconButton
+                  label="Close search"
+                  onClick={() => {
+                    searchInput.current?.blur();
+                    setSidebarSearch(null);
+                  }}
+                >
+                  <IconX size={16} />
+                </PhoneIconButton>
+              )}
+            </div>
+          </div>
+        )}
+        {singleRun}
+      </>
+    );
+  }
 
   return (
     <Stack gap={0} h="100%">
-      {/* Desktop: which machine this panel lists, and its new-session pencil.
-          Health and anything waiting live on the rail's badges, not here. */}
-      {!isPhone && (
-        // As tall as the tab strip (App's TAB_BAR), so its bottom sits on the
-        // line the tabs and the rail's divider draw across the window.
-        <Group h={54} pl={14} pr={8} gap={2} wrap="nowrap" style={{ flex: '0 0 auto' }}>
-          <Box style={{ flex: 1, minWidth: 0 }}>
-            <Text fz={15} fw={700} lh="18px" truncate>
-              {machineName ?? 'Projects'}
-            </Text>
-            <Text fz={11.5} lh="14px" c="dimmed">
-              {projects.length} project{projects.length === 1 ? '' : 's'}
-            </Text>
-          </Box>
-          {/* Recipes and Workflows sit with the new-session button: all three
-              start work, where the row below only governs the list. */}
-          {sidebarMode === 'sessions' && (
-            <>
-              <Tooltip label="Recipes" withArrow fz="xs" openDelay={400}>
-                <ActionIcon variant="subtle" color="gray" size="md" aria-label="Recipes" onClick={onBrowseRecipes}>
-                  <IconBook size={16} />
-                </ActionIcon>
-              </Tooltip>
-              <Tooltip label="Workflows" withArrow fz="xs" openDelay={400}>
-                <ActionIcon variant="subtle" color="gray" size="md" aria-label="Workflows" onClick={onEditWorkflows}>
-                  <IconRoute size={16} />
-                </ActionIcon>
-              </Tooltip>
-            </>
-          )}
-          {canCreate && (
-            <Tooltip
-              label={`New session${lastWorkflow ? ` · ${lastWorkflow.name}` : ''}${worktreeMode ? ' in worktree' : ''} (${hotkey.label}) · ${modHint}`}
-              withArrow
-              fz="xs"
-              openDelay={400}
-            >
-              <ActionIcon
-                variant="light"
-                color="gray"
-                size="md"
-                ml={4}
-                aria-label="New session"
-                disabled={!activeProject || worktreePending}
-                onClick={(e) => createFromClick(e)}
-              >
-                {worktreePending ? <Loader size={12} color="currentColor" /> : <IconEdit size={16} />}
+      {/* Which machine this panel lists, and its new-session pencil. Health and
+          anything waiting live on the rail's badges, not here. As tall as the tab
+          strip (App's TAB_BAR), so its bottom sits on the line the tabs and the
+          rail's divider draw across the window. */}
+      <Group h={54} pl={14} pr={8} gap={2} wrap="nowrap" style={{ flex: '0 0 auto' }}>
+        <Box style={{ flex: 1, minWidth: 0 }}>
+          <Text fz={15} fw={700} lh="18px" truncate>
+            {here.device?.name ?? 'Projects'}
+          </Text>
+          <Text fz={11.5} lh="14px" c="dimmed">
+            {projects.length} project{projects.length === 1 ? '' : 's'}
+          </Text>
+        </Box>
+        {/* Recipes and Workflows sit with the new-session button: all three
+            start work, where the row below only governs the list. */}
+        {sidebarMode === 'sessions' && (
+          <>
+            <Tooltip label="Recipes" withArrow fz="xs" openDelay={400}>
+              <ActionIcon variant="subtle" color="gray" size="md" aria-label="Recipes" onClick={onBrowseRecipes}>
+                <IconBook size={16} />
               </ActionIcon>
             </Tooltip>
-          )}
-        </Group>
-      )}
-      {/* Desktop, sessions: the search drawn as a field, the sort beside it.
-          A click on it (or ⌘F) swaps in the real input and its scopes. */}
-      {!isPhone && sidebarMode === 'sessions' && !searching && (
+            <Tooltip label="Workflows" withArrow fz="xs" openDelay={400}>
+              <ActionIcon variant="subtle" color="gray" size="md" aria-label="Workflows" onClick={onEditWorkflows}>
+                <IconRoute size={16} />
+              </ActionIcon>
+            </Tooltip>
+          </>
+        )}
+        {canCreate && (
+          <Tooltip
+            label={`New session${lastWorkflow ? ` · ${lastWorkflow.name}` : ''}${worktreeMode ? ' in worktree' : ''} (${hotkey.label}) · ${modHint}`}
+            withArrow
+            fz="xs"
+            openDelay={400}
+          >
+            <ActionIcon
+              variant="light"
+              color="gray"
+              size="md"
+              ml={4}
+              aria-label="New session"
+              disabled={!activeProject || worktreePending}
+              onClick={(e) => createFromClick(e)}
+            >
+              {worktreePending ? <Loader size={12} color="currentColor" /> : <IconEdit size={16} />}
+            </ActionIcon>
+          </Tooltip>
+        )}
+      </Group>
+      {/* Sessions: the search drawn as a field, the sort beside it. A click on it
+          (or ⌘F) swaps in the real input and its scopes. */}
+      {sidebarMode === 'sessions' && !searching && (
         // Right padding puts every trailing control on one column: icon centres
         // 22px in from the panel's edge (header buttons, sort, open project, chevrons).
         <Group gap={4} pl="sm" pr={8} pt={10} pb={6} wrap="nowrap">
@@ -1994,83 +2222,40 @@ export function Sidebar({
             <span className="lines-search-field-label">Search sessions</span>
             <span className="lines-search-field-hint">{MOD}F</span>
           </UnstyledButton>
-          {sortMenu}
+          <Menu position="bottom-start" width={180}>
+            <Menu.Target>
+              <Tooltip label="Sort sessions">
+                <ActionIcon variant="subtle" color="gray" size={28} aria-label="Sort sessions">
+                  <IconArrowsSort size={15} />
+                </ActionIcon>
+              </Tooltip>
+            </Menu.Target>
+            <Menu.Dropdown>{sortItems}</Menu.Dropdown>
+          </Menu>
         </Group>
       )}
-      {/* While a desktop search is open its input takes this row's place, so the
-          field does not jump down a line when clicked. */}
-      {!(searching && !isPhone) && (
-      <Group pl="sm" pr={isPhone ? 'sm' : 11} py="xs" justify="space-between">
-        <Group gap={4}>
+      {/* While a search is open its input takes this row's place, so the field
+          does not jump down a line when clicked. */}
+      {!searching && (
+        <Group pl="sm" pr={11} py="xs" justify="space-between">
           <Text size="xs" fw={600} c="dimmed" tt="uppercase">
-            {sidebarMode === 'files' ? 'Files' : isPhone ? 'Sessions' : 'Projects'}
+            {sidebarMode === 'files' ? 'Files' : 'Projects'}
           </Text>
-          {/* Next to the label rather than with the Recipes/Workflows icons on the
-              right: this one governs the list below it, the others open dialogs. */}
-          {isPhone && sidebarMode === 'sessions' && sortMenu}
-          {isPhone && sidebarMode === 'sessions' && (
-            <Tooltip label={sidebarSearch ? 'Close search' : 'Search sessions and files'}>
-              <ActionIcon
-                variant={sidebarSearch ? 'light' : 'subtle'}
-                color="gray"
-                size="sm"
-                aria-pressed={!!sidebarSearch}
-                onClick={toggleSearch}
-              >
-                <IconSearch size={15} />
-              </ActionIcon>
-            </Tooltip>
+          {sidebarMode === 'files' ? (
+            <Switch
+              size="xs"
+              checked={hideIgnored}
+              onChange={(e) => setHideIgnored(e.currentTarget.checked)}
+              label={
+                <Text size="xs" c="dimmed">
+                  Hide ignored
+                </Text>
+              }
+            />
+          ) : (
+            <OpenProjectButton />
           )}
         </Group>
-        {sidebarMode === 'files' && (
-          <Switch
-            size="xs"
-            checked={hideIgnored}
-            onChange={(e) => setHideIgnored(e.currentTarget.checked)}
-            label={
-              <Text size="xs" c="dimmed">
-                Hide ignored
-              </Text>
-            }
-          />
-        )}
-        {sidebarMode === 'sessions' && (
-          <Group gap={2}>
-            {/* A desktop names a group from the project's own ⋮ instead. */}
-            {isPhone && groupKey && canManageGroups && (
-              <GroupNamePopover
-                opened={namingGroup}
-                onClose={() => setNamingGroup(false)}
-                submitLabel="Create"
-                onSubmit={(name) => createGroup(groupKey, name)}
-              >
-                <Tooltip label="New group">
-                  <ActionIcon variant="subtle" color="gray" size="sm" onClick={() => setNamingGroup(true)}>
-                    <IconFolderPlus size={15} />
-                  </ActionIcon>
-                </Tooltip>
-              </GroupNamePopover>
-            )}
-            {/* On a desktop these two sit in the header beside the new-session button. */}
-            {isPhone && (
-              <>
-                <Tooltip label="Recipes">
-                  <ActionIcon variant="subtle" color="gray" size="sm" onClick={onBrowseRecipes}>
-                    <IconBook size={15} />
-                  </ActionIcon>
-                </Tooltip>
-                <Tooltip label="Workflows">
-                  <ActionIcon variant="subtle" color="gray" size="sm" onClick={onEditWorkflows}>
-                    <IconRoute size={15} />
-                  </ActionIcon>
-                </Tooltip>
-              </>
-            )}
-            {/* Projects open here on a desktop; the phone's header has its own picker. */}
-            {!isPhone && <OpenProjectButton />}
-          </Group>
-        )}
-      </Group>
       )}
       {searching && sidebarSearch && (
         <Stack gap={4} px="sm" pb="xs">
@@ -2083,44 +2268,7 @@ export function Sidebar({
             rightSectionWidth={searchScope === 'files' ? 126 : undefined}
             rightSection={
               <Group gap={2} wrap="nowrap">
-                {searchScope === 'files' && (
-                  <>
-                    <FlagToggle
-                      label="Aa"
-                      tip="Match case"
-                      on={fileSearch.caseSensitive}
-                      onToggle={() => setFileSearch({ caseSensitive: !fileSearch.caseSensitive })}
-                    />
-                    <FlagToggle
-                      label="ab"
-                      tip="Match whole word"
-                      on={fileSearch.wholeWord}
-                      onToggle={() => setFileSearch({ wholeWord: !fileSearch.wholeWord })}
-                    />
-                    <FlagToggle
-                      label=".*"
-                      tip="Use regular expression"
-                      on={fileSearch.regex}
-                      onToggle={() => setFileSearch({ regex: !fileSearch.regex })}
-                    />
-                    {/* The same flag the file tree and Cmd+P read, as a toggle in
-                        the row rather than a switch under it: a row of its own made
-                        the results area — and its placeholder — jump on a scope flip. */}
-                    <Tooltip label={hideIgnored ? 'Show ignored files' : 'Hide ignored files'} openDelay={300}>
-                      <ActionIcon
-                        size="sm"
-                        variant={hideIgnored ? 'filled' : 'subtle'}
-                        color="gray"
-                        aria-pressed={hideIgnored}
-                        aria-label="Hide ignored files"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => setHideIgnored(!hideIgnored)}
-                      >
-                        <IconEyeOff size={13} />
-                      </ActionIcon>
-                    </Tooltip>
-                  </>
-                )}
+                {searchScope === 'files' && fileFlags}
                 <ActionIcon
                   size="xs"
                   variant="subtle"
@@ -2141,106 +2289,15 @@ export function Sidebar({
             }}
           />
           {/* A little air between the field and the scope switch. */}
-          <Box mt={4}>
-            <Tooltip.Group openDelay={600} closeDelay={100}>
-              <PillSwitch
-                fullWidth
-                aria-label="Search scope"
-                value={searchScope}
-                onChange={(scope) => {
-                  setSidebarSearch({ scope });
-                  searchInput.current?.focus();
-                }}
-                items={[
-                  { value: 'all', label: 'All', tooltip: 'All sessions', 'aria-label': 'All sessions' },
-                  {
-                    value: 'session',
-                    label: 'Current',
-                    tooltip: 'This session',
-                    'aria-label': 'This session',
-                    disabled: !selectedSessionId,
-                  },
-                  {
-                    value: 'files',
-                    label: 'Files',
-                    tooltip: 'Files in this project',
-                    'aria-label': 'Files in this project',
-                    disabled: roots.length === 0,
-                  },
-                ]}
-              />
-            </Tooltip.Group>
-          </Box>
-          {searchScope !== 'files' && sidebarSearch.error && (
+          <Box mt={4}>{scopeSwitch}</Box>
+          {searchError && (
             <Text size="xs" c="red">
-              {sidebarSearch.error}
+              {searchError}
             </Text>
           )}
         </Stack>
       )}
-      {/* A guest creates sessions only with an explicit machine-scope grant: a
-          session share has no folder to create in, and the bridge refuses it. */}
-      {/* On a desktop, New session is the pencil in the header above, each
-          project's "+" and the tab strip's "+"; the big button is the phone's. */}
-      {sidebarMode === 'sessions' && !searching && canCreate && isPhone && (
-        <Box px="sm" pb="xs">
-          {/* The keyboard primer. 16px so iOS does not zoom in on focus; pinned
-              in view so focusing it does not scroll anything. */}
-          {isPhone && (
-            <input
-              ref={keyboardPrimer}
-              aria-hidden
-              tabIndex={-1}
-              style={{
-                position: 'fixed',
-                top: 0,
-                left: 0,
-                width: 1,
-                height: 1,
-                padding: 0,
-                border: 0,
-                opacity: 0,
-                fontSize: 16,
-                pointerEvents: 'none',
-              }}
-            />
-          )}
-          <Tooltip
-            label={`New session (${hotkey.label}) · ${modHint}`}
-            withArrow
-            fz="xs"
-            openDelay={500}
-            disabled={isPhone}
-          >
-            <Button
-              fullWidth
-              // currentColor: the button is disabled while this shows, so the
-              // loader follows the disabled text colour in either scheme.
-              leftSection={worktreePending ? <Loader size={12} color="currentColor" /> : <IconPlus size={14} />}
-              onClick={(e) => createFromClick(e)}
-              disabled={!activeProject || worktreePending}
-            >
-              {lastWorkflow ? lastWorkflow.name : 'New session'}
-              {worktreeMode ? ' in worktree' : ''}
-            </Button>
-          </Tooltip>
-        </Box>
-      )}
-      {/* Outside the button's block: on a desktop the ⌘-click that opens it comes
-          from the header pencil or a project's "+". */}
-      {singleRunFor !== null && (
-        <SingleRunModal
-          workflows={workflows}
-          ownWorkflows={ownWorkflows}
-          foreignWorkflows={foreignWorkflows}
-          resolveWorkflow={resolveWorkflow}
-          initialWorkflowId={singleRunFor}
-          defaults={newSessionDefaults}
-          worktree={worktreeMode}
-          onConfirm={(choice) => createSession(choice.workflowId, choice)}
-          onClose={() => setSingleRunFor(null)}
-        />
-      )}
+      {singleRun}
       {actionError && (
         // The one place a dropped control message becomes visible. Click to dismiss;
         // it is a notice about a send that did not happen, not a persistent state.
@@ -2257,92 +2314,41 @@ export function Sidebar({
           <SearchPlaceholder scope={searchScope} />
         </Box>
       ) : (
-      <ScrollArea style={{ flex: 1 }} px={6}>
-        {searching ? (
-          searchScope === 'files' ? (
-            <FileSearchResults query={searchQuery} onNavigate={onNavigate} />
-          ) : sidebarSearch?.results && sidebarSearch.resultsFor === sessionSearchKey ? (
-            <SessionSearchResults
-              results={sidebarSearch.results}
-              query={searchQuery}
-              onNavigate={onNavigate}
-            />
-          ) : null
-        ) : sidebarMode === 'files' ? (
-          roots.length > 0 ? (
-            <Box pb="sm">
-              {roots.map((root) => (
-                <Box key={root}>
-                  <FileTree
-                    root={root}
-                    onFileClick={openFileTab}
-                    selectedPath={activeFile}
-                    canEdit={!isGuest}
-                    header={
-                      // Only a multi-root project needs headers — a single tree is
-                      // already unambiguously the project's.
-                      roots.length > 1 && (
-                        <Text size="10px" c="dimmed" fw={600} tt="uppercase" truncate>
-                          {root.split('/').filter(Boolean).pop() ?? root}
-                        </Text>
-                      )
-                    }
-                  />
-                </Box>
-              ))}
-            </Box>
-          ) : (
-            <Text size="xs" c="dimmed" ta="center" pt="lg">
-              No active project
-            </Text>
-          )
-        ) : (
-          <Stack gap={2} pb="sm">
-            {shared.length > 0 && (
-              <>
-                <Text size="xs" fw={600} c="dimmed" tt="uppercase" px="sm" pt={4} pb={2}>
-                  Shared with me
-                </Text>
-                {shared.map((s) => (
-                  <SessionRow
-                    key={s.id}
-                    session={s}
-                    selected={s.id === selectedSessionId}
-                    onSelect={onNavigate}
-                    onLeave={leaveSession}
-                    onFinish={finishSession}
-                  />
+        <ScrollArea style={{ flex: 1 }} px={6}>
+          {searching ? (
+            searchResults
+          ) : sidebarMode === 'files' ? (
+            roots.length > 0 ? (
+              <Box pb="sm">
+                {roots.map((root) => (
+                  <Box key={root}>
+                    <FileTree
+                      root={root}
+                      onFileClick={openFileTab}
+                      selectedPath={activeFile}
+                      canEdit={!isGuest}
+                      header={
+                        // Only a multi-root project needs headers — a single tree is
+                        // already unambiguously the project's.
+                        roots.length > 1 && (
+                          <Text size="10px" c="dimmed" fw={600} tt="uppercase" truncate>
+                            {root.split('/').filter(Boolean).pop() ?? root}
+                          </Text>
+                        )
+                      }
+                    />
+                  </Box>
                 ))}
-              </>
-            )}
-            {/* Every project on this machine, each its own collapsible section:
-                its sessions, its groups, its Archived. */}
-            {projects.map((p) => (
-              <ProjectSection
-                key={p.path}
-                project={p}
-                machineSessions={machineSessions}
-                selectedSessionId={selectedSessionId}
-                isActive={p.path === activeProject}
-                collapsed={collapsedProjects.includes(p.path)}
-                onToggleCollapsed={() => toggleProject(p.path)}
-                collapsedGroups={collapsedGroups}
-                setCollapsedGroups={setCollapsedGroups}
-                onNavigate={onNavigate}
-                onLeave={leaveSession}
-                onFinish={finishSession}
-                onNewSession={newSessionIn}
-                canCreate={canCreate}
-              />
-            ))}
-            {projects.length === 0 && shared.length === 0 && (
+              </Box>
+            ) : (
               <Text size="xs" c="dimmed" ta="center" pt="lg">
-                {access?.scope === 'session' ? 'Nothing has been shared with you yet' : 'No projects open yet'}
+                No active project
               </Text>
-            )}
-          </Stack>
-        )}
-      </ScrollArea>
+            )
+          ) : (
+            sessionList
+          )}
+        </ScrollArea>
       )}
       <Box px="sm" py={6} style={{ borderTop: '1px solid var(--mantine-color-default-border)' }}>
         <PillSwitch

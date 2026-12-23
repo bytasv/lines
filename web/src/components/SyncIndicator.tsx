@@ -38,14 +38,15 @@ const DOT_COLOR: Record<SyncReading['state'], string> = {
  * Hidden for a guest: this status describes somebody else's machine and
  * account, and `syncNow` is owner-only.
  *
- * Two homes: the phone's header bar (`header`: the dot and count, details
- * below) and the desktop machine rail (`rail`: a cloud button under the usage
- * rings, details opening beside the rail). While all is well it is the cloud
- * with its check; when it is not (the link to the machine down, or the cloud
- * out of reach or signed out), a red badge sits where the check was, with the
- * count of writes waiting, or "!".
+ * Three homes: the documentation's header (`header`: the dot and count, details
+ * below), the desktop machine rail (`rail`: a cloud button under the usage
+ * rings, details opening beside the rail) and the card under a phone's machines
+ * (`foot`: the rail's button, details above it). While all is well that button is
+ * the cloud with its check; when it is not (the link to the machine down, or the
+ * cloud out of reach or signed out), a red badge sits where the check was, with
+ * the count of writes waiting, or "!".
  */
-export function SyncIndicator({ placement = 'header' }: { placement?: 'header' | 'rail' } = {}) {
+export function SyncIndicator({ placement = 'header' }: { placement?: 'header' | 'rail' | 'foot' } = {}) {
   const status = useStore((s) => s.storageStatus);
   const connection = useStore((s) => s.connectionStatus);
   const machineOffline = useStore((s) => s.machineOffline);
@@ -94,7 +95,7 @@ export function SyncIndicator({ placement = 'header' }: { placement?: 'header' |
       }
     />
   );
-  // The rail's only signal: something is not right. Draining the outbox while
+  // The button's only signal: something is not right. Draining the outbox while
   // the cloud answers is normal work, not a problem.
   const railProblem = linkDown || sync.cloud !== 'ok';
 
@@ -104,12 +105,12 @@ export function SyncIndicator({ placement = 'header' }: { placement?: 'header' |
         opened={opened}
         onChange={setOpened}
         width="min(320px, calc(100vw - 2rem))"
-        position={placement === 'rail' ? 'right-end' : 'bottom-end'}
+        position={{ header: 'bottom-end' as const, rail: 'right-end' as const, foot: 'top-end' as const }[placement]}
         withArrow
         shadow="md"
       >
         <Popover.Target>
-          {placement === 'rail' ? (
+          {placement !== 'header' ? (
             <Box className="lines-rail-sync">
               <ActionIcon
                 variant="subtle"

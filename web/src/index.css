@@ -161,7 +161,7 @@
 /* --- Desktop shell (App.tsx) ----------------------------------------------
    The machine rail, the projects panel and the tab strip share one chrome
    surface; the session sits on a lighter card that the active tab opens into.
-   Phone layout is unchanged and uses none of this. */
+   A phone's layers stand on the same surfaces (Phone.module.css). */
 :root {
   /* Between the projects panel and the session card; the tab strip repeats it
      so the first tab lines up with the card (App.tsx, .lines-tabstrip). */
@@ -1559,6 +1559,10 @@
   }
 }
 
+.tx-card-slot:empty {
+  display: none;
+}
+
 /* A step's tool cards: flush with the row above, no rule or indent. The
    vertical gap alone groups them under their step. */
 .tx-step-detail {
@@ -2176,6 +2180,37 @@
   color: inherit;
 }
 
+/* A phone's sheet: as tall as what it holds, up to the screen. Mantine has no
+   `auto` size: `size="auto"` alone makes a sheet that fills the screen. */
+.lines-mobile-sheet {
+  height: auto;
+  border-radius: 16px 16px 0 0;
+  background: var(--lines-popover);
+}
+
+/* Sticky, so filled: a long list scrolls under it. */
+.lines-mobile-sheet .mantine-Drawer-header {
+  padding-top: 20px;
+  background: var(--lines-popover);
+}
+
+.lines-mobile-sheet .mantine-Drawer-header::before {
+  content: '';
+  position: absolute;
+  top: 7px;
+  left: 50%;
+  width: 32px;
+  height: 4px;
+  margin-left: -16px;
+  border-radius: 2px;
+  background: light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.08));
+}
+
+.lines-mobile-sheet .mantine-Drawer-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
 /* Phone. The app's first @media block, and deliberately small: the layout is
    adapted in the components with Mantine breakpoints, and only what CSS alone
    can express lives here.
@@ -2184,6 +2219,17 @@
    indicator; this pays that back where it matters. Without it the send button
    sits beneath the indicator and every tap is a swipe-up instead. */
 @media (max-width: 48em) {
+  /* Under what a phone's screen ends in: the composer, a list's search card. The
+     home indicator's inset reaches some 10px further up than the bar itself; the
+     keyboard covers all of it. */
+  :root {
+    --lines-phone-bottom: max(calc(env(safe-area-inset-bottom, 0px) - 10px), 10px);
+  }
+
+  :root[data-keyboard] {
+    --lines-phone-bottom: 8px;
+  }
+
   .lines-safe-bottom {
     padding-bottom: max(env(safe-area-inset-bottom), 0.25rem);
   }

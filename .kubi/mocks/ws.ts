@@ -23,6 +23,9 @@ export function send(msg: ClientMessage): boolean {
   return true;
 }
 
+/** Nor a relay: a machine picked on the canvas stays on its way up. */
+export async function connectMachine(): Promise<void> {}
+
 // Into the real store, under the session's id: a scenario's sessions are an
 // override layered over it (mocks/store), so the session may only be there as
 // what this patch says. Composer.kubi.tsx lays it over its own session.

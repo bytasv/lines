@@ -34,7 +34,8 @@ interface DocsSidebarProps {
   onQueryChange: (q: string) => void;
   onSelect: (rel: string) => void;
   onHome: () => void;
-  onBack: () => void;
+  /** Absent on a phone, whose bar has the way back. */
+  onBack?: () => void;
 }
 
 /**
@@ -79,16 +80,18 @@ export function DocsSidebar({
 
   return (
     <Stack gap="xs" p="xs" h="100%" style={{ minHeight: 0 }}>
-      <Button
-        variant="subtle"
-        color="gray"
-        size="xs"
-        justify="start"
-        leftSection={<IconArrowLeft size={14} />}
-        onClick={onBack}
-      >
-        Back to app
-      </Button>
+      {onBack && (
+        <Button
+          variant="subtle"
+          color="gray"
+          size="xs"
+          justify="start"
+          leftSection={<IconArrowLeft size={14} />}
+          onClick={onBack}
+        >
+          Back to app
+        </Button>
+      )}
       <TextInput
         size="xs"
         placeholder="Search documentation"

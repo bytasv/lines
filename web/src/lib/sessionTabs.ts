@@ -197,6 +197,28 @@ export function tabAfterClose(
   return history.find((h) => h !== id && open.has(h)) ?? neighbourTab(tabs, id);
 }
 
+/** The open sessions, in strip order: the strip without its file tabs. */
+export function openSessions(tabs: readonly SessionTabRef[]): SessionTabRef[] {
+  return tabs.filter((t) => tabFile(t) === null);
+}
+
+/** "Close others": every session but `id` goes. File tabs are not sessions, so they stay. */
+export function withoutOtherSessions(tabs: readonly SessionTabRef[], id: string | null): SessionTabRef[] {
+  return tabs.filter((t) => t.id === id || tabFile(t) !== null);
+}
+
+/**
+ * `id` closed with nothing opened in its place, as a phone closes a session: the
+ * tabs left, and what is still selected.
+ */
+export function closeAlone(
+  tabs: readonly SessionTabRef[],
+  id: string,
+  selected: string | null,
+): { tabs: SessionTabRef[]; selected: string | null } {
+  return { tabs: tabs.filter((t) => t.id !== id), selected: selected === id ? null : selected };
+}
+
 /**
  * Union in order: `ours` first, then whatever `theirs` adds. Used when sync is
  * switched on. A preview in `theirs` is dropped: previews stay on their device.

@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Box,
-  Button,
   Divider,
   Group,
   Modal,
@@ -18,7 +17,6 @@ import {
   IconArrowUpRight,
   IconBell,
   IconBooks,
-  IconChevronLeft,
   IconCircleArrowUp,
   IconCloud,
   IconDeviceLaptop,
@@ -32,6 +30,7 @@ import {
   IconSparkles,
   IconUserCircle,
   IconUsers,
+  IconX,
   type TablerIcon,
 } from '@tabler/icons-react';
 import { useStore } from '../store';
@@ -43,6 +42,7 @@ import { DevicesSection } from './DevicesSection';
 import { EncryptionSection } from './EncryptionSection';
 import { CollaboratorsSection } from './CollaboratorsSection';
 import { NotificationsSection } from './NotificationsSection';
+import { PhoneBack, PhoneBar, PhoneIconButton } from './PhoneBar';
 import { RoutingSection } from './RoutingSection';
 import { SessionsSection } from './SessionsSection';
 import { SyncSection } from './SyncSection';
@@ -275,7 +275,10 @@ export function SettingsModal({
     <Modal
       opened={opened}
       onClose={onClose}
-      title="Settings"
+      // A phone has the bar of every other screen instead of the modal's header,
+      // which is left with the name a screen reader calls the dialog by.
+      title={isPhone ? <VisuallyHidden>Settings</VisuallyHidden> : 'Settings'}
+      withCloseButton={!isPhone}
       // Full-screen on a phone: a 90%-wide modal over a 390px viewport leaves a
       // sliver of backdrop that swallows taps meant for the pane.
       fullScreen={isPhone}
@@ -285,22 +288,28 @@ export function SettingsModal({
       centered
       padding={0}
       transitionProps={{ transition: 'fade' }}
-      // On a phone the full-screen rules in index.css own the height and the
-      // header's top padding (safe-area inset), so no inline height or
-      // padding-top here: inline styles would beat them.
+      // On a phone the full-screen rules in index.css own the height, so no inline
+      // height here: inline styles would beat them.
       styles={{
         content: isPhone
-          ? { display: 'flex', flexDirection: 'column' }
+          ? { display: 'flex', flexDirection: 'column', background: 'var(--lines-chrome)' }
           : { height: '88vh', display: 'flex', flexDirection: 'column' },
-        body: { flex: 1, minHeight: 0, display: 'flex', padding: 0 },
+        body: { flex: 1, minHeight: 0, display: 'flex', flexDirection: isPhone ? 'column' : 'row', padding: 0 },
         header: isPhone
-          ? {
-              '--mb-padding': 'var(--mantine-spacing-md)',
-              paddingBottom: 'var(--mantine-spacing-xs)',
-            }
+          ? { minHeight: 0, padding: 0 }
           : { padding: 'var(--mantine-spacing-md)', paddingBottom: 'var(--mantine-spacing-xs)' },
       }}
     >
+      {isPhone && (
+        <PhoneBar
+          lead={!listView && navigable && <PhoneBack label="Back to settings" onClick={() => setShowList(true)} />}
+          title={listView ? 'Settings' : current.label}
+        >
+          <PhoneIconButton label="Close settings" onClick={onClose}>
+            <IconX size={18} />
+          </PhoneIconButton>
+        </PhoneBar>
+      )}
       {listView ? (
         // A phone has no room for a rail beside the pane, so the rail becomes
         // the first screen: the same groups, larger targets.
@@ -348,21 +357,8 @@ export function SettingsModal({
             scrollbars="y"
             styles={{ content: { display: 'block' } }}
           >
-            <Stack gap="lg" maw={720} px={isPhone ? 'md' : 'xl'} py={isPhone ? 'sm' : 'lg'}>
-              {isPhone && navigable && (
-                <Button
-                  variant="subtle"
-                  color="gray"
-                  size="compact-sm"
-                  leftSection={<IconChevronLeft size={16} />}
-                  onClick={() => setShowList(true)}
-                  style={{ alignSelf: 'flex-start' }}
-                  ml={-6}
-                >
-                  Settings
-                </Button>
-              )}
-              <PaneHeader section={current} />
+            <Stack gap="lg" maw={720} px={isPhone ? 'md' : 'xl'} py={isPhone ? 'xs' : 'lg'}>
+              <PaneHeader section={current} titled={!isPhone} />
               {current.value === 'account' && <AccountSection onClose={onClose} />}
               {current.value === 'devices' && <DevicesSection joinOpen={joinShare} onJoined={onClose} />}
               {current.value === 'encryption' && <EncryptionSection />}
@@ -400,12 +396,14 @@ export function SettingsModal({
   );
 }
 
-function PaneHeader({ section }: { section: SectionMeta }) {
+function PaneHeader({ section, titled }: { section: SectionMeta; titled: boolean }) {
   return (
     <Stack gap={4}>
-      <Title order={3} size="h5">
-        {section.label}
-      </Title>
+      {titled && (
+        <Title order={3} size="h5">
+          {section.label}
+        </Title>
+      )}
       <Text size="sm" c="dimmed">
         {section.description}
       </Text>

@@ -32,7 +32,7 @@ while its subagent was still streaming into it. A standalone row survives only f
 - `server/src/sessions.ts` `handleWorkerEvent` (the `system` branch) and `reconcileWithWorker`
 - `web/src/components/WorkflowStepper.tsx` — background-agent hint on a parked step
 - `web/src/components/BackgroundTasks.tsx` — the live row, rendered by `Composer.tsx` at the top of
-  its card (or phone strip) and by `ConversationPanel.tsx` at the top of the voice dock
+  its card and by `ConversationPanel.tsx` at the top of the voice dock
 - `web/src/lib/format.ts` `sessionRowMeta` — the sidebar's "background work" row
 
 ## Files
@@ -195,7 +195,7 @@ background agent's progress is now visible only in its own card and the row.
 `BackgroundTasks` renders whenever `session.backgroundTasks?.length` — the live truth, since a page
 reload rebuilds it from the meta rather than from transcript rows. It is the first row inside the
 composer's card, on the same surface with no divider, so the running ring wraps it too; on a phone it
-is the first line of the bottom strip, and in conversation mode the first row of the voice dock. While
+is the first line of the same card, and in conversation mode the first row of the voice dock. While
 dictating it stays on top, with the dictation bar under it.
 
 One task is the row itself: a live dot, its description, its kind and elapsed time, and Stop. Several

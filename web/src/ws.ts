@@ -455,6 +455,16 @@ export function switchDevice(id: string) {
   void connectMachine(id);
 }
 
+/**
+ * Whether {@link connectMachine} would hold a link to this machine: it is the one
+ * the UI is on, it has a socket already, or there is room under the cap.
+ */
+export function canConnectMachine(deviceId: string): boolean {
+  if (deviceId === primaryDeviceId) return true;
+  const open = [...links.values()].filter((l) => l.socket && l.socket.readyState !== WebSocket.CLOSED);
+  return open.length < LINK_CAP || open.some((l) => l.deviceId === deviceId);
+}
+
 /** Open a link to a machine without making it the one the UI is on. */
 export async function connectMachine(deviceId: string): Promise<void> {
   const link = linkFor(deviceId);
@@ -462,12 +472,20 @@ export async function connectMachine(deviceId: string): Promise<void> {
   if (link.socket && link.socket.readyState !== WebSocket.CLOSED) return;
   // The cap is a real limit, not a suggestion — and a silently dropped machine
   // reads as "connected to everything" when it is not, so say so.
-  const open = [...links.values()].filter((l) => l.socket && l.socket.readyState !== WebSocket.CLOSED);
-  if (open.length >= LINK_CAP && deviceId !== primaryDeviceId) {
+  if (!canConnectMachine(deviceId)) {
     console.warn(`[ws] link cap (${LINK_CAP}) reached — not connecting ${deviceId}`);
     return;
   }
   await openSocket(link);
+}
+
+/**
+ * A machine that was being opened and no longer is: its link gets the idle clock
+ * of one the UI has moved away from.
+ */
+export function releaseMachine(deviceId: string): void {
+  const link = links.get(deviceId);
+  if (link && deviceId !== primaryDeviceId) armIdleDisconnect(link);
 }
 
 /** Close a link deliberately. Its sessions stay in the store, flagged not-linked. */

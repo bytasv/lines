@@ -1,20 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Box, Stack, Text, Tooltip } from '@mantine/core';
 import { IconDeviceDesktop, IconPlus } from '@tabler/icons-react';
 import { LOCAL_SHELL } from '../lib/localShell';
-import { knownSessionGroups, useStore } from '../store';
-import { useDevices } from '../lib/devices';
-import { machineActivity } from '../lib/format';
-import { sessionsOnMachine } from '../lib/machines';
-import {
-  lastSeenLabel,
-  linkedMachineHealth,
-  unlinkedMachineHealth,
-  type MachineHealth,
-} from '../lib/machineHealth';
-import { rememberDeviceId, rememberedDeviceId, type Device } from '../lib/storage';
+import { useStore } from '../store';
+import { lastSeenLabel } from '../lib/machineHealth';
 import { SHARING_ENABLED } from '../lib/shares';
-import { switchDevice } from '../ws';
+import { useMachineList } from '../lib/useMachineList';
 import { BrandMark } from './BrandMark';
 import { MachineAppearancePopover, MachineGlyph, machineColor } from './MachineAppearance';
 import { HeaderActions } from './ProjectTabs';
@@ -34,55 +25,13 @@ import { UsageIndicator } from './UsageIndicator';
  * are already listed beside the rail.
  */
 export function MachineRail() {
-  const devices = useDevices((s) => s.devices);
-  const load = useDevices((s) => s.refresh);
-  const machines = useStore((s) => s.machines);
-  const sessions = useStore((s) => s.sessions);
-  const sessionGroups = useStore((s) => s.sessionGroups);
-  const guestLayouts = useStore((s) => s.guestLayouts);
-  const sessionMachine = useStore((s) => s.sessionMachine);
-  const primaryDeviceId = useStore((s) => s.primaryDeviceId);
-  const activeId = primaryDeviceId ?? rememberedDeviceId();
+  const { devices, activeId, healthOf, activityOf, pick } = useMachineList();
   const [settingsOpen, setSettingsOpen] = useState(false);
   /** The owned machine whose "Icon & colour…" is open (right-click on its button). */
   const [appearanceFor, setAppearanceFor] = useState<string | null>(null);
   const connection = useStore((s) => s.connectionStatus);
   const machineOffline = useStore((s) => s.machineOffline);
   const thisLinkDown = connection !== 'connected' || (!LOCAL_SHELL && machineOffline);
-
-  useEffect(() => {
-    if (SHARING_ENABLED) void load();
-  }, [load]);
-
-  /** As the machine switcher reads it: the machine's own slice when linked, the relay's report when not. */
-  const healthOf = (device: Device): MachineHealth => {
-    const slice = machines[device.id];
-    return slice?.connectionStatus === 'connected'
-      ? linkedMachineHealth({
-          bridgeAttached: !slice.machineOffline,
-          worker: slice.worker,
-          storage: slice.storage,
-        })
-      : unlinkedMachineHealth(device);
-  };
-
-  /** Null without a live link, or on a shared machine — see MachineSwitcher's `activityOf`. */
-  const activityOf = (device: Device): { running: number; actionable: number } | null => {
-    const slice = machines[device.id];
-    if (!slice?.bootstrapped || slice.view.access) return null;
-    return machineActivity(
-      Object.values(sessionsOnMachine(sessions, sessionMachine, device.id)),
-      knownSessionGroups({ sessionGroups, guestLayouts }),
-    );
-  };
-
-  const pick = (id: string) => {
-    // A change of view, not a disconnection: `switchDevice` keeps the machine
-    // being left linked, as the switcher's pick does.
-    if (id === activeId) return;
-    rememberDeviceId(id);
-    switchDevice(id);
-  };
 
   return (
     <nav className="lines-rail" aria-label="Machines">
@@ -273,7 +222,7 @@ export function MachineRail() {
       <UsageIndicator />
       <SyncIndicator placement="rail" />
       <Stack gap={6} align="center">
-        <HeaderActions rail />
+        <HeaderActions placement="rail" />
       </Stack>
       {SHARING_ENABLED && (
         <SettingsModal opened={settingsOpen} onClose={() => setSettingsOpen(false)} initialSection="devices" />

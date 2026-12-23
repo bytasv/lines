@@ -1,49 +1,31 @@
-import { useCallback, useEffect, useState } from 'react';
-import {
-  ActionIcon,
-  Alert,
-  Badge,
-  Button,
-  Divider,
-  Group,
-  Loader,
-  Menu,
-  Stack,
-  Text,
-  Tooltip,
-} from '@mantine/core';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActionIcon, Alert, Badge, Button, Divider, Group, Loader, Stack, Text, Tooltip } from '@mantine/core';
 import { useClipboard } from '@mantine/hooks';
 import {
   IconAlertTriangle,
   IconCheck,
-  IconDots,
   IconFolder,
   IconGitBranch,
   IconLogin,
-  IconPencil,
   IconPlayerPlay,
   IconShare,
   IconPlayerSkipForward,
   IconRefresh,
 } from '@tabler/icons-react';
-import {
-  findWorktree,
-  hasEstimatedSpend,
-  isSessionActive,
-  isSessionInterruptible,
-  isStudio,
-} from '@lines/shared';
+import { findWorktree, isSessionActive, isSessionInterruptible, isStudio, type TranscriptEvent } from '@lines/shared';
 import { useStore } from '../store';
-import { formatSpendUsd, skippableFailedStep } from '../lib/format';
+import { skippableFailedStep, turnCostLabel } from '../lib/format';
 import { useIsPhone } from '../lib/layout';
 import { useStepResolver } from '../lib/useStepResolver';
 import { send } from '../ws';
 import { Transcript } from './Transcript';
 import { transcriptHasMore } from '../lib/transcriptPage';
 import { clearTranscriptPageInFlight, requestTranscriptPage } from '../lib/transcriptBackfill';
+import { pendingPermissions } from '../lib/pendingPermissions';
 import { Composer } from './Composer';
 import { ConversationPanel } from './ConversationPanel';
 import { InlineSessionName } from './InlineSessionName';
+import { PermissionPrompt } from './PermissionPrompt';
 import { OfflineQueuedMessages, QueuedMessages, SendingMessages, SteeringMessages } from './QueuedMessages';
 import { WorkflowStepper } from './WorkflowStepper';
 import { PackagePanel } from './workflow/PackagePanel';
@@ -51,7 +33,7 @@ import { StudioConceptQuestion } from './workflow/WorkflowChoices';
 import { NewSessionPicker } from './NewSessionPicker';
 import pickerStyles from './NewSessionPicker.module.css';
 import { showsNewSessionView } from '../lib/recentWorkflows';
-import { ShareModal } from './ShareModal';
+import { ShareSessionModal } from './ShareModal';
 import { DesignToggle, KubiSplit, useKubiOrigin } from './KubiPane';
 import { designPaneAvailable } from '../lib/kubiEmbed';
 import { useKubiRequests } from '../lib/kubiRequests';
@@ -60,6 +42,7 @@ import { PresenceStack } from './PresenceStack';
 import { linkedMachineHealth } from '../lib/machineHealth';
 import { PRESET_COPY } from '../lib/shares';
 import {
+  useCan,
   useCanOnSession,
   useIsGuestOnSession,
   useClaudeLoginNeeded,
@@ -67,7 +50,6 @@ import {
   useSessionMachineHealth,
 } from '../lib/can';
 import { SHARING_ENABLED } from '../lib/shares';
-import { rememberedDeviceId } from '../lib/storage';
 import { useDevices } from '../lib/devices';
 import { presetOfCaps } from '@lines/shared';
 
@@ -125,6 +107,23 @@ function TranscriptLoading({
         </>
       )}
     </Stack>
+  );
+}
+
+/**
+ * A phone's pending permission, between the queue and the composer: the newest
+ * one nobody has answered, which is also the one a spoken "yes" answers. Its row
+ * in the transcript is empty meanwhile, except for a guest who may not approve
+ * (see PermissionPrompt).
+ */
+function PermissionDock({ sessionId, events }: { sessionId: string; events: TranscriptEvent[] | undefined }) {
+  const canApprove = useCan('approvePermissions');
+  const [newest, ...rest] = useMemo(() => pendingPermissions(events ?? []), [events]);
+  if (!canApprove || !newest) return null;
+  return (
+    <div className="lines-transcript-column" style={{ flexShrink: 0, marginBottom: 8 }}>
+      <PermissionPrompt key={newest.requestId} sessionId={sessionId} data={newest} docked={{ more: rest.length }} />
+    </div>
   );
 }
 
@@ -210,11 +209,11 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
     requestTranscriptPage(sessionId, firstSeq);
   }, [sessionId, loaded, health.connected, hasMore, firstSeq]);
 
-  // Layout only: what the header can hold at 390px. Never a second decision
-  // path — both branches call the same handlers.
+  // A phone's header is a bar of the shell's (SessionBar): it has to stand over a
+  // session that will not load, too. What is left here is the conversation.
   const isPhone = useIsPhone();
-  // Header title swapped in place for an input (double-click on desktop, "Rename"
-  // in the phone menu). Same gate as the sidebar row's archive.
+  // Header title swapped in place for an input on a double-click. Same gate as
+  // the sidebar row's archive.
   const canRename = useCanOnSession(sessionId, 'manageSessions') && !session?.readOnly;
   const [renaming, setRenaming] = useState(false);
   useEffect(() => setRenaming(false), [sessionId]);
@@ -283,9 +282,7 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
   // A work-tree session is confined to that checkout, which the path alone doesn't
   // say — the branch is what makes it identifiable at a glance.
   const worktree = findWorktree(projects, session.cwd)?.worktree;
-  const deviceId = rememberedDeviceId();
-  // Named in the modal title, so "share the whole machine" says which machine.
-  const machineName = devices?.find((d) => d.id === deviceId)?.name ?? null;
+  const turnCost = turnCostLabel(session, liveSpend);
   // The bar below names the machine hosting this session as the switcher does, not
   // its owner: one person can share several machines.
   const hostDeviceId = remote.deviceId ?? primaryDeviceId;
@@ -328,7 +325,7 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
           size="sm"
           truncate
           style={{ minWidth: 0 }}
-          onDoubleClick={canRename && !isPhone ? () => setRenaming(true) : undefined}
+          onDoubleClick={canRename ? () => setRenaming(true) : undefined}
         >
           {session.name}
         </Text>
@@ -368,7 +365,7 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
         "exactly one at a time" precedence for the primary machine. */}
     {(access || remote.isRemote) && (
       <>
-        <Divider />
+        {!isPhone && <Divider />}
         <Group px="md" py={6} gap="xs" wrap="nowrap" bg="var(--mantine-color-default-hover)">
           <MachineDot
             health={linkedMachineHealth({
@@ -392,7 +389,7 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
         </Group>
       </>
     )}
-    <Divider />
+    {!isPhone && <Divider />}
     {(showPicker || (workflow && session.workflow)) && (
       <div className={showPicker ? pickerStyles.stepperSlot : undefined}>
         {workflow && session.workflow && (
@@ -491,6 +488,7 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
     <OfflineQueuedMessages session={session} />
     <SendingMessages session={session} />
     {workflow && session.workflow && <PackagePanel key={session.id+'/'+workflow.id} session={session} workflow={workflow} />}
+    {isPhone && <PermissionDock sessionId={sessionId} events={events} />}
     {/* A read-only session keeps its composer: it shows why and offers the dev copy. */}
     {inConversation && !session.readOnly ? (
       <ConversationPanel session={session} />
@@ -499,15 +497,7 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
     )}
     </>
   );
-  const shareModal = sharing && deviceId && (
-    <ShareModal
-      opened={sharing}
-      onClose={() => setSharing(false)}
-      deviceId={deviceId}
-      machineName={machineName}
-      session={{ id: session.id, name: session.name }}
-    />
-  );
+  const shareModal = sharing && <ShareSessionModal session={session} onClose={() => setSharing(false)} />;
 
   if (paneOpen && kubi) {
     return (
@@ -539,67 +529,23 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
     <Stack gap={0} h="100%" data-testid="session-view">
       {/* One line at any width: the name side shrinks and ellipsizes, the
           trailing actions never wrap under it. */}
-      <Group px="md" py={8} justify="space-between" wrap="nowrap" data-testid="session-header">
-        <Group gap="xs" wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
-          {headerLeft}
-        </Group>
-        <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
-          <PresenceStack sessionId={sessionId} />
-          {/* Phone: the share button and the cost read-out do not fit beside
-              a session name at 390px, so they fold into one menu. Same actions,
-              same handlers — a second decision path here is how the two would
-              drift. */}
-          {isPhone ? (
-            // No focus return: it would land on the ⋯ button after "Rename" and
-            // blur (so commit) the input that just took focus.
-            <Menu position="bottom-end" width={220} withinPortal returnFocus={false}>
-              <Menu.Target>
-                <ActionIcon variant="subtle" color="gray" size="sm" aria-label="Session actions">
-                  <IconDots size={16} />
-                </ActionIcon>
-              </Menu.Target>
-              <Menu.Dropdown>
-                {liveSpend ? (
-                  <Menu.Label>this turn {formatSpendUsd(liveSpend.costUsd, true)}</Menu.Label>
-                ) : (
-                  session.lastCostUsd != null && (
-                    <Menu.Label>
-                      last turn{' '}
-                      {formatSpendUsd(session.lastCostUsd, hasEstimatedSpend(session.costByModel))}
-                    </Menu.Label>
-                  )
-                )}
-                {canRename && (
-                  <Menu.Item leftSection={<IconPencil size={14} />} onClick={() => setRenaming(true)}>
-                    Rename
-                  </Menu.Item>
-                )}
-                {!access && SHARING_ENABLED && (
-                  <Menu.Item leftSection={<IconShare size={14} />} onClick={() => setSharing(true)}>
-                    Share session
-                  </Menu.Item>
-                )}
-              </Menu.Dropdown>
-            </Menu>
-          ) : (
-            <>
-          {liveSpend ? (
-            <Text size="xs" c="dimmed">
-              this turn {formatSpendUsd(liveSpend.costUsd, true)}
-            </Text>
-          ) : (
-            session.lastCostUsd != null && (
+      {!isPhone && (
+        <Group px="md" py={8} justify="space-between" wrap="nowrap" data-testid="session-header">
+          <Group gap="xs" wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
+            {headerLeft}
+          </Group>
+          <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
+            <PresenceStack sessionId={sessionId} />
+            {turnCost && (
               <Text size="xs" c="dimmed">
-                last turn {formatSpendUsd(session.lastCostUsd, hasEstimatedSpend(session.costByModel))}
+                {turnCost}
               </Text>
-            )
-          )}
-          {designAvailable && <DesignToggle open={false} onClick={() => setDesignOpen(true)} />}
-          {shareButton}
-            </>
-          )}
+            )}
+            {designAvailable && <DesignToggle open={false} onClick={() => setDesignOpen(true)} />}
+            {shareButton}
+          </Group>
         </Group>
-      </Group>
+      )}
       {conversation}
       {shareModal}
     </Stack>

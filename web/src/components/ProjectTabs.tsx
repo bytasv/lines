@@ -1,11 +1,6 @@
 import {
   ActionIcon,
   Box,
-  Button,
-  Drawer,
-  Stack,
-  TextInput,
-  UnstyledButton,
   Center,
   CloseButton,
   Group,
@@ -19,7 +14,6 @@ import {
 } from '@mantine/core';
 import {
   IconBooks,
-  IconChevronDown,
   IconDots,
   IconFolder,
   IconFolderMinus,
@@ -41,7 +35,6 @@ import { WorktreeModal } from './WorktreeModal';
 import { projectStatusMeta } from '../lib/format';
 import { knownSessionGroups, sessionsInProject, useStore } from '../store';
 import { useCanBrowseFolders, useIsGuest } from '../lib/can';
-import { useIsPhone } from '../lib/layout';
 import { sessionsOnMachine } from '../lib/machines';
 import { send } from '../ws';
 import { BrandMark } from './BrandMark';
@@ -50,9 +43,10 @@ import { SettingsModal } from './SettingsModal';
 import { SyncIndicator } from './SyncIndicator';
 import { UsageIndicator } from './UsageIndicator';
 import { UserMenu, type UserMenuAction } from './UserMenu';
-import { CLERK_ENABLED } from '../lib/clerk';
+import { CLERK_ENABLED, getOwnerName } from '../lib/clerk';
 import { dropEnrollParamFromUrl, pinnedKey } from '../lib/e2ee';
 import { rememberedDeviceId } from '../lib/storage';
+import phone from './Phone.module.css';
 
 function baseName(path: string) {
   return path.split('/').filter(Boolean).pop() ?? path;
@@ -61,15 +55,11 @@ function baseName(path: string) {
 function ProjectTab({
   project,
   active,
-  mobile = false,
-  onSelect,
   onRemoveRoot,
   onWorktree,
 }: {
   project: Project;
   active: boolean;
-  mobile?: boolean;
-  onSelect?: () => void;
   onRemoveRoot: (project: Project, root: string) => void;
   onWorktree: (project: Project, target: string | null) => void;
 }) {
@@ -164,7 +154,7 @@ function ProjectTab({
         styles={{ tooltip: { whiteSpace: 'pre-line' } }}
       >
         <Box
-          onClick={mobile ? undefined : () => setActiveProject(path)}
+          onClick={() => setActiveProject(path)}
           px={8}
           py={3}
           style={{
@@ -199,33 +189,9 @@ function ProjectTab({
               <IconFolder size={13} opacity={0.6} />
             )}
           </Center>
-          {mobile ? (
-            <UnstyledButton
-              style={{ flex: 1, minWidth: 0 }}
-              py={6}
-              aria-current={active ? 'true' : undefined}
-              onClick={() => {
-                setActiveProject(path);
-                onSelect?.();
-              }}
-            >
-              <Text size="sm" fw={active ? 600 : 400} truncate>
-                {baseName(path)}
-              </Text>
-              <Text size="xs" c="dimmed" truncate>
-                {path}
-              </Text>
-              {status && (
-                <Text size="xs" c={status.color}>
-                  {status.label}
-                </Text>
-              )}
-            </UnstyledButton>
-          ) : (
-            <Text size="xs" fw={active ? 600 : 400}>
-              {baseName(path)}
-            </Text>
-          )}
+          <Text size="xs" fw={active ? 600 : 400}>
+            {baseName(path)}
+          </Text>
           {/* Roots menu. Clicks are stopped on both the trigger and the dropdown —
               a portalled dropdown still bubbles through the React tree, so without
               it managing folders would double as "switch to this tab". */}
@@ -243,11 +209,6 @@ function ProjectTab({
               </ActionIcon>
             </Menu.Target>
             <Menu.Dropdown onClick={(e) => e.stopPropagation()}>
-              {mobile && (
-                <Menu.Item onClick={() => send({ type: 'closeProject', path })}>
-                  Close project
-                </Menu.Item>
-              )}
               {canBrowse && (
                 <Menu.Item leftSection={<IconFolderPlus size={14} />} onClick={addFolder}>
                   Add folder…
@@ -306,7 +267,7 @@ function ProjectTab({
             </Menu.Dropdown>
           </Menu>
           )}
-          {!mobile && !guest && (
+          {!guest && (
             <CloseButton
               aria-label={`Close ${baseName(path)}`}
               size={14}
@@ -322,21 +283,12 @@ function ProjectTab({
   );
 }
 
+/** The desktop's documentation header: the machine and its projects as tabs, then the app's own controls. */
 export function ProjectTabs() {
   const projects = useStore((s) => s.projects);
   const activeProject = useStore((s) => s.activeProject);
-  const recentDirs = useStore((s) => s.recentDirs);
   const folderPickPending = useStore((s) => s.folderPickPending);
-  const setFolderPickPending = useStore((s) => s.setFolderPickPending);
-  const setFolderPickTarget = useStore((s) => s.setFolderPickTarget);
-  // Finder opens on the host, so Browse… is hidden off-machine (the desktop
-  // shell's own window counts as on it). The recents below stay: they are
-  // exactly the projects a remote device can reach.
-  const canBrowse = useCanBrowseFolders();
   const guest = useIsGuest();
-  const isPhone = useIsPhone();
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [projectSearch, setProjectSearch] = useState('');
   const [pendingRemove, setPendingRemove] = useState<{ project: Project; root: string } | null>(
     null,
   );
@@ -345,201 +297,50 @@ export function ProjectTabs() {
     target: string | null;
   } | null>(null);
   const projectActions = {
-    onRemoveRoot: (project: Project, root: string) => {
-      setPickerOpen(false);
-      setPendingRemove({ project, root });
-    },
-    onWorktree: (project: Project, target: string | null) => {
-      setPickerOpen(false);
-      setWorktreeModal({ project, target });
-    },
+    onRemoveRoot: (project: Project, root: string) => setPendingRemove({ project, root }),
+    onWorktree: (project: Project, target: string | null) => setWorktreeModal({ project, target }),
   };
-
-  const browse = () => {
-    setFolderPickTarget(null); // a plain browse opens a project rather than widening one
-    setFolderPickPending(true);
-    send({ type: 'pickFolder' });
-  };
-  const openRecent = (dir: string) => {
-    send({ type: 'openProject', path: dir });
-    useStore.getState().setActiveProject(dir);
-  };
-  const recents = recentDirs.filter((d) => !projects.some((p) => p.path === d)).slice(0, 8);
 
   return (
-    <Group h="100%" px={isPhone ? 'xs' : 'sm'} gap={isPhone ? 'xs' : 'sm'} wrap="nowrap">
+    <Group h="100%" px="sm" gap="sm" wrap="nowrap">
       {/* Connection and cloud sync state live in SyncIndicator, on the right
-          beside usage (plus ConnectionBanner in the desktop's local window).
-
-          Dropped on a phone along with its separator: it is the one thing in
-          this row that does nothing, and the ~110px it costs is the difference
-          between the project tabs being readable and being a sliver. The burger
-          already anchors the left edge. */}
-      {!isPhone && (
-        <>
-          <Box ml={4} mr={4} display="flex">
-            <BrandMark />
-          </Box>
-          {/* Where the brand/tabs separator used to sit. A machine is the one
-              thing the header never said, and switching was buried two clicks
-              deep in Settings — so the punctuation earns its place instead.
-              Icon-only: a name here would eat the tab strip. */}
-          <MachineSwitcher />
-        </>
-      )}
-      {isPhone ? (
-        <>
-          {/* Beside the burger: the machine scopes both the sessions the burger
-              opens and the projects to its right. */}
-          <MachineSwitcher />
-          {/* The box takes the free width so the trailing controls stay on the
-              right; the button itself is only as wide as the project name. */}
-          <Box style={{ flex: 1, minWidth: 0, display: 'flex' }}>
-            <Button
-              variant="subtle"
-              color="gray"
-              px={6}
-              maw="100%"
-              justify="flex-start"
-              rightSection={<IconChevronDown size={16} />}
-              styles={{
-                label: {
-                  minWidth: 0,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                },
-              }}
-              aria-label="Switch project"
-              onClick={() => {
-                setProjectSearch('');
-                setPickerOpen(true);
-              }}
-            >
-              <Text component="span" size="sm" truncate>
-                {activeProject ? baseName(activeProject) : 'Projects'}
-              </Text>
-            </Button>
-          </Box>
-          <Drawer
-            opened={pickerOpen}
-            onClose={() => setPickerOpen(false)}
-            position="bottom"
-            size="min(80dvh, var(--lines-viewport))"
-            title="Projects"
-            keepMounted
-            classNames={{ content: 'lines-mobile-sheet', inner: 'lines-mobile-sheet-inner' }}
-          >
-            <Stack gap="sm" className="lines-safe-bottom">
-              <TextInput
-                label="Search projects"
-                placeholder="Name or path"
-                value={projectSearch}
-                onChange={(event) => setProjectSearch(event.currentTarget.value)}
-              />
-              {projects.map((project) => (
-                <Box
-                  key={project.path}
-                  display={
-                    project.path.toLowerCase().includes(projectSearch.toLowerCase())
-                      ? undefined
-                      : 'none'
-                  }
-                >
-                  <ProjectTab
-                    {...projectActions}
-                    project={project}
-                    active={project.path === activeProject}
-                    mobile
-                    onSelect={() => setPickerOpen(false)}
-                  />
-                </Box>
-              ))}
-              {!projects.some((project) =>
-                project.path.toLowerCase().includes(projectSearch.toLowerCase()),
-              ) && (
-                <Text size="sm" c="dimmed">
-                  {projects.length ? 'No matching projects.' : 'No open projects.'}
-                </Text>
-              )}
-              {canBrowse && (
-                <Button variant="light" disabled={folderPickPending} onClick={browse}>
-                  Open project…
-                </Button>
-              )}
-              {recents.length > 0 && (
-                <Text size="sm" fw={500}>
-                  Recent projects
-                </Text>
-              )}
-              {recents
-                .filter((path) => path.toLowerCase().includes(projectSearch.toLowerCase()))
-                .map((path) => (
-                  <UnstyledButton
-                    key={path}
-                    py={8}
-                    onClick={() => {
-                      openRecent(path);
-                      setPickerOpen(false);
-                    }}
-                  >
-                    <Text size="sm" truncate>
-                      {baseName(path)}
-                    </Text>
-                    <Text size="xs" c="dimmed" truncate>
-                      {path}
-                    </Text>
-                  </UnstyledButton>
-                ))}
-            </Stack>
-          </Drawer>
-        </>
-      ) : (
-        <ScrollArea type="never" style={{ flex: 1 }}>
-          <Group gap={4} wrap="nowrap">
-            {projects.map((p) => (
-              <ProjectTab
-                {...projectActions}
-                key={p.path}
-                project={p}
-                active={p.path === activeProject}
-              />
-            ))}
-            {/* Opening a project is owner-only on the host; a guest's tabs come
-                from what was shared with them. */}
-            {!guest && (
-            <Menu position="bottom-start" width="min(320px, calc(100vw - 2rem))">
-              <Menu.Target>
-                <Tooltip label="Open project">
-                  <ActionIcon variant="subtle" color="gray" size="sm" disabled={folderPickPending}>
-                    {folderPickPending ? <Loader size={12} /> : <IconPlus size={14} />}
-                  </ActionIcon>
-                </Tooltip>
-              </Menu.Target>
-              <Menu.Dropdown>
-                {canBrowse && (
-                  <Menu.Item leftSection={<IconFolderOpen size={14} />} onClick={browse}>
-                    Browse…
-                  </Menu.Item>
-                )}
-                {recents.length > 0 && <Menu.Label>Recent</Menu.Label>}
-                {recents.map((d) => (
-                  <Menu.Item
-                    key={d}
-                    onClick={() => openRecent(d)}
-                    title={d}
-                    styles={{ itemLabel: { minWidth: 0 } }}
-                  >
-                    <Text size="xs" truncate="start" ff="monospace">
-                      {d}
-                    </Text>
-                  </Menu.Item>
-                ))}
-              </Menu.Dropdown>
-            </Menu>
-            )}
-          </Group>
-        </ScrollArea>
-      )}
+          beside usage (plus ConnectionBanner in the desktop's local window). */}
+      <Box ml={4} mr={4} display="flex">
+        <BrandMark />
+      </Box>
+      {/* Where the brand/tabs separator used to sit. A machine is the one thing
+          the header never said, and switching was buried two clicks deep in
+          Settings — so the punctuation earns its place instead. Icon-only: a name
+          here would eat the tab strip. */}
+      <MachineSwitcher />
+      <ScrollArea type="never" style={{ flex: 1 }}>
+        <Group gap={4} wrap="nowrap">
+          {projects.map((p) => (
+            <ProjectTab
+              {...projectActions}
+              key={p.path}
+              project={p}
+              active={p.path === activeProject}
+            />
+          ))}
+          {/* Opening a project is owner-only on the host; a guest's tabs come
+              from what was shared with them. */}
+          {!guest && (
+          <Menu position="bottom-start" width="min(320px, calc(100vw - 2rem))">
+            <Menu.Target>
+              <Tooltip label="Open project">
+                <ActionIcon variant="subtle" color="gray" size="sm" disabled={folderPickPending}>
+                  {folderPickPending ? <Loader size={12} /> : <IconPlus size={14} />}
+                </ActionIcon>
+              </Tooltip>
+            </Menu.Target>
+            <Menu.Dropdown>
+              <OpenProjectItems />
+            </Menu.Dropdown>
+          </Menu>
+          )}
+        </Group>
+      </ScrollArea>
       <SyncIndicator />
       <UsageIndicator placement="header" />
       <HeaderActions />
@@ -572,26 +373,17 @@ export function ProjectTabs() {
 }
 
 /**
- * The header's trailing controls: documentation, theme, settings.
+ * The app's own controls: documentation, theme, settings, account.
  *
- * One component rather than three because of the phone branch. At 390px the row
- * does not fit beside the project tabs — the burger, the brand, the tabs and
- * five controls add up past the viewport, and the tabs are what gets squeezed
- * out — so on a phone they fold into one overflow menu. Same handlers, one
- * decision path.
- *
- * The settings modal has to be mounted *outside* that menu: rendered inside the
- * dropdown, choosing "Settings" closes the menu, which unmounts the dropdown
- * and takes the modal with it.
- *
- * `rail` is the desktop shell's machine rail: the same controls, stacked, with
- * bigger targets and tooltips to the right.
+ * Three homes: the documentation's header, the desktop shell's machine rail
+ * (stacked, with bigger targets and tooltips to the right) and the card under a
+ * phone's machines, which leads with whose account it is and has cloud sync too.
  */
-export function HeaderActions({ rail = false }: { rail?: boolean } = {}) {
-  const isPhone = useIsPhone();
-  const tooltipPosition = rail ? ('right' as const) : undefined;
-  const iconSize = rail ? 17 : 14;
-  const buttonSize = rail ? 'lg' : 'sm';
+export function HeaderActions({ placement = 'header' }: { placement?: 'header' | 'rail' | 'foot' } = {}) {
+  const foot = placement === 'foot';
+  const tooltipPosition = placement === 'rail' ? ('right' as const) : undefined;
+  const iconSize = { header: 14, rail: 17, foot: 18 }[placement];
+  const buttonSize = placement === 'header' ? 'sm' : 'lg';
   const navigate = useNavigate();
   const activeProject = useStore((s) => s.activeProject);
   const onDocs = useLocation().pathname.startsWith('/docs');
@@ -625,121 +417,62 @@ export function HeaderActions({ rail = false }: { rail?: boolean } = {}) {
   const themeLabel = dark ? 'Light mode' : 'Dark mode';
   const settingsLabel = guardReview ? 'Settings — allowlist needs review' : 'Settings';
 
-  // With Clerk the avatar menu carries these instead of separate controls:
-  // Documentation everywhere, theme and Settings only where the header is
-  // short of room. Clerk actions cannot be disabled, so Documentation is left
-  // out rather than greyed out when there is no project to read.
-  const accountActions: UserMenuAction[] = [];
-  if (CLERK_ENABLED) {
-    if (activeProject) {
-      accountActions.push({
-        label: 'Documentation',
-        icon: <IconBooks size={14} />,
-        onClick: openDocs,
-      });
-    }
-    if (isPhone) {
-      accountActions.push(
-        {
-          label: themeLabel,
-          icon: dark ? <IconSun size={14} /> : <IconMoon size={14} />,
-          onClick: toggleColorScheme,
-        },
-        {
-          label: settingsLabel,
-          icon: <IconSettings size={14} />,
-          onClick: () => setSettingsOpen(true),
-        },
-      );
-    }
-  }
+  // With Clerk the avatar menu carries Documentation instead of a control of its
+  // own, except in the foot card, which has the room. Clerk actions cannot be
+  // disabled, so it is left out rather than greyed out when there is no project
+  // to read.
+  const inAccountMenu = CLERK_ENABLED && !foot;
+  const accountActions: UserMenuAction[] =
+    inAccountMenu && activeProject
+      ? [{ label: 'Documentation', icon: <IconBooks size={14} />, onClick: openDocs }]
+      : [];
 
   return (
     <>
-      {isPhone && CLERK_ENABLED ? (
-        // The dot rides the avatar, since the Settings item it belongs to is in
-        // its menu.
-        <Indicator size={6} color="yellow" disabled={!guardReview} offset={4}>
-          <UserMenu actions={accountActions} />
-        </Indicator>
-      ) : isPhone ? (
-        // The dot rides the whole menu, since the gear it belongs to is inside.
-        <Indicator size={6} color="yellow" disabled={!guardReview} offset={4}>
-          <Menu position="bottom-end" width={220} withinPortal>
-            <Menu.Target>
-              <ActionIcon
-                variant="subtle"
-                color="gray"
-                size="sm"
-                aria-label="More"
-              >
-                <IconDots size={16} />
-              </ActionIcon>
-            </Menu.Target>
-            <Menu.Dropdown>
-              <Menu.Item
-                leftSection={<IconBooks size={14} />}
-                disabled={!activeProject}
-                onClick={openDocs}
-              >
-                Documentation
-              </Menu.Item>
-              <Menu.Item
-                leftSection={dark ? <IconSun size={14} /> : <IconMoon size={14} />}
-                onClick={toggleColorScheme}
-              >
-                {themeLabel}
-              </Menu.Item>
-              <Menu.Item
-                leftSection={<IconSettings size={14} />}
-                onClick={() => setSettingsOpen(true)}
-              >
-                {settingsLabel}
-              </Menu.Item>
-            </Menu.Dropdown>
-          </Menu>
-        </Indicator>
-      ) : (
+      {foot && (
         <>
-          {!CLERK_ENABLED && (
-            <Tooltip
-              label={activeProject ? 'Documentation' : 'Open a project to read its docs'}
-              position={tooltipPosition}
-            >
-              <ActionIcon
-                variant={onDocs ? 'light' : 'subtle'}
-                color="gray"
-                size={buttonSize}
-                aria-label="Documentation"
-                disabled={!activeProject}
-                onClick={openDocs}
-              >
-                <IconBooks size={iconSize} />
-              </ActionIcon>
-            </Tooltip>
-          )}
-          <Tooltip label={themeLabel} position={tooltipPosition}>
-            <ActionIcon variant="subtle" color="gray" size={buttonSize} onClick={toggleColorScheme}>
-              {dark ? <IconSun size={iconSize} /> : <IconMoon size={iconSize} />}
-            </ActionIcon>
-          </Tooltip>
-          <Tooltip label={settingsLabel} position={tooltipPosition}>
-            <Indicator size={6} color="yellow" disabled={!guardReview} offset={2}>
-              <ActionIcon
-                variant="subtle"
-                color="gray"
-                size={buttonSize}
-                aria-label="Settings"
-                onClick={() => setSettingsOpen(true)}
-              >
-                <IconSettings size={iconSize} />
-              </ActionIcon>
-            </Indicator>
-          </Tooltip>
-          {rail && CLERK_ENABLED && <Box className="lines-rail-divider" />}
-          <UserMenu actions={accountActions} />
+          <UserMenu />
+          <span className={phone.footName}>{getOwnerName()}</span>
+          <SyncIndicator placement="foot" />
         </>
       )}
+      {!inAccountMenu && (
+        <Tooltip
+          label={activeProject ? 'Documentation' : 'Open a project to read its docs'}
+          position={tooltipPosition}
+        >
+          <ActionIcon
+            variant={onDocs ? 'light' : 'subtle'}
+            color="gray"
+            size={buttonSize}
+            aria-label="Documentation"
+            disabled={!activeProject}
+            onClick={openDocs}
+          >
+            <IconBooks size={iconSize} />
+          </ActionIcon>
+        </Tooltip>
+      )}
+      <Tooltip label={themeLabel} position={tooltipPosition}>
+        <ActionIcon variant="subtle" color="gray" size={buttonSize} aria-label={themeLabel} onClick={toggleColorScheme}>
+          {dark ? <IconSun size={iconSize} /> : <IconMoon size={iconSize} />}
+        </ActionIcon>
+      </Tooltip>
+      <Tooltip label={settingsLabel} position={tooltipPosition}>
+        <Indicator size={6} color="yellow" disabled={!guardReview} offset={foot ? 6 : 2}>
+          <ActionIcon
+            variant="subtle"
+            color="gray"
+            size={buttonSize}
+            aria-label="Settings"
+            onClick={() => setSettingsOpen(true)}
+          >
+            <IconSettings size={iconSize} />
+          </ActionIcon>
+        </Indicator>
+      </Tooltip>
+      {placement === 'rail' && CLERK_ENABLED && <Box className="lines-rail-divider" />}
+      {!foot && <UserMenu actions={accountActions} />}
       <SettingsModal
         opened={settingsOpen}
         onClose={() => setSettingsOpen(false)}
@@ -756,21 +489,21 @@ export function HeaderActions({ rail = false }: { rail?: boolean } = {}) {
 }
 
 /**
- * The "+" that opens a project: Finder on the host, or one of the recent
- * folders. The desktop shell's projects panel uses it where the tab strip's "+"
- * used to be. Owner-only on the host, like the strip's was.
+ * The ways to open a project, as menu items: Finder on the host, or one of the
+ * recent folders. Owner-only on the host, as closing one is.
  */
-export function OpenProjectButton() {
+export function OpenProjectItems() {
   const projects = useStore((s) => s.projects);
   const recentDirs = useStore((s) => s.recentDirs);
   const folderPickPending = useStore((s) => s.folderPickPending);
   const setFolderPickPending = useStore((s) => s.setFolderPickPending);
   const setFolderPickTarget = useStore((s) => s.setFolderPickTarget);
+  // Finder opens on the host, so Browse… is hidden off-machine (the desktop
+  // shell's own window counts as on it). The recents stay: they are exactly the
+  // projects a remote device can reach.
   const canBrowse = useCanBrowseFolders();
-  const guest = useIsGuest();
-  if (guest) return null;
   const browse = () => {
-    setFolderPickTarget(null);
+    setFolderPickTarget(null); // a plain browse opens a project rather than widening one
     setFolderPickPending(true);
     send({ type: 'pickFolder' });
   };
@@ -779,6 +512,35 @@ export function OpenProjectButton() {
     useStore.getState().setActiveProject(dir);
   };
   const recents = recentDirs.filter((d) => !projects.some((p) => p.path === d)).slice(0, 8);
+  return (
+    <>
+      {canBrowse && (
+        <Menu.Item leftSection={<IconFolderOpen size={14} />} disabled={folderPickPending} onClick={browse}>
+          Browse…
+        </Menu.Item>
+      )}
+      {recents.length > 0 && <Menu.Label>Recent</Menu.Label>}
+      {recents.map((d) => (
+        <Menu.Item key={d} onClick={() => openRecent(d)} title={d} styles={{ itemLabel: { minWidth: 0 } }}>
+          <Text size="xs" truncate="start" ff="monospace">
+            {d}
+          </Text>
+        </Menu.Item>
+      ))}
+      {!canBrowse && recents.length === 0 && (
+        <Menu.Item disabled>
+          <Text size="xs">No recent folders on this machine</Text>
+        </Menu.Item>
+      )}
+    </>
+  );
+}
+
+/** The "+" that opens a project, in the desktop shell's projects panel. */
+export function OpenProjectButton() {
+  const folderPickPending = useStore((s) => s.folderPickPending);
+  const guest = useIsGuest();
+  if (guest) return null;
   return (
     <Menu position="bottom-end" width="min(320px, calc(100vw - 2rem))">
       <Menu.Target>
@@ -789,24 +551,7 @@ export function OpenProjectButton() {
         </Tooltip>
       </Menu.Target>
       <Menu.Dropdown>
-        {canBrowse && (
-          <Menu.Item leftSection={<IconFolderOpen size={14} />} onClick={browse}>
-            Browse…
-          </Menu.Item>
-        )}
-        {recents.length > 0 && <Menu.Label>Recent</Menu.Label>}
-        {recents.map((d) => (
-          <Menu.Item key={d} onClick={() => openRecent(d)} title={d} styles={{ itemLabel: { minWidth: 0 } }}>
-            <Text size="xs" truncate="start" ff="monospace">
-              {d}
-            </Text>
-          </Menu.Item>
-        ))}
-        {!canBrowse && recents.length === 0 && (
-          <Menu.Item disabled>
-            <Text size="xs">No recent folders on this machine</Text>
-          </Menu.Item>
-        )}
+        <OpenProjectItems />
       </Menu.Dropdown>
     </Menu>
   );

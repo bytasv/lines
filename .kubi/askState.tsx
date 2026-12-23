@@ -66,7 +66,8 @@ const PERMISSION_DONE_EVENTS = after(
 );
 
 const PLAN_ASK = { ...PLAN_CASES.plan.data, requestId: 'perm_fx_plan_card' };
-const PLAN_CARD_EVENTS = after(
+/** The Q&A design session's plan, waiting (App.kubi.tsx shows it on a phone too). */
+export const PLAN_CARD_EVENTS = after(
   PLAN_LEAD_EVENTS,
   says({ type: 'tool_use', id: 'toolu_fx_plan_exit', name: 'ExitPlanMode', input: PLAN_ASK.input }),
   ['permission', PLAN_ASK],

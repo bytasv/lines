@@ -1,18 +1,9 @@
-import { useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { Badge, Group, Menu, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { IconChevronDown, IconDeviceLaptop, IconLink, IconSettings } from '@tabler/icons-react';
-import { knownSessionGroups, useStore } from '../store';
-import { useDevices } from '../lib/devices';
-import { machineActivity } from '../lib/format';
-import { sessionsOnMachine } from '../lib/machines';
-import {
-  linkedMachineHealth,
-  unlinkedMachineHealth,
-  type MachineHealth,
-} from '../lib/machineHealth';
-import { previousDeviceId, rememberDeviceId, rememberedDeviceId, type Device } from '../lib/storage';
+import { previousDeviceId } from '../lib/storage';
 import { SHARING_ENABLED } from '../lib/shares';
-import { switchDevice } from '../ws';
+import { useMachineList } from '../lib/useMachineList';
 import { MachineDot } from './MachineDot';
 import { SettingsModal } from './SettingsModal';
 
@@ -30,63 +21,12 @@ import { SettingsModal } from './SettingsModal';
  * grants, which is why the Machines pane is hidden there too.
  */
 export function MachineSwitcher() {
-  const devices = useDevices((s) => s.devices);
-  const load = useDevices((s) => s.refresh);
-  const machines = useStore((s) => s.machines);
-  const sessions = useStore((s) => s.sessions);
-  const sessionGroups = useStore((s) => s.sessionGroups);
-  const guestLayouts = useStore((s) => s.guestLayouts);
-  const sessionMachine = useStore((s) => s.sessionMachine);
-  // The machine the UI is pointed at, from the store rather than storage, so the
-  // control re-renders on a switch. The remembered id covers the moment before
-  // the first link is up and has named one.
-  const primaryDeviceId = useStore((s) => s.primaryDeviceId);
-  const activeId = primaryDeviceId ?? rememberedDeviceId();
+  const { devices, activeId, healthOf, activityOf, pick } = useMachineList();
   const [settingsOpen, setSettingsOpen] = useState(false);
   /** Settings was opened to join a shared machine, so its join panel starts expanded. */
   const [joinShare, setJoinShare] = useState(false);
   // Controlled, so a double-click can close the menu its first click opened.
   const [menuOpen, setMenuOpen] = useState(false);
-
-  useEffect(() => {
-    if (SHARING_ENABLED) void load();
-  }, [load]);
-
-  /**
-   * Health per row, from that machine's own slice when a link is held and from
-   * the relay's presence report when not — the rule `useSessionMachineHealth`
-   * follows. Reading the banner scalars instead would answer for the primary
-   * machine on every row, which is the one question this menu exists to ask.
-   */
-  const healthOf = (device: Device): MachineHealth => {
-    const slice = machines[device.id];
-    return slice?.connectionStatus === 'connected'
-      ? linkedMachineHealth({
-          bridgeAttached: !slice.machineOffline,
-          worker: slice.worker,
-          storage: slice.storage,
-        })
-      : unlinkedMachineHealth(device);
-  };
-
-  /**
-   * What is happening on a machine, counted from the sessions the client already
-   * holds for it.
-   *
-   * Null unless there is a live link: without one the client holds none of that
-   * machine's sessions, and a zero would read as "nothing running there" rather
-   * than "not connected". Null for a shared machine as well — a guest holds only
-   * what was shared with them, so a count would describe their slice while
-   * reading as the machine's total.
-   */
-  const activityOf = (device: Device): { running: number; actionable: number } | null => {
-    const slice = machines[device.id];
-    if (!slice?.bootstrapped || slice.view.access) return null;
-    return machineActivity(
-      Object.values(sessionsOnMachine(sessions, sessionMachine, device.id)),
-      knownSessionGroups({ sessionGroups, guestLayouts }),
-    );
-  };
 
   if (!SHARING_ENABLED) return null;
 
@@ -100,14 +40,6 @@ export function MachineSwitcher() {
   }
 
   const active = devices?.find((d) => d.id === activeId) ?? null;
-  const pick = (id: string) => {
-    // `switchDevice` keeps the machine being left linked and arms its idle timer,
-    // so this is a change of view, not a disconnection.
-    if (id !== activeId) {
-      rememberDeviceId(id);
-      switchDevice(id);
-    }
-  };
   // The machine a double-click toggles back to: the last one used, while it is
   // still listed and is not the one already on screen.
   const previousId = previousDeviceId();

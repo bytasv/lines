@@ -198,6 +198,12 @@ function DeviceGate({ children }: { children: React.ReactNode }) {
     }
   }, [devices, remembered]);
 
+  // Once it has loaded it is the remembered machine, so the pick has done its job.
+  // Kept, it beat every later choice: the next refresh of the list went back to it.
+  useEffect(() => {
+    if (bootstrapped && pickedId) setPickedId(null);
+  }, [bootstrapped, pickedId]);
+
   useEffect(() => {
     if (!chosen) return;
     rememberDeviceId(chosen.id);
@@ -520,7 +526,7 @@ void learnHostDeviceIdFromDevServer();
 
 // Push-only (no fetch handler, no cache — see public/sw.js). A notification
 // clicked while this window is open arrives here as `openSession`.
-registerServiceWorker((id) => useStore.getState().openSessionFromAlert(id));
+registerServiceWorker((id) => useStore.getState().showSession(id));
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

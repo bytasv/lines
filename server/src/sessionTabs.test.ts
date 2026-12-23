@@ -3,6 +3,7 @@ import { describe, test } from 'node:test';
 import type { SessionMeta, SessionStatus, SessionTabRef } from '@lines/shared';
 import { formatAgo, sessionStatusDetail } from '../../web/src/lib/format.ts';
 import {
+  closeAlone,
   fileTabId,
   keptSessionTabs,
   mergeSessionTabs,
@@ -10,16 +11,18 @@ import {
   normalizeSessionTabs,
   noteVisibleTab,
   nthTab,
+  openSessions,
   pinSessionTab,
   sameSessionTabs,
   steppedTab,
   tabAfterClose,
   tabFile,
   withLocalPreview,
+  withoutOtherSessions,
   withSessionTab,
 } from '../../web/src/lib/sessionTabs.ts';
 
-/** The desktop tab strip's pure helpers, and the row/tab status text beside them. */
+/** The open sessions' pure helpers (the desktop's tab strip, the phone's list), and the status text beside them. */
 
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
@@ -47,6 +50,11 @@ describe('sessionStatusDetail', () => {
     assert.equal(sessionStatusDetail(s('waiting-permission', { pendingPermissionTool: 'Bash' })), 'Bash');
     assert.equal(sessionStatusDetail(s('error', { errorMessage: 'boom' })), 'boom');
     assert.equal(sessionStatusDetail(s('done')), 'not seen yet');
+  });
+  test('a question and a plan have said it all in their status', () => {
+    assert.equal(sessionStatusDetail(s('waiting-permission', { pendingPermissionTool: 'AskUserQuestion' })), null);
+    assert.equal(sessionStatusDetail(s('waiting-permission', { pendingPermissionTool: 'ExitPlanMode' })), null);
+    assert.equal(sessionStatusDetail(s('waiting-permission')), null);
   });
   test('says nothing for archived or finished sessions', () => {
     assert.equal(sessionStatusDetail(s('done', { archived: true })), null);
@@ -213,6 +221,34 @@ describe('closing a tab', () => {
     open = open.filter((t) => t.id !== 'b');
     history = noteVisibleTab(history, first!);
     assert.equal(tabAfterClose(open, history, 'a'), 'c');
+  });
+});
+
+describe('the open sessions on a phone', () => {
+  const file = fileTabId('/repo/a.ts');
+  const tabs: SessionTabRef[] = [{ id: 'a' }, { id: file, file: '/repo/a.ts' }, { id: 'b' }, { id: 'c', preview: true }];
+  const ids = (list: SessionTabRef[]) => list.map((t) => t.id);
+
+  test('file tabs are not among them', () => {
+    assert.deepEqual(ids(openSessions(tabs)), ['a', 'b', 'c']);
+  });
+
+  test('closing one opens nothing in its place', () => {
+    const closed = closeAlone(tabs, 'b', 'b');
+    assert.deepEqual(ids(closed.tabs), ['a', file, 'c']);
+    assert.equal(closed.selected, null);
+  });
+
+  test('closing another leaves the current one alone', () => {
+    assert.equal(closeAlone(tabs, 'a', 'b').selected, 'b');
+    assert.equal(closeAlone(tabs, 'a', null).selected, null);
+  });
+
+  test('"Close others" keeps the current session and every file', () => {
+    assert.deepEqual(ids(withoutOtherSessions(tabs, 'b')), [file, 'b']);
+    // Kept as it was: a preview stays one.
+    assert.equal(withoutOtherSessions(tabs, 'c').at(-1)?.preview, true);
+    assert.deepEqual(ids(withoutOtherSessions(tabs, null)), [file]);
   });
 });
 

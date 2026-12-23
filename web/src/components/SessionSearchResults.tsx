@@ -116,7 +116,7 @@ const PLACEHOLDER: Record<SidebarSearchScope, { icon: typeof IconFileSearch; tit
     files: {
       icon: IconFileSearch,
       title: 'Search in files',
-      hint: 'Contents of every file in the project. Click a line to open it beside the results.',
+      hint: 'Contents of every file in the project. Pick a line to open the file there.',
     },
   };
 

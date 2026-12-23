@@ -1,16 +1,15 @@
 import { forwardRef, useState, type ComponentPropsWithoutRef } from 'react';
 import {
-  Accordion,
   ActionIcon,
   Anchor,
   Badge,
   Box,
   Button,
   Divider,
+  Drawer,
   Group,
   HoverCard,
   Menu,
-  Popover,
   Progress,
   RingProgress,
   Stack,
@@ -42,9 +41,9 @@ import type {
 import { useStore } from '../store';
 import { consumeOpenaiResetCredit, send } from '../ws';
 import { formatMinorCurrency, formatSpendUsd, formatTokens, usageColor } from '../lib/format';
-import { useIsPhone } from '../lib/layout';
 import { useIsGuest } from '../lib/can';
 import { ProviderBadge } from './ProviderMark';
+import phone from './Phone.module.css';
 
 /** Anthropic names its windows with stable keys, so the label is a lookup. OpenAI
  *  reports only primary/secondary plus a duration, so its labels ride on the
@@ -525,15 +524,22 @@ function PlanUsageChip({ cardPosition = 'bottom-end', ...props }: PlanUsageChipP
   );
 }
 
+/**
+ * The windows that limit this account. A soft one has been seen past 100% without
+ * stopping anything, so it never drives the ring — with OpenAI's 5-hour window
+ * soft, the weekly one does. An elapsed window is a pre-reset reading, so it steps
+ * aside the same way. All of them, when that leaves none.
+ */
+function bindingWindows(usage: UsageSnapshot): UsageSnapshot['windows'] {
+  const binding = usage.windows.filter((w) => !w.soft && !windowElapsed(w));
+  return binding.length > 0 ? binding : usage.windows;
+}
+
 /** Primary window (the ring's value) and worst window (its colour) of a snapshot;
  *  null when there is no snapshot or it carries no windows. */
 function ringWindows(usage: UsageSnapshot | null) {
   if (!usage || usage.windows.length === 0) return null;
-  // A soft window has been seen past 100% without stopping anything, so it never
-  // drives the ring — with OpenAI's 5-hour window soft, the weekly one does. An
-  // elapsed window is a pre-reset reading, so it steps aside the same way.
-  const binding = usage.windows.filter((w) => !w.soft && !windowElapsed(w));
-  const windows = binding.length > 0 ? binding : usage.windows;
+  const windows = bindingWindows(usage);
   const worst = windows.reduce((a, b) => (b.utilization > a.utilization ? b : a), windows[0]);
   // Anthropic's session window by name where it exists, else simply the first —
   // OpenAI's primary window is already first (see parseOpenaiUsage).
@@ -769,7 +775,7 @@ function rowsFor(spend: Record<string, ModelSpend>, provider: ModelProvider): [s
 }
 
 /**
- * The plan-usage chips in the header — one per connected provider.
+ * Plan usage, one ring or card per connected provider.
  *
  * Each renders only what its provider actually reports. A chip with no reading
  * yet (first fetch pending, failed, or a rejected token) shows an empty ring and
@@ -786,9 +792,10 @@ export function UsageIndicator({
   /**
    * `rail` (the default, as a desktop shows usage nowhere else): the machine
    * rail, rings stacked one above the other, details opening beside the rail.
-   * `header`: the phone's header bar, rings side by side, details below.
+   * `header`: the documentation's header, rings side by side, details below.
+   * `cards`: under a phone's machines, a card each, details in a sheet.
    */
-  placement?: 'header' | 'rail';
+  placement?: 'header' | 'rail' | 'cards';
 } = {}) {
   const usage = useStore((s) => s.usage);
   const openaiUsage = useStore((s) => s.openaiUsage);
@@ -801,7 +808,6 @@ export function UsageIndicator({
   // One period for both chips, so they page together. Above the early return on
   // purpose: a hook placed after it would break hook order.
   const [period, setPeriod] = useState<Period>({ g: 'all', anchor: dayKey(Date.now()) });
-  const isPhone = useIsPhone();
   const isGuest = useIsGuest();
   const hostName = useStore((s) => s.access?.ownerProfile?.name);
 
@@ -874,8 +880,7 @@ export function UsageIndicator({
     });
   }
 
-  // A phone has no room for a ring per provider, so it shows one.
-  if (isPhone && chips.length > 1) return <GroupedUsageChip chips={chips} />;
+  if (placement === 'cards') return <UsageCards chips={chips} />;
 
   // The rail stacks the rings, one per provider; each one's details open beside it.
   if (placement === 'rail') {
@@ -897,49 +902,74 @@ export function UsageIndicator({
   );
 }
 
+/** The two windows every plan has, in a card's few letters. */
+const SHORT_WINDOW: Record<string, string> = {
+  '5-hour limit': '5 hours',
+  'Weekly (all models)': 'Week',
+  'Weekly limit': 'Week',
+};
+
 /**
- * Every provider behind one ring, for a phone: the ring is the provider with
- * the least left — its worst window is the one that stops work first — and a
- * tap opens each provider's details in an accordion. A Popover rather than a
- * HoverCard, since a touchscreen has no hover.
+ * A phone's plan usage: what is used up of each plan at a glance, and a tap for
+ * the rest. The sheet follows the numbers while it is open, so it names a provider
+ * rather than holding on to its card.
  */
-function GroupedUsageChip({ chips }: { chips: PlanUsageChipProps[] }) {
-  // -1 for an empty chip, so any chip with a reading wins the ring; when all are
-  // empty, the ring renders empty.
-  const worstOf = (chip: PlanUsageChipProps) => ringWindows(chip.usage)?.worst.utilization ?? -1;
-  const tightest = chips.reduce((a, b) => (worstOf(b) > worstOf(a) ? b : a));
+function UsageCards({ chips }: { chips: PlanUsageChipProps[] }) {
+  const [opened, setOpened] = useState(false);
+  const [provider, setProvider] = useState<ModelProvider | null>(null);
+  const open = chips.find((chip) => chip.provider === provider);
   return (
-    <Popover width="min(340px, calc(100vw - 2rem))" position="bottom-end" withArrow shadow="md">
-      <Popover.Target>
-        <UsageRing provider={tightest.provider} usage={tightest.usage} title="Plan usage" />
-      </Popover.Target>
-      <Popover.Dropdown p={0}>
-        <Accordion defaultValue={tightest.provider}>
-          {chips.map((chip) => (
-            <Accordion.Item key={chip.provider} value={chip.provider}>
-              <Accordion.Control>
-                <Group gap="xs" wrap="nowrap" justify="space-between" pr="xs">
-                  <Text size="xs" fw={700} tt="uppercase" c="dimmed">
-                    {chip.title}
-                  </Text>
-                  {chip.usage ? (
-                    <Text size="xs" fw={600} c={usageColor(worstOf(chip))}>
-                      {Math.round(worstOf(chip))}%
-                    </Text>
-                  ) : (
-                    <Text size="xs" fw={600} c="dimmed">
-                      –
-                    </Text>
-                  )}
-                </Group>
-              </Accordion.Control>
-              <Accordion.Panel>
-                <PlanUsageDetails {...chip} hideTitle />
-              </Accordion.Panel>
-            </Accordion.Item>
-          ))}
-        </Accordion>
-      </Popover.Dropdown>
-    </Popover>
+    <>
+      <div className={phone.label}>Plan usage</div>
+      <div className={phone.usages}>
+        {chips.map((chip) => (
+          <UnstyledButton
+            key={chip.provider}
+            className={phone.usage}
+            onClick={() => {
+              setProvider(chip.provider);
+              setOpened(true);
+            }}
+          >
+            <span className={phone.usageName}>
+              {chip.provider === 'openai' ? 'ChatGPT' : 'Claude'} {chip.usage?.plan}
+            </span>
+            {chip.usage ? (
+              bindingWindows(chip.usage)
+                .slice(0, 2)
+                .map((w) => {
+                  const label = windowLabel(w.id, w.label);
+                  return (
+                    <span key={w.id} className={phone.usageWindow}>
+                      <span>{SHORT_WINDOW[label] ?? label}</span>
+                      <span>{Math.round(w.utilization)}%</span>
+                      <span className={phone.usageTrack}>
+                        <span
+                          style={{ width: `${Math.min(100, w.utilization)}%` }}
+                          data-high={w.utilization > 75 || undefined}
+                          data-full={w.utilization >= 100 || undefined}
+                        />
+                      </span>
+                    </span>
+                  );
+                })
+            ) : (
+              <span className={phone.usageWindow}>Not available yet</span>
+            )}
+          </UnstyledButton>
+        ))}
+      </div>
+      <Drawer
+        opened={opened && !!open}
+        onClose={() => setOpened(false)}
+        position="bottom"
+        size="auto"
+        padding="md"
+        title={open?.title}
+        classNames={{ content: 'lines-mobile-sheet', inner: 'lines-mobile-sheet-inner' }}
+      >
+        <Box className="lines-safe-bottom">{open && <PlanUsageDetails {...open} hideTitle />}</Box>
+      </Drawer>
+    </>
   );
 }

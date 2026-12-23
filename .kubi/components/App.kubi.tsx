@@ -5,6 +5,7 @@ import {
   ASK_ANSWERED_SESSION,
   ASK_PENDING_EVENTS,
   ASK_PENDING_SESSION,
+  PLAN_SESSION,
   askStore,
 } from '../asks';
 import { withAppWindow, withSessionStore } from '../decorators';
@@ -15,17 +16,21 @@ import {
   SESSION_WAITING,
   SESSION_WORKFLOW,
 } from '../fixtures';
+import { PHONE_ARG_TYPES, PHONE_BUSY, withPhoneState } from '../phoneState';
 
 // The whole main page: App routes `/session/:id` (and everything else but
 // /docs) to its Shell. On a desktop that is the tabbed shell: MachineRail and
 // the Sidebar panel down the left (full height), the SessionTabs strip over the
-// main area, and SessionView inside the rounded session card. A phone gets
-// ProjectTabs in a header bar and the Sidebar as a drawer instead. Shell is not
-// exported, so App is the component.
+// main area, and SessionView inside the rounded session card. A phone gets three
+// layers instead (the machines, the Sidebar as one machine's sessions, the
+// session) and the open sessions behind the counter in the session's bar. Shell
+// is not exported, so App is the component.
 //
 // Each story pins its own selection with `parameters.store`, so two App
 // instances on the canvas never pull each other's URL along (the Shell syncs
-// URL and store both ways). `router.initialEntries` is the URL it opens at.
+// URL and store both ways). `router.initialEntries` is the URL it opens at. A
+// phone story does both with its args (see phoneState.tsx), so it is the same on
+// the canvas.
 const at = (sessionId: string | null) => ({
   router: { initialEntries: [sessionId ? `/session/${sessionId}` : '/'] },
   store: { selectedSessionId: sessionId },
@@ -34,7 +39,8 @@ const at = (sessionId: string | null) => ({
 export default {
   component: App,
   title: 'Shell/App',
-  decorators: [withAppWindow, withSessionStore],
+  argTypes: PHONE_ARG_TYPES,
+  decorators: [withPhoneState, withAppWindow, withSessionStore],
   parameters: at(SESSION_IDLE.id),
 };
 
@@ -67,3 +73,20 @@ const withSession = (session: SessionMeta, events: TranscriptEvent[]) => ({
 export const AskPending = { parameters: withSession(ASK_PENDING_SESSION, ASK_PENDING_EVENTS) };
 /** The same questions answered, the agent carrying on. */
 export const AskAnswered = { parameters: withSession(ASK_ANSWERED_SESSION, ASK_ANSWERED_EVENTS) };
+
+// On a phone. In Preview it is the app itself: tap the arrow, an edge or the counter.
+export const PhoneSession = { args: { phone: 'session' } };
+export const PhoneSessions = { args: { phone: 'sessions' } };
+export const PhoneMachines = { args: { phone: 'machines' } };
+export const PhoneOpenSessions = { args: { phone: 'open' } };
+/** What the agent can stop on, and what can pile up above the prompt. */
+export const PhonePermission = { args: { phone: 'session', sessionId: SESSION_WAITING.id } };
+export const PhoneQuestion = { args: { phone: 'session', sessionId: ASK_PENDING_SESSION.id } };
+export const PhonePlan = { args: { phone: 'session', sessionId: PLAN_SESSION.id } };
+export const PhoneBusy = { args: { phone: 'session', sessionId: PHONE_BUSY.id } };
+export const PhoneWorkflow = { args: { phone: 'session', sessionId: SESSION_WORKFLOW.id } };
+/** Another machine, on its way up and out of reach. */
+export const PhoneConnecting = { args: { phone: 'connecting' } };
+export const PhoneOffline = { args: { phone: 'offline' } };
+/** `scheme: 'light'` goes with any of them. */
+export const PhoneLight = { args: { phone: 'session', sessionId: PHONE_BUSY.id, scheme: 'light' } };

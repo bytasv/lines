@@ -30,6 +30,29 @@
 .scroll {
   max-height: 42vh;
   overflow-y: auto;
+  touch-action: pan-y pinch-zoom;
+}
+
+/* Docked above a phone's composer: what is asked scrolls, the answer does not. */
+.docked {
+  max-height: min(420px, calc(var(--lines-viewport) * 0.55));
+}
+
+.dockedBody {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  touch-action: pan-y pinch-zoom;
+  overscroll-behavior: contain;
+}
+
+.docked .footer {
+  flex: none;
+}
+
+/* The card is its one scroller. */
+.docked .cmd {
+  max-height: none;
 }
 
 /* A card that takes focus on a click draws no ring for it: its buttons do. */
@@ -278,6 +301,7 @@
   padding: 8px 10px;
   max-height: 220px;
   overflow: auto;
+  touch-action: pan-y pinch-zoom;
   border-radius: 6px;
   background: var(--composer-sunken);
   font-family: var(--mantine-font-family-monospace);
@@ -332,6 +356,7 @@
   margin: 10px 6px 4px;
   max-height: 300px;
   overflow: auto;
+  touch-action: pan-y pinch-zoom;
   padding: 12px 14px;
   border-radius: 6px;
   background: var(--composer-sunken);
@@ -742,6 +767,10 @@
   .card[data-phone] .ownInput::placeholder {
     font-size: 13px;
   }
+}
+
+.card[data-phone] .footer {
+  font-size: 11px;
 }
 
 [data-phone] .actions {

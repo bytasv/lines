@@ -3,7 +3,7 @@ import { Box, CloseButton, Menu, Text, UnstyledButton } from '@mantine/core';
 import { useStore } from '../store';
 import { send } from '../ws';
 import { DESKTOP_DOWNLOAD_URL } from '../lib/storage';
-import { useIsPhone } from '../lib/layout';
+import { bannerPlace, useIsPhone } from '../lib/layout';
 
 const DISMISSED_KEY = 'lines.updateDismissed';
 
@@ -67,11 +67,7 @@ export function UpdateBanner({ headerHeight }: { headerHeight: number }) {
   return (
     <Box
       style={{
-        position: 'fixed',
-        top: `calc(var(--lines-safe-top) + ${headerHeight / 2}px)`,
-        left: '50%',
-        transform: 'translate(-50%, -50%)',
-        zIndex: 200,
+        ...bannerPlace(headerHeight, isPhone),
         display: 'flex',
         alignItems: 'center',
         gap: 8,
@@ -164,7 +160,7 @@ function Blockers({
       </Text>
     );
   }
-  const open = (id: string) => useStore.getState().openSessionFromAlert(id);
+  const open = (id: string) => useStore.getState().showSession(id);
   const n = blockers.length;
   const label = isPhone ? `${n} running` : `${n} ${n === 1 ? 'session' : 'sessions'} running`;
   const style = { color: 'inherit', font: 'inherit', textDecoration: 'underline', marginLeft: 6 };

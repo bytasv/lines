@@ -7,7 +7,6 @@ import {
   Button,
   Code,
   Collapse,
-  Drawer,
   Group,
   Modal,
   Paper,
@@ -1822,6 +1821,7 @@ export function PermissionPrompt({
   resolvedTs,
   planChat,
   planComments,
+  docked,
 }: {
   sessionId: string;
   data: PermissionRequestData;
@@ -1832,6 +1832,8 @@ export function PermissionPrompt({
   planChat?: PlanChatEventData[];
   /** ExitPlanMode only: how many comments an approval carried. */
   planComments?: number;
+  /** A phone's card above the composer (SessionView), and how many more wait behind it. */
+  docked?: { more: number };
 }) {
   // What to call the agent in this card's copy. A primitive from the selector, so
   // a card does not re-render on unrelated session changes.
@@ -1860,7 +1862,38 @@ export function PermissionPrompt({
 
   const p = toolPresentation(data, agent);
 
-  return <PermissionCard sessionId={sessionId} data={data} resolution={resolution} resolvedTs={resolvedTs} p={p} />;
+  return (
+    <PermissionCard
+      sessionId={sessionId}
+      data={data}
+      resolution={resolution}
+      resolvedTs={resolvedTs}
+      p={p}
+      docked={docked}
+    />
+  );
+}
+
+/** How long a card that has just appeared under the thumb takes no answer. */
+const TAP_GUARD_MS = 300;
+
+/**
+ * The docked card comes up where the thumb may already be, on its way to the
+ * composer: a tap that lands as it appears was meant for what was there.
+ */
+function TapGuard({ children }: { children: React.ReactNode }) {
+  const [shownAt] = useState(() => performance.now());
+  return (
+    <div
+      onClickCapture={(e) => {
+        if (e.timeStamp - shownAt >= TAP_GUARD_MS) return;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+    >
+      {children}
+    </div>
+  );
 }
 
 /**
@@ -2040,12 +2073,14 @@ function PermissionCard({
   resolution,
   resolvedTs,
   p,
+  docked,
 }: {
   sessionId: string;
   data: PermissionRequestData;
   resolution?: Resolution;
   resolvedTs?: number;
   p: ReturnType<typeof toolPresentation>;
+  docked?: { more: number };
 }) {
   // A guest without `approvePermissions` sees the request read-only. Answering it
   // runs a command on the host's machine, as them, so no preset below
@@ -2184,6 +2219,12 @@ function PermissionCard({
     );
   }
 
+  // Pending and answerable, on a phone: the answer belongs where the thumb is,
+  // not wherever the transcript happens to have scrolled to. SessionView docks
+  // this same card above the composer, so its row here is empty. Going away from
+  // it answers nothing: only Deny denies.
+  if (isPhone && !docked) return null;
+
   // Exactly one decision path: the same rows, in a different container. A
   // phone-shaped approval card with its own logic is how two answers to "may
   // this run?" would drift apart, and here that would be a security bug.
@@ -2213,64 +2254,53 @@ function PermissionCard({
       decisions.find((d) => d.key === 'deny')?.run();
     }
   };
-  const card = (
-    <AskCard phone={isPhone} testId="permission-card" label={headline} focusable={!isPhone} onKeyDown={onKey}>
+  const content = (
+    <>
       {header}
       {body}
       {notes}
       {!guest && data.guardReason && data.alwaysAllowEntry === null && (
         <div className={askStyles.note}>{noAlwaysAllowNote(data.toolName)}</div>
       )}
-      <AskFooter
-        hints={
-          isPhone ? undefined : (
-            <>
-              {p.allowLabel && (
-                <span className={askStyles.hint}>
-                  <Keycap>↵</Keycap>
-                  allow
-                </span>
-              )}
-              <span className={askStyles.hint}>
-                <Keycap small>esc</Keycap>
-                deny
-              </span>
-            </>
-          )
-        }
-      >
-        <DecisionButtons decisions={decisions} risk={permissionRisk(data)} phone={isPhone} />
-      </AskFooter>
-    </AskCard>
+    </>
   );
+  const buttons = <DecisionButtons decisions={decisions} risk={permissionRisk(data)} phone={isPhone} />;
 
-  // Pending and answerable, on a phone: the rows belong at the bottom of the
-  // screen where a thumb is, not wherever the transcript happens to have
-  // scrolled to. The transcript keeps a marker so the conversation does not jump
-  // when the sheet closes.
-  if (isPhone) {
+  if (docked) {
     return (
-      <>
-        <AskCard phone testId="permission-marker" label={headline}>
-          <AskHeader mark="none" wrap title={headline} />
+      <TapGuard>
+        <AskCard phone={isPhone} testId="permission-card" label={headline} className={askStyles.docked}>
+          {/* However long the command, its answer stays in view. */}
+          <div className={askStyles.dockedBody}>{content}</div>
+          <AskFooter hints={docked.more > 0 ? <span className={askStyles.hint}>{docked.more} more</span> : undefined}>
+            {buttons}
+          </AskFooter>
         </AskCard>
-        <Drawer
-          opened
-          position="bottom"
-          onClose={() => respond(sessionId, data.requestId, false, p.denyMessage)}
-          // Closing a permission request by swiping it away is a *decision*, and
-          // the safe reading of it is "no". Said in the title so it is not a
-          // surprise.
-          title="Needs your approval"
-          size="auto"
-          padding="md"
-          classNames={{ content: 'lines-mobile-sheet', inner: 'lines-mobile-sheet-inner' }}
-        >
-          <Box className="lines-safe-bottom">{card}</Box>
-        </Drawer>
-      </>
+      </TapGuard>
     );
   }
 
-  return card;
+  return (
+    <AskCard phone={isPhone} testId="permission-card" label={headline} focusable onKeyDown={onKey}>
+      {content}
+      <AskFooter
+        hints={
+          <>
+            {p.allowLabel && (
+              <span className={askStyles.hint}>
+                <Keycap>↵</Keycap>
+                allow
+              </span>
+            )}
+            <span className={askStyles.hint}>
+              <Keycap small>esc</Keycap>
+              deny
+            </span>
+          </>
+        }
+      >
+        {buttons}
+      </AskFooter>
+    </AskCard>
+  );
 }
