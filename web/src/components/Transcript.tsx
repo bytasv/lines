@@ -1814,6 +1814,10 @@ export function Transcript({
   }, [searchOpen]);
   useEffect(() => clearSearchHighlight, [sessionId]);
 
+  // Read through a ref: the resize observer below keeps the first render's
+  // updateProgress, which would take every step started since for one that never did.
+  const startedStepsRef = useRef(startedSteps);
+  startedStepsRef.current = startedSteps;
   const updateProgress = () => {
     const el = viewportRef.current;
     if (!el) return;
@@ -1840,7 +1844,7 @@ export function Transcript({
     const bounds = new Array<number>(n + 1).fill(maxScroll);
     bounds[0] = 0;
     if (n > 1) {
-      for (const i of startedSteps) if (i >= 0 && i < n) started[i] = true;
+      for (const i of startedStepsRef.current) if (i >= 0 && i < n) started[i] = true;
       const placed = new Array<boolean>(n + 1).fill(false);
       placed[0] = true;
       const viewportTop = el.getBoundingClientRect().top;
