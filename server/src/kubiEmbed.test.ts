@@ -59,6 +59,14 @@ describe('parseKubiMessage', () => {
     assert.deepEqual(parseKubiMessage(frame({ type: 'error', code: 'forbidden' })), { type: 'error', code: 'forbidden' });
   });
 
+  test('a shortcut is one of the two Lines has, or nothing', () => {
+    assert.deepEqual(parseKubiMessage(frame({ type: 'shortcut', name: 'panels' })), { type: 'shortcut', name: 'panels' });
+    assert.deepEqual(parseKubiMessage(frame({ type: 'shortcut', name: 'projects' })), { type: 'shortcut', name: 'projects' });
+    for (const name of ['toString', 'close', '', 1, null, undefined]) {
+      assert.equal(parseKubiMessage(frame({ type: 'shortcut', name })), null, String(name));
+    }
+  });
+
   test('drops the wrong protocol, unknown types and non-objects', () => {
     assert.equal(parseKubiMessage({ ...ready(), protocol: 'kubi-embed/2' }), null);
     assert.equal(parseKubiMessage(frame({ type: 'navigate', url: 'https://evil.example' })), null);

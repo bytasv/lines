@@ -65,7 +65,7 @@ export function MachineRail() {
             >
               <span className="lines-rail-pill" />
               <span className="lines-rail-button">
-                <IconDeviceDesktop size={18} />
+                <IconDeviceDesktop size={20} />
                 {thisLinkDown && (
                   <span className="lines-rail-badge" data-tone="problem">
                     !
@@ -87,7 +87,7 @@ export function MachineRail() {
                   className="lines-rail-button"
                   style={{ background: 'transparent', border: '1px dashed var(--mantine-color-default-border)' }}
                 >
-                  <IconPlus size={16} />
+                  <IconPlus size={20} />
                 </span>
               </button>
             </Tooltip>
@@ -169,7 +169,7 @@ export function MachineRail() {
                 >
                   <span className="lines-rail-pill" />
                   <span className="lines-rail-button" data-color={machineColor(device)}>
-                    <MachineGlyph device={device} />
+                    <MachineGlyph device={device} size={20} />
                     {problem ? (
                       <span className="lines-rail-badge" data-tone="problem">
                         !
@@ -208,7 +208,7 @@ export function MachineRail() {
                 className="lines-rail-button"
                 style={{ background: 'transparent', border: '1px dashed var(--mantine-color-default-border)' }}
               >
-                <IconPlus size={16} />
+                <IconPlus size={20} />
               </span>
             </button>
           </Tooltip>
@@ -219,9 +219,9 @@ export function MachineRail() {
           above the app's own controls; each one's details open beside the rail.
           Usage renders nothing with no provider signed in, sync nothing for a
           guest or before the first status. */}
-      <UsageIndicator />
-      <SyncIndicator placement="rail" />
-      <Stack gap={6} align="center">
+      <Stack gap={6} align="center" style={{ flex: 'none' }}>
+        <UsageIndicator />
+        <SyncIndicator placement="rail" />
         <HeaderActions placement="rail" />
       </Stack>
       {SHARING_ENABLED && (

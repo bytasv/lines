@@ -156,10 +156,13 @@ import {
 } from './lib/sessionTabs';
 import { addKubiRequest, dropKubiRequest, kubiRequestClaimed } from './lib/kubiRequests';
 import { applyKubiRunnerStatus } from './lib/kubiRunner';
+import { flipSidePanels, hiddenChat, type HidPanels } from './lib/sidePanels';
 
 const ACTIVE_PROJECT_KEY = 'lines.activeProject';
 const NEW_SESSION_DEFAULTS_KEY = 'lines.newSessionDefaults';
 const SIDEBAR_MODE_KEY = 'lines.sidebarMode';
+/** Desktop only, per device: the projects panel hidden (⌘B, its edge, the rail's tab). */
+const SIDEBAR_COLLAPSED_KEY = 'lines.sidebarCollapsed';
 const HIDE_IGNORED_KEY = 'lines.hideIgnored';
 const LAST_SESSION_BY_PROJECT_KEY = 'lines.lastSessionByProject';
 const SEEN_SESSION_STATUS_KEY = 'lines.seenSessionStatus';
@@ -1439,6 +1442,14 @@ interface UiState {
    * with no `sessionPrefs` entry. Read the current one with `selectSidebarMode`.
    */
   sidebarMode: SidebarMode;
+  /** Desktop: the projects panel is hidden, the rail and the tabs kept. Per device, never synced. */
+  projectsHidden: boolean;
+  /** The session whose Design pane is on screen (KubiSplit, while mounted). */
+  designSession: string | null;
+  /** Sessions whose chat is hidden beside their Design pane. In memory: forgotten when the pane closes. */
+  chatHidden: Record<string, true>;
+  /** What ⌘\ hid last, until something is shown by hand. */
+  panelsHid: HidPanels | null;
   sidebarSearch: SidebarSearchState | null;
   fileSearch: FileSearchState;
   /** Bumped when the search is opened, so its input takes focus even when the
@@ -1612,9 +1623,17 @@ interface UiState {
    * `openSessionFromAlert`, and on a phone the session's layer comes forward. Kept
    * apart from it because closing a tab opens the next one that way too, and
    * closing or archiving a session must not jump into another. A session whose
-   * machine has no link connects to it first (see `openMachine`).
+   * machine has no link connects to it first (see `openMachine`). A chat hidden
+   * beside its Design pane comes back: what the click is about is in it.
    */
   showSession: (id: string) => void;
+  /** Desktop: hide or show the projects panel. */
+  setProjectsHidden: (hidden: boolean) => void;
+  setDesignSession: (id: string | null) => void;
+  /** Hide or show a session's chat beside its Design pane. */
+  setChatHidden: (id: string, hidden: boolean) => void;
+  /** ⌘\: hide whichever side panels are open, or bring them back. */
+  toggleSidePanels: () => void;
   /** Phone: bring a view to the front. */
   setPhoneView: (view: PhoneView) => void;
   /** Phone: bring a layer to the front; the session's opens the one it was left on. */
@@ -1811,9 +1830,11 @@ export function sessionAhead(
 
 /**
  * Whether the user is looking at the selected session, rather than having it
- * selected: on a phone it can sit under the list, or aside from it.
+ * selected: on a phone it can sit under the list, or aside from it, and on a
+ * desktop its chat can be hidden beside the Design pane.
  */
-export function sessionInFront(state: Pick<UiState, 'phoneView'>): boolean {
+export function sessionInFront(state: Pick<UiState, 'phoneView' | 'designSession' | 'chatHidden'>): boolean {
+  if (hiddenChat(state)) return false;
   return state.phoneView === null || state.phoneView === 'session' || !isPhoneNow();
 }
 
@@ -2237,6 +2258,10 @@ export const useStore = create<UiState>((set, get) => {
   mcpStatus: {},
   mcpAuth: {},
   sidebarMode: loadSidebarMode(),
+  projectsHidden: localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true',
+  designSession: null,
+  chatHidden: {},
+  panelsHid: null,
   sidebarSearch: null,
   fileSearch: {
     caseSensitive: false,
@@ -2606,8 +2631,35 @@ export const useStore = create<UiState>((set, get) => {
     }
     get().selectSession(id);
   },
+  setProjectsHidden: (hidden) => {
+    if (get().projectsHidden === hidden) return;
+    localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(hidden));
+    set({ projectsHidden: hidden, ...(hidden ? {} : { panelsHid: null }) });
+  },
+  setDesignSession: (id) => set({ designSession: id }),
+  setChatHidden: (id, hidden) => {
+    const { chatHidden } = get();
+    if (!!chatHidden[id] === hidden) return;
+    if (hidden) {
+      set({ chatHidden: { ...chatHidden, [id]: true } });
+      return;
+    }
+    const { [id]: _shown, ...rest } = chatHidden;
+    set({ chatHidden: rest, panelsHid: null });
+  },
+  toggleSidePanels: () => {
+    const { projectsHidden, designSession, chatHidden, panelsHid } = get();
+    const { open, hid } = flipSidePanels(
+      { projects: !projectsHidden, chat: designSession ? !chatHidden[designSession] : null },
+      panelsHid,
+    );
+    get().setProjectsHidden(!open.projects);
+    if (designSession && open.chat !== null) get().setChatHidden(designSession, !open.chat);
+    set({ panelsHid: hid });
+  },
   showSession: (id) => {
     const state = get();
+    state.setChatHidden(id, false);
     if (state.phoneView === null) {
       state.openSessionFromAlert(id);
       return;

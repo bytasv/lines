@@ -69,6 +69,7 @@ import {
 } from '@lines/shared';
 import { readAppTokens } from '../lib/appTokens';
 import { mintKubiToken } from '../lib/clerk';
+import { MOD } from '../lib/platform';
 import {
   isFromKubi,
   isKubiChromeShortcut,
@@ -735,6 +736,13 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
           chromePref.current = msg.visible;
           writeKubiChromePref(msg.visible);
           break;
+        case 'shortcut': {
+          if (!visibleRef.current) break;
+          const { toggleSidePanels, setProjectsHidden, projectsHidden } = useStore.getState();
+          if (msg.name === 'panels') toggleSidePanels();
+          else setProjectsHidden(!projectsHidden);
+          break;
+        }
         case 'projectName':
           frameState.current = { ...frameState.current, projectName: msg.projectName };
           setProjectName(msg.projectName);
@@ -1978,22 +1986,19 @@ export function KubiFrame({ design }: { design: KubiDesign }) {
 
 /**
  * The edge between the conversation and the pane: the shared panel edge
- * (PanelEdge), the same control as the projects panel's. A click folds the
- * conversation away or brings it back, a drag resizes it, and dragging far
- * enough left folds it. Its line stays up while open: here it is the only thing
- * between the conversation and the canvas.
+ * (PanelEdge), the same control as the projects panel's. A click hides the
+ * conversation, a drag resizes it, and letting go far enough left hides it. Its
+ * line stays up: it is the only thing between the conversation and the canvas.
  */
 export function DesignEdge({
   width,
-  folded,
   onWidth,
-  onFolded,
+  onHide,
   containerRef,
 }: {
   width: number;
-  folded: boolean;
   onWidth: (px: number) => void;
-  onFolded: (folded: boolean) => void;
+  onHide: () => void;
   containerRef: React.RefObject<HTMLDivElement | null>;
 }) {
   /** The widest the conversation may be: the pane keeps its minimum. Unknown before the body is laid out. */
@@ -2007,28 +2012,14 @@ export function DesignEdge({
     <PanelEdge
       className={classes.edge}
       divider
-      collapsed={folded}
       width={width}
+      min={CONVERSATION_MIN_PX}
       // For assistive tech only, so read as the body stands at this render.
       max={maxWidth() ?? width}
-      labels={{
-        open: 'Conversation edge: click to hide the conversation, drag to resize',
-        collapsed: 'Show the conversation',
-      }}
+      label={`Conversation edge: click to hide the chat (${MOD}\\ hides both side panels), drag to resize`}
       testId="design-edge"
-      onToggle={() => onFolded(!folded)}
-      // The edge's left side is the conversation's right one. Dragged well past
-      // the narrowest width it folds away, and dragged back out it unfolds.
-      onDrag={(left) => {
-        const w = left - (containerRef.current?.getBoundingClientRect().left ?? 0);
-        if (w < CONVERSATION_MIN_PX / 2) {
-          onFolded(true);
-          return;
-        }
-        onFolded(false);
-        onWidth(clamp(w));
-      }}
-      onNudge={(delta) => onWidth(clamp(width + delta))}
+      onResize={(w) => onWidth(clamp(w))}
+      onHide={onHide}
     />
   );
 }
@@ -2078,39 +2069,53 @@ export function KubiSplit({
   }, [sessionId, origin, slot]);
   const design = useKubiHostDesign(sessionId) as KubiDesign | undefined;
   const [width, setWidth] = useState(CONVERSATION_DEFAULT_PX);
-  const [folded, setFolded] = useState(false);
+  // Per session, and it outlives a switch away and back; closing the pane forgets it.
+  const chatShown = !useStore((s) => s.chatHidden[sessionId]);
+  const setChatHidden = useStore((s) => s.setChatHidden);
+  // On screen from here until unmounted: what ⌘\ hides, and whose alerts count as unseen.
+  useLayoutEffect(() => {
+    const { setDesignSession } = useStore.getState();
+    setDesignSession(sessionId);
+    return () => {
+      if (useStore.getState().designSession === sessionId) setDesignSession(null);
+    };
+  }, [sessionId]);
   const [closing, setClosing] = useState(false);
   // A close that timed out or failed leaves "Not saved" up; the next press closes anyway.
   const [closeAnyway, setCloseAnyway] = useState(false);
   const bodyRef = useRef<HTMLDivElement | null>(null);
 
+  const closed = () => {
+    closeKubiHost(sessionId);
+    setChatHidden(sessionId, false);
+    onClose();
+  };
   const close = async () => {
     if (closing) return;
     if (closeAnyway || !design?.ready) {
       design?.recheck();
-      closeKubiHost(sessionId);
-      onClose();
+      closed();
       return;
     }
     setClosing(true);
     const saved = await design.flush();
     setClosing(false);
     design.recheck();
-    if (saved) {
-      closeKubiHost(sessionId);
-      onClose();
-    } else setCloseAnyway(true);
+    if (saved) closed();
+    else setCloseAnyway(true);
   };
 
   return (
     <Stack gap={0} h="100%">
       <Group px="md" py={8} gap={0} wrap="nowrap">
-        {!folded && (
-          <Group gap="xs" wrap="nowrap" style={{ width: width - 16, flexShrink: 0, minWidth: 0 }}>
-            {headerLeft}
-          </Group>
+        {chatShown && (
+          <>
+            <Group gap="xs" wrap="nowrap" style={{ width: width - 16, flexShrink: 0, minWidth: 0 }}>
+              {headerLeft}
+            </Group>
+            <div className={classes.headerDivider} />
+          </>
         )}
-        <div className={classes.headerDivider} />
         {design ? <KubiHeaderControls design={design} /> : <div style={{ flex: 1 }} />}
         <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }} ml="xs">
           <Tooltip
@@ -2126,13 +2131,21 @@ export function KubiSplit({
       </Group>
       <div className={classes.divider} />
       <div ref={bodyRef} className={classes.body}>
-        {!folded && (
-          <Stack gap={0} h="100%" style={{ width, flexShrink: 0, minWidth: 0 }}>
-            {conversation}
-          </Stack>
+        {chatShown && (
+          <>
+            <Stack className="lines-design-chat" gap={0} h="100%" style={{ width, flexShrink: 0, minWidth: 0 }}>
+              {conversation}
+            </Stack>
+            <DesignEdge
+              width={width}
+              onWidth={setWidth}
+              onHide={() => setChatHidden(sessionId, true)}
+              containerRef={bodyRef}
+            />
+          </>
         )}
-        <DesignEdge width={width} folded={folded} onWidth={setWidth} onFolded={setFolded} containerRef={bodyRef} />
-        <div ref={setSlot} className={classes.pane} data-testid="kubi-slot" />
+        {/* Mounted through every toggle: a new slot would re-attach the editor. */}
+        <div key="slot" ref={setSlot} className={classes.pane} data-testid="kubi-slot" />
       </div>
     </Stack>
   );
@@ -2289,6 +2302,9 @@ function KubiHostFrame({
         height: place.height,
         display: 'flex',
         flexDirection: 'column',
+        // Fixed over the session card, which cannot clip it: the card's own corner (index.css).
+        borderBottomRightRadius: 12,
+        overflow: 'hidden',
         zIndex: visible ? 1 : -1,
         opacity: visible ? 1 : 0,
         pointerEvents: visible ? undefined : 'none',

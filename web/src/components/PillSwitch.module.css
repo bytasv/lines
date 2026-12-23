@@ -48,6 +48,19 @@
   white-space: nowrap;
 }
 
+.track[data-size='lg'] {
+  border-radius: 12px;
+}
+
+.track[data-size='lg'] :is(.pill, .item) {
+  height: 34px;
+  border-radius: 9px;
+}
+
+.track[data-size='lg'] .item {
+  font-size: 12px;
+}
+
 .item:hover:not(:disabled) {
   color: var(--pill-switch-label-hover);
 }

@@ -98,6 +98,7 @@ export function SyncIndicator({ placement = 'header' }: { placement?: 'header' |
   // The button's only signal: something is not right. Draining the outbox while
   // the cloud answers is normal work, not a problem.
   const railProblem = linkDown || sync.cloud !== 'ok';
+  const iconSize = placement === 'rail' ? 20 : 17;
 
   return (
     <>
@@ -115,14 +116,16 @@ export function SyncIndicator({ placement = 'header' }: { placement?: 'header' |
               <ActionIcon
                 variant="subtle"
                 color="gray"
-                size="lg"
+                size={placement === 'rail' ? 40 : 'lg'}
+                radius={placement === 'rail' ? 12 : undefined}
+                className={placement === 'rail' ? 'lines-rail-action' : undefined}
                 aria-label={label}
                 title={label}
                 onClick={() => setOpened((o) => !o)}
               >
                 {/* The cloud's own check while all is well; with a problem the
                     plain cloud, the red badge sitting where the check was. */}
-                {railProblem ? <IconCloud size={17} /> : <IconCloudCheck size={17} />}
+                {railProblem ? <IconCloud size={iconSize} /> : <IconCloudCheck size={iconSize} />}
               </ActionIcon>
               {railProblem && (
                 <span className="lines-rail-sync-alert">

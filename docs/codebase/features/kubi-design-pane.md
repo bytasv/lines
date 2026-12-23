@@ -24,6 +24,11 @@ the web build has `VITE_KUBI_URL`, production included.
   as one message with Send.
 - **Panels.** Kubi's side panels start hidden. The pane header toggles them, and Cmd/Ctrl+`.`
   works from Lines too. The choice is remembered per browser.
+- **Hiding the chat.** The conversation beside the pane hides by its edge or from the rail's tab. The
+  canvas keeps its place and the Kubi frame is not reloaded. While hidden, the chat's tab shows the
+  session's status and the session still alerts as unseen. Lines' own ⌘\ and ⌘B work while the
+  focus is in the canvas: Kubi posts a `shortcut` message (`panels` or `projects`) and the pane acts
+  on it only while visible.
 - **Pane state.** Open or closed is remembered per session in this browser.
 - **Designing from a phone.** The desktop app runs the Design pane in a hidden window when no window
   the user sees has it open, so the agent designs on the Mac while the user drives it from a phone.
@@ -182,6 +187,8 @@ Kubi's dev stack on the machine, it comes from the Kubi checkout and talks to th
 - `read_design` and the design outline in chat report the size a hugging or filling layer draws at;
   a fixed layer reports its set size.
 - Panels start hidden unless the user last left them shown.
+- A hidden chat is not "looked at": its session chimes and notifies while Lines has focus. Clicking the notification shows the chat again.
+- Kubi's rulers stay visible but take no pointer while Kubi's panels are hidden inside Lines, so no guide is drawn from the canvas edge.
 - Signing in to Kubi: when Kubi's frame asks (`needsAuth`), the pane answers (`auth`) with a fresh
   token from this Clerk instance's `kubi` JWT template, sent only to Kubi's exact origin. Kubi's API
   trades it for Kubi's own session: the Kubi account with the same verified email, created the first

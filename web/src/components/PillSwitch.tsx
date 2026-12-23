@@ -28,6 +28,8 @@ export interface PillSwitchProps<V extends string> {
   tooltipsDisabled?: boolean;
   /** Stretch to the container, items sharing the width equally. */
   fullWidth?: boolean;
+  /** `lg`: a 40px track, as tall as the rail's boxes. */
+  size?: 'md' | 'lg';
 }
 
 /**
@@ -43,6 +45,7 @@ export function PillSwitch<V extends string>({
   disabled,
   tooltipsDisabled,
   fullWidth,
+  size = 'md',
 }: PillSwitchProps<V>) {
   const trackRef = useRef<HTMLDivElement>(null);
   const [pill, setPill] = useState<{ left: number; width: number } | null>(null);
@@ -69,6 +72,7 @@ export function PillSwitch<V extends string>({
       role="radiogroup"
       aria-label={ariaLabel}
       data-full-width={fullWidth || undefined}
+      data-size={size}
     >
       {pill && (
         <span

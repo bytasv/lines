@@ -15,6 +15,7 @@ import { OpenSessions } from './components/OpenSessions';
 import { PHONE_SHELL, PhoneLayer, PhoneShellParts, SessionLayer } from './components/PhoneLayer';
 import { SessionBar } from './components/SessionBar';
 import { SessionTabs } from './components/SessionTabs';
+import { RailTab } from './components/RailTab';
 import { SidebarEdge } from './components/SidebarEdge';
 import { ConnectionBanner } from './components/ConnectionBanner';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -73,8 +74,6 @@ const PANEL_GUTTER = 8;
 const SIDEBAR_MIN = 280;
 const SIDEBAR_MAX = 560;
 const SIDEBAR_STORAGE_KEY = 'sidebarWidth';
-/** Desktop only, per device: the projects panel hidden (⌘B, the edge button). */
-const SIDEBAR_COLLAPSED_KEY = 'lines.sidebarCollapsed';
 
 function clampSidebar(w: number) {
   // The viewport is the real upper bound. `window.innerWidth` is read per call
@@ -177,50 +176,16 @@ function Shell() {
     return clampSidebar(saved || SIDEBAR_MIN);
   });
   // Desktop: the projects panel hidden, the rail and the tabs kept. Its width is
-  // untouched by a collapse, so it comes back at the last dragged width.
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true');
-  const setCollapsedTo = useCallback((next: boolean) => {
-    setCollapsed((c) => {
-      if (c === next) return c;
-      localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(next));
-      return next;
-    });
-  }, []);
-  const toggleCollapsed = useCallback(() => {
-    setCollapsed((c) => {
-      localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(!c));
-      return !c;
-    });
-  }, []);
+  // untouched by hiding, so it comes back at the last dragged width.
+  const projectsHidden = useStore((s) => s.projectsHidden);
+  const setProjectsHidden = useStore((s) => s.setProjectsHidden);
+  const toggleSidePanels = useStore((s) => s.toggleSidePanels);
 
-  // The panel edge's drag (SidebarEdge): where the edge's left side, the panel's
-  // right one, should be. The rail and the gutter sit left of the panel, so its
-  // width is that less both. Dragged well past the narrowest width it folds
-  // away, and dragged back out it unfolds: the same edge serves an open panel
-  // and a folded one.
-  const dragEdge = useCallback(
-    (left: number) => {
-      const w = left - (RAIL_WIDTH + PANEL_GUTTER);
-      if (w < SIDEBAR_MIN / 2) {
-        setCollapsedTo(true);
-        return;
-      }
-      setCollapsedTo(false);
-      setSidebarWidth(clampSidebar(w));
-    },
-    [setCollapsedTo],
-  );
-  const endEdgeDrag = useCallback(() => {
+  const resizeSidebar = useCallback((w: number) => setSidebarWidth(clampSidebar(w)), []);
+  const keepSidebarWidth = useCallback(() => {
     setSidebarWidth((w) => {
       localStorage.setItem(SIDEBAR_STORAGE_KEY, String(w));
       return w;
-    });
-  }, []);
-  const nudgeSidebar = useCallback((delta: number) => {
-    setSidebarWidth((w) => {
-      const next = clampSidebar(w + delta);
-      localStorage.setItem(SIDEBAR_STORAGE_KEY, String(next));
-      return next;
     });
   }, []);
 
@@ -240,16 +205,24 @@ function Shell() {
     setWorkflowEditorOpen(true);
   };
 
-  // ⌘B / Ctrl+B shows and hides the projects panel. Desktop only — on a phone it
+  // ⌘B / Ctrl+B shows and hides the projects panel, ⌘\ / Ctrl+\ that and the chat
+  // beside an open Design pane together. Desktop only — on a phone it
   // is a layer of its own — and only with something to show.
   // Not ignored in text fields: like ⌘F, it has to work from the composer.
   const canToggleSidebar = !isPhone && hasWorkspace;
   useHotkeys(
-    [['mod+B', () => canToggleSidebar && toggleCollapsed(), { preventDefault: canToggleSidebar }]],
+    [
+      ['mod+B', () => canToggleSidebar && setProjectsHidden(!projectsHidden), { preventDefault: canToggleSidebar }],
+      [
+        'mod+Backslash',
+        () => canToggleSidebar && toggleSidePanels(),
+        { preventDefault: canToggleSidebar, usePhysicalKeys: true },
+      ],
+    ],
     [],
     true,
   );
-  const panelShown = hasWorkspace && !collapsed;
+  const panelShown = hasWorkspace && !projectsHidden;
 
   // Browser tab habits for the header strip: ⌘⇧[ / ⌘⇧] step left / right with
   // wrap-around, ⌘1–⌘8 jump by position and ⌘9 to the last tab. The brackets
@@ -398,7 +371,7 @@ function Shell() {
               width: RAIL_WIDTH + (panelShown ? PANEL_GUTTER + sidebarWidth : 0),
               breakpoint: 'sm',
               // It always holds the rail; the panel beside it is what hides (no
-              // workspace, or collapsed).
+              // workspace, or hidden).
               collapsed: { desktop: false, mobile: false },
             }
       }
@@ -435,19 +408,19 @@ function Shell() {
           >
             {sidebar}
           </Box>
-          {/* In the gap before the card, open or folded: a click folds and
-              unfolds the panel, a drag resizes it. */}
-          {hasWorkspace && (
+          {/* In the gap before the card: a click hides the panel, a drag resizes it. */}
+          {panelShown && (
             <SidebarEdge
-              collapsed={collapsed}
               width={sidebarWidth}
+              min={SIDEBAR_MIN}
               max={SIDEBAR_MAX}
-              onToggle={toggleCollapsed}
-              onDrag={dragEdge}
-              onDragEnd={endEdgeDrag}
-              onNudge={nudgeSidebar}
+              onResize={resizeSidebar}
+              onResizeEnd={keepSidebarWidth}
+              onHide={() => setProjectsHidden(true)}
             />
           )}
+          {/* What is closed waits at the rail's foot. */}
+          {hasWorkspace && <RailTab projects={projectsHidden} />}
         </AppShell.Navbar>
       )}
       <SessionLayer phone={isPhone} className="lines-shell-main">
@@ -466,6 +439,8 @@ function Shell() {
             id={isPhone ? undefined : 'lines-session-card'}
             className={isPhone ? phone.card : 'lines-shell-card'}
             data-first-tab-active={(!isPhone && firstTabActive) || undefined}
+            // The rail's tab reaches over the card's corner: what sits there keeps clear of it (index.css).
+            data-rail-tab={(!isPhone && hasWorkspace && projectsHidden) || undefined}
             h="100%"
           >
             {!hasWorkspace && !isPhone ? (

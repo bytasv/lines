@@ -2,46 +2,40 @@ import { MOD } from '../lib/platform';
 import { PanelEdge } from './PanelEdge';
 
 /**
- * The projects panel's edge, in the gap between the panel (or, folded, the
- * rail) and the session card, the window's full height. A click folds the panel
- * away or brings it back, a drag resizes it, and dragging far enough left folds
- * it: the shared panel edge (PanelEdge), the same control as the one between the
- * conversation and the Design pane. Its line shows only while the pointer is on
- * it, since the gap already separates the panel from the card.
+ * The open projects panel's edge, in the gap between the panel and the session
+ * card, the window's full height. A click hides the panel, a drag resizes it,
+ * and letting go far enough left hides it: the shared panel edge (PanelEdge),
+ * the same control as the one between the conversation and the Design pane. Its
+ * line shows only while the pointer is on it, since the gap already separates
+ * the panel from the card.
  */
 export function SidebarEdge({
-  collapsed,
   width,
+  min,
   max,
-  onToggle,
-  onDrag,
-  onDragEnd,
-  onNudge,
+  onResize,
+  onResizeEnd,
+  onHide,
 }: {
-  collapsed: boolean;
-  /** The panel's width, for assistive tech. */
+  /** The panel's width. */
   width: number;
+  min: number;
   max: number;
-  onToggle: () => void;
-  /** Where the edge's left side should be (viewport x) while a drag is under way. */
-  onDrag: (left: number) => void;
-  onDragEnd: () => void;
-  onNudge: (delta: number) => void;
+  /** The width asked for, not clamped. */
+  onResize: (width: number) => void;
+  onResizeEnd: () => void;
+  onHide: () => void;
 }) {
   return (
     <PanelEdge
       className="lines-sidebar-edge"
-      collapsed={collapsed}
       width={width}
+      min={min}
       max={max}
-      labels={{
-        open: `Projects panel edge: click to collapse (${MOD}B), drag to resize`,
-        collapsed: `Show projects (${MOD}B)`,
-      }}
-      onToggle={onToggle}
-      onDrag={onDrag}
-      onDragEnd={onDragEnd}
-      onNudge={onNudge}
+      label={`Projects panel edge: click to hide (${MOD}B), drag to resize`}
+      onResize={onResize}
+      onResizeEnd={onResizeEnd}
+      onHide={onHide}
     />
   );
 }

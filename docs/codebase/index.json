@@ -1348,7 +1348,8 @@
         "web/src/components/SidebarEdge.tsx",
         "web/src/components/ProjectAppearance.tsx",
         "web/src/lib/sessionTabs.ts",
-        "web/src/components/MachineAppearance.tsx"
+        "web/src/components/MachineAppearance.tsx",
+        "web/src/components/RailTab.tsx"
       ],
       "files": [
         "web/src/components/PillSwitch.tsx",
@@ -1378,7 +1379,9 @@
         "web/src/lib/sessionTabs.ts",
         "web/src/App.tsx",
         "web/src/index.css",
-        "web/src/components/MachineAppearance.tsx"
+        "web/src/components/MachineAppearance.tsx",
+        "web/src/components/RailTab.tsx",
+        "web/src/lib/sidePanels.ts"
       ],
       "symbols": [
         "OfflineQueuedMessages",
@@ -1505,7 +1508,8 @@
         "server/src/broadcastScope.test.ts",
         "server/src/messageAuthz.test.ts",
         "server/src/sessions.rename.test.ts",
-        "server/src/sessionTabs.test.ts"
+        "server/src/sessionTabs.test.ts",
+        "server/src/sidePanels.test.ts"
       ],
       "businessRules": [
         "persisted text draft is the full MentionValue (text + ranges), not plain text, so restored pills/expansions stay intact",
@@ -1561,7 +1565,8 @@
         "tab keyboard navigation (⌘⇧[ / ⌘⇧] and ⌘1–⌘9) does nothing on a phone, with no tabs, while the file preview overlay is open, or while any Mantine overlay (modal, menu, popover, hover card) is on screen; the default is prevented only when a tab was activated, so an unhandled press still reaches the browser",
         "⌘1–⌘9 are registered only in the desktop window: in a browser tab those keys belong to the browser's own tabs; ⌘⇧[ / ⌘⇧] are registered in both",
         "completing (Mark completed), archiving (row menu, or dragging a row into Archived) closes the session's tab through closeSessionTab, so the view lands on the previously visible tab; the new-session fallback runs only when the session was selected and no tab is left, or it had no tab; an active file tab stays in front; delete is unchanged; the close syncs to other devices only from the device that acted, a completion or archive arriving from elsewhere closes no tab",
-        "The selected session's sidebar row scrolls into view (nearest edge) when it becomes selected or mounts selected; collapsed groups are not expanded to show it, and paginated archived rows are not paged in"
+        "The selected session's sidebar row scrolls into view (nearest edge) when it becomes selected or mounts selected; collapsed groups are not expanded to show it, and paginated archived rows are not paged in",
+        "the side panels (projects, and the chat beside an open Design pane) hide and show through one store state (sidePanels.ts): ⌘\\ hides whichever are open and, with none open, brings back what it hid, or everything when it hid nothing; a hidden chat (per session, in memory) makes sessionInFront false, so its alerts fire and a finished turn stays done until the chat is shown"
       ],
       "architecturalRules": [
         "per-project sidebar prefs are one keyed map in settings (sessionPrefs), not per-field keys; prefsFor is the only resolver and a missing field falls back to the legacy global key",
@@ -5858,7 +5863,9 @@
         "web/src/lib/kubiChoice.ts",
         "web/src/components/KubiChoice.tsx",
         "web/src/components/KubiChoicePicture.tsx",
-        "web/src/components/KubiChoice.module.css"
+        "web/src/components/KubiChoice.module.css",
+        "web/src/components/RailTab.tsx",
+        "web/src/lib/sidePanels.ts"
       ],
       "symbols": [
         "KubiDesignRelay",
@@ -5933,7 +5940,8 @@
         "The opening question gets its own card only when it is alone, single-pick, with exactly two options, one of them Kubi's; any other question keeps the list card.",
         "The follow-up after Kubi is a second answer in the same question, so it goes out as \"Design it in Kubi first (Recommended), A few directions\" and the bridge still reads it as Kubi.",
         "On the opening card a click only selects the follow-up answer; Enter or Start designing sends it. Other question cards still send on click.",
-        "The agent's Kubi instructions stay under 4,096 characters, with the opening rule in the first 2,048."
+        "The agent's Kubi instructions stay under 4,096 characters, with the opening rule in the first 2,048.",
+        "the Kubi frame sends a `shortcut` message (panels or projects; any other name is dropped) for Lines' ⌘\\ and ⌘B pressed in the canvas; the pane acts on it only while visible, and the chat can be hidden beside the pane without reloading the frame"
       ],
       "architecturalRules": [
         "Kubi is a separate app inside an iframe; Lines talks to it only over postMessage with the exact Kubi origin, and the frame is sandboxed without top-level navigation",

@@ -1,0 +1,927 @@
+/* The one handle, drawn nine ways (design only, handles.tsx). Laid over the whole
+   window; only its own parts take the pointer. The `.hx` before each rule keeps
+   it ahead of Mantine's own button styles. */
+.hx {
+  position: absolute;
+  inset: 0;
+  color: var(--mantine-color-text);
+  font-size: 12px;
+  line-height: 16px;
+  pointer-events: none;
+}
+
+.hx button {
+  pointer-events: auto;
+}
+
+/* The gap before the card. */
+.hx .hx-zone {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  bottom: 0;
+  width: 12px;
+  pointer-events: auto;
+}
+
+.hx-dim {
+  color: var(--mantine-color-dimmed);
+}
+
+.hx .hx-dot {
+  display: block;
+  width: 6px;
+  height: 6px;
+  flex: 0 0 6px;
+  border-radius: 50%;
+  background: var(--hx-dot);
+}
+
+/* Grown from the edge, as today's folded tab: the rail's colour, a line all
+   round but on the side it grows from. */
+.hx .hx-grown {
+  background: var(--lines-rail);
+  box-shadow: 0 0 0 1px light-dark(rgba(0, 0, 0, 0.09), rgba(255, 255, 255, 0.09)), 0 4px 14px rgba(0, 0, 0, 0.3);
+  clip-path: inset(-24px -24px -24px 0);
+}
+
+/* Goes with the edge as a panel slides, and eases back to its place when the
+   pointer leaves. Under the pointer it sits where it is put, at once. */
+.hx .hx-moves {
+  transition: left var(--oh-slide, 200ms ease), top 180ms ease, width 120ms ease, color 100ms ease;
+}
+
+.hx[data-over] .hx-moves {
+  transition: left var(--oh-slide, 200ms ease), width 120ms ease, color 100ms ease;
+}
+
+/* ── What stands beside it ── */
+
+.hx .hx-beside {
+  position: absolute;
+  z-index: 13;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: 8px;
+  background: var(--lines-popover);
+  color: var(--mantine-color-text);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  transform: translateY(-50%);
+  animation: hx-in 140ms ease-out;
+}
+
+.hx .hx-beside[data-asks] {
+  color: var(--hx-tone);
+}
+
+.hx .hx-beside[data-below] {
+  transform: none;
+}
+
+@keyframes hx-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ── 1 Tab ── */
+
+.hx .hx-tab {
+  position: absolute;
+  z-index: 13;
+  width: 28px;
+  box-sizing: border-box;
+  padding: 3px 2px;
+  border-radius: 0 10px 10px 0;
+}
+
+.hx .hx-tab-button {
+  position: relative;
+  width: 24px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  color: var(--mantine-color-dimmed);
+}
+
+.hx .hx-tab-button[data-on] {
+  color: var(--mantine-color-text);
+}
+
+.hx .hx-tab-button[data-hot] {
+  background: light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.1));
+  color: var(--mantine-color-text);
+}
+
+.hx .hx-tab-button[data-asks] {
+  color: var(--hx-tone);
+}
+
+.hx .hx-tab-button .hx-dot {
+  position: absolute;
+  top: 6px;
+  right: 2px;
+  box-shadow: 0 0 0 1.5px var(--lines-rail);
+}
+
+/* ── 2 Menu ── */
+
+.hx .hx-slim {
+  position: absolute;
+  z-index: 13;
+  width: 14px;
+  height: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: 0 10px 10px 0;
+  color: var(--mantine-color-dimmed);
+}
+
+.hx .hx-slim .hx-dot {
+  width: 5px;
+  height: 5px;
+  flex-basis: 5px;
+}
+
+.hx .hx-slim[data-asks] {
+  width: auto;
+  height: 30px;
+  flex-direction: row;
+  gap: 7px;
+  padding: 0 12px 0 9px;
+  color: var(--hx-tone);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.hx .hx-menu {
+  position: absolute;
+  z-index: 13;
+  width: 178px;
+  box-sizing: border-box;
+  padding: 4px 0;
+  border-radius: 0 12px 12px 0;
+  animation: hx-open 150ms ease-out;
+}
+
+/* Out of the small tab it was. */
+@keyframes hx-open {
+  from {
+    clip-path: inset(10px calc(100% - 14px) 10px 0);
+  }
+}
+
+.hx .hx-menu-row {
+  width: 100%;
+  height: 32px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px 0 13px;
+  color: var(--mantine-color-dimmed);
+  font-size: 12px;
+}
+
+.hx .hx-menu-row[data-hot] {
+  color: var(--mantine-color-text);
+}
+
+.hx .hx-menu-end {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--mantine-color-dimmed);
+  font-size: 11px;
+}
+
+.hx .hx-menu-row[data-asks] .hx-menu-end {
+  color: var(--hx-tone);
+}
+
+/* ── 3 Edges ── */
+
+/* At rest each lies under the card and the sheet before it; the pointer brings
+   them out over the canvas, in the colours of the panels they stand for. */
+.hx .hx-sheet {
+  position: absolute;
+  z-index: -1;
+  border-radius: 12px 0 0 12px;
+  background: light-dark(#e0e0e0, #212121);
+  box-shadow: inset 1px 0 0 light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.08));
+  transition: left 140ms ease-out, width 140ms ease-out, top 140ms ease-out, height 140ms ease-out;
+}
+
+.hx .hx-sheet[data-part='chat'] {
+  background: light-dark(#ececec, #2d2d2d);
+}
+
+.hx[data-over] .hx-sheet {
+  z-index: 13;
+  border-radius: 0;
+  background: var(--lines-chrome);
+  box-shadow: inset -1px 0 0 var(--mantine-color-default-border), 8px 0 20px rgba(0, 0, 0, 0.28);
+  color: var(--mantine-color-dimmed);
+}
+
+.hx[data-over] .hx-sheet[data-part='chat'] {
+  background: var(--lines-card);
+}
+
+.hx[data-over] .hx-sheet[data-hot] {
+  background: light-dark(#ffffff, #2a2a2a);
+  color: var(--mantine-color-text);
+}
+
+.hx[data-over] .hx-sheet[data-asks] {
+  color: var(--hx-tone);
+}
+
+.hx .hx-sheet-mark {
+  position: absolute;
+  left: 0;
+  display: flex;
+  justify-content: center;
+  transform: translateY(-50%);
+}
+
+.hx .hx-sheet-mark .hx-dot {
+  position: absolute;
+  top: -3px;
+  right: 4px;
+}
+
+.hx .hx-sheet-tone {
+  width: 3px;
+  height: 36px;
+  border-radius: 2px;
+  background: var(--hx-dot);
+}
+
+/* ── 4 Dashes ── */
+
+.hx .hx-dash {
+  position: absolute;
+  z-index: 13;
+  width: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hx .hx-dash i {
+  width: 4px;
+  height: 28px;
+  border-radius: 2px;
+  background: light-dark(#bdbdbd, #4a4a4a);
+  transition: height 120ms ease, background 120ms ease;
+}
+
+.hx[data-over] .hx-dash i {
+  background: light-dark(#8a8a8a, #707070);
+}
+
+.hx .hx-dash[data-tone] i,
+.hx[data-over] .hx-dash[data-tone] i {
+  background: var(--hx-dot);
+}
+
+.hx[data-over] .hx-dash[data-hot] i {
+  height: 36px;
+  background: light-dark(#333333, #d4d4d4);
+}
+
+.hx[data-over] .hx-dash[data-hot][data-tone] i {
+  background: var(--hx-tone);
+}
+
+/* ── 5 Halves ── */
+
+.hx .hx-half {
+  position: absolute;
+  z-index: 13;
+  width: 20px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0 10px 10px 0;
+  color: var(--mantine-color-dimmed);
+}
+
+.hx .hx-half[data-hot] {
+  width: 28px;
+  color: var(--mantine-color-text);
+}
+
+/* The one the pointer has just left goes back while the other follows. */
+.hx[data-over] .hx-half:not([data-hot]) {
+  transition: left var(--oh-slide, 200ms ease), top 180ms ease, width 120ms ease;
+}
+
+.hx .hx-half[data-asks] {
+  color: var(--hx-tone);
+}
+
+.hx .hx-half .hx-dot {
+  position: absolute;
+  top: 9px;
+  right: 3px;
+  box-shadow: 0 0 0 1.5px var(--lines-rail);
+}
+
+/* ── 6 Names ── */
+
+.hx .hx-names {
+  position: absolute;
+  z-index: 13;
+  top: 50%;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  transform: translateY(-50%);
+}
+
+.hx .hx-name {
+  width: 24px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 11px 0;
+  border-radius: 0 9px 9px 0;
+  color: var(--mantine-color-dimmed);
+  font-size: 11.5px;
+  transition: width 120ms ease, color 100ms ease;
+}
+
+/* Bottom to top, as a tab on a left edge reads. */
+.hx .hx-name > span {
+  line-height: 14px;
+  white-space: nowrap;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+
+.hx .hx-name[data-hot] {
+  width: 29px;
+  color: var(--mantine-color-text);
+}
+
+.hx .hx-name[data-asks] {
+  color: var(--hx-tone);
+}
+
+/* ── 7 Pill ── */
+
+.hx .hx-pill {
+  position: absolute;
+  z-index: 13;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: 11px;
+  background: var(--lines-popover);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+}
+
+.hx .hx-pill-button {
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 9px;
+  border-radius: 8px;
+  color: var(--mantine-color-dimmed);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.hx .hx-pill-button[data-hot] {
+  background: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.07));
+  color: var(--mantine-color-text);
+}
+
+.hx .hx-pill-button[data-asks] {
+  color: var(--hx-tone);
+}
+
+/* ── 8 Corner ── */
+
+.hx .hx-corner {
+  position: absolute;
+  z-index: 13;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: 7px;
+  color: var(--mantine-color-dimmed);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.hx .hx-corner[data-hot] {
+  background: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.09));
+  color: var(--mantine-color-text);
+}
+
+.hx .hx-corner[data-asks] {
+  color: var(--hx-tone);
+}
+
+.hx .hx-corner .hx-dot {
+  position: absolute;
+  top: 3px;
+  right: 2px;
+  box-shadow: 0 0 0 1.5px var(--lines-chrome);
+}
+
+/* ── 9 Rail tab ── */
+
+/* The rail's foot: its colour, its edge line and its shadow run on round the
+   buttons. Its curves, out and in, are the card's own corners, 12px. The line lies
+   outside the shape, as the rail's does, so the one runs into the other. */
+.hx {
+  --hx-foot: var(--lines-rail);
+}
+
+.hx[data-panel] {
+  --hx-foot: var(--lines-chrome);
+}
+
+.hx .hx-foot {
+  position: absolute;
+  z-index: 13;
+  border-radius: 0 12px 0 0;
+  background: var(--hx-foot);
+  box-shadow: 0 0 0 1px var(--lines-rail-edge), 0 0 16px light-dark(rgba(0, 0, 0, 0.09), rgba(0, 0, 0, 0.36));
+  /* Nothing falls back onto the rail, or under the window. */
+  clip-path: inset(-40px -40px 0 0);
+  pointer-events: auto;
+  transition: left var(--oh-slide, 200ms ease), width var(--oh-slide, 200ms ease), bottom var(--oh-slide, 200ms ease),
+    height var(--oh-slide, 200ms ease), background 160ms ease, opacity 120ms ease;
+}
+
+.hx .hx-foot::before,
+.hx[data-panel] .hx-foot::after {
+  content: '';
+  position: absolute;
+  width: 12px;
+  height: 12px;
+}
+
+.hx .hx-foot::before {
+  left: 0;
+  bottom: 100%;
+  background: radial-gradient(
+    circle at 100% 0,
+    transparent 10.7px,
+    var(--lines-rail-edge) 11.2px,
+    var(--lines-rail-edge) 11.7px,
+    var(--hx-foot) 12.2px
+  );
+}
+
+/* Out of the open projects panel, whose colour the gap has: a cut in the card,
+   so no line and no shadow, and a curve at both ends of it. */
+.hx[data-panel] .hx-foot {
+  box-shadow: none;
+}
+
+.hx[data-panel] .hx-foot::before,
+.hx[data-panel] .hx-foot::after {
+  background: radial-gradient(circle at 100% 0, transparent 11.6px, var(--hx-foot) 12.1px);
+}
+
+.hx[data-panel] .hx-foot::after {
+  left: 100%;
+  bottom: 0;
+}
+
+.hx .hx-foot[data-empty] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* The whole height of the row takes the click; what is drawn stands on its middle.
+   In the rail's own icon colour, being part of it. */
+.hx .hx-foot-button {
+  position: absolute;
+  z-index: 14;
+  bottom: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  padding: 0 3px;
+  color: var(--mantine-color-gray-light-color);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  transition: left var(--oh-slide, 200ms ease), color 100ms ease;
+}
+
+.hx .hx-foot-button[data-asks] {
+  color: var(--hx-tone);
+}
+
+/* What is drawn of it: a box like a machine's, seen while the pointer is on it. */
+.hx .hx-foot-face {
+  flex: 1;
+  height: 40px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border-radius: 12px;
+  transition: background 100ms ease;
+}
+
+.hx .hx-foot-button[data-hot] .hx-foot-face {
+  background: var(--lines-selected);
+}
+
+.hx .hx-foot-icon {
+  position: relative;
+  flex: 0 0 20px;
+}
+
+.hx .hx-foot-icon svg {
+  display: block;
+}
+
+/* On the icon's corner. The icon is cut away around it, so whatever is behind the
+   icon shows there, the pointer's box too. */
+.hx .hx-foot-icon .hx-dot {
+  position: absolute;
+  top: 0;
+  right: -1px;
+  width: 7px;
+  height: 7px;
+}
+
+.hx .hx-foot-icon:has(.hx-dot) svg {
+  mask-image: radial-gradient(circle at 17.5px 3.5px, transparent 5.2px, #000 5.8px);
+}
+
+/* ── The rail and the bottom row on one grid ── */
+
+/* The app has this grid now (web/src/index.css). What is left is for the small
+   pictures, whose rail and switch are drawn here. */
+.hx-grid .mantine-ActionIcon-root {
+  --ai-size: 40px !important;
+  --ai-radius: 12px !important;
+  --ai-hover: var(--lines-selected) !important;
+}
+
+.hx-grid .tabler-icon {
+  width: 20px;
+  height: 20px;
+}
+
+/* ── The bottom row's guides ── */
+
+.hx-guides {
+  position: absolute;
+  z-index: 21;
+  inset: 0;
+  pointer-events: none;
+}
+
+.hx-guides > i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: repeating-linear-gradient(90deg, rgba(150, 142, 212, 0.75) 0 3px, transparent 3px 6px);
+}
+
+/* A gap, measured: its ends, and how wide or tall it is. */
+.hx-guides > b {
+  position: absolute;
+  height: 5px;
+  margin-bottom: -2.5px;
+  box-sizing: border-box;
+  border: solid #968ed4;
+  border-width: 0 0.5px;
+  background: linear-gradient(#968ed4, #968ed4) center / 100% 0.5px no-repeat;
+}
+
+.hx-guides > b[data-up] {
+  width: 5px;
+  margin: 0 0 0 -2.5px;
+  border-width: 0.5px 0;
+  background-size: 0.5px 100%;
+}
+
+.hx-guides > b > span {
+  position: absolute;
+  bottom: 5px;
+  left: 50%;
+  color: #aea8e7;
+  font-size: 6px;
+  font-weight: 500;
+  line-height: 7px;
+  transform: translateX(-50%);
+}
+
+.hx-guides > b[data-up] > span {
+  bottom: 50%;
+  left: 6px;
+  transform: translateY(50%);
+}
+
+/* Everything's box, where it really is. */
+.hx-mini[data-guides] :is(.mantine-ActionIcon-root, .hx-mini-avatar, .hx-foot-face, [role='radiogroup'], .hx-mini-composer),
+.oh-window[data-guides]
+  :is(
+    .lines-rail .mantine-ActionIcon-root,
+    .lines-rail button:has(.mantine-RingProgress-root),
+    .lines-rail-button,
+    .hx-foot-face,
+    .oh-projects > * > :last-child [role='radiogroup']
+  ) {
+  outline: 0.5px dashed rgba(150, 142, 212, 0.8);
+}
+
+.oh-window[data-guides] .lines-rail [aria-label='Open user menu'] {
+  outline: 0.5px dashed rgba(150, 142, 212, 0.8);
+  outline-offset: 8px;
+}
+
+/* ── The cards that compare them ── */
+
+.hx-version {
+  width: 752px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+}
+
+.hx-version-text {
+  min-height: 62px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.hx-version-text b {
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+}
+
+.hx-version-row {
+  display: flex;
+  gap: 14px;
+}
+
+.hx-figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hx-figure figcaption {
+  color: var(--mantine-color-dimmed);
+  font-size: 11px;
+  line-height: 14px;
+}
+
+.hx-wide {
+  width: 1520px;
+}
+
+/* Only the bottom of a picture, twice as large. */
+.hx-close {
+  zoom: 2;
+  display: flex;
+  align-items: flex-end;
+  overflow: clip;
+}
+
+/* The window's left side, going on past the right. */
+.hx-mini {
+  position: relative;
+  flex: none;
+  overflow: clip;
+  border-radius: 8px 0 0 8px;
+  background: var(--lines-chrome);
+  transform: translateZ(0);
+  mask-image: linear-gradient(90deg, #000 86%, transparent);
+}
+
+.hx-mini-tab {
+  position: absolute;
+  top: 10px;
+  width: 132px;
+  height: 30px;
+  box-sizing: border-box;
+  padding: 0 11px;
+  overflow: hidden;
+  border-radius: 12px 10px 0 0;
+  background: var(--lines-card);
+  font-size: 11px;
+  line-height: 30px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hx-mini-card {
+  position: absolute;
+  top: 40px;
+  right: 0;
+  bottom: 8px;
+  left: 12px;
+  overflow: hidden;
+  border-radius: 0 0 0 12px;
+  background: var(--lines-card);
+}
+
+.hx-mini-card[data-corner] {
+  border-top-left-radius: 12px;
+}
+
+.hx-mini-head {
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--mantine-color-default-border);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 31px;
+}
+
+.hx-mini-head .hx-dim {
+  font-weight: 400;
+}
+
+/* Kubi paints its canvas in Lines' own background. */
+.hx-mini-canvas {
+  position: absolute;
+  inset: 32px 0 0;
+  background: var(--lines-card);
+}
+
+/* Close up, twice as large, half the fade does. */
+.hx-mini[data-guides] {
+  mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent);
+}
+
+/* The rail tab's pictures have the app's own header, 54px. */
+.hx-mini[data-rail] .hx-mini-card {
+  top: 54px;
+}
+
+.hx-mini[data-rail] .hx-mini-tab {
+  top: 16px;
+  height: 38px;
+  line-height: 38px;
+}
+
+/* The rail's own look comes with its class; here only its two ends are filled. */
+.hx-mini .hx-mini-rail {
+  position: absolute;
+  inset: 0 auto 0 0;
+  box-sizing: border-box;
+}
+
+.hx-mini-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hx-mini,
+.oh-window {
+  --hx-hairline: light-dark(rgba(0, 0, 0, 0.09), rgba(255, 255, 255, 0.09));
+}
+
+/* Its box, and the avatar in it. */
+.hx-mini-avatar {
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+}
+
+.hx-mini-avatar > span {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--mantine-color-blue-6);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 24px;
+  text-align: center;
+}
+
+.hx-mini-panel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 70px 0 0 14px;
+}
+
+/* Its line is as wide as the switch in it, and runs along the row's top. */
+.hx-mini-bar {
+  position: absolute;
+  right: 6px;
+  bottom: 0;
+  left: 6px;
+  height: 68px;
+  box-sizing: border-box;
+  padding-top: 13px;
+  border-top: 1px solid var(--hx-hairline);
+}
+
+.hx-mini-panel > i,
+.hx-mini-chat > i {
+  display: block;
+  height: 6px;
+  flex: 0 0 6px;
+  border-radius: 3px;
+  background: light-dark(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.1));
+}
+
+.hx-mini-chat {
+  position: absolute;
+  inset: 32px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 16px;
+}
+
+/* Where the app's own message box shows, and not as tall. */
+.hx-mini-composer {
+  position: absolute;
+  width: 220px;
+  height: 56px;
+  box-sizing: border-box;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: light-dark(#fafafa, #212121);
+  box-shadow: inset 0 0 2px 1px light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.3)),
+    inset 0 1px 0 light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.38));
+  color: var(--mantine-color-dimmed);
+  font-size: 12px;
+}
+
+.hx-mini-board {
+  position: absolute;
+  top: 26px;
+  left: 92px;
+  width: 180px;
+  height: 240px;
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.hx-pointer {
+  position: absolute;
+  z-index: 20;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hx .hx-moves,
+  .hx[data-over] .hx-moves,
+  .hx .hx-sheet {
+    transition: none;
+  }
+
+  .hx .hx-beside,
+  .hx .hx-menu {
+    animation: none;
+  }
+}

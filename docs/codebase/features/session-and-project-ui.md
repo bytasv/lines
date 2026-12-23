@@ -424,8 +424,14 @@ same group list from its own settings to skip muted sessions.
 On a desktop, the header is a tab strip and the sidebar is split in two. A machine rail runs
 the full height on the far left: one button per linked machine, the usage rings, the cloud sync
 button, and docs, theme and settings. Beside it, the projects panel lists every project as its
-own section (the sessions list described above, once per project). The panel folds with ⌘B or
-the edge handle and resizes by drag; the rail stays put while it is folded.
+own section (the sessions list described above, once per project). The panel hides with ⌘B or
+its edge and resizes by drag; the rail stays put while it is hidden. What is hidden waits in a tab
+at the rail's foot, one button per hidden panel (projects, and the chat beside an open Design pane).
+⌘\ hides both panels at once, or brings back what it hid. The chat's button shows its session's
+status, in words once Claude needs the user.
+
+A session counts as looked at only while its chat is shown: with the chat hidden beside Design, the
+desktop still chimes and notifies for it, and a finished turn stays "done" until the chat is opened.
 
 The strip holds session tabs and file tabs in one order. Selecting a session opens a preview tab
 (italic): the next plain selection replaces it, so browsing the sidebar does not fill the strip.
@@ -665,6 +671,7 @@ and "auto-select needs `pendingCreate`" is the recommended follow-up.
 - Sending a prompt in a preview tab's session, double-clicking the tab, dragging it, or a kept open of the same session makes it a kept tab.
 - A plain selection opens a preview (the URL, Back and auto-select all land the same way); a kept tab stays kept. A session this browser just created opens as a kept tab, so it never replaces the preview (another machine's session viewed earlier stays open).
 - Completing or archiving a session closes its tab through the same path as a manual close; delete does not.
+- The hidden-panel state is per device (`lines.sidebarCollapsed`). A hidden chat is in memory only: it is forgotten when the Design pane closes or the page reloads, and opening that session's notification shows the chat again.
 
 ## Architectural rules
 

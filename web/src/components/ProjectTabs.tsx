@@ -382,8 +382,12 @@ export function ProjectTabs() {
 export function HeaderActions({ placement = 'header' }: { placement?: 'header' | 'rail' | 'foot' } = {}) {
   const foot = placement === 'foot';
   const tooltipPosition = placement === 'rail' ? ('right' as const) : undefined;
-  const iconSize = { header: 14, rail: 17, foot: 18 }[placement];
-  const buttonSize = placement === 'header' ? 'sm' : 'lg';
+  const rail = placement === 'rail';
+  const iconSize = { header: 14, rail: 20, foot: 18 }[placement];
+  // In the rail a box like a machine's (index.css, `.lines-rail-action`).
+  const button = rail
+    ? { size: 40, radius: 12, className: 'lines-rail-action' }
+    : { size: placement === 'header' ? 'sm' : 'lg' };
   const navigate = useNavigate();
   const activeProject = useStore((s) => s.activeProject);
   const onDocs = useLocation().pathname.startsWith('/docs');
@@ -444,7 +448,7 @@ export function HeaderActions({ placement = 'header' }: { placement?: 'header' |
           <ActionIcon
             variant={onDocs ? 'light' : 'subtle'}
             color="gray"
-            size={buttonSize}
+            {...button}
             aria-label="Documentation"
             disabled={!activeProject}
             onClick={openDocs}
@@ -454,16 +458,23 @@ export function HeaderActions({ placement = 'header' }: { placement?: 'header' |
         </Tooltip>
       )}
       <Tooltip label={themeLabel} position={tooltipPosition}>
-        <ActionIcon variant="subtle" color="gray" size={buttonSize} aria-label={themeLabel} onClick={toggleColorScheme}>
+        <ActionIcon variant="subtle" color="gray" {...button} aria-label={themeLabel} onClick={toggleColorScheme}>
           {dark ? <IconSun size={iconSize} /> : <IconMoon size={iconSize} />}
         </ActionIcon>
       </Tooltip>
       <Tooltip label={settingsLabel} position={tooltipPosition}>
-        <Indicator size={6} color="yellow" disabled={!guardReview} offset={foot ? 6 : 2}>
+        <Indicator
+          size={6}
+          color="yellow"
+          disabled={!guardReview}
+          offset={{ header: 2, rail: 5, foot: 6 }[placement]}
+          // As tall as the gear, with no line of text around it.
+          style={rail ? { display: 'flex' } : undefined}
+        >
           <ActionIcon
             variant="subtle"
             color="gray"
-            size={buttonSize}
+            {...button}
             aria-label="Settings"
             onClick={() => setSettingsOpen(true)}
           >
@@ -471,8 +482,7 @@ export function HeaderActions({ placement = 'header' }: { placement?: 'header' |
           </ActionIcon>
         </Indicator>
       </Tooltip>
-      {placement === 'rail' && CLERK_ENABLED && <Box className="lines-rail-divider" />}
-      {!foot && <UserMenu actions={accountActions} />}
+      {!foot && <UserMenu actions={accountActions} rail={rail} />}
       <SettingsModal
         opened={settingsOpen}
         onClose={() => setSettingsOpen(false)}

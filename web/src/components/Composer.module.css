@@ -32,7 +32,8 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  padding: 4px 0 16px;
+  /* Raised over the rail's tab where that would be in its way (index.css). */
+  padding: 4px 0 calc(16px + var(--lines-message-lift, 0px));
 }
 
 .wrap {

@@ -2350,9 +2350,12 @@ export function Sidebar({
           )}
         </ScrollArea>
       )}
-      <Box px="sm" py={6} style={{ borderTop: '1px solid var(--mantine-color-default-border)' }}>
+      {/* The window's 68px bottom row, one grid with the rail (index.css): the
+          switch as tall as its boxes, as wide as the rows above. */}
+      <Box mx={6} pt={13} pb={14} style={{ borderTop: '1px solid var(--lines-hairline)' }}>
         <PillSwitch
           fullWidth
+          size="lg"
           aria-label="Sidebar view"
           value={sidebarMode}
           onChange={setSidebarMode}

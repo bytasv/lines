@@ -19,6 +19,7 @@ export const KUBI_EMBED_PARAM = 'lines';
 
 export type KubiMode = 'design' | 'preview';
 export type KubiSaveState = 'saving' | 'saved' | 'error';
+export type KubiShortcut = 'panels' | 'projects';
 export type KubiErrorCode = 'forbidden' | 'not-found' | 'load-failed';
 /** Protocol additions a Kubi announces in `ready.features`. */
 export type KubiFeature = 'members';
@@ -69,6 +70,8 @@ export type KubiToLines =
   | { type: 'mode'; mode: KubiMode }
   /** The editor's panels (its chrome, Cmd/Ctrl + `.`) are shown or hidden: after `ready`, and on every change. */
   | { type: 'chrome'; visible: boolean }
+  /** A shortcut of Lines' own, pressed with the focus in the canvas: ⌘\ (`panels`) or ⌘B (`projects`). */
+  | { type: 'shortcut'; name: KubiShortcut }
   | { type: 'projectName'; projectName: string }
   | { type: 'saveState'; state: KubiSaveState; savedAt?: number }
   | { type: 'signedOut' }
@@ -281,6 +284,8 @@ export function parseKubiMessage(data: unknown): KubiToLines | null {
     }
     case 'chrome':
       return typeof m.visible === 'boolean' ? { type: 'chrome', visible: m.visible } : null;
+    case 'shortcut':
+      return m.name === 'panels' || m.name === 'projects' ? { type: 'shortcut', name: m.name } : null;
     case 'projectName': {
       const name = str(m.projectName, DESIGN_NAME_MAX);
       return name === null ? null : { type: 'projectName', projectName: name || 'Untitled' };

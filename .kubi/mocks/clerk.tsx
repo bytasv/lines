@@ -25,21 +25,31 @@ export function AccountOverride({ value, children }: { value: { imageUrl?: strin
 }
 
 /** Clerk's avatar button and its popover, drawn with Mantine: the app's own items sit between Clerk's. */
-function UserButtonStandIn({ children }: { children?: ReactNode; afterSignOutUrl?: string }) {
+function UserButtonStandIn({
+  children,
+  appearance,
+}: {
+  children?: ReactNode;
+  afterSignOutUrl?: string;
+  /** Only the sizes the app sets: the button's box and the avatar in it. */
+  appearance?: { elements?: Record<string, { width?: number; height?: number }> };
+}) {
   const account = useContext(Account);
+  const size = appearance?.elements?.userButtonAvatarBox?.width ?? 28;
+  const box = appearance?.elements?.userButtonTrigger?.width ?? size;
   return (
     <Menu position="bottom-end" width={260} withinPortal>
       <Menu.Target>
         <Avatar
           component="button"
-          size={28}
+          size={size}
           radius="xl"
           color="blue"
           variant="filled"
           src={account?.imageUrl}
           alt={account?.alt}
           aria-label="Open user menu"
-          style={{ border: 0, cursor: 'pointer' }}
+          style={{ border: 0, cursor: 'pointer', margin: (box - size) / 2 }}
         >
           <Text size="xs" fw={600}>
             {initials}

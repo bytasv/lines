@@ -494,7 +494,8 @@ export function FileTabPane({ path }: { path: string }) {
           <MarkdownModeToggle state={mdMode} />
         </Group>
       </Group>
-      <Box style={{ flex: 1, minHeight: 0 }}>
+      {/* Ends above the rail's tab while that reaches over the card (index.css). */}
+      <Box className="lines-file-body" style={{ flex: 1, minHeight: 0 }}>
         <FileContentView
           key={jump?.line ? `${path}#${jump.seq}` : path}
           path={path}

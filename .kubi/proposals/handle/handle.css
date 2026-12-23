@@ -1,0 +1,216 @@
+/* One-handle proposal (design only, OneHandle.tsx): the window the handle is tried
+   in, and the strips above it. The handle itself is in handles.css. */
+
+.oh-guide {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+
+.oh-guide-label {
+  min-width: 42px;
+  color: var(--mantine-color-dimmed);
+}
+
+.oh-guide .oh-try {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  box-sizing: border-box;
+  margin-right: 8px;
+  padding: 0 11px;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: 7px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.oh-guide .oh-try:hover {
+  background: var(--lines-hover);
+}
+
+.oh-key {
+  color: var(--mantine-color-dimmed);
+}
+
+/* The app's window. `clip` keeps a focus or scrollIntoView inside from scrolling it. */
+.oh-window {
+  --oh-slide: 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  position: relative;
+  display: flex;
+  overflow: clip;
+  border-radius: 12px;
+  background: var(--lines-chrome);
+  transform: translateZ(0);
+  outline: none;
+}
+
+/* A side part: its box takes the width, its content slides out under the window's edge. */
+.oh-side {
+  position: relative;
+  flex: 0 0 auto;
+  transition: width var(--oh-slide);
+}
+
+.oh-left {
+  z-index: 2;
+}
+
+.oh-clip {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+}
+
+.oh-in {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+}
+
+.oh-rail {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 1;
+}
+
+/* The message box stands above the rail's tab, while there is one under it. */
+.oh-chat-in {
+  transition: padding-bottom var(--oh-slide);
+}
+
+.oh-projects {
+  flex: 1;
+  min-width: 0;
+  padding-left: 8px;
+}
+
+.oh-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.oh-tabs {
+  height: 54px;
+  flex: 0 0 54px;
+  box-sizing: border-box;
+  transition: padding-left var(--oh-slide);
+}
+
+.oh-body {
+  flex: 1;
+  min-height: 0;
+  padding: 0 8px 8px var(--lines-card-gap);
+}
+
+.oh-card {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 0 12px 12px 12px;
+  background: var(--lines-card);
+}
+
+/* The buttons before the tabs: the first tab no longer grows from the card's corner. */
+.oh-window[data-corner] .oh-card {
+  border-top-left-radius: 12px;
+}
+
+.oh-window[data-corner] .lines-tab[data-first]::before {
+  display: block;
+}
+
+.oh-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  padding: 8px var(--mantine-spacing-md);
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}
+
+.oh-head-chat {
+  display: flex;
+  align-items: center;
+  overflow: clip;
+}
+
+.oh-split {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.oh-canvas {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+/* A press that resizes moves with the pointer, not after it. */
+.oh-window[data-dragging] .oh-side {
+  transition: none;
+}
+
+/* ── Kubi's own panels, roughly, to see what the handle covers ── */
+.oh-kubi {
+  width: 232px;
+  flex: 0 0 232px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 8px;
+  background: var(--lines-card);
+  font-size: 12px;
+}
+
+.oh-kubi[data-side='left'] {
+  border-right: 1px solid var(--mantine-color-default-border);
+}
+
+.oh-kubi[data-side='right'] {
+  border-left: 1px solid var(--mantine-color-default-border);
+}
+
+.oh-kubi-title {
+  padding: 0 8px 8px;
+  color: var(--mantine-color-dimmed);
+}
+
+.oh-kubi-row {
+  display: flex;
+  justify-content: space-between;
+  height: 28px;
+  align-items: center;
+  padding: 0 8px;
+  border-radius: 6px;
+}
+
+.oh-kubi-row[data-in] {
+  padding-left: 24px;
+  color: var(--mantine-color-dimmed);
+}
+
+.oh-kubi-row[data-selected] {
+  background: var(--lines-selected);
+  color: var(--mantine-color-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .oh-side,
+  .oh-chat-in,
+  .oh-tabs {
+    transition: none;
+  }
+}

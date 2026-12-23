@@ -885,7 +885,7 @@ export function UsageIndicator({
   // The rail stacks the rings, one per provider; each one's details open beside it.
   if (placement === 'rail') {
     return (
-      <Stack gap={4} align="center">
+      <Stack gap={6} align="center" className="lines-rail-usage">
         {chips.map((chip) => (
           <PlanUsageChip key={chip.provider} {...chip} cardPosition="right-end" />
         ))}

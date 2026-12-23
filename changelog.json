@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.87",
+      "date": "2026-12-23",
+      "items": [
+        {
+          "text": "Hide the projects list and the chat to see only your design: closed panels wait as buttons in the bottom-left corner, ⌘\\ hides or brings back both, and the chat's button tells you when Claude needs an answer.",
+          "image": "web-0.1.87-side-panels-tab.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.85",
       "date": "2026-12-23",
       "items": [

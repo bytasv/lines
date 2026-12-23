@@ -246,14 +246,12 @@
   border-top-left-radius: 0;
 }
 
-/* A panel's edge (PanelEdge.tsx): the projects panel's, in the gap between the
-   panel (or, folded, the rail) and the card (SidebarEdge.tsx), and the
-   conversation's, beside the Design pane (KubiPane.tsx). Open, the pointer on
-   the edge lights a 1px line at once (a divider edge keeps it up all the time),
-   and resting there brings up a round pill on the line; pressed, the line takes
-   the accent. Folded, no line, and a tab grown from the edge's left side stays
-   put. Pill and tab are dressed alike. A placement class positions the edge and
-   makes it var(--lines-card-gap) wide. */
+/* An open panel's edge (PanelEdge.tsx): the projects panel's, in the gap before
+   the card (SidebarEdge.tsx), and the conversation's, beside the Design pane
+   (KubiPane.tsx). The pointer on it lights a 1px line at once (a divider edge
+   keeps it up all the time), and resting there brings up a round pill on the
+   line; pressed, the line takes the accent. A placement class positions the edge
+   and makes it var(--lines-card-gap) wide. */
 .lines-panel-edge {
   cursor: pointer;
   outline: none;
@@ -264,9 +262,9 @@
   cursor: ew-resize;
 }
 
-/* Open, once its pill is up the pill is the pointer: it sits where the cursor
-   is (and, pressed, shows the drag), so the cursor itself steps aside. */
-.lines-panel-edge[data-shown]:not([data-collapsed]) {
+/* Once the pill is up it is the pointer: it sits where the cursor is (and,
+   pressed, shows the drag), so the cursor itself steps aside. */
+.lines-panel-edge[data-shown] {
   cursor: none;
 }
 
@@ -293,50 +291,24 @@
   background: var(--mantine-color-blue-5);
 }
 
-/* What the two handles share: the rail's colour, its faint edge line, a soft
-   shadow. */
-.lines-panel-edge-tab,
+/* A round pill centred on the line, in the rail's colour, its edge line all the
+   way round and a soft shadow. */
 .lines-panel-edge-pill {
   position: absolute;
   top: 50%;
+  left: calc(var(--lines-card-gap) / 2);
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--lines-rail);
-  color: var(--mantine-color-dimmed);
-  pointer-events: none;
-}
-
-/* Folded: a tab grown from the edge's left side (the rail's, for the projects
-   panel). It covers the rail's hairline where it sits, so the line runs round
-   its right side instead. */
-.lines-panel-edge-tab {
-  left: 0;
-  width: 14px;
-  height: 44px;
-  margin-top: -22px;
-  border-radius: 0 10px 10px 0;
-  box-shadow: 1px 0 0 var(--lines-rail-edge), 3px 0 8px rgba(0, 0, 0, 0.18);
-  /* Eases back to the middle when the pointer leaves. */
-  transition: top 180ms ease, color 120ms ease, width 120ms ease;
-}
-
-/* While hovered it sits exactly at the pointer: no easing on its position, or
-   it trails behind every move. */
-.lines-panel-edge[data-hover] .lines-panel-edge-tab {
-  transition: color 120ms ease, width 120ms ease;
-}
-
-/* Open: a round pill centred on the line, the edge line all the way round. As
-   tall as the folded tab. */
-.lines-panel-edge-pill {
-  left: calc(var(--lines-card-gap) / 2);
   width: 18px;
   height: 44px;
   margin: -22px 0 0 -9px;
   border-radius: 9px;
+  background: var(--lines-rail);
+  color: var(--mantine-color-dimmed);
   box-shadow: 0 0 0 1px var(--lines-rail-edge), 0 2px 8px rgba(0, 0, 0, 0.22);
   opacity: 0;
+  pointer-events: none;
   transform: scale(0.85);
   transition: opacity 120ms ease, transform 120ms ease, color 120ms ease;
 }
@@ -351,18 +323,6 @@
   color: var(--mantine-color-text);
 }
 
-/* Folded, the tab is the whole affordance: no hairline beside it. */
-.lines-panel-edge[data-collapsed]::before {
-  display: none;
-}
-
-.lines-panel-edge:hover .lines-panel-edge-tab,
-.lines-panel-edge:focus-visible .lines-panel-edge-tab,
-.lines-panel-edge[data-pressed] .lines-panel-edge-tab {
-  width: 16px;
-  color: var(--mantine-color-text);
-}
-
 /* The projects panel's edge: the gap before the card, the window's full
    height, over the card's border. */
 .lines-sidebar-edge {
@@ -374,8 +334,157 @@
   z-index: 12;
 }
 
+/* The rail's tab (RailTab.tsx): one 40px box per closed side panel, on the
+   window's 68px bottom row, 14px from its ends and 6px apart. Each button takes
+   clicks over the row's whole height and half the space to its neighbour (3px),
+   so the numbers here are the boxes' less those 3px. Two shapes: grown out of the
+   rail, or, `data-beside` the open projects panel, a cut in the card. */
+.lines-rail-tab {
+  --rail-tab-bg: var(--lines-rail);
+  /* Where the shape starts, in from the first button. */
+  --rail-tab-in: 11px;
+  position: absolute;
+  z-index: 13;
+  bottom: 0;
+  left: calc(100% - var(--rail-tab-in));
+  height: 68px;
+  display: flex;
+  padding-right: 11px;
+  pointer-events: none;
+}
+
+.lines-rail-tab[data-beside] {
+  --rail-tab-bg: var(--lines-chrome);
+  --rail-tab-in: 7px;
+  left: calc(100% + var(--lines-card-gap) - var(--rail-tab-in));
+}
+
+/* The rail's colour, edge line and shadow run on round the buttons. Its curves,
+   out and in, are the card's own corners, 12px. The line lies outside the shape,
+   as the rail's does, so the one runs into the other. */
+.lines-rail-tab-shape {
+  position: absolute;
+  inset: 1px 0 0 var(--rail-tab-in);
+  border-radius: 0 12px 0 0;
+  background: var(--rail-tab-bg);
+  box-shadow: 0 0 0 1px var(--lines-rail-edge), 0 0 16px light-dark(rgba(0, 0, 0, 0.09), rgba(0, 0, 0, 0.36));
+  /* Nothing falls back onto the rail, or under the window. */
+  clip-path: inset(-40px -40px 0 0);
+  pointer-events: auto;
+}
+
+.lines-rail-tab-shape::before,
+.lines-rail-tab[data-beside] .lines-rail-tab-shape::after {
+  content: '';
+  position: absolute;
+  width: 12px;
+  height: 12px;
+}
+
+.lines-rail-tab-shape::before {
+  left: 0;
+  bottom: 100%;
+  background: radial-gradient(
+    circle at 100% 0,
+    transparent 10.7px,
+    var(--lines-rail-edge) 11.2px,
+    var(--lines-rail-edge) 11.7px,
+    var(--rail-tab-bg) 12.2px
+  );
+}
+
+/* Cut into the card, whose bottom is 8px off the window's: no line, no shadow,
+   and a curve at both ends. */
+.lines-rail-tab[data-beside] .lines-rail-tab-shape {
+  inset: 0 0 8px var(--rail-tab-in);
+  box-shadow: none;
+}
+
+.lines-rail-tab[data-beside] .lines-rail-tab-shape::before,
+.lines-rail-tab[data-beside] .lines-rail-tab-shape::after {
+  background: radial-gradient(circle at 100% 0, transparent 11.6px, var(--rail-tab-bg) 12.1px);
+}
+
+.lines-rail-tab[data-beside] .lines-rail-tab-shape::after {
+  left: 100%;
+  bottom: 0;
+}
+
+/* Over the shape, in the rail's own icon colour. */
+.lines-rail-tab-button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 0 3px;
+  color: var(--mantine-color-gray-light-color);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+
+.lines-rail-tab-button[data-asks] {
+  color: var(--rail-tab-tone);
+}
+
+.lines-rail-tab-face {
+  height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border-radius: 12px;
+  transition: background 100ms ease;
+}
+
+.lines-rail-tab-button:hover .lines-rail-tab-face {
+  background: var(--lines-selected);
+}
+
+.lines-rail-tab-icon {
+  position: relative;
+  flex: 0 0 20px;
+}
+
+.lines-rail-tab-icon svg {
+  display: block;
+}
+
+/* On the icon's corner. The icon is cut away around it, so whatever is behind
+   the icon shows there, the hover's box too. */
+.lines-rail-tab-icon .status-dot {
+  position: absolute;
+  top: 0;
+  right: -1px;
+  width: 7px;
+  height: 7px;
+}
+
+.lines-rail-tab-icon:has(.status-dot) svg {
+  mask-image: radial-gradient(circle at 17.5px 3.5px, transparent 5.2px, #000 5.8px);
+}
+
+/* What sits in the card's bottom-left corner while the tab reaches over it
+   (`data-rail-tab`: the projects panel is hidden). The message box beside the
+   Design pane stands 16px over the tab; so does any session's in a window so
+   narrow that the centred column would run under it. */
+[data-rail-tab] .lines-design-chat {
+  --lines-message-lift: 58px;
+}
+
+@media (max-width: 1107px) {
+  [data-rail-tab] {
+    --lines-message-lift: 58px;
+  }
+}
+
+/* An open file ends above the tab (FilesView.tsx). */
+[data-rail-tab] .lines-file-body {
+  padding-bottom: 60px;
+}
+
 /* Machine rail. Stacked above the panel beside it, so its edge shadow falls
-   over the panel (or, collapsed, over the gap before the card). */
+   over the panel (or, with that hidden, over the gap before the card). */
 .lines-rail {
   position: relative;
   z-index: 1;
@@ -385,10 +494,11 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
-  /* 15 + the 26px mark + 12 puts the divider on the 54px line where the tab
-     strip and the projects panel's header end. */
-  padding: 15px 0 14px;
+  /* One grid with the window's 68px bottom row: everything you can press is a
+     40px box with a 20px icon, 14px from the edges and 6px from the next. */
+  gap: 14px;
+  /* The mark, 34px with its plate, on the middle of the 54px header. */
+  padding: 10px 0 14px;
   background: var(--lines-rail);
 }
 
@@ -413,11 +523,30 @@
   background: var(--lines-rail-edge);
 }
 
+/* On the 54px line where the tab strip and the projects panel's header end. */
 .lines-rail-divider {
-  width: 28px;
+  width: 40px;
+  margin-top: -5px;
   height: 1px;
   flex: none;
   background: var(--lines-hairline);
+}
+
+.lines-rail .tabler-icon {
+  stroke-width: 1.75;
+}
+
+/* The app's own controls: plan usage, sync, theme, settings. */
+.lines-rail-usage > button {
+  width: 40px;
+  height: 40px;
+  justify-content: center;
+  border-radius: 12px;
+}
+
+.lines-rail .lines-rail-action:hover,
+.lines-rail-usage > button:hover {
+  background: var(--lines-selected);
 }
 
 .lines-rail-machine {
@@ -568,6 +697,12 @@
   align-items: center;
   justify-content: center;
   pointer-events: none;
+}
+
+/* The rail's button is 40px with a 20px cloud. */
+.lines-rail .lines-rail-sync-alert {
+  left: 25px;
+  top: 26px;
 }
 
 .lines-rail-name {
