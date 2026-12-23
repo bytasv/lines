@@ -21,10 +21,12 @@ import {
   type DraftQuestion,
 } from '../lib/askDraft';
 import { claimFocus } from '../lib/askFocus';
+import { draftState, kubiChoice, recordedState } from '../lib/kubiChoice';
 import { askKeyAction, isTyping } from '../lib/askKeys';
 import { markAskSent, sendAskAnswers, useAskDraft, useAskSentBy } from '../lib/askDraftStore';
 import { answersFromResult } from '../lib/askLog';
 import { DictateButton, DictationError } from './DictateButton';
+import { KubiChoice } from './KubiChoice';
 import { QuestionLog, questionsOf } from './QuestionCard';
 import {
   AnswerRows,
@@ -82,6 +84,29 @@ export function QuestionPrompt({
   });
   const sentBy = useAskSentBy(data.requestId);
   const questions = questionsOf(data.input);
+  const [draft] = useAskDraft(data.requestId, questions.length);
+  // "Design it in Kubi first?" has a card of its own. Live and answered come from this one place,
+  // so it stays the same element and shrinks into the line it leaves.
+  const choice = kubiChoice(questions);
+  const state =
+    choice &&
+    (resolution === 'allow'
+      ? recordedState(choice, data.answers?.[choice.question])
+      : resolution
+        ? null
+        : draftState(choice, draft));
+  if (choice && state) {
+    return (
+      <KubiChoice
+        sessionId={sessionId}
+        data={data}
+        choice={choice}
+        state={state}
+        voice={sentBy === 'voice'}
+        resolvedTs={resolvedTs}
+      />
+    );
+  }
   if (resolution) {
     return (
       <QuestionLog

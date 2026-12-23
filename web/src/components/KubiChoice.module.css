@@ -1,0 +1,598 @@
+/*
+ * "Design it in Kubi first?" (KubiChoice.tsx): one screen across both options.
+ * `data-step` names the step, everything that differs between two of them is a
+ * transition, and `--kc-at` is where the seam stands. Colours are Kubi's own on
+ * the canvas side; the code side has none.
+ */
+
+.root {
+  --kc-cyan: #15b9ff;
+  --kc-pink: #e859ff;
+  --kc-coral: #ff5c44;
+  --kc-base: light-dark(#fafafa, #191919);
+  --kc-code: light-dark(#f1f1f1, #141414);
+  --kc-edge: light-dark(rgba(0, 0, 0, 0.09), rgba(255, 255, 255, 0.07));
+  --kc-dot: light-dark(rgba(0, 0, 0, 0.12), rgba(255, 255, 255, 0.08));
+  --kc-glow-a: light-dark(rgba(21, 185, 255, 0.2), rgba(21, 185, 255, 0.24));
+  --kc-glow-b: light-dark(rgba(232, 89, 255, 0.16), rgba(232, 89, 255, 0.2));
+  --kc-frame: light-dark(#ffffff, #292929);
+  --kc-frame-edge: light-dark(rgba(0, 0, 0, 0.12), rgba(255, 255, 255, 0.12));
+  --kc-soft: light-dark(#ececec, #3b3b3b);
+  --kc-firm: light-dark(#cdcdcd, #5c5c5c);
+  --kc-lift: light-dark(#000, #f4f4f4);
+  --kc-move: 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  /* The picture's height, how big a frame is drawn on it, and one that stands alone. */
+  --kc-tall: 184px;
+  --kc-size: 1.2;
+  --kc-one: 1.75;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  color: var(--composer-text);
+  scroll-margin-bottom: 16px;
+}
+
+/* Not `data-phone`: that would restyle the ask card inside (Composer.module.css). */
+.root[data-compact] {
+  --kc-tall: 136px;
+  --kc-size: 0.86;
+}
+
+/* Answered: the picture is a thumbnail. */
+.root:is([data-step='started'], [data-step='skipped']) {
+  --kc-tall: 44px;
+  --kc-size: 0.25;
+  --kc-one: 1.5;
+}
+
+/* --- the two options, lying over the picture --- */
+
+.tiles {
+  --kc-at: 50%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 12px;
+}
+
+.root[data-compact] .tiles {
+  column-gap: 10px;
+}
+
+/* `stretch` said out loud: browsers start a button's items at its edge, and what
+   holds only absolute parts would then be 0px wide. Placed by name: by itself, a
+   tile would keep clear of the picture it lies over. */
+.tile {
+  position: relative;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+  margin: 0;
+  padding: var(--kc-tall) 0 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  transition:
+    padding-top var(--kc-move),
+    opacity 240ms ease;
+}
+
+button.tile {
+  cursor: pointer;
+}
+
+.tile[data-side='kubi'] {
+  grid-column: 1;
+}
+
+.tile[data-side='skip'] {
+  grid-column: 2;
+}
+
+.tile:focus-visible {
+  outline: none;
+}
+
+/* Kubi is picked: Skip steps back, still there to change your mind. */
+.root[data-step='kubi'] .tile[data-side='skip'] {
+  opacity: 0.38;
+}
+
+.root[data-step='kubi'] .tile[data-side='skip']:is(:hover, :focus-visible) {
+  opacity: 0.85;
+}
+
+.key {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  display: inline-flex;
+}
+
+.tile[data-side='kubi'] .key {
+  right: auto;
+  left: 10px;
+}
+
+/* The gaps are inside what folds, so they fold away too. */
+.under {
+  display: block;
+  padding-top: 11px;
+}
+
+.below {
+  padding-top: 14px;
+}
+
+.caption {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 2px 10px;
+  min-width: 0;
+  padding: 0 2px;
+}
+
+.mark {
+  grid-row: 1 / span 2;
+  display: inline-flex;
+  height: 20px;
+  color: var(--composer-muted);
+}
+
+.label {
+  font-size: 13px;
+  line-height: 19px;
+  font-weight: 600;
+  color: var(--composer-text);
+  overflow-wrap: anywhere;
+  transition: color 120ms ease;
+}
+
+.desc {
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--composer-muted);
+  overflow-wrap: anywhere;
+}
+
+button.tile:is(:hover, :focus-visible) .label {
+  color: var(--kc-lift);
+}
+
+/* Phone: still side by side, the mark above its words, the tag on a line under them. */
+.root[data-compact] .caption {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.root[data-compact] .mark {
+  margin-bottom: 3px;
+}
+
+.root[data-compact] .caption .label > span {
+  display: table;
+  margin-left: 0;
+}
+
+.waiting {
+  padding: 10px 2px 0;
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--composer-muted);
+}
+
+/* --- the seam --- */
+
+.root[data-step='choice'] .tiles:has(> [data-side='kubi']:focus-visible) {
+  --kc-at: 68%;
+}
+
+.root[data-step='choice'] .tiles:has(> [data-side='skip']:focus-visible) {
+  --kc-at: 32%;
+}
+
+/* Past the edge by more than its slant, on the thumbnail too. */
+.root:is([data-step='kubi'], [data-step='started']) .tiles {
+  --kc-at: 130%;
+}
+
+.root[data-step='skipped'] .tiles {
+  --kc-at: -30%;
+}
+
+.code,
+.line {
+  position: absolute;
+  inset: 0;
+  transition: clip-path var(--kc-move);
+}
+
+/* Close behind the pointer while it moves. */
+.root[data-step='choice'] :is(.code, .line) {
+  transition: clip-path 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* No colour on this side, but bars you can see on its darker ground. */
+.code {
+  --kc-soft: light-dark(#d9d9d9, #4b4b4b);
+  --kc-firm: light-dark(#b0b0b0, #7d7d7d);
+  background: var(--kc-code);
+  clip-path: polygon(calc(var(--kc-at) + 18px) 0, 100% 0, 100% 100%, calc(var(--kc-at) - 18px) 100%);
+}
+
+/* All of it, even on a thumbnail narrower than the slant. */
+.root[data-step='skipped'] .code {
+  clip-path: polygon(-30% 0, 100% 0, 100% 100%, -30% 100%);
+}
+
+.line {
+  background: linear-gradient(180deg, var(--kc-pink), var(--kc-coral) 45%, var(--kc-cyan));
+  clip-path: polygon(
+    calc(var(--kc-at) + 17px) 0,
+    calc(var(--kc-at) + 19px) 0,
+    calc(var(--kc-at) - 17px) 100%,
+    calc(var(--kc-at) - 19px) 100%
+  );
+}
+
+/* --- the picture --- */
+
+.stage {
+  position: relative;
+  grid-area: 1 / 1 / 2 / -1;
+  align-self: start;
+  display: block;
+  width: 100%;
+  height: var(--kc-tall);
+  overflow: hidden;
+  border-radius: 14px;
+  background:
+    radial-gradient(70% 115% at 10% 114%, var(--kc-glow-a), transparent 72%),
+    radial-gradient(70% 115% at 92% -16%, var(--kc-glow-b), transparent 72%),
+    radial-gradient(circle at 1px 1px, var(--kc-dot) 1px, transparent 1.4px) 0 0 / 14px 14px,
+    var(--kc-base);
+  box-shadow: inset 0 0 0 1px var(--kc-edge);
+  transition:
+    width var(--kc-move),
+    height var(--kc-move),
+    border-radius var(--kc-move);
+}
+
+.root:is([data-step='started'], [data-step='skipped']) .stage {
+  width: 84px;
+  border-radius: 8px;
+}
+
+/* Focus, then the pick: a ring in Kubi's colours. */
+.stage::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 1.5px;
+  border-radius: inherit;
+  background: linear-gradient(110deg, var(--kc-cyan), var(--kc-pink) 55%, var(--kc-coral));
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms ease;
+}
+
+.tiles:has(> .tile:focus-visible) > .stage::after {
+  opacity: 0.55;
+}
+
+.root[data-step='kubi'] .tiles > .stage::after {
+  opacity: 1;
+}
+
+.soft {
+  fill: var(--kc-soft);
+}
+
+.firm {
+  fill: var(--kc-firm);
+}
+
+.cyan {
+  fill: var(--kc-cyan);
+}
+
+.pink {
+  fill: var(--kc-pink);
+}
+
+.coral {
+  fill: var(--kc-coral);
+}
+
+.frames {
+  position: absolute;
+  inset: 0;
+}
+
+.frame {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 96px;
+  height: 64px;
+  margin: -32px 0 0 -48px;
+  border-radius: 5px;
+  background: var(--kc-frame);
+  box-shadow:
+    0 0 0 1px var(--kc-frame-edge),
+    0 6px 18px light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.4));
+  opacity: 1;
+  transition:
+    transform var(--kc-move),
+    opacity 260ms ease;
+}
+
+.frame > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.frames[data-look='few'] > [data-at='left'] {
+  transform: translate(calc(var(--kc-size) * -112px), 3px) rotate(-3deg) scale(var(--kc-size));
+}
+
+.frames[data-look='few'] > [data-at='right'] {
+  transform: translate(calc(var(--kc-size) * 112px), 3px) rotate(3deg) scale(var(--kc-size));
+}
+
+.frames[data-look='few'] > [data-at='mid'] {
+  transform: translate(0, -2px) scale(calc(var(--kc-size) * 1.08));
+}
+
+/* One design: the others slide in behind it and it grows. */
+.frames:is([data-look='one'], [data-look='own']) > :is([data-at='left'], [data-at='right']) {
+  transform: scale(calc(var(--kc-size) * 0.9));
+  opacity: 0;
+}
+
+.frames[data-look='one'] > [data-at='mid'] {
+  transform: scale(calc(var(--kc-size) * var(--kc-one)));
+}
+
+/* Your own words: an empty frame that fills as you type. */
+.frame[data-at='own'] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 0 7px;
+  box-sizing: border-box;
+  background: transparent;
+  box-shadow: none;
+  border: 1px dashed var(--kc-firm);
+  opacity: 0;
+  transform: scale(calc(var(--kc-size) * 0.9));
+}
+
+.frames[data-look='own'] > [data-at='own'] {
+  opacity: 1;
+  transform: scale(calc(var(--kc-size) * var(--kc-one)));
+}
+
+.frames[data-look='own'] > [data-at='mid'] {
+  opacity: 0;
+  transform: scale(calc(var(--kc-size) * 0.9));
+}
+
+.words {
+  max-height: 48px;
+  overflow: hidden;
+  font-size: 7px;
+  line-height: 10px;
+  text-align: center;
+  color: var(--composer-text);
+}
+
+.caret {
+  display: block;
+  flex-shrink: 0;
+  width: 1.5px;
+  height: 10px;
+  background: var(--composer-text);
+}
+
+/* Blinks only where it shows. */
+.root[data-step='kubi'] .frames[data-look='own'] .caret {
+  animation: blink 1.1s steps(1) infinite;
+}
+
+/* The frame in hand: Kubi's selection. */
+.handles {
+  position: absolute;
+  inset: -4px;
+  outline: 1.25px solid var(--kc-cyan);
+  outline-offset: -2.5px;
+  background:
+    linear-gradient(#fff 0 0) 0 0 / 4px 4px no-repeat,
+    linear-gradient(#fff 0 0) 100% 0 / 4px 4px no-repeat,
+    linear-gradient(#fff 0 0) 0 100% / 4px 4px no-repeat,
+    linear-gradient(#fff 0 0) 100% 100% / 4px 4px no-repeat;
+  transition: opacity 160ms ease;
+}
+
+.cursor {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  fill: var(--kc-pink);
+  stroke: #fff;
+  stroke-width: 1.25;
+  stroke-linejoin: round;
+  transform: translate(calc(var(--kc-size) * 38px), calc(var(--kc-size) * 22px));
+  transition:
+    transform var(--kc-move),
+    opacity 200ms ease;
+}
+
+.frames[data-look='one'] > .cursor {
+  transform: translate(calc(var(--kc-size) * var(--kc-one) * 34px), calc(var(--kc-size) * var(--kc-one) * 20px));
+}
+
+.frames[data-look='own'] > .cursor {
+  opacity: 0;
+}
+
+/* On the drawn half until the code is gone. */
+.root[data-step='choice'] .frames > .cursor {
+  transform: translate(-66px, 24px);
+}
+
+.root:is([data-step='started'], [data-step='skipped']) :is(.handles, .cursor) {
+  opacity: 0;
+}
+
+/* --- what opens and closes --- */
+
+.fold {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--kc-move),
+    opacity 200ms ease;
+}
+
+.fold[data-open] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.foldIn {
+  display: block;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: clip;
+}
+
+/* Skipped: the code first takes the whole picture, and only then does it shrink. */
+.root[data-step='skipped'] :is(.stage, .tile, .frame),
+.root[data-step='skipped'] .tile > .fold {
+  transition-delay: 220ms;
+}
+
+/* --- the line it leaves, beside the thumbnail --- */
+
+.note {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 96px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--composer-faint);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  opacity: 0;
+  transform: translateX(-8px);
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease;
+}
+
+.root:is([data-step='started'], [data-step='skipped']) .note {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 260ms ease 240ms,
+    transform var(--kc-move) 240ms;
+}
+
+.root[data-step='skipped'] .note {
+  transition-delay: 420ms;
+}
+
+.note:focus-visible {
+  outline: 2px solid var(--composer-border);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.noteText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.note .label {
+  font-size: 12px;
+  line-height: 17px;
+  font-weight: 500;
+}
+
+.note .desc {
+  display: flex;
+  font-size: 10px;
+  line-height: 14px;
+  white-space: pre;
+}
+
+/* One line, however much was typed; the opened record has all of it. */
+.note .label,
+.answer {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.by {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin-left: auto;
+  white-space: pre;
+  font-size: 10px;
+  line-height: 14px;
+}
+
+.note > svg {
+  flex-shrink: 0;
+}
+
+.note:hover .label {
+  color: var(--kc-lift);
+}
+
+.note:hover > svg {
+  color: var(--composer-muted);
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root,
+  .root * {
+    transition-duration: 1ms !important;
+    transition-delay: 0ms !important;
+    animation: none !important;
+  }
+}

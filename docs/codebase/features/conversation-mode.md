@@ -66,6 +66,10 @@ composer is replaced by a voice dock, and the transcript shows the replies that 
 - Saying "stop" with nothing running only silences what is being read aloud.
 - Spoken prompts are sent with the voice flag, which the bridge records on the user event and which
   gives the agent the spoken-reply addendum. Typed turns never get it.
+- An ask is answered by voice on its card. On the opening "Design it in Kubi first" question, "skip" picks
+  Skip, implement; "one" or "two" follow the card's order, with Kubi on the left whatever the agent listed
+  first; Kubi by voice sends at once, and with the follow-up open the words are its answer
+  (`web/src/lib/kubiChoice.ts`). "Never mind" still dismisses any question.
 - Only the agent's own voice coming back through the microphone is ignored, and only as a would-be
   prompt: commands (stop, yes, no, repeat, end conversation) are never dropped as echo.
 - Speech input and output need the prompt capability, not a session grant; installing the speech

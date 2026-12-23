@@ -74,6 +74,7 @@ import {
   PLAN_REPLY_MARKER,
   planModeRejectMessage,
   normalizeCodexNotification,
+  picksKubiDesign,
   planCommentsBody,
   providerForModel,
   providerSwitchBlock,
@@ -199,9 +200,6 @@ export const PLAN_DESIGN_SETTLE_PROMPT =
 /** The deny message for an app-file write while designing. */
 export const PLAN_DESIGN_WRITE_DENY =
   "Designing in Kubi: app files don't change until a plan is approved. Keep the change on the canvas or in `.kubi/` design files.";
-
-/** An AskUserQuestion answer that means "design it in Kubi first". */
-const DESIGN_IN_KUBI_ANSWER = /design (it )?in kubi/i;
 
 /**
  * The mode an approved plan is implemented in: the one the user picked while
@@ -6123,7 +6121,7 @@ export class SessionManager {
         meta.permissionMode === 'plan' &&
         !isCodexSession(meta) &&
         kubiDesignEnabled() &&
-        Object.values(answers).some((a) => DESIGN_IN_KUBI_ANSWER.test(a))
+        Object.values(answers).some((a) => picksKubiDesign(a))
       ) {
         meta.planDesign = true;
         this.upsert(meta);

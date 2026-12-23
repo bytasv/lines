@@ -388,6 +388,19 @@ describe('build in code', () => {
     assert.match(instructions, /in plan mode and in a planning step too/);
     assert.match(instructions, /never write a plan that defers the design/);
   });
+
+  test('the instructions fit what Claude Code keeps of them, the opening question first', () => {
+    const instructions = linesToolManifest({ kubi: true }).instructions ?? '';
+    // Claude Code cuts the rest off without a word: 4,096 characters, 2,048 in the oldest CLI Lines accepts.
+    assert.ok(instructions.length <= 4096, `${instructions.length} characters`);
+    const kept = instructions.slice(0, 2048);
+    assert.match(kept, /ask once with AskUserQuestion, alone in its call: one question, exactly two options/);
+    assert.match(kept, /"Design it in Kubi first" and "Skip, implement"/);
+    assert.match(kept, /say in your message before it what is about to change/);
+    assert.match(kept, /"A few directions", also when they add nothing, is two or three different takes/);
+    assert.match(kept, /"One design" is your best one/);
+    assert.match(kept, /never write a plan that defers the design to a later step/);
+  });
 });
 
 describe('looking inside a capture', () => {

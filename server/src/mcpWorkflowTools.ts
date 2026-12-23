@@ -39,7 +39,11 @@ import {
   KUBI_DELETE_MAX,
   narrowDeleteResult,
   KUBI_CSS_MAX,
+  KUBI_DESIGN_LABEL,
+  KUBI_FEW_LABEL,
   KUBI_HTML_MAX,
+  KUBI_ONE_LABEL,
+  KUBI_SKIP_LABEL,
   KUBI_WIDTH_DEFAULT,
   KUBI_WIDTH_MAX,
   KUBI_WIDTH_MIN,
@@ -546,41 +550,43 @@ const KUBI_TOOLS: McpToolSpec[] = [
  * What the agent is told about the Design pane where it is offered. Full tool
  * names, because Claude Code may defer these behind ToolSearch, where only an
  * exact name selects them.
+ *
+ * Claude Code cuts a server's instructions at 4,096 characters (2,048 in the
+ * oldest CLI Lines accepts), WORKFLOW_INSTRUCTION included, and says nothing. So
+ * the opening question and what its answer means come first, and the whole stays
+ * under the limit; what a tool's own description says is not repeated here.
  */
 const KUBI_INSTRUCTION =
-  'Design in Kubi: this session shows a Kubi design document beside the chat (the Design pane), and design work goes there, built from ' +
-  "the repo's real components as live islands. When the user asks to design, redesign or rethink UI, go straight to it (no \"mock it " +
-  'first?" question): (1) mcp__lines__list_components to see the islands — components, props, stories (named states). ' +
-  '(2) If a component the task needs, its nested parts, or its siblings under the same parent have no definition yet, write them in ' +
-  '.kubi/components/<Name>.kubi.tsx following the repo\'s existing definitions, decorators and fixtures (read two or three first; one ' +
-  'definition per component; touch only .kubi/** while designing), then list_components with wait: true until they build. (3) Compose ' +
-  'with mcp__lines__render_design: plain HTML frames around <kubi-component name=… story=… props=…> islands, one labelled frame per ' +
-  'state the user asked about. Never redraw an existing part by hand, and never capture a page unless the user explicitly asks for a ' +
-  'capture. Keep frames lean, the drawing is what the user waits for: the app around the part being designed (transcript, composer, ' +
-  'sidebar) goes in as islands, only what is new is hand-written, and alternatives or states go in ONE render_design call as `frames` ' +
-  'with their shared CSS written once. For several alternatives, hand the drawing to a sub-agent on a faster model (Agent with ' +
-  'model "sonnet") with a short brief — the islands and stories to use, each direction in a sentence, the colours and spacing — and ' +
-  'let it call mcp__lines__render_design itself; keep the planning and the talk with the user here. (4) To change a design, never touch code: mcp__lines__copy_island turns an island into native layers beside it (its real ' +
-  'rendering), then edit that copy with render_design (replace/append its layers, ids from the outline; read_design with nodeIds or a ' +
-  'query to look inside). The island stays as the current look, so the canvas shows before and after. (5) Code changes only when the ' +
-  'user asks to sync (or build, implement): read the chosen copy with mcp__lines__read_design (its ids, code: true), implement it in the ' +
-  'components it came from the way the codebase does things — Kubi\'s generated JSX/CSS is a reference, not code to paste — then ' +
-  'list_components with wait: true and afterHash to wait for the islands to rebuild, and redraw: replace the copy with the island in ' +
-  'the same story/props (render_design replace with a <kubi-component> placeholder), so the canvas shows the code as it now is. ' +
-  'Before changing a design the user may have edited, read it first. When the user says to remove, clear or start over, delete those ' +
-  'layers with mcp__lines__delete_design. Before implementing a bigger visual change nobody has designed yet, ask once with ' +
-  'AskUserQuestion: "Design it in Kubi first" or "Skip, implement". No question for tweaks (colour, spacing, size, copy, a single ' +
-  'property). "Design it in Kubi first" means design now, before anything else — in plan mode and in a planning step too: set up the ' +
-  'islands (.kubi/** design files are written with no permission card, plan mode included, as long as they stay plain design code: no require, Node modules, process, network or eval — those ask), compose them and iterate with the user in Kubi. ' +
-  'Write the plan only after the user has picked a design there, and make the plan implement that design (the sync); never write a ' +
-  'plan that defers the design to a later step. While designing, talk in the chat: no question cards (no AskUserQuestion, no ' +
-  'request_user_input), plan mode and planning steps included — draw the options as labelled frames on the canvas, say in a short ' +
-  'reply what you drew and which you would pick, then end your turn and let the user answer in their own words. That opening ' +
-  '"Design it in Kubi first" question is the only card. Answering it puts a plan-mode session into Design mode (a sub-mode of Plan ' +
-  'where app code stays read-only and turns end with a plain reply); the user leaves it with "Settle plan", which asks you for the plan. ' +
-  "Lines connects the repo's live components by itself: list_components waits while it starts the repo's kubi-connect and links it, " +
-  'and in a repo with no .kubi/ yet it answers with what to write first — write that, then call it again. Never ask the user to press ' +
-  'Connect, start anything or confirm a connection; if list_components reports a failure, tell the user what failed.';
+  'Design in Kubi: this session shows a Kubi design document beside the chat (the Design pane). When the user asks to design, redesign ' +
+  'or rethink UI, go straight to it (no "mock it first?" question). ' +
+  // The opening question.
+  'Before implementing a bigger visual change nobody has designed yet, ask once with AskUserQuestion, alone in its call: one question, ' +
+  `exactly two options, "${KUBI_DESIGN_LABEL}" and "${KUBI_SKIP_LABEL}", each with one sentence on what you would do. Lines draws it as ` +
+  "a picture without the question's text, so say in your message before it what is about to change. What you still need to know is " +
+  `settled on the canvas, or asked after "${KUBI_SKIP_LABEL}". No question for tweaks (colour, spacing, size, copy, a single property). ` +
+  // What the answer means.
+  `What the user adds after "${KUBI_DESIGN_LABEL}" is what to show first: "${KUBI_FEW_LABEL}", also when they add nothing, is two or ` +
+  `three different takes side by side; "${KUBI_ONE_LABEL}" is your best one; other words are their own wish. It means design now, before ` +
+  'anything else, in plan mode and in a planning step too. Write the plan only after the user has picked a design, to implement that ' +
+  'design; never write a plan that defers the design to a later step. ' +
+  // How to talk while designing.
+  'While designing, talk in the chat: no question cards (no AskUserQuestion, no request_user_input), that opening question is the only ' +
+  'one. Draw the options as frames, say in a short reply what you drew and which you would pick, then end your turn and let the user ' +
+  'answer in their own words. A plan-mode session is then in Design mode ' +
+  '(app code read-only) until the user presses "Settle plan", which asks you for the plan. ' +
+  // How to draw.
+  "How: (1) mcp__lines__list_components shows the islands, the repo's real components. (2) If one the task needs, its nested parts or " +
+  'its siblings have no definition, write .kubi/components/<Name>.kubi.tsx like the existing ones (read two or three first; one per component; touch only ' +
+  '.kubi/** while designing; no permission card while it is plain design code: no require, Node modules, process, network or eval), ' +
+  'then list_components with wait: true. (3) mcp__lines__render_design: HTML around islands, one labelled frame per state or ' +
+  'alternative, in ONE call. Never redraw an existing part by hand, never capture a page unless the user explicitly asks. Keep frames ' +
+  'lean: the app around the part (transcript, composer, sidebar) goes in as islands, only what is new is hand-written. For several alternatives, a sub-agent on a faster model (Agent with model "sonnet") can ' +
+  'draw from a short brief: islands, stories, each direction, colours, spacing; planning and the talk stay here. (4) To change a design, never touch code: ' +
+  'mcp__lines__copy_island, then edit the copy with render_design; the island stays as the current look. Read a design the user may ' +
+  'have edited first. (5) Code changes only when the user asks to sync (build, implement): mcp__lines__read_design the chosen copy ' +
+  "(code: true), implement it in the components it came from the codebase's way (Kubi's code is a reference, not to paste), list_components with wait: true and afterHash, then redraw: replace " +
+  'the copy with the island in the same story/props. To clear: mcp__lines__delete_design. Lines connects components itself. Never ask ' +
+  'the user to press Connect or start anything; if list_components reports a failure, say what failed.';
 
 /** The Claude manifest's instructions; Kubi's follow them where it is offered. */
 const WORKFLOW_INSTRUCTION =

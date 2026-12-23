@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.85",
+      "date": "2026-12-23",
+      "items": [
+        {
+          "text": "Before a bigger visual change, the agent now asks with one picture and two choices: design it in Kubi first, or skip and implement. Pick Kubi and you choose what to see first: a few directions, one design, or your own idea.",
+          "image": "web-0.1.85-kubi-choice.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.84",
       "date": "2026-12-23",
       "items": [

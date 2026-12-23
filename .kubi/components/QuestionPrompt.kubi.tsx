@@ -91,3 +91,11 @@ export const LogByVoice = { args: { ask: 'byVoice' } };
 export const LogBySomeone = { args: { ask: 'bySomeone' } };
 export const LogSkipped = { args: { ask: 'skipped' } };
 export const LogExpired = { args: { ask: 'expired' } };
+
+// "Design it in Kubi first?", which draws as a card of its own.
+export const KubiChoice = { args: { ask: 'kubi' } };
+export const KubiPicked = { args: { ask: 'kubiPicked' } };
+export const KubiOneDesign = { args: { ask: 'kubiOne' } };
+export const KubiDesigned = { args: { ask: 'kubiDesigned' } };
+export const KubiSkipped = { args: { ask: 'kubiSkipped' } };
+export const KubiGuest = { args: { ask: 'kubiGuest' } };

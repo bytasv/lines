@@ -39,8 +39,9 @@ export function useAskDraft(requestId: string, count: number): [AskDraft, (next:
 
 /**
  * Send the answers, once. Exactly the message the card has always sent: the
- * questions echoed back with the answer map. False when it did not go out
- * (already sent, or not every question has an answer).
+ * questions echoed back with the answer map. False when it did not go out:
+ * already sent, a question without an answer, or no connection, which leaves
+ * the answers on the card to send again.
  */
 export function sendAskAnswers(
   sessionId: string,
@@ -54,7 +55,7 @@ export function sendAskAnswers(
   if (current?.sent || draft.sent || !allAnswered(draft)) return false;
   const answers = answersPayload(questions, draft);
   setAskDraft(requestId, { ...draft, open: null, sent: by });
-  send({
+  const out = send({
     type: 'permissionResponse',
     sessionId,
     requestId,
@@ -62,7 +63,8 @@ export function sendAskAnswers(
     updatedInput: { questions: input.questions, answers },
     answers,
   });
-  return true;
+  if (!out) setAskDraft(requestId, draft);
+  return out;
 }
 
 /** Mark a request answered elsewhere (a skip, a voice dismissal) so neither path sends again. */

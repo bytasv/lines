@@ -49,6 +49,7 @@ import {
   type AskQuestion,
   type ConversationAsk,
 } from './conversationAsk';
+import { backToChoice, kubiChoice, spokenKubi } from './kubiChoice';
 import { advance, allAnswered, openIndex, spokenAnswer, voiceAnswer, type AskDraft, type DraftQuestion } from './askDraft';
 import { getAskDraft, markAskSent, sendAskAnswers, setAskDraft } from './askDraftStore';
 import { cleanSegment, endOfTurnSilenceMs, joinSegments } from './turnEnd';
@@ -401,8 +402,7 @@ function answerQuestion(e: Engine, labels: string[] | null, text: string, say: s
   const { draft: next, ready } = advance(voiceAnswer(draft, q.index, labels, text), q.index);
   setAskDraft(ask.requestId, next);
   if (ready) {
-    sendAnswers(e, ask, next);
-    sayLine(e, say);
+    sendAnswers(e, ask, next, say);
     return;
   }
   const following = currentQuestion(ask, next);
@@ -412,14 +412,18 @@ function answerQuestion(e: Engine, labels: string[] | null, text: string, say: s
   publishUi(e);
 }
 
-/** Send the card's answers from here; the card shows them in the decision log, "by voice". */
-function sendAnswers(e: Engine, ask: Extract<ConversationAsk, { kind: 'question' }>, draft: AskDraft): void {
+/**
+ * Send the card's answers from here; the card shows them in the decision log,
+ * "by voice". `say` is spoken once they are out: offline they stay on the card.
+ */
+function sendAnswers(e: Engine, ask: Extract<ConversationAsk, { kind: 'question' }>, draft: AskDraft, say: string): void {
   if (!e.sessionId) return;
   if (sendAskAnswers(e.sessionId, ask.requestId, ask.input, draftQuestions(ask), draft, 'voice')) {
     e.answered.add(ask.requestId);
     e.ask = null;
     e.askIndex = 0;
     publishUi(e);
+    sayLine(e, say);
   }
 }
 
@@ -438,7 +442,16 @@ function answerAskBySpeech(e: Engine, text: string): boolean {
       const { draft, count } = draftOf(ask);
       // Answered on the card already: its resolution is on the way.
       if (draft.sent) return true;
+      // "Design it in Kubi first?" reads its own answers: "skip" is one of its options.
+      const choice = count === 1 ? kubiChoice(ask.questions) : null;
+      const spoken = choice && spokenKubi(choice, draft, text);
+      if (spoken) {
+        sendAnswers(e, ask, spoken.draft, spoken.say);
+        return true;
+      }
       if (dismissReply(text)) {
+        // Not left showing a pick that never went out.
+        if (choice) setAskDraft(ask.requestId, backToChoice(draft));
         markAskSent(ask.requestId, count, 'voice');
         respondTo(e, ask, false);
         sayLine(e, 'Okay, skipped.');
@@ -446,8 +459,7 @@ function answerAskBySpeech(e: Engine, text: string): boolean {
       }
       // "Send" / "done": the answers given so far, when every question has one.
       if (submitReply(text) && allAnswered(draft)) {
-        sendAnswers(e, ask, draft);
-        sayLine(e, 'Sent.');
+        sendAnswers(e, ask, draft, 'Sent.');
         return true;
       }
       const q = currentQuestion(ask, draft);

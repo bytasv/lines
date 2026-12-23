@@ -45,6 +45,24 @@ export function sanitizeDesignLink(value: unknown): SessionDesignLink | undefine
   return { projectId, name: clean || 'Untitled' };
 }
 
+// ---------------------------------------------------------------------------
+// The opening question: "Design it in Kubi first" or "Skip, implement"
+// ---------------------------------------------------------------------------
+//
+// The agent is told to ask it in these words (mcpWorkflowTools), the web draws it
+// as a card of its own (KubiChoice), and the bridge reads the answer (sessions).
+
+export const KUBI_DESIGN_LABEL = 'Design it in Kubi first';
+export const KUBI_SKIP_LABEL = 'Skip, implement';
+/** What the card asks once Kubi is picked; the answer follows the option's label after ", ". */
+export const KUBI_FEW_LABEL = 'A few directions';
+export const KUBI_ONE_LABEL = 'One design';
+
+/** Whether an option's label, or an answer, means "design it in Kubi first". Loose: agents reword it. */
+export function picksKubiDesign(text: string): boolean {
+  return /design (it )?in kubi/i.test(text);
+}
+
 /**
  * The guard's verdict on the session's target since the pane took its baseline.
  * `unknown` covers every failure — a git error, a missing target, a folder too

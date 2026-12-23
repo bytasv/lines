@@ -507,7 +507,9 @@ they belong to the card and not to the compaction.
 - A tool call already fully explained elsewhere in the row loses its expand affordance rather than
   offering an empty or redundant body: a successful edit (diff button covers it) loses only the
   chevron. A settled (answered, non-error) `AskUserQuestion` goes further and loses the row too —
-  it renders as just the always-open review, since that review is the entire point of the card.
+  it renders as just the always-open review, since that review is the entire point of the card. The
+  opening "Design it in Kubi first" question is the exception: it draws as its own `KubiChoice` card, live
+  and settled (see [kubi-design-pane](kubi-design-pane.md)).
 - An `AskUserQuestion` call's answer is read from its tool result's prose, not from its input —
   the input only ever contains the questions asked.
 - Every `AskUserQuestion` call — pending, answered, or errored — is isolated into its own
@@ -570,6 +572,8 @@ they belong to the card and not to the compaction.
   click only toggles, for the same reason `Enter` doesn't advance there. Neither a click nor a
   toggled-multi-select's `Enter` ever submits by itself — only an explicit `Enter`/click on the
   Send button, or `Enter` on a question that was already the last one unanswered, can submit.
+- The opening Kubi card is the exception to the click rule: a click on an option only selects, and Enter
+  or "Start designing" sends. Its Skip button sends at once, and other questions still send on click.
 - Re-picking an already-answered question (mouse or keyboard toggle) does not jump the view away
   if the next question is also already answered — there is nothing to advance *to*, and moving
   would pull the view off the choice the user just came back to change. It still advances when the

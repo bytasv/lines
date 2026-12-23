@@ -636,8 +636,10 @@ Without the CLI's plan-mode block, Lines' own hook decides while designing:
 
 Design mode starts when the answer to the opening "Design it in Kubi first" question resolves, or
 from the composer's Design toggle. The mode change reaches the CLI only after that answer has been
-sent, and waits while another permission card is open. Matching is on the answer text, so a
-reworded option does not start it; the toggle is the fallback.
+sent, and waits while another permission card is open. Matching is `picksKubiDesign` in
+`shared/kubiDesign.ts`, on the answer text: any answer that names Kubi, so the follow-up after the option
+("Design it in Kubi first, A few directions") starts it too, and "Skip, implement" does not. A
+reworded option may miss it; the toggle is the fallback.
 
 It ends on Settle plan (composer toolbar, phone mode menu, or a parked workflow plan step), when the
 agent calls EnterPlanMode, when the session moves to another mode, and when a plan is approved.
@@ -1334,7 +1336,7 @@ next time the card is touched.
 - While designing, an app-file write is refused whatever `planModeRejectWrites` says; an
   unrecognised call asks; a `.kubi/**` write passes only when it is a safe design file.
 - Answering "Design it in Kubi first" turns Design mode on once the answer has resolved, and only
-  that answer does. Design mode ends on Settle plan, on the agent's EnterPlanMode, on any non-plan
+  that answer, or its follow-up, does. Design mode ends on Settle plan, on the agent's EnterPlanMode, on any non-plan
   mode, and when a plan is approved, including a workflow plan step's approval.
 - A mode change made while Design mode starts or ends reaches the CLI only after the pending
   permission answer, never under a live request.

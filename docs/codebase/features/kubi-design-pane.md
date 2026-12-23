@@ -59,7 +59,11 @@ work stays in Kubi; code changes only when the user asks to sync. The pane is de
 - `web/src/lib/kubiCover.ts` — which cover sits over the frame: splash, Lines' empty state, or none.
 - `web/src/lib/kubiNotes.ts` — canvas notes per session: pinned, shown as chips, folded into one message on send.
 - `web/src/lib/linesCapture.ts` — in-tab capture of Lines pages for `capture_ui`.
-- `shared/kubiDesign.ts` — relay request/result shapes, input and result narrowers, tool names.
+- `shared/kubiDesign.ts` — relay request/result shapes, input and result narrowers, tool names, and the
+  opening question's option labels and follow-up answers (`picksKubiDesign`).
+- `web/src/lib/kubiChoice.ts` — the opening question's card: recognition, its draft reducers, the
+  recorded answer, spoken answers. `web/src/components/KubiChoice.tsx` and `KubiChoicePicture.tsx`
+  draw it (`KubiChoice.module.css`); `QuestionPrompt` routes to it.
 - `server/src/kubiDesignRelay.ts` — request, claim and result flow between the bridge and the pane.
 - `server/src/kubiGuard.ts` — the no-file-changes check; `.kubi/**` reported as design files.
 - `server/src/kubiCapture.ts` — headless and in-tab capture plumbing.
@@ -123,7 +127,14 @@ runner comes from a Kubi checkout talking to a local API. Production values are 
   component's code.
 - Captures run only when the user explicitly asks for one.
 - Designing is a plain chat, plan mode included: the agent draws options as frames and asks in its reply, never
-  with question cards. The one card is the opening "Design it in Kubi first" / "Skip, implement". Answering "Design it in Kubi first" switches the session into Design mode (see [permissions-and-plan-mode](permissions-and-plan-mode.md#design-mode-plan-sub-mode)).
+  with question cards, except one opening question: "Design it in Kubi first" / "Skip, implement", asked alone
+  with exactly two options. Its card draws a picture with the two options under it and no question text.
+  Picking Kubi asks "What do you want to see first?" with "A few directions" already picked, "One design",
+  or the user's own words. Answering "Design it in Kubi first", with or without the follow-up, switches the
+  session into Design mode (see [permissions-and-plan-mode](permissions-and-plan-mode.md#design-mode-plan-sub-mode)).
+- The agent's Kubi instructions must fit under the 4,096 characters Claude Code keeps of an MCP server's
+  instructions. The opening rule and what its answer means sit in the first 2,048, which
+  `kubiDesignTools.test.ts` holds.
 - Open or closed is remembered per session in this browser; a session that has never been opened
   starts closed.
 - A relayed call nobody claims within `KUBI_NUDGE_MS` (2.5 s) makes the bridge ask the desktop shell

@@ -53,6 +53,22 @@ const SURFACES: Question = {
   ],
 };
 
+/** The opening question before a bigger UI change: a card of its own (KubiChoice). */
+const DESIGN_FIRST: Question = {
+  question: 'Should I design the fix in Kubi before planning it?',
+  header: 'Design',
+  multiSelect: false,
+  options: [
+    {
+      label: 'Design it in Kubi first (Recommended)',
+      description: 'I draw 2-3 directions on the canvas. You pick one, then I plan it.',
+    },
+    { label: 'Skip, implement', description: 'I plan it now: one header button hides both columns and brings them back.' },
+  ],
+};
+const [KUBI, SKIP] = DESIGN_FIRST.options.map((o) => o.label);
+const designAnswer = (answer: string) => ({ answers: { [DESIGN_FIRST.question]: answer } });
+
 const question = (id: string, questions: Question[], extra: Partial<PermissionRequestData> = {}): PermissionRequestData => ({
   requestId: `kubi_ask_${id}`,
   toolName: 'AskUserQuestion',
@@ -68,6 +84,8 @@ const blank = picked();
 draft('three', { questions: [picked(INSTALL.options[2].label), blank, blank], open: 1 });
 draft('multi', { questions: [picked(SURFACES.options[0].label, SURFACES.options[1].label)], open: 0 });
 draft('typing', { questions: [typed('Ship it now, but only to my own machine first')], open: 0 });
+draft('kubiPicked', { questions: [picked(KUBI, 'A few directions')], open: 0 });
+draft('kubiOne', { questions: [picked(KUBI, 'One design')], open: 0 });
 draft('byVoice', { questions: [], open: null, sent: 'voice' });
 
 const TYPED = 'Hold it until the auto-install works';
@@ -105,6 +123,16 @@ export const QUESTION_CASES = {
   },
   skipped: { data: question('skipped', [RELEASE]), resolution: 'deny', resolvedTs: AT },
   expired: { data: question('expired', [RELEASE]), resolution: 'expired' },
+  kubi: { data: question('kubi', [DESIGN_FIRST]) },
+  kubiPicked: { data: question('kubiPicked', [DESIGN_FIRST]) },
+  kubiOne: { data: question('kubiOne', [DESIGN_FIRST]) },
+  kubiDesigned: {
+    data: question('kubiDesigned', [DESIGN_FIRST], designAnswer(`${KUBI}, A few directions`)),
+    resolution: 'allow',
+    resolvedTs: AT,
+  },
+  kubiSkipped: { data: question('kubiSkipped', [DESIGN_FIRST], designAnswer(SKIP)), resolution: 'allow', resolvedTs: AT },
+  kubiGuest: { data: question('kubiGuest', [DESIGN_FIRST]), guest: true },
 } satisfies Record<string, AskCase>;
 
 // --- permissions -------------------------------------------------------------

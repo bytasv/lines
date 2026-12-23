@@ -4,6 +4,7 @@ import { IconMicrophone, IconMicrophoneOff, IconX } from '@tabler/icons-react';
 import { isSessionInterruptible, type SessionMeta } from '@lines/shared';
 import type { AskQuestion, ConversationAsk } from '../lib/conversationAsk';
 import type { ConversationPhase } from '../lib/conversationMachine';
+import { kubiChoice } from '../lib/kubiChoice';
 import { useIsPhone } from '../lib/layout';
 import {
   answerStopDialog,
@@ -48,7 +49,8 @@ function askHint(ask: ConversationAsk, question: AskQuestion | null, off: boolea
   if (off) return 'Only the host can answer this · what you say goes out as a message';
   if (ask.kind === 'permission') return 'Say “yes” or “no” — or what to do instead';
   if (ask.kind === 'plan') return 'Say “approve”, or what to change';
-  const first = question?.options[0];
+  // The Kubi choice always has Kubi on the left, as "one".
+  const first = kubiChoice(ask.questions)?.kubi ?? question?.options[0];
   return first ? `Say “one” or “${said(first.label)}” — or answer in your own words` : 'Answer in your own words';
 }
 

@@ -223,7 +223,8 @@
         "web/src/lib/can.ts",
         "server/src/planSideChat.ts",
         "web/src/components/PlanChat.tsx",
-        "web/src/lib/planFocus.ts"
+        "web/src/lib/planFocus.ts",
+        "shared/kubiDesign.ts"
       ],
       "symbols": [
         "PermissionMode",
@@ -325,7 +326,8 @@
         "PLAN_DESIGN_WRITE_DENY",
         "setPlanDesign",
         "settlePlanDesign",
-        "shouldAutoOpenPlanFocus"
+        "shouldAutoOpenPlanFocus",
+        "picksKubiDesign"
       ],
       "tests": [
         "server/src/autoGuard.plan.test.ts",
@@ -419,7 +421,8 @@
         "every prompt sent while designing carries the design note, which the transcript never shows",
         "a plan card never opens full screen on its own while the session is designing; the inline card and its maximize button are unchanged",
         "a question card does not take keyboard focus while an iframe has focus, in every mode",
-        "the allow button's colour is the bridge's risk fact (destructive red, caution amber, plain otherwise); it only colours and never changes the decision"
+        "the allow button's colour is the bridge's risk fact (destructive red, caution amber, plain otherwise); it only colours and never changes the decision",
+        "A follow-up answer after \"Design it in Kubi first\" also turns Design mode on (picksKubiDesign matches any answer naming Kubi); \"Skip, implement\" does not."
       ],
       "architecturalRules": [
         "single shared PERMISSION_MODES list — no component defines its own label/description array; PERMISSION_MODE_SEGMENTS is a three-item, independently-ordered subset (plan, auto, bypassPermissions) built by mapping over that subset, not by filtering PERMISSION_MODES",
@@ -1637,7 +1640,8 @@
         "web/src/lib/useChangeKey.ts",
         "web/src/lib/activityHandoff.ts",
         "web/src/lib/mcpTools.ts",
-        "web/src/components/McpToolLabel.tsx"
+        "web/src/components/McpToolLabel.tsx",
+        "web/src/components/KubiChoice.tsx"
       ],
       "symbols": [
         "Markdown",
@@ -1699,7 +1703,8 @@
         "mcpProvider",
         "groupTally",
         "McpToolLabel",
-        "openFileLink"
+        "openFileLink",
+        "KubiChoice"
       ],
       "tests": [
         "server/src/sessions.turns.test.ts",
@@ -1750,7 +1755,8 @@
         "a task list is a presentation source only: no event is added, and old transcripts with task calls reflow on reload",
         "an MCP tool name is never shown raw: it reads as provider and tool (Linear · Create issue) with the provider's logo; the raw mcp__<server>__<tool> name is only the tooltip",
         "a provider with no brand logo gets a neutral plug, and logos are bundled, never a network favicon fetch",
-        "a file path clicked in the transcript opens as a file tab on desktop with a project open, else in the full-screen file preview"
+        "a file path clicked in the transcript opens as a file tab on desktop with a project open, else in the full-screen file preview",
+        "The opening \"Design it in Kubi first\" question renders as a KubiChoice card, not the review: a click only selects, Enter or Start designing sends."
       ],
       "architecturalRules": [
         "user and agent transcript text share one markdown renderer instead of separate text-rendering paths; ColorizedText.tsx deleted as dead code",
@@ -5119,7 +5125,8 @@
         "server/src/voiceRuntimeMlx.ts",
         "server/src/sessions.ts",
         "shared/voiceTurn.ts",
-        "shared/types.ts"
+        "shared/types.ts",
+        "web/src/lib/kubiChoice.ts"
       ],
       "symbols": [
         "enterConversation",
@@ -5151,7 +5158,8 @@
         "server/src/tts.test.ts",
         "server/src/whisperServer.test.ts",
         "server/src/voiceRuntime.test.ts",
-        "server/src/messageAuthz.test.ts"
+        "server/src/messageAuthz.test.ts",
+        "server/src/kubiChoice.test.ts"
       ],
       "businessRules": [
         "stop asks for confirmation first; yes or yes stop interrupts the agent and ends the conversation, keep going or silence carries on; the dock's Stop button skips the confirmation and does the same",
@@ -5163,7 +5171,8 @@
         "the bridge reads replies only when the dictation language is English or auto, or translate is on; otherwise the browser's voices read them",
         "under auto, a user last heard speaking English starts the next conversation on the English path; each turn is checked and a turn that does not read as English goes to whisper; the memory lives in the bridge process and a restart forgets it",
         "checklist progress is read only while a turn runs, and a step still waiting is dropped when the agent speaks its own words or the turn ends",
-        "a conversation shows only the replies that were read aloud (the 🔊 lines, or the first two sentences of a reply that has none); written answers and narration stay in the transcript"
+        "a conversation shows only the replies that were read aloud (the 🔊 lines, or the first two sentences of a reply that has none); written answers and narration stay in the transcript",
+        "On the opening Kubi question, spoken \"skip\" picks Skip, implement, numbers follow the card's order, and words with the follow-up open answer it; \"never mind\" still dismisses."
       ],
       "architecturalRules": [
         "the conversation engine is a module-level singleton, one conversation per tab; the turn-taking state machine stays pure so every decision is tested without a browser",
@@ -5845,7 +5854,11 @@
         "web/src/lib/clerk.ts",
         "web/src/lib/kubiCover.ts",
         "web/src/lib/kubiNotes.ts",
-        ".kubi/rootVariables.ts"
+        ".kubi/rootVariables.ts",
+        "web/src/lib/kubiChoice.ts",
+        "web/src/components/KubiChoice.tsx",
+        "web/src/components/KubiChoicePicture.tsx",
+        "web/src/components/KubiChoice.module.css"
       ],
       "symbols": [
         "KubiDesignRelay",
@@ -5875,7 +5888,12 @@
         "kubiNotes",
         "addKubiNote",
         "foldKubiNotes",
-        "ROOT_VARIABLES"
+        "ROOT_VARIABLES",
+        "KubiChoice",
+        "KubiChoicePicture",
+        "kubiChoice",
+        "spokenKubi",
+        "picksKubiDesign"
       ],
       "tests": [
         "server/src/kubiDesignRelay.test.ts",
@@ -5891,7 +5909,8 @@
         "server/src/sessions.kubiScaffold.test.ts",
         "server/src/kubiCover.test.ts",
         "server/src/kubiNotes.test.ts",
-        "server/src/kubiRootVariables.test.ts"
+        "server/src/kubiRootVariables.test.ts",
+        "server/src/kubiChoice.test.ts"
       ],
       "businessRules": [
         "the pane exists only when the bridge enables Kubi and the web app knows Kubi's address; hidden on phones and where the session cannot be managed; a guest sees it only with Full access and then opens the owner's linked document without creating, linking, unlinking or running the owner's agent calls or runner",
@@ -5910,7 +5929,11 @@
         "canvas notes: Add note (or ⌘/Ctrl+Enter) pins the typed text on the attached selection; notes show as numbered chips above the composer, and a chip re-selects its layers, changing page first if needed; Send folds them into one numbered message with each note's layers as a kubi mention and the change instruction written once; sending clears them; until then they are kept per session in this browser, and nothing is sent before Send",
         "a live component the design stretches across its column fills that width when its new parent is an auto-layout frame, a slot or a static layout; otherwise it hugs its content",
         "read_design and the design outline in chat report the size a hugging or filling layer draws at; a fixed layer reports its set size",
-        "designing is a plain chat, plan mode included: the agent draws options as frames and asks in its reply, never with question cards; answering \"Design it in Kubi first\" switches the session into Design mode"
+        "designing is a plain chat, plan mode included: the agent draws options as frames and asks in its reply, never with question cards; answering \"Design it in Kubi first\" switches the session into Design mode",
+        "The opening question gets its own card only when it is alone, single-pick, with exactly two options, one of them Kubi's; any other question keeps the list card.",
+        "The follow-up after Kubi is a second answer in the same question, so it goes out as \"Design it in Kubi first (Recommended), A few directions\" and the bridge still reads it as Kubi.",
+        "On the opening card a click only selects the follow-up answer; Enter or Start designing sends it. Other question cards still send on click.",
+        "The agent's Kubi instructions stay under 4,096 characters, with the opening rule in the first 2,048."
       ],
       "architecturalRules": [
         "Kubi is a separate app inside an iframe; Lines talks to it only over postMessage with the exact Kubi origin, and the frame is sandboxed without top-level navigation",

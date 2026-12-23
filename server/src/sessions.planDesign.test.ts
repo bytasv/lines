@@ -191,6 +191,17 @@ test('answering "Design it in Kubi first" enters Design mode, after the card res
   assert.deepEqual(h.wire, ['rpc', 'mode:default'], 'the mode goes out after the answer');
 });
 
+test('what to show first, after "Design it in Kubi first", still enters Design mode', async () => {
+  for (const answer of ['Design it in Kubi first (Recommended), A few directions', 'Design it in Kubi first, the header, then the list']) {
+    const h = harness();
+    const question = 'Design first?';
+    void h.sessions.handleWorkerRpc(canUse('q1', 'AskUserQuestion', { questions: [{ question, options: [] }] }));
+    await settle();
+    h.sessions.resolvePermission('s1', 'q1', true, undefined, { [question]: answer });
+    assert.equal(h.s1().planDesign, true, answer);
+  }
+});
+
 test('answering "Skip, implement" leaves the mode alone', async () => {
   const h = harness();
   const question = 'Design first?';
