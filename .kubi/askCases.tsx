@@ -1,9 +1,10 @@
 import type { ComponentType } from 'react';
-import type { Actor, PermissionRequestData, PlanComment, SessionMeta } from '@lines/shared';
+import type { Actor, PermissionRequestData, PlanComment, SessionMeta, WorkflowDef } from '@lines/shared';
 import { KEEP_PLANNING_MESSAGE, declinePlanReason, keepPlanningReason } from '@lines/shared';
 import { useStore, writePlanComments } from '../web/src/store';
 import { OTHER, type AskDraft } from '../web/src/lib/askDraft';
 import { setAskDraft } from '../web/src/lib/askDraftStore';
+import { CONTINUE_HERE_MESSAGE, START_SESSION_TOOL as START_TOOL } from '../web/src/lib/startSession';
 import { ASK_PENDING_EVENTS, RELEASE_PERMISSION } from './asks';
 import { ADA, DEVICE_ID, MACHINE_SLICE, OWNER, SESSION_WAITING } from './fixtures';
 import { StoreOverrides } from './mocks/store';
@@ -18,6 +19,8 @@ export interface AskCase {
   resolution?: 'allow' | 'deny' | 'expired';
   resolvedTs?: number;
   planComments?: number;
+  /** With workflows to start with; without, the library is empty. */
+  library?: boolean;
   /** Seen by someone the session is shared with, who may not answer. */
   guest?: boolean;
 }
@@ -152,6 +155,43 @@ const EDIT = {
   new_string: '  const capped = Math.min(1000 * 2 ** attempt, 30_000);\n  return capped / 2 + Math.random() * (capped / 2);',
 };
 
+const START = {
+  title: 'Fix the footer link on the landing page',
+  reason: 'This is separate from the reconnect work in this session.',
+  prompt:
+    'The "Docs" link in the landing page footer (web/src/components/LandingFooter.tsx) opens /doc, which is a 404. ' +
+    'Point it at /docs and check the other footer links the same way. Keep the current styling.',
+};
+
+const flow = (id: string, name: string, steps: string[], extra: Partial<WorkflowDef> = {}): WorkflowDef => ({
+  id,
+  name,
+  steps: steps.map((step) => ({
+    name: step,
+    promptTemplate: `${step}: {task}`,
+    model: 'claude-opus-5-5',
+    permissionMode: 'auto',
+    autoAdvance: true,
+    freshStart: false,
+  })),
+  ...extra,
+});
+/** What the new-session offer can start with, in the cases that have a library. */
+const ASK_WORKFLOWS = [
+  flow('kubi_ask_ship', 'Ship a PR', ['Context', 'Plan', 'Implement', 'Review', 'Commit']),
+  flow('kubi_ask_bug', 'Reproduce, fix, verify', ['Reproduce', 'Fix', 'Verify']),
+  flow('kubi_ask_docs', 'Update the docs', ['Write docs']),
+  flow('kubi_ask_triage', 'Triage an issue', ['Read', 'Answer']),
+];
+const ASK_SHARED = [
+  flow('kubi_ask_security', 'Security review', ['Threats', 'Audit'], {
+    ownerId: ADA.userId,
+    ownerName: ADA.name ?? undefined,
+    published: true,
+    untrusted: { reason: 'foreign', digest: 'kubi' },
+  }),
+];
+
 export const PERMISSION_CASES = {
   routine: { data: call('routine', 'Bash', { command: 'npm run typecheck -w web', description: 'Typecheck the web app' }, { askReason: 'Manual mode: this waits for you.' }) },
   flagged: {
@@ -197,6 +237,24 @@ export const PERMISSION_CASES = {
     data: call('authorize', '', {}, {
       elicitation: { serverName: 'linear', message: 'Linear needs you to sign in before Claude can read issues.', url: 'https://linear.app/oauth/authorize' } as PermissionRequestData['elicitation'],
     }),
+  },
+  startSession: { data: call('startSession', START_TOOL, { ...START, workflow: 'Ship a PR' }), library: true },
+  startSessionChat: { data: call('startSessionChat', START_TOOL, START) },
+  startSessionGuest: { data: call('startSessionGuest', START_TOOL, START), guest: true },
+  startedWorkflow: {
+    data: call('startedWorkflow', START_TOOL, START, {
+      resolvedBy: 'user',
+      updatedInput: { ...START, workflow: ASK_WORKFLOWS[0].id },
+    }),
+    library: true,
+    resolution: 'allow',
+    resolvedTs: AT,
+  },
+  startedChat: { data: call('startedChat', START_TOOL, START, { resolvedBy: 'user' }), resolution: 'allow', resolvedTs: AT },
+  continuedHere: {
+    data: call('continuedHere', START_TOOL, START, { resolvedBy: 'user', denyMessage: CONTINUE_HERE_MESSAGE }),
+    resolution: 'deny',
+    resolvedTs: AT,
   },
   guest: { data: call('guestPermission', 'Bash', MIGRATE, { guardReason: 'Writes to the database' }), guest: true },
   allowed: { data: call('allowed', 'Bash', MIGRATE, { resolvedBy: 'user' }), resolution: 'allow', resolvedTs: AT },
@@ -267,6 +325,9 @@ const store = (c: AskCase) => {
     : null;
   return {
     sessions: { ...seeded.sessions, [SESSION.id]: SESSION, [PLAN_MODE.id]: PLAN_MODE },
+    ...(c.data.toolName === START_TOOL
+      ? { workflows: c.library ? ASK_WORKFLOWS : [], sharedWorkflows: c.library ? ASK_SHARED : [] }
+      : {}),
     sessionMachine: { ...seeded.sessionMachine, [SESSION.id]: DEVICE_ID, [PLAN_MODE.id]: DEVICE_ID },
     ...(access
       ? { access, machines: { ...seeded.machines, [DEVICE_ID]: { ...MACHINE_SLICE, view: { ...MACHINE_SLICE.view, access } } } }

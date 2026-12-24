@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.93",
+      "date": "2026-12-24",
+      "items": [
+        {
+          "text": "Ask for something unrelated and the agent can offer to start it as a new session: pick a workflow or a plain chat right on the card, or keep it in this chat (needs desktop app 0.2.99 or newer).",
+          "image": "web-0.1.93-offer-new-session.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.92",
       "date": "2026-12-24",
       "items": [

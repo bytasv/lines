@@ -24,6 +24,7 @@ import {
   subagentParentId,
 } from '@lines/shared';
 import type { ResultSpendPayload } from '@lines/shared';
+import { START_SESSION_TOOL } from './startSession.ts';
 import { mcpGroupKey, mcpToolTitle } from './mcpTools.ts';
 import { answersFromResult, approvalCommentCount } from './askLog.ts';
 
@@ -511,6 +512,10 @@ export function buildTranscript(
           if (data.resolvedBy) existing.data = { ...existing.data, resolvedBy: data.resolvedBy };
           if (data.resolvedActor) existing.data = { ...existing.data, resolvedActor: data.resolvedActor };
           if (data.answers) existing.data = { ...existing.data, answers: data.answers };
+          // The workflow the user picked on a new-session card.
+          if (data.updatedInput && existing.data.toolName === START_SESSION_TOOL) {
+            existing.data = { ...existing.data, updatedInput: data.updatedInput };
+          }
           // The deny reason arrives on the resolution event, not the request.
           if (data.denyMessage) existing.data = { ...existing.data, denyMessage: data.denyMessage };
         } else {

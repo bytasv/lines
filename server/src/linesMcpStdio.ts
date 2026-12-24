@@ -250,10 +250,12 @@ export function linesMcpServerConfig(userId: string): Record<string, unknown> {
     // behave as plain node; harmless everywhere else.
     env: { ELECTRON_RUN_AS_NODE: '1' },
     // Codex would otherwise ask, through an MCP elicitation Lines refuses, before
-    // every tool not marked read-only. Safe to waive: the bridge serves this
-    // connection nothing that needs a card, and refuses it if called anyway.
+    // every tool not marked read-only. Safe to waive: the one tool here that needs
+    // a card (`start_session`) gets it from the bridge, which refuses every other
+    // write if called anyway.
     default_tools_approval_mode: 'approve',
-    // Longer than any Kubi call takes (KUBI_CONNECT_WAIT_MS alone is 12 minutes);
+    // Longer than any Kubi call takes (KUBI_CONNECT_WAIT_MS alone is 12 minutes),
+    // and than a `start_session` card waits (CODEX_CARD_TIMEOUT_MS, 25 minutes);
     // the bridge ends its own waits well before this.
     tool_timeout_sec: 1800,
   };

@@ -274,14 +274,15 @@ describe('a codex session, where nothing raises a card', () => {
   const kubiNames = linesToolManifest({ kubi: true }).tools.slice(LINES_TOOL_MANIFEST.tools.length).map((t) => t.name);
 
   test('its manifest is the reads, plus the Kubi tools where Kubi is offered', () => {
-    assert.equal(codexToolManifest({ kubi: false }), LINES_READ_ONLY_MANIFEST);
+    const base = codexToolManifest({ kubi: false }).tools.map((t) => t.name);
+    assert.deepEqual(base, [...LINES_READ_ONLY_MANIFEST.tools.map((t) => t.name), 'start_session']);
     const kubi = codexToolManifest({ kubi: true });
     assert.deepEqual(
       kubi.tools.map((t) => t.name),
-      [...LINES_READ_ONLY_MANIFEST.tools.map((t) => t.name), ...kubiNames],
+      [...base, ...kubiNames],
     );
-    // Whatever is listed raises no card for Claude either.
-    for (const t of kubi.tools) assert.ok(isUngatedLinesTool(`mcp__lines__${t.name}`), t.name);
+    // Whatever else is listed raises no card for Claude either.
+    for (const t of kubi.tools.filter((t) => t.name !== 'start_session')) assert.ok(isUngatedLinesTool(`mcp__lines__${t.name}`), t.name);
     // Codex shows the model under 1,000 characters of a server's instructions.
     assert.ok((kubi.instructions ?? '').length < 1000, `${kubi.instructions?.length} characters`);
     assert.match(kubi.instructions ?? '', /Design in Kubi/);
@@ -304,7 +305,7 @@ describe('where the tools are offered', () => {
     // Shared text with codex: an edit meant for one engine must not move the other.
     // Changing Claude's text on purpose means updating this hash.
     const text = linesToolManifest({ kubi: true }).instructions ?? '';
-    assert.equal(createHash('sha256').update(text).digest('hex'), '293605a0581d24502513a16003a6fa2fbbd9ee9965ec41bdfe844582e623b998');
+    assert.equal(createHash('sha256').update(text).digest('hex'), 'bba6db102902ce9c2f77934f8bdf9fcfda3e0890446922875191f17d1dfcb070');
   });
 
   test('only in the Kubi manifest, with the instruction that points at them', () => {

@@ -10,8 +10,17 @@
  * `UserContext` is imported type-only: userContext.ts builds the engine and the
  * sync client this module drives, so a value import would be a cycle.
  */
-import type { ClientMessage, StepContent, StepDef, SyncSigningInfo, WorkflowDef, WorkflowStep } from '@lines/shared';
-import { formatTimestamp, isStepRef } from '@lines/shared';
+import type {
+  ClientMessage,
+  SessionMeta,
+  StepContent,
+  StepDef,
+  SyncSigningInfo,
+  WorkflowDef,
+  WorkflowStep,
+} from '@lines/shared';
+import { findWorktree, formatTimestamp, isStepRef } from '@lines/shared';
+import { sessionLink } from './parallelSessions.ts';
 import { ItemTrust, ownSigningKey, syncKeyFingerprint } from './syncSignature.ts';
 import type { UserContext } from './userContext.ts';
 
@@ -98,6 +107,80 @@ export function trustSyncedItem(ctx: UserContext, msg: Extract<ClientMessage, { 
  */
 export function assertWorkflowRunnable(ctx: UserContext, workflowId: string): void {
   ctx.workflows.assertRunnable(workflowId);
+}
+
+// ---- a new session offered from inside a chat ----
+
+/**
+ * The workflow a `start_session` call names, by id or exact name: any this user
+ * can run, so shared ones too, unlike {@link resolveWorkflowRef}'s writable ones.
+ */
+export function findRunnableWorkflow(ctx: UserContext, ref: string): WorkflowDef | undefined {
+  const found = resolveWorkflowRef(ctx, ref);
+  if (found.ok) return found.workflow;
+  if (found.reason !== 'foreign') return undefined;
+  return ctx.workflows.listShared().find((w) => w.id === found.candidates[0]?.id);
+}
+
+/**
+ * Where a session started from `parent` runs: the same folder, or the project's
+ * main root when the parent is in a linked work tree, so unrelated work stays off
+ * that branch.
+ */
+export function startSessionCwd(ctx: UserContext, parent: SessionMeta): string {
+  return findWorktree(ctx.store.loadProjects(), parent.cwd)?.project.path ?? parent.cwd;
+}
+
+/**
+ * Start a separate task as its own session, on the user's approval of the
+ * `start_session` card. `workflow` is an id or exact name; empty starts a chat on
+ * the parent's own settings.
+ *
+ * Synchronous, and everything that can refuse comes before the session exists
+ * (as in runRecipe): a refusal leaves nothing behind, and nothing can interleave
+ * to start a second one.
+ */
+export function startSessionFrom(
+  ctx: UserContext,
+  parentId: string,
+  { title, prompt, workflow }: { title: string; prompt: string; workflow?: string },
+): { session: SessionMeta; workflow?: WorkflowDef } {
+  const parent = ctx.sessions.get(parentId);
+  if (!parent) throw new Error('the session this came from no longer exists.');
+  const wf = workflow ? findRunnableWorkflow(ctx, workflow) : undefined;
+  if (workflow && !wf) throw new Error(`no single workflow matches "${workflow}".`);
+  // A step brings its own permission mode, which could exceed the ceiling.
+  if (wf && parent.permissionCeiling) {
+    throw new Error("a session running someone else's recipe can only start a chat, not a workflow.");
+  }
+  if (wf) assertWorkflowRunnable(ctx, wf.id);
+
+  const session = ctx.sessions.createSession({
+    name: title,
+    cwd: startSessionCwd(ctx, parent),
+    model: parent.model,
+    permissionMode: parent.permissionMode,
+    reasoningEffort: parent.reasoningEffort,
+    permissionCeiling: parent.permissionCeiling,
+    groupId: parent.groupId,
+    // The user approved this title, so the auto-namer must not replace it.
+    nameAuto: false,
+  });
+  // The parent is not named: a guest may see the new session and not that one.
+  const text = `${prompt}\n\nStarted from [another session](${sessionLink(parentId)}).`;
+  if (wf) {
+    try {
+      ctx.workflows.attach(session.id, wf.id);
+    } catch (err) {
+      // Attach also checks the workflow's packages, which it alone can do.
+      ctx.sessions.deleteSession(session.id);
+      throw err;
+    }
+    ctx.workflows.startIfPending(session.id, text);
+  } else {
+    ctx.sessions.userPrompt(session.id, text);
+  }
+  return { session, workflow: wf };
 }
 
 // ---- trusted machines ----

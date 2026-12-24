@@ -6,6 +6,7 @@ import {
   resolveStepContent,
 } from '@lines/shared';
 import type { SessionGroup, SessionMeta, SessionSort, SessionStatus, StepContent, WorkflowDef, WorkflowStep } from '@lines/shared';
+import { START_SESSION_TOOL } from './startSession.ts';
 
 const STATUS_META: Record<SessionStatus, { color: string; label: string }> = {
   idle: { color: 'gray', label: 'idle' },
@@ -94,7 +95,8 @@ export function sessionStatusDetail(
   if (session.archived || opts.finished) return null;
   if (session.status === 'waiting-permission') {
     const tool = session.pendingPermissionTool;
-    return !tool || tool === 'AskUserQuestion' || tool === 'ExitPlanMode' ? null : tool;
+    return !tool || tool === 'AskUserQuestion' || tool === 'ExitPlanMode' || tool === START_SESSION_TOOL
+      ? null : tool;
   }
   if (session.status === 'error') return session.errorMessage ?? null;
   if (session.interruptedAt && !isSessionActive(session.status)) return 'can continue';
@@ -171,8 +173,8 @@ export function stepAfterProviderSwitch(
 
 /**
  * Label + badge color for a `waiting-permission` session, keyed off the tool
- * that triggered the pause. `AskUserQuestion` reads as a question and
- * `ExitPlanMode` as a plan-ready state; every other tool is a plain permission
+ * that triggered the pause. `AskUserQuestion` and the new-session offer read as a
+ * question and `ExitPlanMode` as a plan-ready state; every other tool is a plain permission
  * ask (the existing yellow default).
  */
 export function waitingPermissionMeta(tool?: string): { label: string; color: string } {
@@ -180,6 +182,7 @@ export function waitingPermissionMeta(tool?: string): { label: string; color: st
     case 'ExitPlanMode':
       return { label: 'plan ready', color: 'violet' };
     case 'AskUserQuestion':
+    case START_SESSION_TOOL:
       return { label: 'needs answer', color: 'teal' };
     default:
       return { label: 'needs permission', color: 'yellow' };

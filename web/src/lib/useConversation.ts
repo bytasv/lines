@@ -52,6 +52,7 @@ import {
 import { backToChoice, kubiChoice, spokenKubi } from './kubiChoice';
 import { advance, allAnswered, openIndex, spokenAnswer, voiceAnswer, type AskDraft, type DraftQuestion } from './askDraft';
 import { getAskDraft, markAskSent, sendAskAnswers, setAskDraft } from './askDraftStore';
+import { CONTINUE_HERE_MESSAGE, startPick } from './startSession';
 import { cleanSegment, endOfTurnSilenceMs, joinSegments } from './turnEnd';
 import { createVad, type Vad } from './vad';
 import { openMicStream, startVoiceRecording, voiceInputSupported, type VoiceRecording } from './voiceRecorder';
@@ -361,7 +362,7 @@ function respondTo(
   e: Engine,
   ask: ConversationAsk,
   allow: boolean,
-  extra: { denyMessage?: string; updatedInput?: Record<string, unknown>; answers?: Record<string, string> } = {},
+  extra: { denyMessage?: string; updatedInput?: Record<string, unknown>; answers?: Record<string, string>; startWith?: { workflowId: string | null } } = {},
 ): void {
   if (!e.sessionId) return;
   send({ type: 'permissionResponse', sessionId: e.sessionId, requestId: ask.requestId, allow, ...extra });
@@ -471,11 +472,13 @@ function answerAskBySpeech(e: Engine, text: string): boolean {
     case 'permission': {
       const reply = permissionReply(text);
       if (reply === 'allow') {
-        respondTo(e, ask, true);
+        // What the card shows as selected is what a "yes" starts.
+        const workflowId = ask.offer ? startPick(ask.requestId) : undefined;
+        respondTo(e, ask, true, workflowId !== undefined ? { startWith: { workflowId } } : {});
         sayLine(e, 'Okay.');
       } else if (reply === 'deny') {
-        respondTo(e, ask, false);
-        sayLine(e, "Okay, I won't.");
+        respondTo(e, ask, false, ask.offer ? { denyMessage: CONTINUE_HERE_MESSAGE } : {});
+        sayLine(e, ask.offer ? "Okay, I'll do it here." : "Okay, I won't.");
       } else {
         // Anything else is a reason: the agent gets it as why the call was refused.
         respondTo(e, ask, false, { denyMessage: text });

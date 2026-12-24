@@ -8,6 +8,7 @@
  * Pure, tested in server/src/conversationAsk.test.ts.
  */
 import type { ToolBlock, TranscriptItem } from './transcript.ts';
+import { START_SESSION_TOOL } from './startSession.ts';
 import { toolSummary } from './toolFields.ts';
 import { normalizeUtterance } from './voiceIntent.ts';
 
@@ -34,7 +35,14 @@ export type ConversationAsk =
       /** The tool input as asked, echoed back with the answers. */
       input: Record<string, unknown>;
     }
-  | { kind: 'permission'; requestId: string; title: string; detail: string }
+  | {
+      kind: 'permission';
+      requestId: string;
+      title: string;
+      detail: string;
+      /** The new-session offer: "no" means do it here, not a refusal. */
+      offer?: true;
+    }
   | { kind: 'plan'; requestId: string; headline: string };
 
 function str(v: unknown): string {
@@ -80,6 +88,8 @@ function permissionAsk(requestId: string, toolName: string, input: Record<string
       return { kind: 'permission', requestId, title: 'Write this file?', detail: str(input.file_path) };
     case 'WebFetch':
       return { kind: 'permission', requestId, title: 'Open this page?', detail: str(input.url) };
+    case START_SESSION_TOOL:
+      return { kind: 'permission', requestId, title: 'Start this as a new session?', detail: firstLine(input.title), offer: true };
     default: {
       const tool: ToolBlock = { type: 'tool', id: requestId, name: toolName, input };
       return { kind: 'permission', requestId, title: `Allow ${toolName}?`, detail: toolSummary(tool) };

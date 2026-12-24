@@ -141,6 +141,8 @@ import {
   isLinesMcpTool,
   isUngatedLinesTool,
   linesToolManifest,
+  START_SESSION_TOOL,
+  type McpApproval,
 } from './mcpWorkflowTools.ts';
 import type { McpConnections } from './mcpConnections.ts';
 import { vetMcpUrl } from './mcpVetting.ts';
@@ -720,6 +722,22 @@ interface PermissionAnswer {
 const MAX_QUESTION_ANSWER_CHARS = 10_000;
 
 /**
+ * A `start_session` call with the workflow the user picked on its card in place
+ * of the agent's suggestion (`null`: a chat). Undefined without a well-formed
+ * pick (an older client): the call then runs as the agent wrote it.
+ */
+export function startSessionInput(
+  input: Record<string, unknown>,
+  startWith: unknown,
+): Record<string, unknown> | undefined {
+  if (!startWith || typeof startWith !== 'object') return undefined;
+  const { workflowId } = startWith as { workflowId?: unknown };
+  const { workflow: _suggested, ...rest } = input;
+  if (workflowId === null) return rest;
+  return typeof workflowId === 'string' && workflowId ? { ...rest, workflow: workflowId } : undefined;
+}
+
+/**
  * The answers a client sent for an `AskUserQuestion` card, narrowed to what the
  * card actually asked: keyed only by the recorded questions' own text, string
  * values only, each capped. Undefined when nothing survives — the same shape a
@@ -798,7 +816,7 @@ export function askReasonFor(c: {
 }): string | undefined {
   if (c.judgeDoubt) return `The AI judge wasn't sure: ${c.judgeDoubt}`;
   if (c.kubiFlag) return `A Kubi design file, but ${c.kubiFlag}.`;
-  if (c.guarded || ALWAYS_ASK_TOOLS.has(c.toolName)) return undefined;
+  if (c.guarded || ALWAYS_ASK_TOOLS.has(c.toolName) || c.toolName === START_SESSION_TOOL) return undefined;
   const edit = c.toolName === 'Write' || c.toolName === 'Edit' || c.toolName === 'MultiEdit' || c.toolName === 'NotebookEdit';
   if (c.mode === 'plan' && c.planWrite) return 'Plan mode only reads, and this would change a file.';
   if (c.mode === 'default') return edit ? 'Manual mode: every file change waits for you.' : 'Manual mode: this waits for you.';
@@ -2450,6 +2468,10 @@ export class SessionManager {
     model: string;
     permissionMode: PermissionMode;
     reasoningEffort?: ReasoningEffort;
+    permissionCeiling?: SessionMeta['permissionCeiling'];
+    groupId?: string;
+    /** False when the name is deliberate, so the auto-namer leaves it alone. */
+    nameAuto?: boolean;
   }): SessionMeta {
     const meta: SessionMeta = {
       id: randomUUID(),
@@ -2460,9 +2482,11 @@ export class SessionManager {
       // without one keeps running at the provider's own effort.
       ...(params.reasoningEffort ? { reasoningEffort: params.reasoningEffort } : {}),
       permissionMode: params.permissionMode,
+      ...(params.permissionCeiling ? { permissionCeiling: params.permissionCeiling } : {}),
+      ...(params.groupId ? { groupId: params.groupId } : {}),
       status: 'idle',
       createdAt: Date.now(),
-      nameAuto: true,
+      nameAuto: params.nameAuto ?? true,
     };
     this.store.addRecentDir(params.cwd);
     this.upsert(meta);
@@ -5062,6 +5086,37 @@ export class SessionManager {
   }
 
   /**
+   * Raise the approval card for a Lines tool call that arrived without one (a
+   * codex session's, over `/lines-mcp`) and wait for the answer. `signal` ends the
+   * wait and expires the card, so a late click finds nothing left to approve.
+   */
+  async askLinesTool(
+    sessionId: string,
+    toolName: string,
+    input: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<McpApproval> {
+    const expired = {
+      allow: false as const,
+      message: 'The card expired before the user answered it. Nothing was done; ask them in the chat.',
+    };
+    if (signal.aborted) return expired;
+    const requestId = randomUUID();
+    const answered = this.askPermission(sessionId, requestId, toolName, input);
+    const close = () => this.handleRpcCancel(requestId);
+    signal.addEventListener('abort', close, { once: true });
+    try {
+      const answer = await answered;
+      if (signal.aborted) return expired;
+      return answer.allow
+        ? { allow: true, input: answer.updatedInput ?? input }
+        : { allow: false, message: answer.denyMessage || 'User denied this tool call in the UI.' };
+    } finally {
+      signal.removeEventListener('abort', close);
+    }
+  }
+
+  /**
    * Token for the bridge-side helper queries (autoName/summarizeTurn/
    * consolidateStepOutput): they run outside the worker, so they need the
    * owner's OAuth token explicitly. Refreshes like a real turn rather than
@@ -5330,7 +5385,7 @@ export class SessionManager {
    * event, which carries an empty one — except for an MCP elicitation, which is
    * a request with no tool at all and is identified by its `elicitation` field.
    */
-  private findPermissionRequest(sessionId: string, requestId: string): PermissionRequestData | null {
+  findPermissionRequest(sessionId: string, requestId: string): PermissionRequestData | null {
     for (const event of this.store.loadTranscript(sessionId)) {
       if (event.kind !== 'permission') continue;
       const data = event.data as PermissionRequestData;
@@ -5582,6 +5637,8 @@ export class SessionManager {
     allow: boolean,
     answers?: Record<string, string>,
     denyMessage?: string,
+    /** `start_session` only: the call with the user's pick, recorded so a re-sent request keeps it. */
+    startInput?: Record<string, unknown>,
   ) {
     // Already answered — a second click, a second tab, or a stale card. Recovering
     // again would inject another "I approved your plan" prompt off one decision.
@@ -5628,6 +5685,7 @@ export class SessionManager {
       resolution: allow ? 'allow' : 'deny',
       resolvedBy: 'recovery',
       answers,
+      ...(startInput ? { updatedInput: startInput } : {}),
       denyMessage: allow ? undefined : denyMessage,
     } satisfies PermissionRequestData);
     this.logResolution(sessionId, original.toolName, allow ? 'allow' : 'deny', 'recovery');
@@ -5667,7 +5725,7 @@ export class SessionManager {
         'You previously asked me these questions, but the session was interrupted before my answers reached you:\n' +
         `${lines.join('\n')}\n\nContinue the task using these answers. Do not re-ask them.`;
     } else if (allow) {
-      const inputJson = JSON.stringify(original.input, null, 2);
+      const inputJson = JSON.stringify(startInput ?? original.input, null, 2);
       text =
         `Earlier you requested permission to use the ${original.toolName} tool with this input:\n` +
         '```json\n' +
@@ -6152,9 +6210,11 @@ export class SessionManager {
     planComments?: PlanComment[],
     /** Plan-mode Bash: also record the card's `planRead.prefix` as a plan-mode read. */
     allowAsRead?: boolean,
+    /** `start_session` only: the workflow (null: a chat) picked on the card. */
+    startWith?: unknown,
   ) {
     // What the client may change about the call it approves: nothing, except the
-    // answers to a question card. Rebuilt from the bridge's own record of the
+    // answers to a question card and the pick on a new-session card. Rebuilt from the bridge's own record of the
     // card rather than taken from the wire, so an approval of `ls` cannot come
     // back as `rm -rf ~` — whoever holds `approvePermissions` approves the call
     // that was asked about, not one of their choosing.
@@ -6164,7 +6224,9 @@ export class SessionManager {
         ? questionAnswers(asked.input, answers ?? (updatedInput?.answers as Record<string, unknown> | undefined))
         : undefined;
     answers = answered;
-    updatedInput = answered && asked ? { ...asked.input, answers: answered } : undefined;
+    const startInput =
+      allow && asked?.toolName === START_SESSION_TOOL ? startSessionInput(asked.input, startWith) : undefined;
+    updatedInput = answered && asked ? { ...asked.input, answers: answered } : startInput;
 
     // Persist the exception first so it also covers the recovery path. What is
     // saved is exactly what the card showed (`alwaysAllowEntry`, recorded when it
@@ -6214,7 +6276,7 @@ export class SessionManager {
       }
       // The query that asked is gone — resume the session and deliver the
       // decision as a message instead of forcing the user to re-prompt.
-      this.recoverOrphanedPermission(sessionId, requestId, allow, answers, denyMessage);
+      this.recoverOrphanedPermission(sessionId, requestId, allow, answers, denyMessage, startInput);
       return;
     }
     state!.pendingPermissions.delete(requestId);
@@ -8458,6 +8520,9 @@ export class SessionManager {
     if (meta?.permissionMode !== 'plan' || ALWAYS_ASK_TOOLS.has(toolName) || toolName === 'EnterPlanMode') {
       return null;
     }
+    // Starting another session changes no file here: its card is shown while
+    // planning and designing too, never rejected as a write.
+    if (toolName === START_SESSION_TOOL) return null;
     // Codex's plan mode is a read-only sandbox already: whatever reaches the
     // permission handlers is an escalation, never research to tell apart.
     if (isCodexSession(meta)) return { kind: 'write', reason: '' };
@@ -8509,7 +8574,8 @@ export class SessionManager {
           hookSpecificOutput: {
             hookEventName: 'PreToolUse',
             permissionDecision: 'ask',
-            permissionDecisionReason: 'Changes a saved workflow or step.',
+            permissionDecisionReason:
+              toolName === START_SESSION_TOOL ? 'Starts a new session.' : 'Changes a saved workflow or step.',
           },
         };
       }

@@ -9,6 +9,7 @@ import type {
   WorkflowDef,
 } from '@lines/shared';
 import {
+  authorizeMessage,
   formatWorkflowIssues,
   isPrivateStudioWorkflow,
   isStepRef,
@@ -18,7 +19,9 @@ import {
   validateWorkflow,
 } from '@lines/shared';
 import { isRealInside } from './autoGuard.ts';
+import { startSessionInput } from './sessions.ts';
 import type { UserContext } from './userContext.ts';
+import { findRunnableWorkflow, startSessionCwd } from './workflowCommands.ts';
 
 /** The workflow fields of a guest's `hello`. */
 export interface GuestLibrary {
@@ -141,6 +144,46 @@ export function guestCwdAllowed(ctx: UserContext, access: SocketAccess, cwd: str
   // The same containment the guard and the file routes use: inside as written
   // and once links are followed, with a path that climbs (`..`) never counting.
   return isRealInside(ctx.store.loadProjects().flatMap((p) => projectRoots(p)), dir);
+}
+
+/**
+ * Why this actor may not accept a `start_session` card, or null when they may.
+ *
+ * Accepting creates a session and sends its first prompt, so `approvePermissions`
+ * is not enough: it takes what `createSession` and an unheld prompt take, in a
+ * folder a guest may start in, with a workflow a guest may run. The workflow is
+ * the one that would really start: the pick, or the agent's suggestion without one.
+ */
+export function startSessionRefusal(
+  ctx: UserContext,
+  access: SocketAccess,
+  parent: SessionMeta,
+  input: Record<string, unknown>,
+  startWith: unknown,
+): string | null {
+  if (access.scope === 'owner') return null;
+  const cwd = startSessionCwd(ctx, parent);
+  const create: Extract<ClientMessage, { type: 'createSession' }> = {
+    type: 'createSession',
+    name: '',
+    cwd,
+    model: parent.model,
+    permissionMode: parent.permissionMode,
+  };
+  const verdict = authorizeMessage(create, access);
+  if (!verdict.ok) return verdict.reason;
+  if (!access.caps.prompt || access.caps.promptNeedsApproval) {
+    return 'Your prompts need the owner’s approval, so only they can start this session.';
+  }
+  if (!guestCwdAllowed(ctx, access, cwd)) {
+    return 'A shared session can only be started inside one of the host’s open projects.';
+  }
+  const ref = (startSessionInput(input, startWith) ?? input).workflow;
+  const workflow = typeof ref === 'string' && ref ? findRunnableWorkflow(ctx, ref) : undefined;
+  if (workflow && targetsPrivateWorkflow(ctx, { ...create, workflowId: workflow.id })) {
+    return 'This workflow or session is unavailable.';
+  }
+  return null;
 }
 
 /**

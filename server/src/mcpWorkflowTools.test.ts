@@ -8,11 +8,14 @@ import { GuardAllowlist } from './autoGuard.ts';
 import { McpConnections } from './mcpConnections.ts';
 import {
   ADD_MCP_CONNECTION_TOOL,
+  codexToolManifest,
   createMcpDispatcher,
   isLinesMcpTool,
   isReadOnlyLinesTool,
   LINES_READ_ONLY_MANIFEST,
   LINES_TOOL_MANIFEST,
+  START_SESSION_TOOL,
+  type McpApproval,
   type McpAuthorizeOutcome,
 } from './mcpWorkflowTools.ts';
 import { isPlanFilePath } from '@lines/shared';
@@ -652,6 +655,90 @@ test('allowNoCard opens none of the carded writes', async () => {
   assert.equal(h.workflows.list().length, before);
   assert.deepEqual(h.mcp.list(), []);
   assert.deepEqual(h.syncCalls, []);
+});
+
+// ---------------------------------------------------------------------------
+// start_session
+// ---------------------------------------------------------------------------
+
+/** A parent session, and a dispatcher called from it: on the Claude path, or on codex's with `approve`. */
+function startHarness(approve?: (tool: string, input: Record<string, unknown>) => Promise<McpApproval>) {
+  const h = harness();
+  const parent = h.sessions.createSession({ name: 'Parent', cwd: '/tmp', model: 'claude-opus-5-6', permissionMode: 'default' });
+  const session = { sessionId: parent.id, authorize: async () => ({ pending: true }) as const };
+  return {
+    ...h,
+    parent,
+    claude: createMcpDispatcher(h.ctx, session, { allowWrites: true }),
+    codex: createMcpDispatcher(h.ctx, { ...session, ...(approve ? { approve } : {}) }, { allowWrites: false, allowNoCard: true }),
+    started: () => h.sessions.list().filter((s) => s.id !== parent.id),
+  };
+}
+
+const OFFER = { title: 'Fix the footer', prompt: 'Fix the footer link in web/src/Footer.tsx' };
+
+test('start_session validates its arguments and needs a session', async () => {
+  const h = startHarness();
+  for (const [args, message] of [
+    [{ ...OFFER, title: '  ' }, /`title` is required/],
+    [{ ...OFFER, title: 'x'.repeat(101) }, /`title` is too long/],
+    [{ ...OFFER, prompt: '' }, /`prompt` is required/],
+    [{ ...OFFER, prompt: 'x'.repeat(50_001) }, /`prompt` is too long/],
+    [{ ...OFFER, workflow: 'ghost' }, /no single workflow matches "ghost"/],
+  ] as const) {
+    const out = await h.claude('start_session', args);
+    assert.equal(out.isError, true);
+    assert.match(text(out), message);
+  }
+  assert.match(text(await h.call('start_session', OFFER)), /which session this call came from/);
+  assert.deepEqual(h.started(), []);
+});
+
+test('start_session returns the new session with its link', async () => {
+  const h = startHarness();
+  const out = json(await h.claude('start_session', OFFER));
+  const [created] = h.started();
+  assert.deepEqual(out, { id: created!.id, name: 'Fix the footer', link: `/session/${created!.id}`, workflow: null });
+});
+
+test('codex is offered start_session and no other write', () => {
+  for (const kubi of [true, false]) {
+    const writes = codexToolManifest({ kubi }).tools.filter((t) => !t.readOnly && !t.noCard);
+    assert.deepEqual(writes.map((t) => t.name), ['start_session']);
+  }
+});
+
+test('on the codex path start_session is refused without a card to raise', async () => {
+  const h = startHarness();
+  assert.match(text(await h.codex('start_session', OFFER)), /read-only/);
+  assert.deepEqual(h.started(), []);
+});
+
+test('on the codex path the card decides, and other writes stay refused', async () => {
+  const asked: string[] = [];
+  let answer: McpApproval = { allow: false, message: 'Continue here.' };
+  const h = startHarness(async (tool) => {
+    asked.push(tool);
+    return answer;
+  });
+  const wf = commands.saveWorkflow(h.ctx, { workflow: { id: '', name: 'Picked', steps: [content()] } as WorkflowDef });
+
+  const denied = await h.codex('start_session', OFFER);
+  assert.equal(denied.isError, true);
+  assert.equal(text(denied), 'Continue here.');
+  assert.deepEqual(h.started(), []);
+
+  // The pick comes from the answer; a title or prompt in it changes nothing.
+  answer = { allow: true, input: { title: 'Other', prompt: 'Other', workflow: wf.id } };
+  const allowed = json(await h.codex('start_session', { ...OFFER, workflow: 'ghost' }));
+  assert.equal(allowed.workflow, 'Picked');
+  assert.equal(h.started().length, 1);
+  assert.equal(h.started()[0]!.name, 'Fix the footer');
+  assert.match(h.started()[0]!.workflow?.task ?? '', /^Fix the footer link/);
+  assert.deepEqual(asked, [START_SESSION_TOOL, START_SESSION_TOOL]);
+
+  assert.match(text(await h.codex('create_workflow', { name: 'Sneaky', steps: [] })), /read-only/);
+  assert.equal(asked.length, 2, 'no card for any other write');
 });
 
 test('a dispatcher without writes still answers the reads', async () => {

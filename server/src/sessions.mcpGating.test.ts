@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import type { PermissionMode, PermissionRequestData, SessionMeta } from '@lines/shared';
+import type { PermissionMode, PermissionRequestData, SessionMeta, UserUiSettings } from '@lines/shared';
 import { GuardAllowlist } from './autoGuard.ts';
 import { SessionManager } from './sessions.ts';
 import { createStore } from './store.ts';
@@ -20,10 +20,14 @@ const meta = (permissionMode: PermissionMode): SessionMeta =>
     createdAt: 1,
   }) as SessionMeta;
 
-function harness(permissionMode: PermissionMode = 'default') {
+function harness(
+  permissionMode: PermissionMode = 'default',
+  opts: { meta?: Partial<SessionMeta>; settings?: UserUiSettings } = {},
+) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lines-mcp-gate-'));
   const store = createStore(root);
-  fs.writeFileSync(path.join(root, 'sessions.json'), JSON.stringify([meta(permissionMode)]));
+  fs.writeFileSync(path.join(root, 'sessions.json'), JSON.stringify([{ ...meta(permissionMode), ...opts.meta }]));
+  if (opts.settings) fs.writeFileSync(path.join(root, 'settings.json'), JSON.stringify(opts.settings));
   const sessions = new SessionManager(store, new GuardAllowlist(store), () => {});
   const answered: unknown[] = [];
   sessions.attachWorker({
@@ -163,4 +167,60 @@ test('a card says what it knows about the risk: a delete, a doubt, or nothing', 
   assert.deepEqual(await risk('default', 'Bash', { command: 'rm -rf dist' }), ['destructive']);
   assert.deepEqual(await risk('default', 'Bash', { command: 'npm test' }), [null]);
   assert.deepEqual(await risk('auto', 'Bash', { command: 'sudo ls' }), ['caution']);
+});
+
+const START = 'mcp__lines__start_session';
+const OFFER = { title: 'Fix the footer', prompt: 'Fix it', workflow: 'w1' };
+
+test('start_session raises its card in every mode, plan and Design mode included', async () => {
+  const cases: [string, PermissionMode, Parameters<typeof harness>[1]?][] = [
+    ['manual', 'default'],
+    ['auto', 'auto'],
+    ['bypass', 'bypassPermissions'],
+    ['plan', 'plan', { settings: { planModeRejectWrites: true } as UserUiSettings }],
+    ['design', 'plan', { meta: { planDesign: true } }],
+    ['codex plan', 'plan', { meta: { model: 'gpt-5.6' } as Partial<SessionMeta> }],
+  ];
+  for (const [name, mode, opts] of cases) {
+    const h = harness(mode, opts);
+    await h.sessions.handleWorkerRpc(preToolUse(START));
+    const hook = (h.answered[0] as HookAnswer).hookSpecificOutput;
+    assert.equal(hook?.permissionDecision, 'ask', name);
+    assert.equal(hook?.permissionDecisionReason, 'Starts a new session.', name);
+
+    void h.sessions.handleWorkerRpc(canUseTool(START, OFFER));
+    await settle();
+    assert.equal(h.answered.length, 1, `${name}: still waiting on the user`);
+    const card = h.cards().at(-1)!;
+    assert.equal(card.toolName, START, name);
+    assert.equal(card.resolution, undefined, name);
+    assert.equal(card.askReason, undefined, name);
+    assert.equal(card.risk, null, name);
+  }
+});
+
+test('askLinesTool answers with the pick, and expires the card on abort', async () => {
+  const h = harness('default');
+  const live = new AbortController();
+  const picked = h.sessions.askLinesTool('s1', START, OFFER, live.signal);
+  const first = h.cards().at(-1)!.requestId;
+  h.sessions.resolvePermission('s1', first, true, undefined, undefined, undefined, false, 'user', undefined, [], false, {
+    workflowId: 'w2',
+  });
+  assert.deepEqual(await picked, { allow: true, input: { ...OFFER, workflow: 'w2' } });
+
+  const gone = new AbortController();
+  const waiting = h.sessions.askLinesTool('s1', START, OFFER, gone.signal);
+  const second = h.cards().at(-1)!.requestId;
+  gone.abort();
+  const answer = await waiting;
+  assert.equal(answer.allow, false);
+  assert.equal(h.cards().at(-1)!.resolution, 'expired');
+  // A late click finds the card settled: no second answer, no recovery prompt.
+  const before = h.cards().length;
+  h.sessions.resolvePermission('s1', second, true);
+  assert.equal(h.cards().length, before);
+
+  assert.equal((await h.sessions.askLinesTool('s1', START, OFFER, gone.signal)).allow, false);
+  assert.equal(h.cards().length, before, 'no card for a call that is already gone');
 });

@@ -23,6 +23,7 @@ import {
   permissionAnswerFor,
   prepareInlineWorkflow,
   privateWorkflowRun,
+  startSessionRefusal,
   targetsPrivateWorkflow,
 } from './guestWorkflows.ts';
 import { jwtSubject, tokenFitsContext, tokenRefreshAction } from './connectionPolicy.ts';
@@ -429,5 +430,43 @@ describe('a guest’s token never becomes the host’s storage credential', () =
     // Everywhere else it takes none: a relay pushing its own account's token onto
     // it would otherwise collect everything that context syncs.
     assert.equal(tokenFitsContext(tokenFor('user_anyone'), 'local', null), false);
+  });
+});
+
+describe('accepting a start_session card', () => {
+  const film: WorkflowDef = { ...hostWorkflow, id: 'private', name: 'Film', packages: [studioPackage], published: false };
+  const context = {
+    store: { loadProjects: () => [{ path: shared }] },
+    workflows: { list: () => [hostWorkflow, film], listShared: () => [sharedWorkflow] },
+    sessions: { get: () => undefined },
+  } as unknown as UserContext;
+  const parent = { ...session('s-shared', shared), model: 'claude-opus-5-5', permissionMode: 'default' } as SessionMeta;
+  const offer = { title: 'T', prompt: 'P' };
+  const refusal = (access: SocketAccess, startWith?: unknown, input: Record<string, unknown> = offer, from = parent) =>
+    startSessionRefusal(context, access, from, input, startWith);
+
+  test('it takes createSessions, not only approvePermissions', () => {
+    assert.ok(sessionGuest.caps.approvePermissions);
+    assert.ok(refusal(sessionGuest));
+    assert.ok(refusal({ ...machineGuest, caps: { ...machineGuest.caps, createSessions: false } }));
+    assert.equal(refusal(machineGuest), null);
+    assert.equal(refusal(machineGuest, { workflowId: 'wf-host' }), null);
+    assert.equal(refusal(OWNER_ACCESS), null);
+  });
+
+  test('a guest whose prompts wait for the owner cannot start one', () => {
+    assert.ok(refusal({ ...machineGuest, caps: { ...machineGuest.caps, promptNeedsApproval: true } }));
+  });
+
+  test('only inside the host’s open projects', () => {
+    assert.ok(refusal(machineGuest, undefined, offer, { ...parent, cwd: private_ }));
+  });
+
+  test('no guest can start a private workflow, picked or suggested', () => {
+    assert.ok(refusal(machineGuest, { workflowId: 'private' }));
+    assert.ok(refusal(machineGuest, undefined, { ...offer, workflow: 'film' }));
+    // Picking something else instead of the suggestion is fine.
+    assert.equal(refusal(machineGuest, { workflowId: null }, { ...offer, workflow: 'film' }), null);
+    assert.equal(refusal(OWNER_ACCESS, { workflowId: 'private' }), null);
   });
 });

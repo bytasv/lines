@@ -65,6 +65,8 @@ import {
   resolutionNote,
   type Resolution,
 } from '../lib/askLog';
+import { CONTINUE_HERE_MESSAGE, START_SESSION_TOOL, startVerdict } from '../lib/startSession';
+import { StartWithPicker, useStartWith } from './StartWithPicker';
 import { AskCard, AskFooter, AskHeader, AskRow, ByWhom, Indicator, Keycap, askStyles } from './AskCard';
 import cs from './Composer.module.css';
 
@@ -93,8 +95,10 @@ function respond(
   denyMessage?: string,
   /** ExitPlanMode only; the server re-validates and owns the deny wording. */
   planComments?: PlanComment[],
+  /** The new-session card only: what the user picked to start it with. */
+  startWith?: { workflowId: string | null },
 ) {
-  send({ type: 'permissionResponse', sessionId, requestId, allow, denyMessage, planComments });
+  send({ type: 'permissionResponse', sessionId, requestId, allow, denyMessage, planComments, startWith });
 }
 
 /** Per-tool presentation: title, icon, body, and button labels. */
@@ -109,6 +113,13 @@ function toolPresentation(data: PermissionRequestData, agent: string): {
   rawInput?: boolean;
   /** What the card's question line says, when not `title` (a Bash call's description). */
   headline?: string;
+  /** What ↵ and esc do, when not "allow" and "deny". */
+  hints?: { allow: string; deny: string };
+  /** The answered card's verdict, when not "Allowed" or "Denied". */
+  verdict?: string;
+  /** This viewer may read the card but not answer it. */
+  readOnly?: boolean;
+  startWith?: { workflowId: string | null };
 } {
   const input = data.input;
 
@@ -281,6 +292,70 @@ function mcpConnectionPresentation(
       </Stack>
     ),
   };
+}
+
+/** The offer to run the user's request as a session of its own, in full: it is what would be sent. */
+function startSessionPresentation(
+  data: PermissionRequestData,
+  extra: Partial<ReturnType<typeof toolPresentation>> = {},
+  picker?: React.ReactNode,
+): ReturnType<typeof toolPresentation> {
+  const text = (key: string) => (typeof data.input[key] === 'string' ? (data.input[key] as string).trim() : '');
+  const reason = text('reason');
+  return {
+    title: 'Start this as a new session?',
+    allowLabel: 'Start new session',
+    denyLabel: 'Continue here',
+    denyMessage: CONTINUE_HERE_MESSAGE,
+    hints: { allow: 'start', deny: 'continue here' },
+    body: (
+      <Stack gap={12}>
+        <div>
+          <div className={askStyles.label}>{text('title')}</div>
+          {reason && <div className={askStyles.desc}>{reason}</div>}
+        </div>
+        <div className={askStyles.handoff} data-testid="start-session-prompt">
+          {text('prompt')}
+        </div>
+        {picker}
+      </Stack>
+    ),
+    ...extra,
+  };
+}
+
+type StartSessionProps = Omit<React.ComponentProps<typeof PermissionCard>, 'p'>;
+
+/** Open and answerable: the offer with its picker. */
+function StartSessionOffer(props: StartSessionProps) {
+  const state = useStartWith(props.sessionId, props.data);
+  return (
+    <PermissionCard
+      {...props}
+      p={startSessionPresentation(
+        props.data,
+        { startWith: { workflowId: state.workflowId } },
+        <StartWithPicker state={state} docked={!!props.docked} />,
+      )}
+    />
+  );
+}
+
+function StartSessionPrompt(props: StartSessionProps) {
+  const { sessionId, data, resolution } = props;
+  // Accepting creates a session and prompts it, so it takes those rights too.
+  const guest = useIsGuestOnSession(sessionId);
+  const canAnswer = useCan('approvePermissions');
+  const canCreate = useCanOnSession(sessionId, 'createSessions');
+  const held = useCanOnSession(sessionId, 'promptNeedsApproval') && guest;
+  const verdict = useStore((s) =>
+    resolution ? startVerdict(data, resolution, [...s.workflows, ...s.sharedWorkflows]) : undefined,
+  );
+  if (resolution) return <PermissionCard {...props} p={startSessionPresentation(data, { verdict })} />;
+  if (!canAnswer || !canCreate || held) {
+    return <PermissionCard {...props} p={startSessionPresentation(data, { readOnly: true })} />;
+  }
+  return <StartSessionOffer {...props} />;
 }
 
 const workflowToolTitles = (
@@ -1860,6 +1935,18 @@ export function PermissionPrompt({
     );
   }
 
+  if (data.toolName === START_SESSION_TOOL) {
+    return (
+      <StartSessionPrompt
+        sessionId={sessionId}
+        data={data}
+        resolution={resolution}
+        resolvedTs={resolvedTs}
+        docked={docked}
+      />
+    );
+  }
+
   const p = toolPresentation(data, agent);
 
   return (
@@ -1928,7 +2015,7 @@ function decisionsFor(
   guest: boolean,
 ): Decision[] {
   const out: Decision[] = p.allowLabel
-    ? [{ key: 'allow', label: p.allowLabel, run: () => respond(sessionId, data.requestId, true) }]
+    ? [{ key: 'allow', label: p.allowLabel, run: () => respond(sessionId, data.requestId, true, undefined, undefined, p.startWith) }]
     : [];
   if (!guest && data.guardReason && data.alwaysAllowEntry !== null) {
     const entry = data.alwaysAllowEntry;
@@ -2100,7 +2187,7 @@ function PermissionCard({
   if (resolution) {
     // Laid out like an answered question or plan: what was asked as the
     // header, the verdict as the answer under it, with who or what decided. Opening it shows what ran (or would have) and why it went that way.
-    const verdict = permissionVerdict(resolution);
+    const verdict = p.verdict ?? permissionVerdict(resolution).label;
     const detailed = hasAutoExplanation(data);
     const expandable = hasResolvedDetail(data, p) || detailed;
     const time = clockTime(resolvedTs);
@@ -2118,7 +2205,7 @@ function PermissionCard({
       </>
     );
     return (
-      <AskCard phone={isPhone} testId="permission-log" label={`${headline}: ${verdict.label}`}>
+      <AskCard phone={isPhone} testId="permission-log" label={`${headline}: ${verdict}`}>
         <div className={askStyles.qSection} data-state="collapsed">
           <AskHeader
             mark="none"
@@ -2139,7 +2226,7 @@ function PermissionCard({
                   <Indicator kind="glyph" glyph={resolution === 'deny' ? '✕' : '!'} />
                 )
               }
-              label={verdict.label}
+              label={verdict}
               aside={answeredBy}
               description={said ? `“${said}”` : undefined}
             />
@@ -2207,7 +2294,9 @@ function PermissionCard({
     ) : p.body ? (
       <div className={askStyles.slot}>{p.body}</div>
     ) : null;
-  if (!canApprove) {
+  if (!canApprove || p.readOnly) {
+    // Whoever may approve other cards has this one docked on a phone.
+    if (canApprove && isPhone && !docked) return null;
     return (
       <AskCard phone={isPhone} testId="permission-card" label={headline}>
         {header}
@@ -2289,12 +2378,12 @@ function PermissionCard({
             {p.allowLabel && (
               <span className={askStyles.hint}>
                 <Keycap>↵</Keycap>
-                allow
+                {p.hints?.allow ?? 'allow'}
               </span>
             )}
             <span className={askStyles.hint}>
               <Keycap small>esc</Keycap>
-              deny
+              {p.hints?.deny ?? 'deny'}
             </span>
           </>
         }

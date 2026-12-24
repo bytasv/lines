@@ -3284,6 +3284,13 @@ export type ClientMessage =
        * server-side with `normalizePlanComments` — the client is not trusted.
        */
       planComments?: PlanComment[];
+      /**
+       * `start_session` card only: how the user chose to start the new session, a
+       * workflow by id or `null` for a plain chat. It replaces the agent's own
+       * suggestion; the title and prompt stay the ones the card showed. Absent
+       * (an older client) keeps the suggestion.
+       */
+      startWith?: { workflowId: string | null };
     }
   /**
    * Ask a side question about a pending plan card. Answered by a forked,

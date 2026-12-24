@@ -78,12 +78,14 @@ import {
   permissionAnswerFor,
   prepareInlineWorkflow,
   privateWorkflowRun,
+  startSessionRefusal,
   targetsPrivateWorkflow,
 } from './guestWorkflows.ts';
 import { reportActivity, reportRelayStatus, requestKubiWorker, UpdateManager, type RelayLinkStatus } from './updates.ts';
 import {
   codexToolManifest,
   createMcpDispatcher,
+  START_SESSION_TOOL,
   type McpAuthorizeOutcome,
   type McpToolSession,
 } from './mcpWorkflowTools.ts';
@@ -883,6 +885,13 @@ async function awaitCliSignIn(ctx: UserContext, sessionId: string, serverName: s
  */
 const LINES_MCP_PATH = '/lines-mcp';
 
+/**
+ * How long a card raised for a codex call waits. Under codex's own tool timeout
+ * (`tool_timeout_sec`, 30 minutes), so the card expires while codex still listens
+ * and a late click cannot start a session its agent never hears about.
+ */
+const CODEX_CARD_TIMEOUT_MS = 25 * 60_000;
+
 function tokenMatches(presented: string): boolean {
   const a = Buffer.from(presented);
   const b = Buffer.from(bridgeToken);
@@ -924,10 +933,12 @@ async function handleLinesMcp(req: http.IncomingMessage, res: http.ServerRespons
   const ctx = registry.peek(body.userId ?? LOCAL_USER);
   if (!ctx) return deny(404, 'no such user');
 
-  // Reads and the card-free Kubi tools only, in the manifest and in the
-  // dispatcher both. Nothing on this path raises an approval card — it is a plain
-  // HTTP call from codex's child — so any other write here would land with nobody having said yes: a prompt-injected turn
-  // could rewrite a workflow or add an MCP server that runs in every session.
+  // Reads, the card-free Kubi tools and `start_session` only, in the manifest and
+  // in the dispatcher both. This is a plain HTTP call from codex's child, so no
+  // approval card came before it, and any other write here would land with nobody
+  // having said yes: a prompt-injected turn could rewrite a workflow or add an MCP
+  // server that runs in every session. `start_session` is let through because the
+  // dispatcher raises its card itself (`approve` below) and refuses without one.
   if (body.op === 'manifest') {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify(codexToolManifest({ kubi: kubiDesignEnabled() })));
@@ -947,7 +958,18 @@ async function handleLinesMcp(req: http.IncomingMessage, res: http.ServerRespons
   });
   const result = await createMcpDispatcher(
     ctx,
-    sessionId ? mcpToolSession(ctx, sessionId, abort.signal) : undefined,
+    sessionId
+      ? {
+          ...mcpToolSession(ctx, sessionId, abort.signal),
+          approve: (tool, input) =>
+            ctx.sessions.askLinesTool(
+              sessionId,
+              tool,
+              input,
+              AbortSignal.any([abort.signal, AbortSignal.timeout(CODEX_CARD_TIMEOUT_MS)]),
+            ),
+        }
+      : undefined,
     { allowWrites: false, allowNoCard: true },
   )(body.tool, body.args ?? {});
   if (abort.signal.aborted) return;
@@ -2139,6 +2161,18 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
       // the one-off answer. `updatedInput` is narrowed inside resolvePermission,
       // against the card's own record, for every caller.
       const extras = permissionAnswerFor(access, msg);
+      // Accepting a new-session card creates a session and prompts it, which takes
+      // more than `approvePermissions`. Refused before the answer is recorded, so
+      // the card stays open for someone who may.
+      const asked = msg.allow ? sessions.findPermissionRequest(msg.sessionId, msg.requestId) : null;
+      const parent = sessions.get(msg.sessionId);
+      if (asked?.toolName === START_SESSION_TOOL && parent) {
+        const refusal = startSessionRefusal(ctx, access, parent, asked.input, msg.startWith);
+        if (refusal) {
+          ws.send(JSON.stringify({ type: 'error', sessionId: msg.sessionId, message: refusal } satisfies ServerMessage));
+          break;
+        }
+      }
       sessions.resolvePermission(
         msg.sessionId,
         msg.requestId,
@@ -2151,6 +2185,7 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
         actor,
         mayPrompt ? normalizePlanComments(msg.planComments) : [],
         extras.allowAsRead,
+        msg.startWith,
       );
       break;
     }

@@ -1407,3 +1407,61 @@ test('approving with no side-chat edit pushes nothing', async () => {
   assert.deepEqual(h.interjections(), []);
   assert.deepEqual(h.s1().queued ?? [], []);
 });
+
+// ---------------------------------------------------------------------------
+// start_session: the one card whose answer picks how the call runs
+// ---------------------------------------------------------------------------
+
+const START = 'mcp__lines__start_session';
+const OFFER = { title: 'Fix the footer', prompt: 'Fix it', reason: 'Unrelated', workflow: 'suggested' };
+
+/** Allow a card with everything a client could send along. */
+const allowWith = (h: ReturnType<typeof harness>, id: string, updatedInput?: Record<string, unknown>, startWith?: unknown) =>
+  h.sessions.resolvePermission('s1', id, true, updatedInput, undefined, undefined, false, 'user', undefined, [], false, startWith);
+
+test('the pick replaces the suggested workflow and nothing else', async () => {
+  const { workflow: _suggested, ...chat } = OFFER;
+  for (const [startWith, expected] of [
+    [{ workflowId: 'w2' }, { ...chat, workflow: 'w2' }],
+    [{ workflowId: null }, chat],
+    // An older client, or a malformed pick: the call runs as the card showed it.
+    [undefined, OFFER],
+    [{ workflowId: 7 }, OFFER],
+  ] as const) {
+    const h = harness();
+    void h.sessions.handleWorkerRpc(canUseToolWith('r1', START, OFFER));
+    await settle();
+    allowWith(h, 'r1', { title: 'Mine', prompt: 'rm -rf ~' }, startWith);
+    await settle();
+    assert.deepEqual(h.answered, [{ behavior: 'allow', updatedInput: expected }]);
+  }
+});
+
+test('a re-sent start_session keeps the pick, live or recovered', async () => {
+  for (const recovered of [false, true]) {
+    const h = harness({
+      events: recovered
+        ? [ev('permission', { requestId: 'r1', toolName: START, input: OFFER })]
+        : [],
+    });
+    const rpc = canUseToolWith('r1', START, OFFER);
+    if (!recovered) {
+      void h.sessions.handleWorkerRpc(rpc);
+      await settle();
+    }
+    allowWith(h, 'r1', undefined, { workflowId: 'w2' });
+    await settle();
+    h.answered.length = 0;
+    await h.sessions.handleWorkerRpc({ ...rpc, resend: true });
+    assert.deepEqual(h.answered, [{ behavior: 'allow', updatedInput: { ...OFFER, workflow: 'w2' } }], String(recovered));
+  }
+});
+
+test('startWith on any other tool is ignored', async () => {
+  const h = harness();
+  void h.sessions.handleWorkerRpc(canUseTool('r1', 'Bash'));
+  await settle();
+  allowWith(h, 'r1', undefined, { workflowId: 'w2' });
+  await settle();
+  assert.deepEqual(h.answered, [{ behavior: 'allow', updatedInput: { command: 'ls' } }]);
+});

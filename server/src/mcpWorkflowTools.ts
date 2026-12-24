@@ -52,6 +52,7 @@ import {
   DEFAULT_MODEL,
   formatWorkflowIssues,
   isStepRef,
+  SESSION_NAME_MAX,
   validateStepContent,
   validateWorkflow,
   type StepForValidation,
@@ -60,13 +61,15 @@ import type { KubiRelayOp, KubiRelayOutcome } from './kubiDesignRelay.ts';
 import type { CaptureOutcome } from './kubiCapture.ts';
 import type { JsonSchemaNode, McpToolManifest, McpToolResult, McpToolSpec } from './workerProtocol.ts';
 import type { UserContext } from './userContext.ts';
-import { editingAny } from './parallelSessions.ts';
+import { editingAny, sessionLink } from './parallelSessions.ts';
 import * as commands from './workflowCommands.ts';
 
 /** Server name, so the model sees these as `mcp__lines__*`. */
 export const LINES_MCP_SERVER = 'lines';
 
 const TOOL_PREFIX = `mcp__${LINES_MCP_SERVER}__`;
+
+const START_SESSION = 'start_session';
 
 const SCOPE: JsonSchemaNode = {
   type: 'string',
@@ -170,6 +173,9 @@ const PROPOSED_TRANSPORT: JsonSchemaNode = {
   enum: ['http', 'sse'],
   description: "'http' for a streamable-HTTP endpoint (the usual one), 'sse' for a legacy SSE one.",
 };
+
+/** Longest hand-off prompt `start_session` takes. */
+const START_PROMPT_MAX = 50_000;
 
 const READ_TOOLS: McpToolSpec[] = [
   {
@@ -340,6 +346,34 @@ const WRITE_TOOLS: McpToolSpec[] = [
     description:
       'Sign the user in to one of their http/sse MCP servers. Shows them the provider sign-in link and waits for the handshake to land, after which that server\'s tools are usable in this same turn. Use it after add_mcp_connection, or when list_mcp_connections reports needs-auth.',
     inputSchema: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+  },
+  {
+    name: START_SESSION,
+    description:
+      "Offer to run the user's latest message as a new Lines session, when it is a separate task that has nothing to do with the work in this one. " +
+      'The user sees a card with your title and prompt, picks a workflow or a plain chat, and either starts it or keeps the request here. ' +
+      'Never use it for a follow-up, a correction, a question about this work or a sub-task, never to split up your own work, and never again for a request the user chose to keep here. ' +
+      'Call it before doing any of that request. The new session starts at once in the background and sees nothing of this conversation, so `prompt` must stand alone: ' +
+      "the user's full request, the file paths, decisions and constraints it depends on, and the content of any attachment. " +
+      'It reports nothing back. Once it is started, tell the user in one sentence and link it as `[<title>](<link>)` with the returned `name` and `link`; Lines shows that as a live status badge. ' +
+      'If the user keeps the request here, do it in this session.',
+    inputSchema: {
+      type: 'object',
+      required: ['title', 'prompt'],
+      properties: {
+        title: { type: 'string', description: `Short name for the new session, at most ${SESSION_NAME_MAX} characters.` },
+        prompt: {
+          type: 'string',
+          description: `The complete, self-contained request the new session works from, at most ${START_PROMPT_MAX} characters. The user reads it on the card.`,
+        },
+        reason: { type: 'string', description: 'One sentence, shown on the card: why this is a separate task.' },
+        workflow: {
+          type: 'string',
+          description:
+            'Optional suggestion: the id or exact name of a workflow that fits the task (list_workflows finds one). The user has the last word on the card.',
+        },
+      },
+    },
   },
 ];
 
@@ -644,6 +678,10 @@ export const CODEX_KUBI_INSTRUCTION = kubiInstruction({
   drawing: 'Draw from this main thread, never from a sub-agent: Lines cannot tell which session a sub-agent draws for.',
 });
 
+const START_SESSION_INSTRUCTION =
+  "When the user's latest message is a separate task from this session's work, offer it as a new session with " +
+  'mcp__lines__start_session; never for follow-ups or sub-tasks. ';
+
 /** The Claude manifest's instructions; Kubi's follow them where it is offered. */
 const WORKFLOW_INSTRUCTION =
   'Lines workflows: ordered lists of prompt steps a session runs one at a time, parking for approval between them. ' +
@@ -651,7 +689,8 @@ const WORKFLOW_INSTRUCTION =
   'Read before writing (list_workflows, then get_workflow), and send `steps` back whole — it replaces the list. ' +
   'Every write asks the user for approval, so make one deliberate call rather than a series of guesses. ' +
   'The mcp_connection tools cover the third-party MCP servers this user has added: when a task needs tools ' +
-  'you cannot see, check list_mcp_connections before telling the user it cannot be done. ';
+  'you cannot see, check list_mcp_connections before telling the user it cannot be done. ' +
+  START_SESSION_INSTRUCTION;
 
 export const LINES_TOOL_MANIFEST: McpToolManifest = {
   serverName: LINES_MCP_SERVER,
@@ -673,8 +712,8 @@ export function linesToolManifest(opts: { kubi: boolean }): McpToolManifest {
 }
 
 /**
- * The manifest for a caller with no approval card in front of it: the reads,
- * and nothing else.
+ * The reads and nothing else: what a caller with no approval card in front of it
+ * may have. {@link codexToolManifest} builds on it.
  *
  * That caller is a codex session, reaching us through `/lines-mcp`. The approval
  * claim above is true of the Claude path only — there, every non-readOnly Lines
@@ -695,20 +734,26 @@ export const LINES_READ_ONLY_MANIFEST: McpToolManifest = {
 };
 
 /**
- * The manifest a codex session gets: the reads, plus the Kubi design tools where
- * this bridge offers them. Those raise no card on the Claude path either, so
- * nothing here is a write somebody should have approved. The server's own
+ * The manifest a codex session gets: the reads, `start_session`, and the Kubi
+ * design tools where this bridge offers them. The Kubi tools raise no card on the
+ * Claude path either; `start_session` is the one write here, and the dispatcher
+ * raises its card itself (see `McpToolSession.approve`). The server's own
  * instructions only point at them; the full text is {@link CODEX_KUBI_INSTRUCTION}.
  */
 export function codexToolManifest(opts: { kubi: boolean }): McpToolManifest {
-  if (!opts.kubi) return LINES_READ_ONLY_MANIFEST;
-  return {
+  const base: McpToolManifest = {
     ...LINES_READ_ONLY_MANIFEST,
+    instructions: `${LINES_READ_ONLY_MANIFEST.instructions} ${START_SESSION_INSTRUCTION.trim()}`,
+    tools: [...LINES_READ_ONLY_MANIFEST.tools, ...WRITE_TOOLS.filter((t) => t.name === START_SESSION)],
+  };
+  if (!opts.kubi) return base;
+  return {
+    ...base,
     instructions:
-      `${LINES_READ_ONLY_MANIFEST.instructions} ` +
+      `${base.instructions} ` +
       'Design in Kubi: list_components, render_design, read_design and copy_island work on the design document shown beside this chat; ' +
       'use them when the user asks to design, draw or rethink UI.',
-    tools: [...LINES_READ_ONLY_MANIFEST.tools, ...KUBI_TOOLS],
+    tools: [...base.tools, ...KUBI_TOOLS],
   };
 }
 
@@ -717,6 +762,9 @@ export function codexToolManifest(opts: { kubi: boolean }): McpToolManifest {
  * raising the card without restating the string.
  */
 export const ADD_MCP_CONNECTION_TOOL = `${TOOL_PREFIX}add_mcp_connection`;
+
+/** The new-session offer by its full name: `SessionManager` gates and answers its card differently. */
+export const START_SESSION_TOOL = `${TOOL_PREFIX}${START_SESSION}`;
 
 // The Kubi tools are known here even where they are not offered, so a call to one
 // is still recognised as Lines' own (and refused by the dispatcher, not a card).
@@ -771,7 +819,16 @@ export interface McpToolSession {
   kubiDesign?: (call: KubiRelayOp) => Promise<KubiRelayOutcome>;
   /** Capture a page of the running app and relay it the same way (kubiCapture.ts). */
   kubiCapture?: (input: KubiCaptureInput) => Promise<CaptureOutcome>;
+  /**
+   * Raise the approval card for a call that arrived without one, and wait for the
+   * answer. Only on the codex path, and used for `start_session` alone; without it
+   * that call is refused there.
+   */
+  approve?: (toolName: string, input: Record<string, unknown>) => Promise<McpApproval>;
 }
+
+/** `input` is the call as approved: for `start_session`, with the user's own pick. */
+export type McpApproval = { allow: true; input: Record<string, unknown> } | { allow: false; message: string };
 
 // ---- result helpers ----
 
@@ -1090,6 +1147,8 @@ export function canvasResultText(c: KubiCanvasResult): string {
  * where an approval card gates each write (the Claude path), and a caller that
  * forgot to think about it must not get the writes for free. `allowNoCard` lets a
  * caller without writes run the `noCard` tools, which raise no card anywhere.
+ * `start_session` is the one write such a caller can reach, because its session
+ * can raise the card from here (`McpToolSession.approve`).
  */
 export function createMcpDispatcher(
   ctx: UserContext,
@@ -1107,7 +1166,14 @@ export function createMcpDispatcher(
     // Refused here as well as left out of the read-only manifest: a client can
     // call a tool it was never listed, and this is the side that decides.
     const spec = SPECS.get(toolName);
-    if (spec && !spec.readOnly && !opts.allowWrites && !(opts.allowNoCard && spec.noCard)) {
+    const cardFromHere = toolName === START_SESSION && !opts.allowWrites;
+    if (
+      spec &&
+      !spec.readOnly &&
+      !opts.allowWrites &&
+      !(opts.allowNoCard && spec.noCard) &&
+      !(cardFromHere && session?.approve)
+    ) {
       return fail(
         `${toolName} is not available from this session — Lines tools are read-only here. ` +
           'Tell the user what to change and they can do it in Lines.',
@@ -1439,6 +1505,36 @@ export function createMcpDispatcher(
           ...(outcome.alreadyAuthorized ? { alreadyAuthorized: true } : {}),
           message: `${name} is authorized on this machine. Its tools are usable now.`,
         });
+      }
+
+      case START_SESSION: {
+        const title = str(args.title).replace(/\s+/g, ' ').trim();
+        const prompt = str(args.prompt).trim();
+        if (!title) return fail('`title` is required: a short name for the new session.');
+        if (title.length > SESSION_NAME_MAX) return fail(`\`title\` is too long: at most ${SESSION_NAME_MAX} characters.`);
+        if (!prompt) return fail('`prompt` is required: the complete request the new session works from.');
+        if (prompt.length > START_PROMPT_MAX) return fail(`\`prompt\` is too long: at most ${START_PROMPT_MAX} characters.`);
+        if (!session) return fail('Lines could not tell which session this call came from, so nothing was started.');
+
+        let workflow = str(args.workflow).trim();
+        if (cardFromHere) {
+          const answer = await session.approve!(START_SESSION_TOOL, args);
+          if (!answer.allow) return fail(answer.message);
+          // Title and prompt are the ones validated above: the card changes the pick only.
+          workflow = str(answer.input.workflow).trim();
+        }
+        // No await from here on: an approved call creates one session or none.
+        try {
+          const started = commands.startSessionFrom(ctx, session.sessionId, { title, prompt, workflow });
+          return ok({
+            id: started.session.id,
+            name: started.session.name,
+            link: sessionLink(started.session.id),
+            workflow: started.workflow?.name ?? null,
+          });
+        } catch (err) {
+          return fail(`The new session was not started: ${err instanceof Error ? err.message : String(err)}`);
+        }
       }
 
       default:

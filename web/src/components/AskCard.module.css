@@ -51,7 +51,8 @@
 }
 
 /* The card is its one scroller. */
-.docked .cmd {
+.docked .cmd,
+.docked .handoff {
   max-height: none;
 }
 
@@ -314,6 +315,21 @@
 .cmd::before {
   content: '$ ';
   color: var(--composer-faint);
+}
+
+/* A prompt written for another session: read in full, scrolled in place. */
+.handoff {
+  max-height: 160px;
+  overflow: auto;
+  touch-action: pan-y pinch-zoom;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--composer-sunken);
+  font-size: 11px;
+  line-height: 17px;
+  color: var(--composer-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .cmd[data-plain]::before {

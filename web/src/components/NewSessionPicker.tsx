@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { useMemo, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import {
   Anchor,
   Button,
@@ -10,11 +10,10 @@ import {
   Stack,
   Switch,
   Text,
-  TextInput,
   Tooltip,
 } from '@mantine/core';
-import { IconCheck, IconGitBranch, IconSearch } from '@tabler/icons-react';
-import type { SessionMeta, StepContent, WorkflowDef, WorkflowStepOverride } from '@lines/shared';
+import { IconGitBranch } from '@tabler/icons-react';
+import type { SessionMeta, WorkflowDef, WorkflowStepOverride } from '@lines/shared';
 import { findWorktree, providerForModel } from '@lines/shared';
 import { activeGroupKey, prefsFor, projectAt, sessionsInProject, useStore } from '../store';
 import { useCanOnSession, useIsGuestOnSession, useSessionMachine } from '../lib/can';
@@ -23,29 +22,16 @@ import { MOD } from '../lib/platform';
 import { recentWorkflows, workflowCards } from '../lib/recentWorkflows';
 import { useLaunchableWorkflows } from '../lib/useLaunchableWorkflows';
 import { useCreateSession, useSetPendingWorkflow, useWorktreePref } from '../lib/useCreateSession';
-import { useStepResolver } from '../lib/useStepResolver';
 import { send } from '../ws';
 import { McpLogo } from './McpToolLabel';
-import { UntrustedBadge } from './workflow/UntrustedReview';
+import { RECENT_COLS, WorkflowCards } from './WorkflowCards';
+import cardStyles from './WorkflowCards.module.css';
 import { WorkflowAgentGuideLink } from './workflow/WorkflowAgentGuide';
 import { StepOverrideRows, useStepOverrideRows } from './workflow/WorkflowRunModal';
 import styles from './NewSessionPicker.module.css';
 
-// Size the rows to the session pane, which can share a wide window with the editor.
-const GRID_COLS = { base: 1, '320px': 2, '560px': 3 };
-/** The recent row carries the Chat card too; the connection cards line up with it. */
-const RECENT_COLS = { base: 1, '320px': 2, '720px': 4 };
 /** Connection cards shown before "Show N more". */
 const CONNECTIONS_SHOWN = 4;
-
-function ago(ms: number): string {
-  const minutes = Math.max(0, Math.round((Date.now() - ms) / 60_000));
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 48) return `${hours}h ago`;
-  return `${Math.round(hours / 24)}d ago`;
-}
 
 /**
  * What an empty session shows while nothing has been sent: it is a bare session
@@ -75,7 +61,6 @@ export function NewSessionPicker({
   const setPending = useSetPendingWorkflow();
   const requestComposerFocus = useStore((s) => s.requestComposerFocus);
   const [browsing, setBrowsing] = useState(false);
-  const [query, setQuery] = useState('');
   const [tuning, setTuning] = useState<WorkflowDef | null>(null);
   const worktreePending = useStore((s) => s.worktreePending);
   const pendingCreate = useStore((s) => s.pendingCreate);
@@ -143,22 +128,7 @@ export function NewSessionPicker({
     pick(def);
   };
 
-  const card = (def: WorkflowDef) => (
-    <WorkflowCard
-      key={def.id}
-      def={def}
-      flow={launchable.resolveWorkflow(def.id) ?? def}
-      selected={def.id === selectedId}
-      lastRunAt={lastRun.get(def.id)}
-      foreign={launchable.foreignWorkflows.some((w) => w.id === def.id)}
-      onClick={(e) => onCard(e, def)}
-    />
-  );
-
-  const q = query.trim().toLowerCase();
-  const matches = (w: WorkflowDef) => !q || w.name.toLowerCase().includes(q);
-  const own = [...launchable.workflows, ...launchable.ownWorkflows].filter(matches);
-  const foreign = launchable.foreignWorkflows.filter(matches);
+  const own = [...launchable.workflows, ...launchable.ownWorkflows];
   const total = launchable.all.length;
 
   return (
@@ -213,64 +183,22 @@ export function NewSessionPicker({
           <Text size="sm" c="dimmed">
             No workflows yet. Send a prompt to start a chat.
           </Text>
-        ) : browsing ? (
-          <Stack gap={14}>
-            <Group justify="space-between" wrap="nowrap">
-              <TextInput
-                size="xs"
-                placeholder="Search workflows"
-                leftSection={<IconSearch size={14} />}
-                value={query}
-                onChange={(e) => setQuery(e.currentTarget.value)}
-                style={{ flex: 1, minWidth: 0, maxWidth: 320 }}
-                autoFocus
-              />
-              <Anchor component="button" size="xs" onClick={() => setBrowsing(false)}>
-                ← Workflows
-              </Anchor>
-            </Group>
-            {own.length > 0 && (
-              <>
-                <Text size="xs" fw={600} c="dimmed" tt="uppercase">
-                  Yours
-                </Text>
-                <SimpleGrid type="container" cols={GRID_COLS} spacing={10}>
-                  {own.map(card)}
-                </SimpleGrid>
-              </>
-            )}
-            {foreign.length > 0 && (
-              <>
-                <Text size="xs" fw={600} c="dimmed" tt="uppercase">
-                  Shared by others
-                </Text>
-                <SimpleGrid type="container" cols={GRID_COLS} spacing={10}>
-                  {foreign.map(card)}
-                </SimpleGrid>
-              </>
-            )}
-            {own.length + foreign.length === 0 && (
-              <Text size="sm" c="dimmed">
-                No workflow matches “{query.trim()}”.
-              </Text>
-            )}
-          </Stack>
         ) : (
-          <Stack gap={12}>
-            <Group justify="space-between">
-              <Text className={styles.sectionLabel}>Workflows</Text>
-              <Anchor component="button" className={styles.browse} onClick={() => setBrowsing(true)}>
-                Browse all workflows →
-              </Anchor>
-            </Group>
-            <SimpleGrid type="container" cols={RECENT_COLS} spacing={10}>
-              <ChatCard selected={!selectedId} onClick={bare} />
-              {shownWorkflows.map(card)}
-            </SimpleGrid>
-            <Text size="xs" c="dimmed">
-              Tip: {MOD}-click a card to pick each step’s model first.
-            </Text>
-          </Stack>
+          <WorkflowCards
+            resolveWorkflow={launchable.resolveWorkflow}
+            own={own}
+            foreign={launchable.foreignWorkflows}
+            shown={shownWorkflows}
+            lastRun={lastRun}
+            selectedId={selectedId}
+            browsing={browsing}
+            onBrowsing={setBrowsing}
+            onChat={bare}
+            onPick={onCard}
+            label="Workflows"
+            chatNote="Use composer settings"
+            tip={`Tip: ${MOD}-click a card to pick each step’s model first.`}
+          />
         )}
         {!(browsing && total > 0) && <ConnectionsSection session={session} onManage={onManageConnections} />}
       </Stack>
@@ -323,8 +251,8 @@ function ConnectionsSection({ session, onManage }: { session: SessionMeta; onMan
   return (
     <Stack gap={12}>
       <Group justify="space-between">
-        <Text className={styles.sectionLabel}>Connections</Text>
-        <Anchor component="button" className={styles.browse} onClick={onManage}>
+        <Text className={cardStyles.sectionLabel}>Connections</Text>
+        <Anchor component="button" className={cardStyles.browse} onClick={onManage}>
           Manage connections →
         </Anchor>
       </Group>
@@ -334,7 +262,7 @@ function ConnectionsSection({ session, onManage }: { session: SessionMeta; onMan
         ))}
       </SimpleGrid>
       {hidden > 0 && (
-        <Anchor component="button" className={`${styles.browse} ${styles.showMore}`} onClick={() => setShowAll(true)}>
+        <Anchor component="button" className={`${cardStyles.browse} ${styles.showMore}`} onClick={() => setShowAll(true)}>
           Show {hidden} more
         </Anchor>
       )}
@@ -371,139 +299,6 @@ function ConnectionCard({
           </span>
         </button>
       ))}
-    </div>
-  );
-}
-
-/** The selected card's ring and check: drawn over the card so hover never touches them. */
-function SelectedMark() {
-  return (
-    <>
-      <span className={styles.ring} aria-hidden />
-      <span className={styles.check} aria-hidden>
-        <IconCheck size={12} stroke={3.2} />
-      </span>
-    </>
-  );
-}
-
-/** No workflow: the composer's model, mode and effort, prompt by prompt. */
-function ChatCard({ selected, onClick }: { selected: boolean; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      className={styles.card}
-      data-selected={selected || undefined}
-      aria-pressed={selected}
-      onClick={onClick}
-    >
-      <div className={`${styles.thumb} ${styles.chatThumb}`}>
-        <div className={styles.bubble}>
-          <span className={styles.bubbleDot} />
-          <span className={styles.bubbleDot} />
-          <span className={styles.bubbleDot} />
-        </div>
-      </div>
-      <div className={styles.meta}>
-        <Text fz={12} fw={600} truncate>
-          Chat
-        </Text>
-        <Text size="xs" c="dimmed" truncate>
-          Use composer settings
-        </Text>
-      </div>
-      {selected && <SelectedMark />}
-    </button>
-  );
-}
-
-function WorkflowCard({
-  def,
-  flow,
-  selected,
-  lastRunAt,
-  foreign,
-  onClick,
-}: {
-  def: WorkflowDef;
-  /** The def as it would run (an own workflow inlined), for the step flow. */
-  flow: WorkflowDef;
-  selected: boolean;
-  lastRunAt?: number;
-  foreign: boolean;
-  onClick: (e: ReactMouseEvent) => void;
-}) {
-  // R2 down or misconfigured, or a URL the CSP refuses: fall back to the steps.
-  const [broken, setBroken] = useState<string | null>(null);
-  const cover = def.images?.[0];
-  const n = def.steps.length;
-  return (
-    <button
-      type="button"
-      className={styles.card}
-      data-selected={selected || undefined}
-      aria-pressed={selected}
-      onClick={onClick}
-    >
-      <div className={styles.thumb}>
-        {cover && broken !== cover ? (
-          <img src={cover} alt="" className={styles.cover} onError={() => setBroken(cover)} />
-        ) : (
-          <StepFlowThumb def={flow} />
-        )}
-      </div>
-      <div className={styles.meta}>
-        <Group gap={6} wrap="nowrap">
-          <Text fz={12} fw={600} truncate style={{ flex: 1, minWidth: 0 }}>
-            {def.name || 'Untitled workflow'}
-          </Text>
-          <UntrustedBadge mark={def.untrusted} ownerName={def.ownerName} />
-        </Group>
-        <Text size="xs" c="dimmed" truncate>
-          {n} step{n === 1 ? '' : 's'}
-          {lastRunAt !== undefined ? ` · ${ago(lastRunAt)}` : foreign && def.ownerName ? ` · by ${def.ownerName}` : ''}
-        </Text>
-      </div>
-      {selected && <SelectedMark />}
-    </button>
-  );
-}
-
-/**
- * A workflow drawn as its steps: a horizontal chain of numbered dots, each with
- * its name. A chain wider than the card runs off the right edge under a fade.
- */
-function StepFlowThumb({ def }: { def: WorkflowDef }) {
-  const { resolveStepContent } = useStepResolver();
-  const ref = useRef<HTMLDivElement>(null);
-  const [overflows, setOverflows] = useState(false);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const measure = () => setOverflows(el.scrollWidth > el.clientWidth + 1);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [def.steps.length]);
-  return (
-    <div ref={ref} className={styles.flow} data-overflow={overflows || undefined}>
-      <div className={styles.chain}>
-        {def.steps.map((step, i) => {
-          const content: StepContent | undefined = resolveStepContent(step);
-          const name = content?.name ?? 'Pinned step';
-          return (
-            <div key={i} className={styles.step} title={name}>
-              <div className={styles.rail}>
-                <span className={styles.railLine} data-off={i === 0 || undefined} />
-                <span className={styles.stepNum}>{i + 1}</span>
-                <span className={styles.railLine} data-off={i === def.steps.length - 1 || undefined} />
-              </div>
-              <span className={styles.stepName}>{name}</span>
-            </div>
-          );
-        })}
-      </div>
     </div>
   );
 }
