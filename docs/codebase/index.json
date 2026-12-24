@@ -4895,6 +4895,7 @@
         "web/src/lib/pendingPermissions.ts",
         "web/src/lib/keyboardPrimer.tsx",
         "web/src/lib/layout.ts",
+        "web/src/lib/screenHeight.ts",
         "web/src/lib/pointer.ts",
         "web/src/lib/viewport.ts",
         "web/src/components/PhoneLayer.tsx",
@@ -4937,9 +4938,12 @@
         "openMachine",
         "trackKeyboardInset",
         "--lines-viewport",
-        "--lines-keyboard"
+        "--lines-keyboard",
+        "--lines-screen",
+        "standaloneScreenHeight"
       ],
       "tests": [
+        "server/src/viewportHeight.test.ts",
         "server/src/phoneLayers.test.ts",
         "server/src/pendingPermissions.test.ts",
         "server/src/lastSaid.test.ts",

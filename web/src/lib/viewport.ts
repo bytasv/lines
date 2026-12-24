@@ -22,6 +22,7 @@
  */
 
 import { diag, diagEntries } from './diag';
+import { standaloneScreenHeight } from './screenHeight';
 import { sendDiagnostics } from './storage';
 
 /** Below this, a difference is a collapsing URL bar or rounding, not a keyboard. */
@@ -51,6 +52,17 @@ export function trackKeyboardInset(): () => void {
     // For CSS that has to change shape rather than size, e.g. dropping the
     // home-indicator padding the keyboard now covers.
     root.toggleAttribute('data-keyboard', px > 0);
+    const screenPx = standaloneScreenHeight({
+      // Safari's own flag, on iOS only: Android's home-screen apps have no such gap.
+      standalone: (navigator as { standalone?: boolean }).standalone === true,
+      screenWidth: screen.width,
+      screenHeight: screen.height,
+      innerWidth: window.innerWidth,
+      visualHeight: vv.height,
+      scale: vv.scale,
+    });
+    if (screenPx === null) root.style.removeProperty('--lines-screen');
+    else root.style.setProperty('--lines-screen', `${screenPx}px`);
     recordViewport(px);
   };
   // Focus moves before the keyboard animates, and on focusout activeElement is
@@ -90,7 +102,13 @@ function recordViewport(keyboardPx: number) {
   probe.style.cssText =
     'position:fixed;top:0;left:0;width:0;visibility:hidden;pointer-events:none;height:100dvh;' +
     'padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);box-sizing:content-box';
-  document.body.append(probe);
+  // What the shell resolves to, and what a full-screen overlay gets.
+  const shell = document.createElement('div');
+  shell.style.cssText =
+    'position:fixed;top:0;left:0;width:0;visibility:hidden;pointer-events:none;height:var(--lines-viewport)';
+  const overlay = document.createElement('div');
+  overlay.style.cssText = 'position:fixed;inset:0;visibility:hidden;pointer-events:none';
+  document.body.append(probe, shell, overlay);
   const cs = getComputedStyle(probe);
   const d = {
     innerHeight: window.innerHeight,
@@ -101,12 +119,16 @@ function recordViewport(keyboardPx: number) {
     scrollHeight: document.documentElement.scrollHeight,
     scrollY: Math.round(window.scrollY),
     dvh: parseFloat(cs.height),
+    linesViewport: shell.getBoundingClientRect().height,
+    fixedInset: overlay.getBoundingClientRect().height,
     safeTop: parseFloat(cs.paddingTop),
     safeBottom: parseFloat(cs.paddingBottom),
     keyboard: keyboardPx,
     editing: editing(),
   };
   probe.remove();
+  shell.remove();
+  overlay.remove();
   const snapshot = JSON.stringify(d);
   if (snapshot === lastSnapshot) return;
   lastSnapshot = snapshot;

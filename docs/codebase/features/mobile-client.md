@@ -160,8 +160,9 @@ sessions layer shows that machine's bar and its two steps (connect, load), in pl
 - `web/src/components/SettingsModal.tsx`, `web/src/components/docs/DocsPage.tsx` — the phone bar
 - `web/src/lib/layout.ts` — `useIsPhone` (read on the first render), `isPhoneNow`, `bannerPlace`
 - `web/src/lib/pointer.ts` — `revealActions`, `messageActionsShown`, `tapsMessage`
-- `web/src/index.css` — `--lines-viewport`/`--lines-keyboard`, the phone `@media` block, and the
-  phone sheet styles
+- `web/src/lib/screenHeight.ts` — `standaloneScreenHeight`, the screen height the shell is capped at
+- `web/src/index.css` — `--lines-viewport`/`--lines-keyboard`/`--lines-screen`, the phone `@media`
+  block, and the phone sheet styles
 
 ## Symbols
 
@@ -172,9 +173,12 @@ sessions layer shows that machine's bar and its two steps (connect, load), in pl
 - `PhoneLayer`, `PhoneBar`, `SessionBar`, `OpenSessions`, `MachineList`, `MachineConnecting`
 - `useLayerSwipe` — the swipe; `layerOffset`, `isSwipe`, `settleSwipe`, `swipeSpeed` (phoneLayers)
 - `PHONE_PALETTE` — the composer's palette on the phone's own surfaces
-- `--lines-viewport` — `calc(100dvh - var(--lines-keyboard))`; the height a full-screen surface
-  may occupy
-- `trackKeyboardInset()` — publishes `--lines-keyboard` from `visualViewport`
+- `--lines-viewport` — `min(100dvh + --lines-safe-top, --lines-screen) - --lines-keyboard`; the
+  height a full-screen surface may occupy
+- `--lines-screen` — the screen's height, set only on an iOS home-screen app in portrait with no
+  keyboard up (`standaloneScreenHeight`); unset elsewhere
+- `standaloneScreenHeight(...)` — pure; the cap's rule, returns the screen height or `null`
+- `trackKeyboardInset()` — publishes `--lines-keyboard` and `--lines-screen` from `visualViewport`
 
 ## Data flow
 
@@ -224,6 +228,9 @@ be tried in WebKit for iOS: on an iPhone, or in a `WKWebView` built with Mac Cat
   puts its bottom row under Safari's toolbar.
 - The shell subtracts the on-screen keyboard (`--lines-keyboard`). iOS shrinks only the visual
   viewport.
+- In an iOS home-screen app `100dvh` flips between the screen and the screen less the status bar.
+  The shell adds the safe-top inset back, so it must always be capped at `--lines-screen`; adding
+  the inset without the cap makes the shell taller than the screen by the status bar's height.
 - Inputs are 16px on a phone. Below that, iOS Safari zooms in on focus and does not zoom out on
   blur. The composer's own text is 15px, and 16px on iOS.
 - Icon-only controls have a 32px floor on a phone. A 44px minimum was tried and made every control

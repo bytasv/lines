@@ -77,10 +77,17 @@
 
    `--lines-safe-top` is the status bar / Dynamic Island the page is drawn under
    when iOS runs it standalone (black-translucent + viewport-fit=cover in
-   index.html). It is 0 in a normal browser tab and on every desktop. */
+   index.html). It is 0 in a normal browser tab and on every desktop.
+
+   Standalone, iOS gives `100dvh` sometimes with that inset and sometimes without
+   it. So the inset is added, and the sum capped at `--lines-screen`, the screen's
+   height from lib/viewport.ts: never add it without the cap. Unset everywhere
+   else, and while the keyboard is up, which leaves plain `100dvh`. */
 :root {
   --lines-keyboard: 0px;
-  --lines-viewport: calc(100dvh - var(--lines-keyboard));
+  --lines-viewport: calc(
+    min(100dvh + var(--lines-safe-top), var(--lines-screen, 100dvh)) - var(--lines-keyboard)
+  );
   --lines-safe-top: env(safe-area-inset-top, 0px);
   --lines-transcript-width: 920px;
 }

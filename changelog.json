@@ -1,6 +1,13 @@
 {
   "web": [
     {
+      "version": "0.1.89",
+      "date": "2026-12-24",
+      "items": [
+        "Lines on the iPhone home screen no longer leaves an empty band under the message box."
+      ]
+    },
+    {
       "version": "0.1.88",
       "date": "2026-12-23",
       "items": [
