@@ -18,7 +18,7 @@ export function send(msg: ClientMessage): boolean {
   if (m.type === 'setModel' && m.model) patchSession(m.sessionId, { model: m.model });
   if (m.type === 'setReasoningEffort') patchSession(m.sessionId, { reasoningEffort: m.effort ?? undefined });
   if (m.type === 'setPermissionMode' && m.mode) patchSession(m.sessionId, { permissionMode: m.mode });
-  // An interactive prototype (proposals/gen) plays the other side of the chat: it hears what was sent here.
+  // An interactive prototype plays the other side of the chat: it hears what was sent here.
   window.dispatchEvent(new CustomEvent('kubi:sent', { detail: msg }));
   return true;
 }

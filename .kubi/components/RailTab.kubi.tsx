@@ -5,7 +5,6 @@ import { ASK_ANSWERED_SESSION, ASK_PENDING_SESSION } from '../asks';
 import { withSessionStore } from '../decorators';
 import { SESSION_IDLE } from '../fixtures';
 import { StoreOverrides } from '../mocks/store';
-import { NotchRoom, type Room } from '../proposals/handle/NotchRoom';
 
 // The rail's foot, where closed side panels wait: grown out of the machine rail
 // while the projects panel is hidden, or a cut in the session card beside the
@@ -22,9 +21,6 @@ interface Args {
   claude?: 'idle' | 'working' | 'asks' | 'done';
   /** The tab alone, to lay over a window's corner: the rail ends 20px in from the left. */
   bare?: boolean;
-  /** Design only: a window's corner with the chat open, one way for the message box and the tab to share it. */
-  room?: Room;
-  chatWidth?: number;
 }
 
 const SESSIONS: Record<NonNullable<Args['claude']>, SessionMeta> = {
@@ -76,15 +72,13 @@ function Corner({ projects = true, chat = true, claude = 'working', bare }: Args
 
 export default {
   component: RailTab,
-  render: (args: Args) => (args.room ? <NotchRoom room={args.room} chatWidth={args.chatWidth} /> : <Corner {...args} />),
+  render: (args: Args) => <Corner {...args} />,
   title: 'Shell/RailTab',
   argTypes: {
     projects: { type: 'boolean' },
     chat: { type: 'boolean' },
     claude: { control: 'select', options: ['idle', 'working', 'asks', 'done'] },
     bare: { type: 'boolean' },
-    room: { control: 'select', options: [undefined, 'now', 'beside', 'corner', 'over', 'slim'] },
-    chatWidth: { type: 'number' },
   },
   args: { projects: true, chat: true, claude: 'working' },
   decorators: [withSessionStore],

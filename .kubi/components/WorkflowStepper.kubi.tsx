@@ -3,7 +3,6 @@ import type { SessionMeta, StepGoal, WorkflowDef } from '@lines/shared';
 import { WorkflowStepper } from '../../web/src/components/WorkflowStepper';
 import { withComposerColumn, withSessionStore } from '../decorators';
 import { SESSION_WORKFLOW } from '../fixtures';
-import { TryIt, type TryItProps } from '../proposals/workflow-line/TryIt';
 
 // The workflow header above a run's transcript: a line with a segment per step, the
 // words about the one it is on, and the next move at the far right.
@@ -99,9 +98,6 @@ interface Args {
   read?: number;
   /** Open on mount. */
   open?: 'list' | 'settings';
-  /** A whole session to use, instead of a still. */
-  interactive?: boolean;
-  size?: TryItProps['size'];
 }
 
 /** The header in a state only a pointer or the transcript's scroller puts it in. */
@@ -136,15 +132,9 @@ function Still({ peek, read, open, session, workflow, approvalInQuestion }: Args
 export default {
   component: WorkflowStepper,
   // Canvas instances go through this render with their args.
-  render: (args: Args) =>
-    args.interactive ? (
-      <TryIt size={args.size} />
-    ) : (
-      <Still key={`${args.peek} ${args.read} ${args.open}`} {...args} />
-    ),
+  render: (args: Args) => <Still key={`${args.peek} ${args.read} ${args.open}`} {...args} />,
   title: 'Workflow/WorkflowStepper',
-  description:
-    'The workflow header above a transcript. "Try It Out" is a whole session to use in Preview: it works through a workflow in the real session view. The other stories are single states.',
+  description: 'The workflow header above a transcript, one state per story.',
   argTypes: {
     session: { type: 'object' },
     workflow: { type: 'object' },
@@ -152,8 +142,6 @@ export default {
     peek: { type: 'number' },
     read: { type: 'number' },
     open: { control: 'select', options: [undefined, 'list', 'settings'] },
-    interactive: { type: 'boolean' },
-    size: { control: 'select', options: ['full', 'narrow', 'phone'] },
     scheme: { control: 'select', options: [undefined, 'light'] },
   },
   args: {
@@ -212,5 +200,3 @@ export const Pointing = { args: { ...on(SIX, 1, 'running', 'running'), peek: 3 }
 export const ScrolledUp = { args: { ...on(SIX, 3, 'running', 'running'), read: 1.4 } };
 export const EveryStep = { args: { ...on(SIX, 1, 'running', 'running'), open: 'list' } };
 export const SettingsOpen = { args: { ...on(SIX, 1, 'waiting-approval', 'waiting-approval'), open: 'settings' } };
-/** A whole session to use, in Preview. */
-export const TryItOut = { args: { interactive: true, size: 'full' } };

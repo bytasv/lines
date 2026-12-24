@@ -33,3 +33,9 @@ web/certs/
 
 # Changelog card scenes and previews (.claude/skills/changelog-card)
 .debug-runs/
+
+# Design proposals: kept on this machine, drawn by the Proposal island (.ai/CONVENTIONS.md)
+.kubi/proposals/
+
+# Motion ads: rendered video and its sources
+motion-ads/

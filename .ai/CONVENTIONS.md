@@ -19,6 +19,13 @@ Do not read the entire documentation directory or repository unless necessary.
 
 Clearly report assumptions, failed checks, and unresolved uncertainty.
 
+## Design proposals (Kubi)
+
+Design proposals stay on the machine they were made on. Their code lives in `.kubi/proposals/`, which git ignores, is registered in `.kubi/proposals/index.tsx`, and is drawn with the `Proposal` island (its `proposal` arg picks one).
+
+- Never commit a proposal, and never import `.kubi/proposals/` from a tracked file other than `.kubi/components/Proposal.kubi.tsx`: a fresh clone does not have the folder.
+- `.kubi/components/*.kubi.tsx` holds definitions of the app's real components only. These are committed; Kubi does not find ignored definitions.
+
 ## Before committing
 
 The `.githooks/pre-commit` hook runs the typecheck and the docs validation; that is the baseline gate.

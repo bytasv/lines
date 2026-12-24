@@ -9,9 +9,9 @@ import { SESSION_IDLE, SESSION_RUNNING, SESSION_WAITING } from '../fixtures';
 // across the main area only — the rail and the projects panel take the full
 // height beside it — and fills the width it is given.
 
-/** The strip's box: App.tsx's 54px tab bar, as wide as the main area it sits over. */
+/** The strip's box: App.tsx's 54px tab bar in the shell's own colour, as wide as the main area it sits over. */
 const withTabBar = (Story: ComponentType) => (
-  <div style={{ height: 54, display: 'flex', flexDirection: 'column' }}>
+  <div style={{ height: 54, display: 'flex', flexDirection: 'column', background: 'var(--lines-chrome)' }}>
     <Story />
   </div>
 );

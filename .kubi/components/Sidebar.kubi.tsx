@@ -26,6 +26,7 @@ const withSidebarBox = (
         height: context.args.shellHeight ?? 800,
         display: 'flex',
         flexDirection: 'column',
+        background: 'var(--lines-chrome)',
       }}
     >
       <Story />
