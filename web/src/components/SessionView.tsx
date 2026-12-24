@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActionIcon, Alert, Badge, Button, Divider, Group, Loader, Stack, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Box, Button, Divider, Group, Loader, Stack, Text, Tooltip } from '@mantine/core';
 import { useClipboard } from '@mantine/hooks';
 import {
   IconAlertTriangle,
@@ -340,11 +340,12 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
       )}
     </>
   );
+  // Owner only: sharing somebody else's session is not a grant anyone holds, and
+  // there is no storage to record a grant in a local install.
+  const canShare = !access && SHARING_ENABLED;
   const shareButton = (
     <>
-      {/* Owner only: sharing somebody else's session is not a grant anyone
-          holds, and there is no storage to record a grant in a local install. */}
-      {!access && SHARING_ENABLED && (
+      {canShare && (
         <Tooltip label="Share this session" withArrow>
           <ActionIcon
             variant="subtle"
@@ -368,27 +369,29 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
     {(access || remote.isRemote) && (
       <>
         {!isPhone && <Divider />}
-        <Group px="md" py={6} gap="xs" wrap="nowrap" bg="var(--mantine-color-default-hover)">
-          <MachineDot
-            health={linkedMachineHealth({
-              bridgeAttached: health.bridgeAttached,
-              worker: health.worker,
-              storage: health.storage,
-            })}
-          />
-          <Text size="xs" c="dimmed">
-            Running on{' '}
-            {hostMachineName ??
-              `${remote.ownerProfile?.name ?? access?.ownerProfile?.name ?? access?.ownerProfile?.email ?? 'another person'}’s machine`}
-          </Text>
-          {access && (
-            <Badge size="xs" variant="light" color="gray">
-              {presetOfCaps(access.caps, access.scope)
-                ? PRESET_COPY[presetOfCaps(access.caps, access.scope)!].label
-                : 'custom access'}
-            </Badge>
-          )}
-        </Group>
+        <Box py={6} bg="var(--mantine-color-default-hover)">
+          <Group gap="xs" wrap="nowrap" className="lines-transcript-column">
+            <MachineDot
+              health={linkedMachineHealth({
+                bridgeAttached: health.bridgeAttached,
+                worker: health.worker,
+                storage: health.storage,
+              })}
+            />
+            <Text size="xs" c="dimmed">
+              Running on{' '}
+              {hostMachineName ??
+                `${remote.ownerProfile?.name ?? access?.ownerProfile?.name ?? access?.ownerProfile?.email ?? 'another person'}’s machine`}
+            </Text>
+            {access && (
+              <Badge size="xs" variant="light" color="gray">
+                {presetOfCaps(access.caps, access.scope)
+                  ? PRESET_COPY[presetOfCaps(access.caps, access.scope)!].label
+                  : 'custom access'}
+              </Badge>
+            )}
+          </Group>
+        </Box>
       </>
     )}
     {!isPhone && <Divider />}
@@ -544,13 +547,20 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
     // names Kubi gives the parts.
     <Stack gap={0} h="100%" data-testid="session-view">
       {/* One line at any width: the name side shrinks and ellipsizes, the
-          trailing actions never wrap under it. */}
+          trailing actions never wrap under it. It shares the transcript's column;
+          the -4px margins put the outer icons, not their button boxes, on its edges. */}
       {!isPhone && (
-        <Group px="md" py={8} justify="space-between" wrap="nowrap" data-testid="session-header">
-          <Group gap="xs" wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
+        <Group
+          className="lines-transcript-column"
+          py={8}
+          justify="space-between"
+          wrap="nowrap"
+          data-testid="session-header"
+        >
+          <Group gap="xs" wrap="nowrap" ml={-4} style={{ flex: 1, minWidth: 0 }}>
             {headerLeft}
           </Group>
-          <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
+          <Group gap="xs" wrap="nowrap" mr={canShare ? -4 : undefined} style={{ flexShrink: 0 }}>
             <PresenceStack sessionId={sessionId} />
             {turnCost && (
               <Text size="xs" c="dimmed">
