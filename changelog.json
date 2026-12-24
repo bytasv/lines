@@ -806,6 +806,16 @@
   ],
   "desktop": [
     {
+      "version": "0.2.101",
+      "date": "2026-12-24",
+      "items": [
+        {
+          "text": "Switching a chat between Claude and GPT now hands over your latest messages word for word, so the new model works from what you wrote, not just a summary.",
+          "image": "desktop-next-switch-keeps-messages.png"
+        }
+      ]
+    },
+    {
       "version": "0.2.100",
       "date": "2026-12-24",
       "items": [
@@ -1009,10 +1019,5 @@
       ]
     }
   ],
-  "desktopPending": [
-    {
-      "text": "Switching a chat between Claude and GPT now hands over your latest messages word for word, so the new model works from what you wrote, not just a summary.",
-      "image": "desktop-next-switch-keeps-messages.png"
-    }
-  ]
+  "desktopPending": []
 }
