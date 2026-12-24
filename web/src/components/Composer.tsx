@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { isStudio } from '@lines/shared';
 import {
   ActionIcon,
@@ -11,6 +11,7 @@ import {
   Menu,
   Modal,
   Paper,
+  Popover,
   Select,
   Stack,
   Text,
@@ -69,7 +70,6 @@ import {
   describedOptionRenderer,
   describedOptionStyles,
   effortSelectData,
-  modelComboboxProps,
   modelSelectData,
   renderOptionWithDescription,
 } from '../lib/modelSelect';
@@ -98,7 +98,7 @@ import { formatElapsed, useVoiceDictation } from '../lib/useVoiceDictation';
 import { DictateButton, VoiceLimitNotice } from './DictateButton';
 import { ConversationButton } from './ConversationButton';
 import { FastEnglishOffer } from './FastEnglishOffer';
-import { useIsPhone } from '../lib/layout';
+import { useIsPhone, useNarrow } from '../lib/layout';
 import { prepareAttachment } from '../lib/imageDownscale';
 import { useWindowFileDrop } from '../lib/useWindowFileDrop';
 import { FileDropPanel, FileDropScrim } from './FileDrop';
@@ -311,6 +311,9 @@ const TOOLTIP_OPEN_DELAY = 900;
  */
 const SHEET_COMBOBOX = { position: 'bottom-start' as const };
 
+/** Under this the composer's own width no longer holds its controls on one line. */
+const COMPACT_WIDTH = 660;
+
 /** Why a dev bridge's read-only session's controls are disabled. */
 const READ_ONLY_REASON = 'This session runs in the installed Lines app. Continue here to work on a dev copy.';
 
@@ -347,7 +350,16 @@ function EffortMeter({ level }: { level: number }) {
 
 export function Composer({ session }: { session: SessionMeta }) {
   const isPhone = useIsPhone();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const narrow = useNarrow(rootRef, COMPACT_WIDTH);
+  // One line of controls, the rarer ones behind Options: on a phone, and wherever
+  // a desktop's chat is as narrow (beside the Design pane). `isPhone` alone is for
+  // what comes with the device: the keyboard, touch, and sheets from the bottom.
+  const compact = isPhone || narrow;
   const [optionsOpen, setOptionsOpen] = useState(false);
+  useEffect(() => {
+    if (!compact) setOptionsOpen(false);
+  }, [compact]);
   const [goalOpen, setGoalOpen] = useState(false);
   const models = useStore((s) => s.models);
   // Settled total plus the in-flight turn's live estimate, while one runs.
@@ -865,8 +877,15 @@ export function Composer({ session }: { session: SessionMeta }) {
     </Tooltip>
   );
 
-  // Phone twin of the pills: the same three modes, with the description each
+  // The pills' compact twin: the same three modes, with the description each
   // pill carries in its tooltip spelled out under the label instead.
+  const modeDot = (value: PermissionMode) => (
+    <span
+      className={styles.modeMark}
+      style={{ '--dot': MODE_DOTS[value] ?? PILL_SWITCH_NEUTRAL_DOT } as CSSProperties}
+      aria-hidden
+    />
+  );
   const permissionModeMenu = (
     <Menu position="top-start" width={260} withinPortal>
       <Menu.Target>
@@ -875,6 +894,7 @@ export function Composer({ session }: { session: SessionMeta }) {
           disabled={!canSetMode || !caps.approvals}
           aria-label="Permission mode"
         >
+          {caps.approvals && modeDot(session.permissionMode)}
           <span className={styles.pickerLabel}>
             {caps.approvals
               ? designing
@@ -892,6 +912,7 @@ export function Composer({ session }: { session: SessionMeta }) {
             <Menu.Item
               key={value}
               onClick={() => setPermissionMode(value)}
+              leftSection={modeDot(value)}
               rightSection={value === session.permissionMode ? <IconCheck size={14} /> : undefined}
             >
               <Text size="sm">{mode.label}</Text>
@@ -966,14 +987,14 @@ export function Composer({ session }: { session: SessionMeta }) {
       </Badge>
     </Tooltip>
   );
+  // The phone's Options sheet. A desktop has its own menus for these, below.
   const modelControls = (
     <>
       <Select
-        w={isPhone ? '100%' : 130}
-        label={isPhone ? 'Model' : undefined}
-        maw={isPhone ? undefined : 'calc(100vw - 8rem)'}
+        w="100%"
+        label="Model"
         disabled={!canSetModel}
-        comboboxProps={isPhone ? SHEET_COMBOBOX : modelComboboxProps}
+        comboboxProps={SHEET_COMBOBOX}
         dropdownOpened={modelDropdownOpen}
         onDropdownOpen={() => setModelDropdownOpen(true)}
         onDropdownClose={() => setModelDropdownOpen(false)}
@@ -1010,15 +1031,14 @@ export function Composer({ session }: { session: SessionMeta }) {
         <span
           style={{
             display: 'inline-flex',
-            width: isPhone ? '100%' : undefined,
+            width: '100%',
           }}
         >
           <Select
-            w={isPhone ? '100%' : 120}
-            label={isPhone ? 'Reasoning effort' : undefined}
-            maw={isPhone ? undefined : 'calc(100vw - 8rem)'}
+            w="100%"
+            label="Reasoning effort"
             disabled={!canSetModel || caps.reasoningEfforts.length === 0}
-            comboboxProps={isPhone ? SHEET_COMBOBOX : modelComboboxProps}
+            comboboxProps={SHEET_COMBOBOX}
             data={effortSelectData(caps.reasoningEfforts, session.reasoningEffort)}
             renderOption={renderOptionWithDescription}
             value={session.reasoningEffort ?? AUTO_EFFORT}
@@ -1061,9 +1081,11 @@ export function Composer({ session }: { session: SessionMeta }) {
   );
   const modelMenu = (
     <Menu
-      position="top-start"
+      position={compact ? 'top-end' : 'top-start'}
       offset={8}
       width="max-content"
+      // In the Options popover, whose outside a portal would be.
+      withinPortal={!compact}
       opened={modelDropdownOpen}
       onChange={setModelDropdownOpen}
       transitionProps={{ transition: MENU_TRANSITION, duration: 240, timingFunction: SPRING_EASE }}
@@ -1122,9 +1144,10 @@ export function Composer({ session }: { session: SessionMeta }) {
   );
   const effortMenu = (
     <Menu
-      position="top-start"
+      position={compact ? 'top-end' : 'top-start'}
       offset={8}
       width={128}
+      withinPortal={!compact}
       transitionProps={{ transition: MENU_TRANSITION, duration: 240, timingFunction: SPRING_EASE }}
       classNames={{
         dropdown: `${styles.palette} ${styles.menu}`,
@@ -1206,7 +1229,7 @@ export function Composer({ session }: { session: SessionMeta }) {
           {voice === 'transcribing' ? (
             <Loader size={14} color="gray" />
           ) : (
-            <IconMicrophone size={16} opacity={dictation.voiceBlock ? 0.5 : 1} />
+            <IconMicrophone size={compact ? 18 : 16} opacity={dictation.voiceBlock ? 0.5 : 1} />
           )}
         </UnstyledButton>
       </Tooltip>
@@ -1284,10 +1307,41 @@ export function Composer({ session }: { session: SessionMeta }) {
           disabled={goalDisabledReason !== null}
           onClick={() => setGoalOpen(true)}
         >
-          <IconTarget size={isPhone ? 18 : 14} />
+          <IconTarget size={14} />
         </UnstyledButton>
       </span>
     </Tooltip>
+  );
+  // Compact, the goal is in Options; a set one still shows on its chip above the prompt.
+  const goalOption = (
+    <Button
+      size={isPhone ? 'sm' : 'xs'}
+      variant="default"
+      fullWidth
+      leftSection={<IconTarget size={14} />}
+      disabled={goalDisabledReason !== null}
+      onClick={() => {
+        setOptionsOpen(false);
+        setGoalOpen(true);
+      }}
+    >
+      {shownGoal ? 'Edit goal' : 'Set a goal'}
+    </Button>
+  );
+  const optionsButton = (
+    <UnstyledButton
+      className={styles.iconButton}
+      data-active={optionsOpen || undefined}
+      aria-label="Options"
+      onClick={() => setOptionsOpen((o) => !o)}
+    >
+      <IconAdjustmentsHorizontal size={18} />
+    </UnstyledButton>
+  );
+  const costNote = showCost && (
+    <Text size="xs" c="dimmed">
+      Session cost {formatSpendUsd(sessionCost.usd!, sessionCost.estimated)}
+    </Text>
   );
   const stopButton = interruptible && (
     <Tooltip label={stopLabel}>
@@ -1497,12 +1551,12 @@ export function Composer({ session }: { session: SessionMeta }) {
                 ? 'Describe your video idea. Attach references if you have them…'
                 : 'Describe the task — this kicks off the workflow…'
               : `Message ${provider === 'openai' ? 'Codex' : 'Claude'}…${
-                  isPhone ? '' : ` (↵ to send, ⇧↵ for newline${steers ? ', ⌥↵ to queue' : ''})`
+                  compact ? '' : ` (↵ to send, ⇧↵ for newline${steers ? ', ⌥↵ to queue' : ''})`
                 }`
           }
           textareaRef={textareaRef}
           handleRef={mentionRef}
-          minRows={isPhone ? 1 : 3}
+          minRows={compact ? 1 : 3}
           onFocusChange={setComposerFocused}
           onPasteFiles={(files) => void addFiles(files)}
           readOnly={voice !== 'idle'}
@@ -1537,21 +1591,52 @@ export function Composer({ session }: { session: SessionMeta }) {
                 disabled={!canPrompt}
                 onClick={() => fileInputRef.current?.click()}
               >
-                <IconPaperclip size={isPhone ? 18 : 14} />
+                <IconPaperclip size={compact ? 18 : 14} />
               </UnstyledButton>
             </Tooltip>
-            {!isPhone && goalButton}
+            {!compact && goalButton}
           </div>
-          {isPhone ? (
+          {compact ? (
             <>
               {/* The mode is the one setting worth knowing before you send, so it
-                  is its own dropdown; the rarer model/context settings sit behind
-                  a separate Options sheet. */}
+                  is its own dropdown; the rarer goal, model and context settings sit
+                  behind Options: a sheet on a phone, a popover on a desktop. */}
               {permissionModeMenu}
-              <UnstyledButton className={styles.iconButton} aria-label="Options" onClick={() => setOptionsOpen(true)}>
-                <IconAdjustmentsHorizontal size={18} />
-              </UnstyledButton>
-              {goalButton}
+              {isPhone ? (
+                optionsButton
+              ) : (
+                <Popover
+                  opened={optionsOpen}
+                  onChange={setOptionsOpen}
+                  position="top-start"
+                  offset={8}
+                  width={232}
+                >
+                  <Popover.Target>{optionsButton}</Popover.Target>
+                  <Popover.Dropdown className={`${styles.palette} ${styles.options}`}>
+                    <div className={styles.optionsRow}>
+                      <span>Model</span>
+                      {modelMenu}
+                    </div>
+                    <div className={styles.optionsRow}>
+                      <span>Effort</span>
+                      {effortMenu}
+                    </div>
+                    {routingBadge && (
+                      <div className={styles.optionsRow}>
+                        <span>Smart routing</span>
+                        {routingBadge}
+                      </div>
+                    )}
+                    <div className={styles.optionsRow}>
+                      <span>Context</span>
+                      <ContextWindowIndicator session={session} withinPortal={false} />
+                    </div>
+                    {costNote}
+                    {goalOption}
+                  </Popover.Dropdown>
+                </Popover>
+              )}
             </>
           ) : (
             <>
@@ -1581,19 +1666,19 @@ export function Composer({ session }: { session: SessionMeta }) {
           )}
         </div>
         <div className={styles.tools}>
-          {!isPhone && <ContextWindowIndicator session={session} />}
-          {!isPhone && showCost && (
+          {!compact && <ContextWindowIndicator session={session} />}
+          {!compact && showCost && (
             <span className={styles.cost}>{formatSpendUsd(sessionCost.usd!, sessionCost.estimated)}</span>
           )}
-          {/* Conversation mode just before the mic: both are the voice way in. On
-              a phone it gives way once something is typed, or Stop, Queue and Send
+          {/* Conversation mode just before the mic: both are the voice way in.
+              Compact, it gives way once something is typed, or Stop, Queue and Send
               would not fit beside the mode. */}
-          {canPrompt && voice === 'idle' && (!isPhone || nothingToSend) && (
+          {canPrompt && voice === 'idle' && (!compact || nothingToSend) && (
             <div className={styles.anchor}>
               <ConversationButton
                 sessionId={session.id}
                 className={styles.iconButton}
-                iconSize={isPhone ? 18 : 16}
+                iconSize={compact ? 18 : 16}
               />
             </div>
           )}
@@ -1606,7 +1691,7 @@ export function Composer({ session }: { session: SessionMeta }) {
           {/* Running, Send gives way to Stop; it comes back beside Stop once
               there is something to steer in (or queue, ⌥↵ — a button of its own
               on a phone, which has no ⌥). */}
-          {isPhone && stopButton}
+          {compact && stopButton}
           {isPhone && steers && !nothingToSend && (
             <UnstyledButton
               className={styles.iconButton}
@@ -1634,11 +1719,11 @@ export function Composer({ session }: { session: SessionMeta }) {
                 onClick={() => submit()}
                 disabled={cannotSend}
               >
-                {isPhone ? <IconArrowUp size={18} stroke={2.4} /> : <IconSend size={16} />}
+                {compact ? <IconArrowUp size={18} stroke={2.4} /> : <IconSend size={16} />}
               </UnstyledButton>
             </Tooltip>
           )}
-          {!isPhone && stopButton}
+          {!compact && stopButton}
         </div>
       </div>
       {/* Sized by its content, not by a share of the screen: a sheet pinned at
@@ -1667,6 +1752,12 @@ export function Composer({ session }: { session: SessionMeta }) {
             </Text>
           )}
           {modelControls}
+          {goalOption}
+          {goalDisabledReason && (
+            <Text size="xs" c="dimmed">
+              {goalDisabledReason}
+            </Text>
+          )}
           {!canSetModel && (
             <Text size="xs" c="dimmed">
               Your access does not allow changing the model or reasoning effort.
@@ -1685,12 +1776,7 @@ export function Composer({ session }: { session: SessionMeta }) {
             ),
           )}
           <ContextWindowIndicator session={session} inline />
-          {sessionCost.usd != null &&
-            (!caps.contextWindow || (!session.contextSummary && !session.contextUsage)) && (
-              <Text size="xs" c="dimmed">
-                Session cost {formatSpendUsd(sessionCost.usd, sessionCost.estimated)}
-              </Text>
-            )}
+          {costNote}
         </Stack>
       </Drawer>
       {/* Opened only from a model's or the mic's warning icon — the pane that carries the
@@ -1771,9 +1857,12 @@ export function Composer({ session }: { session: SessionMeta }) {
     // One root at both widths: turning a phone must not remount the prompt, or
     // take a dictation in progress away from under the mic.
     <div
+      ref={rootRef}
       className={`${styles.palette} ${styles.root} lines-transcript-column`}
       data-testid="composer"
-      data-phone={isPhone || undefined}
+      // The compact look, and where a desktop's differs from the phone's.
+      data-phone={compact || undefined}
+      data-narrow={(compact && !isPhone) || undefined}
     >
       <div
         className={styles.wrap}

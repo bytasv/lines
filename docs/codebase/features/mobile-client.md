@@ -86,6 +86,9 @@ browser's edge swipe does not walk back through every session opened.
   only when there is something to queue. Send gives way to Stop while a turn runs and nothing is
   typed. Conversation mode's button hides once something is typed, so Stop, Queue and Send fit
   at 360px.
+- The composer goes compact by its own width, not only on a phone: a desktop chat too narrow for one
+  line of controls (beside the Design pane) gets the same look (`data-narrow`). Goal, model, effort and
+  context are behind Options, a bottom sheet on a phone and a popover on a desktop.
 - Sheets (Options, the step list) are sized by their content (`.lines-mobile-sheet`), with a
   handle and rounded top corners. The model and effort menus open inside Options, positioned
   from the field's own side so a short sheet does not cut them off.

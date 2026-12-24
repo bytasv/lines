@@ -701,7 +701,10 @@ function McpConnectionsUsed({
 export function ContextWindowIndicator({
   session,
   inline = false,
+  withinPortal,
 }: {
+  /** False inside another popover, which would take a click in a portal for one outside it. */
+  withinPortal?: boolean;
   session: SessionMeta;
   inline?: boolean;
 }) {
@@ -997,6 +1000,7 @@ export function ContextWindowIndicator({
       }}
       width={showMcp ? 'min(680px, calc(100vw - 2rem))' : 'min(354px, calc(100vw - 2rem))'}
       position="top-end"
+      withinPortal={withinPortal}
       offset={14}
       withArrow
       arrowSize={13}

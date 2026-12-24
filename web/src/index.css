@@ -464,19 +464,9 @@
   mask-image: radial-gradient(circle at 17.5px 3.5px, transparent 5.2px, #000 5.8px);
 }
 
-/* What sits in the card's bottom-left corner while the tab reaches over it
-   (`data-rail-tab`: the projects panel is hidden). The message box beside the
-   Design pane stands 16px over the tab; so does any session's in a window so
-   narrow that the centred column would run under it. */
-[data-rail-tab] .lines-design-chat {
-  --lines-message-lift: 58px;
-}
-
-@media (max-width: 1107px) {
-  [data-rail-tab] {
-    --lines-message-lift: 58px;
-  }
-}
+/* While the tab reaches over the card (`data-rail-tab`: the projects panel is
+   hidden) it lies over the message box's corner, which keeps its place: the box's
+   own inset holds its first icon clear. */
 
 /* An open file ends above the tab (FilesView.tsx). */
 [data-rail-tab] .lines-file-body {

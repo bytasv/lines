@@ -32,8 +32,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  /* Raised over the rail's tab where that would be in its way (index.css). */
-  padding: 4px 0 calc(16px + var(--lines-message-lift, 0px));
+  padding: 4px 0 16px;
 }
 
 .wrap {
@@ -452,6 +451,23 @@
 .picker:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+/* A mode's dot in the compact picker and its menu, in the colour the wide switch
+   gives it. Every row keeps its own: the check says which is in use. */
+.modeMark {
+  display: block;
+  width: 5px;
+  height: 5px;
+  flex-shrink: 0;
+  border-radius: 3px;
+  background: var(--dot);
+}
+
+/* In the menu, level with the mode's name rather than its description. */
+:global(.mantine-Menu-itemSection):has(> .modeMark) {
+  align-self: flex-start;
+  margin-top: 8px;
 }
 
 .pickerLabel {
@@ -1291,6 +1307,48 @@
     light-dark(rgb(75, 132, 190), rgb(185, 218, 255)) 332deg,
     transparent 360deg
   );
+}
+
+/* Compact on a desktop, in a chat as narrow as a phone: the wide composer's gap
+   under it and its inset, so the first icon starts clear of the rail's tab. */
+.root[data-narrow] {
+  padding: 4px 0 16px;
+}
+
+[data-narrow] .card {
+  padding: 9px 10px 8px 14px;
+}
+
+[data-narrow] .spinner {
+  --turn: 800px;
+}
+
+/* Its Options popover. */
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px 12px;
+  border-color: var(--composer-glass-border);
+  border-radius: 10px;
+  background: var(--composer-surface);
+  color: var(--composer-text);
+}
+
+.optionsRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  /* The pickers' own padding: their labels end on the popover's inset. */
+  margin-right: -8px;
+  min-height: 26px;
+  color: var(--composer-muted);
+  font-size: 12px;
+}
+
+/* Nothing measured yet: the context indicator draws nothing. */
+.optionsRow:has(> span:only-child) {
+  display: none;
 }
 
 /* One line at any phone width: the mode gives way first. */

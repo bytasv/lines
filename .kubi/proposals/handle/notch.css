@@ -1,0 +1,80 @@
+/* How the message box and the notch share the corner (design only, NotchRoom.tsx). */
+.nr-window {
+  position: relative;
+  display: flex;
+  overflow: clip;
+  border-radius: 12px;
+  background: var(--lines-chrome);
+  transform: translateZ(0);
+}
+
+.nr-rail {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 68px;
+}
+
+.nr-card {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  margin: 12px 8px 8px 12px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--lines-card);
+}
+
+.nr-chat {
+  flex: none;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.nr-edge {
+  flex: 0 0 9px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-right: 1px solid var(--mantine-color-default-border);
+  background: none;
+  cursor: pointer;
+}
+
+.nr-canvas {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+/* As it was: the box stood over the notch. */
+.nr-window[data-room='now'] .nr-chat {
+  padding-bottom: 58px;
+}
+
+/* The box stays down and starts past the notch, with the same 12px between them. */
+.nr-window[data-room='beside'] [data-testid='composer'] {
+  width: calc(100% - 62px);
+  margin-inline: 46px 16px;
+}
+
+/* The box keeps its place and width. The notch takes its corner, and only the controls move over. */
+.nr-window[data-room='corner'] [data-testid='composer'] [class*='toolbar'] {
+  padding-left: 22px;
+}
+
+/* A narrower notch while the chat is open: it ends where the box starts. */
+.nr-window[data-room='slim']:has(.nr-chat) .lines-rail-tab {
+  left: calc(100% - 11px);
+  padding-right: 0;
+}
+
+.nr-window[data-room='slim']:has(.nr-chat) .lines-rail-tab-button {
+  padding: 0;
+  margin-left: 5px;
+}
+
+.nr-window[data-room='slim']:has(.nr-chat) .lines-rail-tab-face {
+  padding: 0 4px;
+  border-radius: 9px;
+}

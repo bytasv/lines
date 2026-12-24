@@ -2133,7 +2133,7 @@ export function KubiSplit({
       <div ref={bodyRef} className={classes.body}>
         {chatShown && (
           <>
-            <Stack className="lines-design-chat" gap={0} h="100%" style={{ width, flexShrink: 0, minWidth: 0 }}>
+            <Stack gap={0} h="100%" style={{ width, flexShrink: 0, minWidth: 0 }}>
               {conversation}
             </Stack>
             <DesignEdge

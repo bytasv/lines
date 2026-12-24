@@ -42,7 +42,7 @@ const base: SessionMeta = {
   name: 'Fix reconnect backoff',
   cwd: CWD,
   model: 'claude-opus-5-5',
-  permissionMode: 'default',
+  permissionMode: 'auto',
   status: 'done',
   createdAt: T0,
   claudeSessionId: 'fixture-claude-conversation',

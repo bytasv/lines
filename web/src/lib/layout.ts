@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { useLayoutEffect, useState, type CSSProperties, type RefObject } from 'react';
 import { useMediaQuery } from '@mantine/hooks';
 import { revealActions } from './pointer';
 
@@ -19,6 +19,27 @@ const PHONE_QUERY = '(max-width: 48em)';
  */
 export function useIsPhone(): boolean {
   return useMediaQuery(PHONE_QUERY, undefined, { getInitialValueInEffect: false });
+}
+
+/**
+ * Whether an element is narrower than `width`, whatever the window is: beside an
+ * open Design pane a desktop's chat is as narrow as a phone. For a part whose
+ * markup changes with its room; where only styles do, a container query will do.
+ * The element's own width must not depend on the answer.
+ */
+export function useNarrow(ref: RefObject<HTMLElement | null>, width: number): boolean {
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    // Zero is hidden, not narrow.
+    const measure = () => el.offsetWidth > 0 && setNarrow(el.offsetWidth < width);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref, width]);
+  return narrow;
 }
 
 /** The same question outside React, for store actions. */
