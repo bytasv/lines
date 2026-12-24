@@ -78,6 +78,7 @@ import {
   PERMISSION_MODES,
   SEGMENT_MODES,
 } from '../lib/permissionModes';
+import { withStarter } from '../lib/connectionStarters';
 import { buildExpandedPrompt, type MentionValue, uniqueMentions } from '../lib/mentions';
 import { linkedMachineHealth } from '../lib/machineHealth';
 import { useCan, useSessionMachine, useSessionMachineHealth } from '../lib/can';
@@ -662,18 +663,28 @@ export function Composer({ session }: { session: SessionMeta }) {
   // so this composer is mounted before the reply arrives. Taking it clears it, so
   // the effect's second run (with no prefill) is a no-op.
   //
+  // A connection starter comes the same way, but goes in front of the draft
+  // instead of replacing it, and leaves the attachments alone.
+  //
+  // Not while dictating: live dictation rewrites the prompt from its own
+  // snapshot, so anything put in meanwhile would be lost.
+  //
   // `mentions` is not restored: the stored text is the expanded form, so there
   // are no pill ranges left to paint over it.
   const prefill = useStore((s) => s.composerPrefill[session.id]);
   const takeComposerPrefill = useStore((s) => s.takeComposerPrefill);
   useEffect(() => {
-    if (!prefill) return;
+    if (!prefill || voice !== 'idle') return;
     takeComposerPrefill(session.id);
-    // A rewind replaces the draft. A guide example only targets a newly created chat.
-    setPrompt({ text: prefill.text, ranges: [] });
-    setAttachments(prefill.attachments);
+    if ('starters' in prefill) {
+      setPrompt((current) => withStarter(current, prefill.text, prefill.starters));
+    } else {
+      // A rewind replaces the draft. A guide example only targets a newly created chat.
+      setPrompt({ text: prefill.text, ranges: [] });
+      setAttachments(prefill.attachments);
+    }
     textareaRef.current?.focus();
-  }, [prefill, session.id, takeComposerPrefill]);
+  }, [prefill, voice, session.id, takeComposerPrefill]);
 
   useEffect(() => {
     const restore = (event: Event) => {

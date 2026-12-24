@@ -3,11 +3,11 @@ import type { SessionMeta, WorkflowDef } from '@lines/shared';
 import { NewSessionPicker } from '../../web/src/components/NewSessionPicker';
 import { useStore } from '../../web/src/store';
 import { withSessionStore } from '../decorators';
-import { FIXTURE_PROJECTS, GRACE, SESSION_EMPTY, SESSION_WORKFLOW } from '../fixtures';
+import { FIXTURE_PROJECTS, GRACE, MCP_CONNECTIONS, SESSION_EMPTY, SESSION_WORKFLOW } from '../fixtures';
 
 // What an empty session shows before its first prompt: "How do you want to
-// start?", the Chat card and the project's recent workflows, Browse all, and the
-// worktree switch. Clicking a card attaches that workflow to the session (the
+// start?", the Chat card and the project's recent workflows, Browse all, the
+// worktree switch, and the user's MCP connections with things to do. Clicking a card attaches that workflow to the session (the
 // ws mock answers `setPendingWorkflow` as the bridge would), so the card selects.
 
 const step = (name: string, model: string, permissionMode = 'default', extra: Record<string, unknown> = {}) => ({
@@ -92,7 +92,7 @@ useStore.setState((s) => ({
 /** Reads the session from the store by id, as SessionView does, falling back to the arg. */
 function LivePicker({ session }: { session: SessionMeta }) {
   const live = useStore((s) => s.sessions[session.id]);
-  return <NewSessionPicker session={live ?? session} />;
+  return <NewSessionPicker session={live ?? session} onEditWorkflows={() => {}} onManageConnections={() => {}} />;
 }
 
 /**
@@ -123,7 +123,7 @@ export default {
   args: { session: PICKER },
   render: (args: { session: SessionMeta }) => <LivePicker session={args.session} />,
   parameters: {
-    store: { workflows: WORKFLOWS, sharedWorkflows: SHARED },
+    store: { workflows: WORKFLOWS, sharedWorkflows: SHARED, mcpConnections: MCP_CONNECTIONS },
   },
   decorators: [withPickerPane, withSessionStore],
 };
@@ -135,5 +135,9 @@ export const WorkflowPicked = { args: { session: PICKED } };
 export const InWorktree = { args: { session: WORKTREE } };
 
 export const NoWorkflows = {
-  parameters: { store: { workflows: [], sharedWorkflows: [] } },
+  parameters: { store: { workflows: [], sharedWorkflows: [], mcpConnections: MCP_CONNECTIONS } },
+};
+
+export const NoConnections = {
+  parameters: { store: { workflows: WORKFLOWS, sharedWorkflows: SHARED, mcpConnections: [] } },
 };

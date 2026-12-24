@@ -1320,7 +1320,7 @@
       "id": "session-and-project-ui",
       "name": "Session and project UI",
       "doc": "features/session-and-project-ui.md",
-      "purpose": "The shell around a session: persisted unsent drafts, focus on a new session, which session a project switch opens (preferring the project's remembered last-selected session before falling back to latest-created), the project tab's status dot (pulsing for actionable states, steady for live work and recent unseen finishes), the tool-aware waiting-permission badge, and per-project sidebar prefs (sort, new-session choice, worktree toggle, Sessions/Files view), and manual session rename (double-click or phone menu), per-project session groups (user-made sections that park sessions, with collapse, reorder, mute and a manual sort order).",
+      "purpose": "The shell around a session: persisted unsent drafts, the new-session picker's connection starters (a click fills the composer, never sends), focus on a new session, which session a project switch opens (preferring the project's remembered last-selected session before falling back to latest-created), the project tab's status dot (pulsing for actionable states, steady for live work and recent unseen finishes), the tool-aware waiting-permission badge, and per-project sidebar prefs (sort, new-session choice, worktree toggle, Sessions/Files view), and manual session rename (double-click or phone menu), per-project session groups (user-made sections that park sessions, with collapse, reorder, mute and a manual sort order).",
       "covers": [
         "composer-draft-persistence",
         "composer-focus-new-session",
@@ -1349,7 +1349,9 @@
         "web/src/components/ProjectAppearance.tsx",
         "web/src/lib/sessionTabs.ts",
         "web/src/components/MachineAppearance.tsx",
-        "web/src/components/RailTab.tsx"
+        "web/src/components/RailTab.tsx",
+        "web/src/components/NewSessionPicker.tsx",
+        "web/src/lib/connectionStarters.ts"
       ],
       "files": [
         "web/src/components/PillSwitch.tsx",
@@ -4376,6 +4378,8 @@
         "storage/src/mcpConnectionRows.ts",
         "web/src/store.ts",
         "web/src/lib/mcpConnections.ts",
+        "web/src/lib/connectionStarters.ts",
+        "web/src/components/NewSessionPicker.tsx",
         "web/src/components/McpConnectionsSection.tsx",
         "web/src/components/McpConnectionsReviewModal.tsx",
         "web/src/components/SettingsModal.tsx",

@@ -15,14 +15,17 @@ import {
 } from '@mantine/core';
 import { IconCheck, IconGitBranch, IconSearch } from '@tabler/icons-react';
 import type { SessionMeta, StepContent, WorkflowDef, WorkflowStepOverride } from '@lines/shared';
-import { findWorktree } from '@lines/shared';
+import { findWorktree, providerForModel } from '@lines/shared';
 import { activeGroupKey, prefsFor, projectAt, sessionsInProject, useStore } from '../store';
-import { useCanOnSession, useIsGuestOnSession } from '../lib/can';
+import { useCanOnSession, useIsGuestOnSession, useSessionMachine } from '../lib/can';
+import { connectionStarters, type ConnectionStarters } from '../lib/connectionStarters';
 import { MOD } from '../lib/platform';
 import { recentWorkflows, workflowCards } from '../lib/recentWorkflows';
 import { useLaunchableWorkflows } from '../lib/useLaunchableWorkflows';
 import { useCreateSession, useSetPendingWorkflow, useWorktreePref } from '../lib/useCreateSession';
 import { useStepResolver } from '../lib/useStepResolver';
+import { send } from '../ws';
+import { McpLogo } from './McpToolLabel';
 import { UntrustedBadge } from './workflow/UntrustedReview';
 import { WorkflowAgentGuideLink } from './workflow/WorkflowAgentGuide';
 import { StepOverrideRows, useStepOverrideRows } from './workflow/WorkflowRunModal';
@@ -30,8 +33,10 @@ import styles from './NewSessionPicker.module.css';
 
 // Size the rows to the session pane, which can share a wide window with the editor.
 const GRID_COLS = { base: 1, '320px': 2, '560px': 3 };
-/** The recent row carries the Chat card too. */
+/** The recent row carries the Chat card too; the connection cards line up with it. */
 const RECENT_COLS = { base: 1, '320px': 2, '720px': 4 };
+/** Connection cards shown before "Show N more". */
+const CONNECTIONS_SHOWN = 4;
 
 function ago(ms: number): string {
   const minutes = Math.max(0, Math.round((Date.now() - ms) / 60_000));
@@ -48,7 +53,15 @@ function ago(ms: number): string {
  * wait for the first prompt, as a workflow chosen at create would. The composer
  * below stays the way to start either.
  */
-export function NewSessionPicker({ session, onEditWorkflows }: { session: SessionMeta; onEditWorkflows: () => void }) {
+export function NewSessionPicker({
+  session,
+  onEditWorkflows,
+  onManageConnections,
+}: {
+  session: SessionMeta;
+  onEditWorkflows: () => void;
+  onManageConnections: () => void;
+}) {
   const canCreate = useCanOnSession(session.id, 'createSessions');
   const isGuest = useIsGuestOnSession(session.id);
   const launchable = useLaunchableWorkflows();
@@ -259,6 +272,7 @@ export function NewSessionPicker({ session, onEditWorkflows }: { session: Sessio
             </Text>
           </Stack>
         )}
+        {!(browsing && total > 0) && <ConnectionsSection session={session} onManage={onManageConnections} />}
       </Stack>
       {tuning && (
         <TuneModal
@@ -272,6 +286,92 @@ export function NewSessionPicker({ session, onEditWorkflows }: { session: Sessio
         />
       )}
     </ScrollArea>
+  );
+}
+
+/**
+ * The machine's MCP connections, each with things to do. An action only fills
+ * the composer: the user finishes the prompt and sends it.
+ */
+function ConnectionsSection({ session, onManage }: { session: SessionMeta; onManage: () => void }) {
+  const connections = useStore((s) => s.mcpConnections);
+  const isGuest = useIsGuestOnSession(session.id);
+  // The list is the primary machine's: another machine's session runs with its own.
+  const { isRemote } = useSessionMachine(session.id);
+  // Conversation mode has no composer on screen to fill.
+  const inConversation = useStore((s) => s.conversation !== null && s.selectedSessionId === session.id);
+  const fillComposer = useStore((s) => s.fillComposer);
+  const [showAll, setShowAll] = useState(false);
+  const openai = providerForModel(session.model) === 'openai';
+  const cards = useMemo(() => connectionStarters(connections, openai), [connections, openai]);
+
+  if (isGuest || isRemote || inConversation || cards.length === 0) return null;
+
+  const start = (text: string) => {
+    // Sent directly: `useSetPendingWorkflow` would also clear the project's default
+    // workflow. A detach that did not go out must not leave a prompt that would
+    // start the workflow.
+    if (session.workflow && !send({ type: 'setPendingWorkflow', sessionId: session.id, workflowId: null })) return;
+    // Every connection's prompts, whatever the model: the one in the composer may
+    // be from before a model switch.
+    const all = connectionStarters(connections, false).flatMap((c) => c.starters.map((s) => s.text));
+    fillComposer(session.id, text, all);
+  };
+  const shown = showAll ? cards : cards.slice(0, CONNECTIONS_SHOWN);
+  const hidden = cards.length - shown.length;
+
+  return (
+    <Stack gap={12}>
+      <Group justify="space-between">
+        <Text className={styles.sectionLabel}>Connections</Text>
+        <Anchor component="button" className={styles.browse} onClick={onManage}>
+          Manage connections →
+        </Anchor>
+      </Group>
+      <SimpleGrid type="container" cols={RECENT_COLS} spacing={10}>
+        {shown.map((c) => (
+          <ConnectionCard key={c.id} connection={c} onStart={start} />
+        ))}
+      </SimpleGrid>
+      {hidden > 0 && (
+        <Anchor component="button" className={`${styles.browse} ${styles.showMore}`} onClick={() => setShowAll(true)}>
+          Show {hidden} more
+        </Anchor>
+      )}
+    </Stack>
+  );
+}
+
+function ConnectionCard({
+  connection,
+  onStart,
+}: {
+  connection: ConnectionStarters;
+  onStart: (text: string) => void;
+}) {
+  return (
+    <div className={styles.connection} role="group" aria-label={connection.label}>
+      <div className={styles.connectionHead}>
+        <McpLogo server={connection.logo} size={16} />
+        <Text fz={12} lh="16px" fw={600} truncate title={connection.label}>
+          {connection.label}
+        </Text>
+      </div>
+      {connection.starters.map((s) => (
+        <button
+          key={s.label}
+          type="button"
+          className={styles.starter}
+          title={s.text.trim()}
+          onClick={() => onStart(s.text)}
+        >
+          <span className={styles.starterLabel}>{s.label}</span>
+          <span className={styles.starterArrow} aria-hidden>
+            →
+          </span>
+        </button>
+      ))}
+    </div>
   );
 }
 

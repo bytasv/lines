@@ -33,6 +33,7 @@ import { StudioConceptQuestion } from './workflow/WorkflowChoices';
 import { NewSessionPicker } from './NewSessionPicker';
 import pickerStyles from './NewSessionPicker.module.css';
 import { showsNewSessionView } from '../lib/recentWorkflows';
+import { SettingsModal } from './SettingsModal';
 import { ShareSessionModal } from './ShareModal';
 import { DesignToggle, KubiSplit, useKubiOrigin } from './KubiPane';
 import { designPaneAvailable } from '../lib/kubiEmbed';
@@ -156,6 +157,7 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
   // this exists to prevent.
   const access = useStore((s) => s.access);
   const [sharing, setSharing] = useState(false);
+  const [managingConnections, setManagingConnections] = useState(false);
   // Conversation mode follows the selected session; its panel stands in for the composer.
   const inConversation = useStore((s) => s.conversation !== null && s.selectedSessionId === sessionId);
   const remote = useSessionMachine(sessionId);
@@ -467,7 +469,11 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
         onRetry={retryLoad}
       />
     ) : showPicker ? (
-      <NewSessionPicker session={session} onEditWorkflows={onEditWorkflows} />
+      <NewSessionPicker
+        session={session}
+        onEditWorkflows={onEditWorkflows}
+        onManageConnections={() => setManagingConnections(true)}
+      />
     ) : (
       <Transcript
         sessionId={sessionId}
@@ -498,6 +504,15 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
     </>
   );
   const shareModal = sharing && <ShareSessionModal session={session} onClose={() => setSharing(false)} />;
+  // Here rather than in the picker, which unmounts while a reconnect reloads the
+  // session and would take a half-typed token with it.
+  const connectionsModal = (
+    <SettingsModal
+      opened={managingConnections}
+      onClose={() => setManagingConnections(false)}
+      initialSection="connections"
+    />
+  );
 
   if (paneOpen && kubi) {
     return (
@@ -518,6 +533,7 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
           onClose={() => setDesignOpen(false)}
         />
         {shareModal}
+        {connectionsModal}
       </>
     );
   }
@@ -548,6 +564,7 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
       )}
       {conversation}
       {shareModal}
+      {connectionsModal}
     </Stack>
   );
 }

@@ -1,4 +1,5 @@
 import type {
+  McpConnection,
   ModelOption,
   PermissionRequestData,
   SessionMeta,
@@ -623,6 +624,16 @@ export const OPENAI_USAGE = {
 
 export const CLAUDE_AUTH = { loggedIn: true, account: { email: OWNER.email } };
 export const OPENAI_AUTH = { loggedIn: true, account: { email: OWNER.email } };
+
+/** The user's MCP connections: four services with their own starters, a fifth, and a local server Lines does not know. */
+export const MCP_CONNECTIONS: McpConnection[] = [
+  { id: 'mcp_fx_linear', name: 'linear', transport: 'http', url: 'https://mcp.linear.app/mcp', enabled: true },
+  { id: 'mcp_fx_slack', name: 'slack', transport: 'http', url: 'https://mcp.slack.com/mcp', enabled: true },
+  { id: 'mcp_fx_figma', name: 'figma', transport: 'http', url: 'https://mcp.figma.com/mcp', enabled: true },
+  { id: 'mcp_fx_vercel', name: 'vercel', transport: 'http', url: 'https://mcp.vercel.com', enabled: true },
+  { id: 'mcp_fx_clerk', name: 'clerk', transport: 'http', url: 'https://mcp.clerk.com/mcp', enabled: true },
+  { id: 'mcp_fx_tracker', name: 'my_tracker', transport: 'stdio', command: 'npx', args: ['tracker-mcp'], enabled: true },
+];
 
 /** The primary machine's slice: linked, bootstrapped, healthy, on this computer. */
 export const MACHINE_SLICE = {

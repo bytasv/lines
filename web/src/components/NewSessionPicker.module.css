@@ -262,6 +262,77 @@
   }
 }
 
+/* Connection card: a name and its actions. Not clickable itself, so only the rows hover. */
+.connection {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid var(--mantine-color-default-border);
+  background: var(--mantine-color-default);
+}
+
+.connectionHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 8px;
+}
+
+.starter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  transition: background 120ms ease;
+}
+
+.starter:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.starter:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+}
+
+.starterLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Takes no room until it shows, so a narrow card keeps the whole label. */
+.starterArrow {
+  display: none;
+  flex-shrink: 0;
+  color: var(--mantine-color-dimmed);
+}
+
+.starter:hover .starterArrow,
+.starter:focus-visible .starterArrow {
+  display: inline;
+}
+
+.showMore {
+  align-self: flex-start;
+}
+
 /* Step flow: numbered dots on one rail, names below, even spacing. */
 .flow {
   position: relative;

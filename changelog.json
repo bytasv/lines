@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.88",
+      "date": "2026-12-23",
+      "items": [
+        {
+          "text": "A new session now shows your connections with things to do in each, like creating a Linear issue or summarizing a Slack channel: click one and the prompt is ready in the composer for you to finish and send.",
+          "image": "web-0.1.88-connection-starters.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.87",
       "date": "2026-12-23",
       "items": [

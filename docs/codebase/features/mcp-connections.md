@@ -25,6 +25,9 @@ had to stop *overwriting* `mcpServers` with it and start *merging* — see Archi
   see Data flow → OAuth: authorize.
 - `web/src/components/McpConnectionsReviewModal.tsx`, mounted at the app root (not inside
   Settings) — a divergent connection list pulled from another machine.
+- New-session picker → Connections section: each usable connection's starter prompts fill the
+  composer. Nothing is sent, and no connection is started. See
+  [session-and-project-ui](session-and-project-ui.md).
 - `server/src/sessions.ts` `buildQueryOptions` — every session push includes the enabled
   connections' server configs.
 - `server/src/worker.ts` `ensureSession` — merges the user's `mcpServers` with the Lines server
@@ -108,6 +111,7 @@ had to stop *overwriting* `mcpServers` with it and start *merging* — see Archi
   absent from `pushSettings()`.
 - `web/src/lib/mcpConnections.ts` — `mcpConnectionErrorText`, `mcpStatusMeta`,
   `MCP_STATUS_UNKNOWN`.
+- `web/src/lib/connectionStarters.ts` — which connections the new-session picker offers, and their prompts; the OpenAI filter is here
 - `web/src/components/McpConnectionsSection.tsx` — the Settings pane: connection list, add form
   (client-side `normalizeConnection` before send), status dot, Authorize button (offered on status
   alone no longer — see Business rules), Refresh (the one warming caller); write-only stdio env

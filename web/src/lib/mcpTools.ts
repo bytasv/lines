@@ -56,6 +56,7 @@ export type McpIconKey =
   | 'aws'
   | 'box'
   | 'buildkite'
+  | 'clerk'
   | 'cloudflare'
   | 'cloudinary'
   | 'datadog'
@@ -137,6 +138,7 @@ const BRANDS: Record<string, { label: string; icon?: McpIconKey }> = {
   netlify: { label: 'Netlify', icon: 'netlify' },
   cloudflare: { label: 'Cloudflare', icon: 'cloudflare' },
   supabase: { label: 'Supabase', icon: 'supabase' },
+  clerk: { label: 'Clerk', icon: 'clerk' },
   neon: { label: 'Neon', icon: 'neon' },
   prisma: { label: 'Prisma', icon: 'prisma' },
   snowflake: { label: 'Snowflake', icon: 'snowflake' },

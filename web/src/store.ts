@@ -1112,6 +1112,9 @@ function rememberedSessionIn(
   );
 }
 
+/** What a composer is handed: a rewound prompt replaces its draft, a starter goes in front of it. */
+type ComposerPrefill = RewindPrompt | { text: string; starters: string[] };
+
 interface UiState {
   connectionStatus: ConnectionStatus;
   /**
@@ -1269,8 +1272,8 @@ interface UiState {
   transcriptFloor: Record<string, number>;
   /** ms epoch of the last event seen per session (not persisted) — wedged-agent detection. */
   lastEventAt: Record<string, number>;
-  /** A rewind or a new chat's example awaiting the composer on the requesting tab. */
-  composerPrefill: Record<string, RewindPrompt>;
+  /** A rewind, a new chat's example or a connection starter awaiting the composer on the requesting tab. */
+  composerPrefill: Record<string, ComposerPrefill>;
   /** Live `/context` breakdown per session from the last hover fetch. Ephemeral:
    *  the detail is only meaningful while the session has a live query. */
   contextBreakdowns: Record<string, { breakdown: ContextBreakdown | null; at: number; loading: boolean }>;
@@ -1651,7 +1654,9 @@ interface UiState {
   requestContextBreakdown: (sessionId: string) => void;
   /** Consume a session's rewind prefill — returns it and clears it, so the text is
    *  handed to the composer exactly once and a remount cannot re-apply it. */
-  takeComposerPrefill: (sessionId: string) => RewindPrompt | null;
+  takeComposerPrefill: (sessionId: string) => ComposerPrefill | null;
+  /** Put a starter's prompt in front of the session's draft; `starters` are the prompts it may replace there. */
+  fillComposer: (sessionId: string, text: string, starters: string[]) => void;
   /** Clear `focusComposerFor` once the composer has focused itself. */
   takeComposerFocus: () => void;
   /** Ask this session's composer to take focus (it clears the request itself). */
@@ -3183,6 +3188,10 @@ export const useStore = create<UiState>((set, get) => {
     });
     return prefill;
   },
+  fillComposer: (sessionId, text, starters) =>
+    set((state) => ({
+      composerPrefill: { ...state.composerPrefill, [sessionId]: { text, starters } },
+    })),
   takeComposerFocus: () => set({ focusComposerFor: null }),
   requestComposerFocus: (sessionId) => set({ focusComposerFor: sessionId }),
 
@@ -3497,12 +3506,22 @@ export const useStore = create<UiState>((set, get) => {
             msg.review != null && msg.review.detectedAt !== state.memoryReviewDismissedAt,
         }));
         break;
-      case 'mcpConnections':
+      case 'mcpConnections': {
         // `?? []`, matching the hello reducer: a bridge that omits the field (or
         // sends it null) must not put `undefined` where the settings list maps
         // over rows and reads `.enabled` off each one.
-        set({ mcpConnections: msg.connections ?? [] });
+        const mcpConnections = msg.connections ?? [];
+        // Per machine, like `projects`: the list on screen is the primary's, and
+        // a switch back to a machine restores its list from the slice.
+        const slice = get().machines[from];
+        if (slice) {
+          set((state) => ({
+            machines: { ...state.machines, [from]: { ...slice, view: { ...slice.view, mcpConnections } } },
+          }));
+        }
+        if (fromPrimary) set({ mcpConnections });
         break;
+      }
       case 'syncSigning':
         if (fromPrimary) set({ syncSigning: msg.info });
         break;

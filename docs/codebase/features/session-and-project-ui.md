@@ -20,6 +20,9 @@ and how status is surfaced in the sidebar row and the project tab.
   shows workflow cards in place of the transcript. Picking a card attaches that workflow before the
   first prompt; the choice can be swapped or undone. Leaving a session reopens only a fresh one, so
   the user lands on the picker rather than an empty conversation.
+- **Connection starters on the picker** — the same fresh-session view lists the user's MCP
+  connections under the workflow cards, each with two or three things to do. Clicking one fills the
+  composer with a prompt; it never sends it.
 - **Project switch session selection** — decide which session is shown when the active project
   changes (tab click, `hello`/reconnect, or a `/session/<id>` deep link): keep an already-valid
   selection, or fall back to the project's own last-selected session
@@ -70,7 +73,8 @@ and how status is surfaced in the sidebar row and the project tab.
 
 ## Entry points
 
-- `web/src/components/NewSessionPicker.tsx` — the workflow-card view that replaces the transcript on a fresh session
+- `web/src/components/NewSessionPicker.tsx` — the workflow-card view that replaces the transcript on a fresh session, and its connections section
+- `web/src/lib/connectionStarters.ts` — pure: which connections show, their starter prompts, and how a starter goes into a draft
 - `web/src/components/Composer.tsx`
 - `web/src/components/ProjectTabs.tsx` — tab click; the tab row shown in the app header
 - `web/src/ws.ts` — `openProject` (server-initiated project switch)
@@ -293,6 +297,30 @@ reasoning effort the session had before its first attach and restores them on de
 live only in memory, so after a bridge restart a detach keeps step 0's model and mode. Attach and
 detach are refused once anything has run (see business rules).
 
+### Connection starters
+
+`ConnectionsSection` in `NewSessionPicker.tsx` sits under the workflow cards. It takes the
+machine's MCP connection list (`lib/connectionStarters.ts`) and draws one card per usable
+connection, each with a logo, its label and its starters. Known services (matched by connection
+name, else by the vendor's documented host) come first, with prompts written for that service.
+Any other connection gets one generic starter. Four cards show, then "Show N more", which only
+expands. Each card's label is the connection's own label, so two connections to one service stay
+apart.
+
+A starter is a label plus the prompt it puts in the composer. A click calls `fillComposer`, which
+stores the prompt and the starters of every connection as `composerPrefill`. `Composer` takes the
+prefill and puts it in front of the draft: a starter already at the front is replaced, typed text
+after it is kept, and attachments are left alone. A prompt ending in a space continues on the same
+line. Otherwise a blank line separates it from the typed text. The effect waits until dictation is
+idle, because live dictation rewrites the prompt from its own snapshot. A rewind's prefill still
+replaces both text and attachments.
+
+If a workflow is attached, a click first sends `setPendingWorkflow` with no workflow, directly and
+not through `useSetPendingWorkflow`. That keeps the project's default workflow. If that message
+cannot be sent, the click does nothing, so the prompt cannot start the workflow. The section
+returns `null` for a guest, for a session on another machine, in conversation mode and while the
+full workflow list is open.
+
 ### Session-create auto-select
 
 `store.ts`'s `sessionUpsert` handler used to auto-select any upsert that was both new to the
@@ -514,6 +542,11 @@ and "auto-select needs `pendingCreate`" is the recommended follow-up.
 - `setPendingWorkflow` is authorized with `createSessions`, so a guest with a session-scoped share
   cannot use the picker.
 - The picker never attaches unverified (untrusted) workflow content; the server refuses it.
+- A connection starter never sends a prompt, and never changes the project's default workflow.
+  Its section is hidden for a guest, for a session on another machine, in conversation mode and
+  while browsing all workflows.
+- On an OpenAI model the section lists only stdio connections and HTTP connections with an
+  `Authorization` header. Lines cannot sign in to the others there.
 - The persisted text draft is the full `MentionValue`, not plain text — restoring a draft must
   keep its `@mention` pills and expansions intact, not just the raw characters.
 - Staged attachments persist across reload too; they live in IndexedDB rather than
