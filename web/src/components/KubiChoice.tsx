@@ -30,6 +30,7 @@ import {
   type KubiLook,
 } from '../lib/kubiChoice';
 import { useIsPhone } from '../lib/layout';
+import { tabOutline } from '../lib/tabOutline';
 import { appendTranscript, useVoiceDictation } from '../lib/useVoiceDictation';
 import { useStore } from '../store';
 import {
@@ -54,6 +55,8 @@ type Side = 'kubi' | 'skip';
 
 /** How far the seam leans away from the pointer, edge to edge, in percent of the picture. */
 const LEAN = 44;
+/** The joined shape's outline, in px. */
+const RING = 1.5;
 /** The own-answer row, after the ready answers. */
 const OWN_ROW = KUBI_LOOKS.length;
 
@@ -72,11 +75,36 @@ function Fold({ open, onOpened, children }: { open: boolean; onOpened?: () => vo
   );
 }
 
+/** The card's measures the joined shape is drawn from, in layout px. */
+interface Box {
+  width: number;
+  height: number;
+  top: number;
+  tab: number;
+}
+
+/**
+ * The picture and the Kubi button as one shape, behind both: the picture's
+ * ground, reaching down around the button once it is picked. `still` follows a
+ * new size at once, where a pick moves there.
+ */
+function JoinedShape({ box, joined, still }: { box: Box; joined: boolean; still: boolean }) {
+  const at = { ...box, height: joined ? box.height : box.top };
+  const outer = tabOutline(at);
+  const inner = tabOutline({ ...at, inset: RING });
+  return (
+    <span className={styles.shape} data-still={still || undefined} aria-hidden>
+      <span className={styles.fill} style={{ clipPath: `path("${outer}")` }} />
+      <span className={styles.ring} style={{ clipPath: `path(evenodd, "${outer} ${inner}")` }} />
+    </span>
+  );
+}
+
 /**
  * The agent's opening question, "Design it in Kubi first" or "Skip, implement":
- * one picture with the two options under it, half drawn and half code. Skip
- * answers at once; Kubi unfolds what to show first, and the picture previews
- * the answer. Then it shrinks into the line it leaves in the chat.
+ * one picture with the two options as buttons under it, half drawn and half
+ * code. Skip answers at once; Kubi's button joins the picture and unfolds what
+ * to show first, and the picture previews the answer. Then it shrinks into the line it leaves in the chat.
  *
  * One piece of DOM through every step, so each one moves into the next. Where it
  * stands is the draft's or the recorded answer's to say (`state`); only what is
@@ -134,6 +162,38 @@ export function KubiChoice({
   useLayoutEffect(() => {
     tiles.current?.style.removeProperty('--kc-at');
   }, [step]);
+
+  // Offsets, not client rects: those are scaled on Kubi's canvas. Not measured once answered, so
+  // nothing chases the shrinking card.
+  const [box, setBox] = useState<Box | null>(null);
+  const [still, setStill] = useState(true);
+  const [shapeStep, setShapeStep] = useState(step);
+  if (step !== shapeStep) {
+    setShapeStep(step);
+    setStill(false);
+  }
+  useLayoutEffect(() => {
+    const grid = tiles.current;
+    if (!grid || !asking || !canApprove) return;
+    let last = '';
+    const measure = () => {
+      const next = {
+        width: grid.offsetWidth,
+        height: grid.offsetHeight,
+        top: grid.querySelector<HTMLElement>(`.${styles.stage}`)?.offsetHeight ?? 0,
+        tab: sides.current.kubi?.offsetWidth ?? 0,
+      };
+      const key = Object.values(next).join();
+      if (key === last) return;
+      last = key;
+      setBox(next);
+      setStill(true);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(grid);
+    return () => observer.disconnect();
+  }, [asking, canApprove]);
 
   // --- answering ---
 
@@ -228,15 +288,6 @@ export function KubiChoice({
     const option = choice[side];
     const body = (
       <>
-        {asking && canApprove && (
-          <span className={styles.key}>
-            {step === 'kubi' && side === 'kubi' ? (
-              <Indicator kind="radio" on />
-            ) : (
-              step === 'choice' && !phone && <Keycap>{side === 'kubi' ? 1 : 2}</Keycap>
-            )}
-          </span>
-        )}
         <Fold open={asking}>
           <span className={styles.under}>
             <span className={styles.caption}>
@@ -245,6 +296,11 @@ export function KubiChoice({
                 <OptionLabel label={option.label} />
               </span>
               <span className={styles.desc}>{option.description}</span>
+              {canApprove && !phone && (
+                <span className={styles.key}>
+                  <Keycap>{side === 'kubi' ? 1 : 2}</Keycap>
+                </span>
+              )}
             </span>
           </span>
         </Fold>
@@ -306,6 +362,7 @@ export function KubiChoice({
         onPointerMove={lean}
         onPointerLeave={(e) => e.currentTarget.style.removeProperty('--kc-at')}
       >
+        {canApprove && box && <JoinedShape box={box} joined={step !== 'choice'} still={still} />}
         <KubiChoicePicture look={shown ?? 'few'} own={own} />
         {tile('kubi')}
         {tile('skip')}

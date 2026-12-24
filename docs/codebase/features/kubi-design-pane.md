@@ -70,6 +70,8 @@ the web build has `VITE_KUBI_URL`, production included.
 - `web/src/lib/kubiChoice.ts` — the opening question's card: recognition, its draft reducers, the
   recorded answer, spoken answers. `web/src/components/KubiChoice.tsx` and `KubiChoicePicture.tsx`
   draw it (`KubiChoice.module.css`); `QuestionPrompt` routes to it.
+- `web/src/lib/tabOutline.ts` — the outline path that joins the card's picture to Kubi's button
+  when Kubi is picked.
 - `server/src/kubiDesignRelay.ts` — request, claim and result flow between the bridge and the pane.
 - `server/src/kubiGuard.ts` — the no-file-changes check; `.kubi/**` reported as design files.
 - `server/src/kubiCapture.ts` — headless and in-tab capture plumbing.
@@ -135,7 +137,8 @@ Kubi's dev stack on the machine, it comes from the Kubi checkout and talks to th
 - Captures run only when the user explicitly asks for one.
 - Designing is a plain chat, plan mode included, on Claude and GPT sessions alike: the agent draws options as frames and asks in its reply, never
   with question cards, except one opening question: "Design it in Kubi first" / "Skip, implement", asked alone
-  with exactly two options. Its card draws a picture with the two options under it and no question text.
+  with exactly two options. Its card draws a picture with the two options under it as buttons and no question text. Picking
+  Kubi joins its button to the picture as one outlined shape; Skip stays a full button.
   Picking Kubi asks "What do you want to see first?" with "A few directions" already picked, "One design",
   or the user's own words. Answering "Design it in Kubi first", with or without the follow-up, switches the
   session into Design mode (see [permissions-and-plan-mode](permissions-and-plan-mode.md#design-mode-plan-sub-mode)).

@@ -13,6 +13,7 @@ import {
   spokenKubi,
   typeOwn,
 } from '../../web/src/lib/kubiChoice.ts';
+import { tabOutline } from '../../web/src/lib/tabOutline.ts';
 
 const KUBI = { label: 'Design it in Kubi first (Recommended)', description: 'I draw 2-3 directions.' };
 const SKIP = { label: 'Skip, implement', description: 'I plan it now.' };
@@ -143,5 +144,42 @@ describe('answering by voice', () => {
     assert.equal(say('Show the empty state, on a phone', open), 'Design it in Kubi first (Recommended), Show the empty state, on a phone');
     assert.equal(say('Skip', open), 'Skip, implement');
     assert.equal(say('Never mind', open), null);
+  });
+});
+
+describe('the outline that joins the picture and its button', () => {
+  const box = { width: 640, top: 184, tab: 314 };
+  const commands = (path: string) => path.replace(/[^A-Z]/g, '');
+  const numbers = (path: string) => path.split(/[A-Z\s]+/).filter(Boolean).map(Number);
+
+  test('a flat and a full tab have the same commands, so one animates into the other', () => {
+    for (const inset of [0, 1.5]) {
+      const flat = tabOutline({ ...box, height: box.top, inset });
+      const full = tabOutline({ ...box, height: 250, inset });
+      assert.equal(commands(flat), commands(full));
+      assert.equal(numbers(flat).length, numbers(full).length);
+      // WebKit turns an arc with a radius of 0 into a line, which is another command.
+      assert.doesNotMatch(flat, /A0 /);
+    }
+  });
+
+  test('a full tab reaches the height and turns at its width', () => {
+    const path = tabOutline({ ...box, height: 250 });
+    assert.match(path, /H326 A12 12 0 0 0 314 196 V236 A14 14 0 0 1 300 250/);
+    assert.equal(Math.max(...numbers(path)), 640);
+  });
+
+  test('the inner edge keeps the same distance all the way round', () => {
+    const path = tabOutline({ ...box, height: 250, inset: 1.5 });
+    assert.match(path, /H326 A13.5 13.5 0 0 0 312.5 196 V236 A12.5 12.5 0 0 1 300 248.5/);
+  });
+
+  test('a tab shorter than its corners gives no negative or missing numbers', () => {
+    for (const inset of [0, 1.5]) {
+      for (const drop of [-4, 0, 0.5, 1, 5, 20]) {
+        const path = tabOutline({ ...box, height: box.top + drop, inset });
+        for (const n of numbers(path)) assert.ok(Number.isFinite(n) && n >= 0, `${drop}: ${path}`);
+      }
+    }
   });
 });
