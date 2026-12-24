@@ -49,6 +49,12 @@ describe('kubiPrep', () => {
     assert.equal(kubiPrep(items, true).preparing, true);
   });
 
+  test('a codex patch into .kubi counts as setup; one elsewhere does not', () => {
+    const patch = (file: string) => [user, group(tool('p1', 'ApplyPatch', { changes: [{ path: file, kind: { type: 'add' }, diff: '' }] }))];
+    assert.equal(kubiPrep(patch('/repo/.kubi/components/Card.kubi.tsx'), true).wroteSetup, true);
+    assert.equal(kubiPrep(patch('/repo/src/Card.tsx'), true).preparing, false);
+  });
+
   test('writing .kubi setup moves to build, a listed catalogue to render', () => {
     const wrote = [
       user,

@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.91",
+      "date": "2026-12-24",
+      "items": [
+        {
+          "text": "GPT sessions can now design in Kubi: open Design and GPT draws with your app's real components on the canvas, and Plan's Design mode now works with GPT too.",
+          "image": "web-0.1.91-gpt-kubi-design.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.90",
       "date": "2026-12-24",
       "items": [

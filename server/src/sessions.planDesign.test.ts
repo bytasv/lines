@@ -5,7 +5,14 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import type { PermissionMode, SessionMeta, UserUiSettings } from '@lines/shared';
 import { GuardAllowlist } from './autoGuard.ts';
-import { PLAN_DESIGN_PROMPT, PLAN_DESIGN_SETTLE_PROMPT, PLAN_DESIGN_WRITE_DENY, SessionManager } from './sessions.ts';
+import {
+  CODEX_PLAN_DESIGN_PROMPT,
+  CODEX_PLAN_DESIGN_SETTLE_PROMPT,
+  PLAN_DESIGN_PROMPT,
+  PLAN_DESIGN_SETTLE_PROMPT,
+  PLAN_DESIGN_WRITE_DENY,
+  SessionManager,
+} from './sessions.ts';
 import { createStore } from './store.ts';
 import type { WorkerClient, WorkerRpc } from './workerClient.ts';
 
@@ -89,10 +96,6 @@ const spawnMode = (h: ReturnType<typeof harness>) =>
   (
     h.sessions as unknown as { buildQueryOptions: (m: SessionMeta, t: string | null) => { permissionMode: string } }
   ).buildQueryOptions(h.s1(), null).permissionMode;
-const promptBlocks = (h: ReturnType<typeof harness>, text: string, planDesign: boolean) =>
-  (
-    h.sessions as unknown as { promptContent: (t: string, a: unknown[], v?: boolean, p?: boolean) => { text?: string }[] }
-  ).promptContent(text, [], false, planDesign);
 
 test('the SDK runs in default while designing, at spawn and on a live switch', () => {
   const h = harness();
@@ -106,14 +109,44 @@ test('the SDK runs in default while designing, at spawn and on a live switch', (
   assert.deepEqual(h.modePushes, ['default', 'plan']);
 });
 
-test('Design mode only turns on in plan mode, and never for Codex', () => {
+test('Design mode only turns on in plan mode, on either engine', () => {
   const h = harness({ mode: 'default' });
   h.sessions.setPlanDesign('s1', true);
   assert.equal(h.s1().planDesign, undefined);
   const codex = harness({ model: 'gpt-6.1-terra' });
   codex.sessions.setPlanDesign('s1', true);
-  assert.equal(codex.s1().planDesign, undefined);
-  assert.deepEqual(codex.modePushes, []);
+  assert.equal(codex.s1().planDesign, true);
+  assert.deepEqual(codex.modePushes, [], 'codex takes its mode with the next turn');
+});
+
+test('codex: answering "Design it in Kubi first" enters Design mode with no mode push', async () => {
+  const h = harness({ model: 'gpt-6.1-terra' });
+  const question = 'Design first?';
+  void h.sessions.handleWorkerRpc(canUse('q1', 'AskUserQuestion', { questions: [{ question, options: [] }] }));
+  await settle();
+  h.sessions.resolvePermission('s1', 'q1', true, undefined, { [question]: 'Design it in Kubi first' });
+  await settle();
+  assert.equal(h.s1().planDesign, true);
+  assert.deepEqual(h.wire, ['rpc']);
+});
+
+test('codex: an app write is denied while designing', async () => {
+  const h = harness({ model: 'gpt-6.1-terra', planDesign: true });
+  await h.sessions.handleWorkerRpc(canUse('w1', 'ApplyPatch', {}));
+  assert.deepEqual(h.answered[0], { behavior: 'deny', message: PLAN_DESIGN_WRITE_DENY });
+});
+
+test('codex: Settle asks for the plan in words it can act on, and waits for the running turn', () => {
+  const h = harness({ model: 'gpt-6.1-terra', planDesign: true });
+  const text = h.sessions.settlePlanDesign('s1');
+  assert.equal(text, CODEX_PLAN_DESIGN_SETTLE_PROMPT);
+  assert.equal(h.s1().planDesign, undefined);
+  h.sessions.userPrompt('s1', text!, [], [], { queue: true });
+  assert.equal(h.s1().queued?.at(-1)?.text, CODEX_PLAN_DESIGN_SETTLE_PROMPT);
+  assert.deepEqual(h.pushed, [], 'nothing is steered into the design turn');
+  for (const t of [CODEX_PLAN_DESIGN_PROMPT, CODEX_PLAN_DESIGN_SETTLE_PROMPT]) {
+    assert.doesNotMatch(t, /AskUserQuestion|ExitPlanMode|EnterPlanMode/);
+  }
 });
 
 for (const rejectWrites of [false, true]) {
@@ -235,8 +268,12 @@ test('Settle under a live permission request holds the mode until it is answered
   assert.deepEqual(h.wire, ['rpc', 'mode:plan']);
 });
 
-test('PLAN_DESIGN_PROMPT rides the pushed prompt only while designing', () => {
-  const h = harness();
-  assert.ok(!promptBlocks(h, 'hi', false).some((b) => b.text === PLAN_DESIGN_PROMPT));
-  assert.ok(promptBlocks(h, 'hi', true).some((b) => b.text === PLAN_DESIGN_PROMPT));
+test('PLAN_DESIGN_PROMPT rides the pushed prompt only while designing', async () => {
+  for (const planDesign of [false, true]) {
+    const h = harness({ planDesign, status: 'idle' });
+    h.sessions.prompt('s1', 'hi');
+    await settle();
+    assert.equal(h.pushed.length, 1);
+    assert.equal(JSON.stringify(h.pushed[0]).includes(JSON.stringify(PLAN_DESIGN_PROMPT).slice(1, -1)), planDesign);
+  }
 });

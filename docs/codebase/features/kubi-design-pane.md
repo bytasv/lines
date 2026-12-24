@@ -133,7 +133,7 @@ Kubi's dev stack on the machine, it comes from the Kubi checkout and talks to th
 - Code changes only on an explicit sync. A design change edits a copy of an island, never the
   component's code.
 - Captures run only when the user explicitly asks for one.
-- Designing is a plain chat, plan mode included: the agent draws options as frames and asks in its reply, never
+- Designing is a plain chat, plan mode included, on Claude and GPT sessions alike: the agent draws options as frames and asks in its reply, never
   with question cards, except one opening question: "Design it in Kubi first" / "Skip, implement", asked alone
   with exactly two options. Its card draws a picture with the two options under it and no question text.
   Picking Kubi asks "What do you want to see first?" with "A few directions" already picked, "One design",

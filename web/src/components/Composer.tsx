@@ -842,12 +842,12 @@ export function Composer({ session }: { session: SessionMeta }) {
   const setPermissionMode = (mode: PermissionMode) =>
     send({ type: 'setPermissionMode', sessionId: session.id, mode });
 
-  // Design mode, Plan's Kubi sub-mode: offered in plan on a Claude session when
-  // this browser has Kubi; Settle stays reachable while designing either way.
+  // Design mode, Plan's Kubi sub-mode: offered in plan when this browser
+  // has Kubi; Settle stays reachable while designing either way.
   const kubiOrigin = useKubiOrigin();
   const designing = session.permissionMode === 'plan' && session.planDesign === true;
   const designOffered =
-    canSetMode && provider !== 'openai' && session.permissionMode === 'plan' && (designing || kubiOrigin !== null);
+    canSetMode && session.permissionMode === 'plan' && (designing || kubiOrigin !== null);
   const setPlanDesign = (on: boolean) => send({ type: 'setPlanDesign', sessionId: session.id, on });
   const settlePlanDesign = () => send({ type: 'settlePlanDesign', sessionId: session.id });
   const designControl = !designOffered ? null : designing ? (

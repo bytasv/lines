@@ -94,9 +94,10 @@ const ANTHROPIC: ProviderCapabilities = {
  * `linesTools` is on, by a different route than Claude's: codex spawns every MCP
  * server as a child process, so the tools it hosts in-process for the SDK are
  * served to codex by a real stdio server (`linesMcpStdio.ts`) that proxies back
- * to the bridge. Two of the thirteen are session-scoped and decline there, since
- * codex names one server for the whole CODEX_HOME and a call cannot say which
- * thread made it.
+ * to the bridge. It gets the reads and the Kubi design tools, never a write that
+ * needs a card. Codex names one server for the whole CODEX_HOME, so the bridge
+ * finds the calling session by the thread id each call carries; a call whose
+ * thread no session owns gets the reads only.
  *
  * `cost` is the exception — false because codex genuinely reports tokens and
  * never a price, so it stays false on a subscription login.

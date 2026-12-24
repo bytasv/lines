@@ -49,6 +49,14 @@ function linesTool(name: string): string | null {
 }
 
 function writesKubi(t: ToolBlock): boolean {
+  // A codex patch names its files in a list of changes.
+  if (t.name === 'ApplyPatch') {
+    const changes: unknown = t.input.changes;
+    return (
+      Array.isArray(changes) &&
+      changes.some((c: { path?: unknown } | null) => typeof c?.path === 'string' && KUBI_PATH.test(c.path))
+    );
+  }
   if (!WRITE_TOOLS.has(t.name)) return false;
   const file = t.input.file_path ?? t.input.notebook_path;
   return typeof file === 'string' && KUBI_PATH.test(file);

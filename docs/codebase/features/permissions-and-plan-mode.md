@@ -622,9 +622,10 @@ user with the flag as the card's `askReason`.
 
 Design mode is a sub-mode of plan for designing in Kubi (see [kubi-design-pane](kubi-design-pane.md))
 before any plan exists. It is a flag on the session, meaningful only in plan mode with Kubi enabled,
-and never on Codex. The session's mode stays `plan`, so every Lines gate keyed on the mode keeps
-working. The CLI runs in its default mode instead, so its plan-mode reminder no longer forces a
-question or plan card at the end of each turn.
+on either engine. The session's mode stays `plan`, so every Lines gate keyed on the mode keeps
+working. The Claude CLI runs in its default mode instead, so its plan-mode reminder no longer forces a
+question or plan card at the end of each turn. A codex session runs its turns in codex's default
+collaboration mode while designing, and the next turn after Settle plan is planned again.
 
 Without the CLI's plan-mode block, Lines' own hook decides while designing:
 
@@ -1331,8 +1332,8 @@ next time the card is touched.
 - Three consecutive AI-judge denials in a session pause the judge for that session. A user answer to any card, or a judge allow, resets the count.
 - In plan mode the AI judge never approves a call the plan check recognises as a write.
 - Judge-decided calls are recorded with `resolvedBy: 'ai-judge'` (allow or deny). A resend replays the recorded answer and emits no new event.
-- Design mode exists only on a Claude plan session with Kubi enabled. A Codex session never enters
-  it, and leaving plan mode clears it.
+- Design mode exists on a plan session with Kubi enabled, on Claude and codex alike. Leaving plan mode
+  clears it.
 - While designing, an app-file write is refused whatever `planModeRejectWrites` says; an
   unrecognised call asks; a `.kubi/**` write passes only when it is a safe design file.
 - Answering "Design it in Kubi first" turns Design mode on once the answer has resolved, and only

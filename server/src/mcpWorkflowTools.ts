@@ -346,8 +346,8 @@ const WRITE_TOOLS: McpToolSpec[] = [
 /**
  * The session's agent drawing in the Kubi document beside the chat (the Design
  * pane). Offered only where this bridge can reach a Kubi (see kubiDesignEnabled)
- * and only on the Claude path: the work happens in the owner's browser, relayed by
- * kubiDesignRelay.ts. Neither touches the repo, so neither raises a card: a read
+ * and only to a call whose session is known: the work happens in the owner's browser,
+ * relayed by kubiDesignRelay.ts. Neither touches the repo, so neither raises a card: a read
  * is a read, and a render lands in the session's own document, live and undoable.
  */
 const KUBI_TOOLS: McpToolSpec[] = [
@@ -576,12 +576,26 @@ const KUBI_TOOLS: McpToolSpec[] = [
  * oldest CLI Lines accepts), WORKFLOW_INSTRUCTION included, and says nothing. So
  * the opening question and what its answer means come first, and the whole stays
  * under the limit; what a tool's own description says is not repeated here.
+ *
+ * One text for both engines, with the few sentences that name an engine's own
+ * tools passed in.
  */
-const KUBI_INSTRUCTION =
+interface KubiEngineWording {
+  /** How the opening question is asked, up to the colon. */
+  ask: string;
+  /** The question tools not to use while designing. */
+  noQuestions: string;
+  /** How a new definition is written without a card, up to the list of what it may not use. */
+  write: string;
+  /** Who draws. */
+  drawing: string;
+}
+
+const kubiInstruction = (w: KubiEngineWording): string =>
   'Design in Kubi: this session shows a Kubi design document beside the chat (the Design pane). When the user asks to design, redesign ' +
   'or rethink UI, go straight to it (no "mock it first?" question). ' +
   // The opening question.
-  'Before implementing a bigger visual change nobody has designed yet, ask once with AskUserQuestion, alone in its call: one question, ' +
+  `Before implementing a bigger visual change nobody has designed yet, ask once ${w.ask}: one question, ` +
   `exactly two options, "${KUBI_DESIGN_LABEL}" and "${KUBI_SKIP_LABEL}", each with one sentence on what you would do. Lines draws it as ` +
   "a picture without the question's text, so say in your message before it what is about to change. What you still need to know is " +
   `settled on the canvas, or asked after "${KUBI_SKIP_LABEL}". No question for tweaks (colour, spacing, size, copy, a single property). ` +
@@ -591,23 +605,44 @@ const KUBI_INSTRUCTION =
   'anything else, in plan mode and in a planning step too. Write the plan only after the user has picked a design, to implement that ' +
   'design; never write a plan that defers the design to a later step. ' +
   // How to talk while designing.
-  'While designing, talk in the chat: no question cards (no AskUserQuestion, no request_user_input), that opening question is the only ' +
+  `While designing, talk in the chat: no question cards (${w.noQuestions}), that opening question is the only ` +
   'one. Draw the options as frames, say in a short reply what you drew and which you would pick, then end your turn and let the user ' +
   'answer in their own words. A plan-mode session is then in Design mode ' +
   '(app code read-only) until the user presses "Settle plan", which asks you for the plan. ' +
   // How to draw.
   "How: (1) mcp__lines__list_components shows the islands, the repo's real components. (2) If one the task needs, its nested parts or " +
   'its siblings have no definition, write .kubi/components/<Name>.kubi.tsx like the existing ones (read two or three first; one per component; touch only ' +
-  '.kubi/** while designing; no permission card while it is plain design code: no require, Node modules, process, network or eval), ' +
+  `.kubi/** while designing; ${w.write}: no require, Node modules, process, network or eval), ` +
   'then list_components with wait: true. (3) mcp__lines__render_design: HTML around islands, one labelled frame per state or ' +
   'alternative, in ONE call. Never redraw an existing part by hand, never capture a page unless the user explicitly asks. Keep frames ' +
-  'lean: the app around the part (transcript, composer, sidebar) goes in as islands, only what is new is hand-written. For several alternatives, a sub-agent on a faster model (Agent with model "sonnet") can ' +
-  'draw from a short brief: islands, stories, each direction, colours, spacing; planning and the talk stay here. (4) To change a design, never touch code: ' +
+  `lean: the app around the part (transcript, composer, sidebar) goes in as islands, only what is new is hand-written. ${w.drawing} ` +
+  '(4) To change a design, never touch code: ' +
   'mcp__lines__copy_island, then edit the copy with render_design; the island stays as the current look. Read a design the user may ' +
   'have edited first. (5) Code changes only when the user asks to sync (build, implement): mcp__lines__read_design the chosen copy ' +
   "(code: true), implement it in the components it came from the codebase's way (Kubi's code is a reference, not to paste), list_components with wait: true and afterHash, then redraw: replace " +
   'the copy with the island in the same story/props. To clear: mcp__lines__delete_design. Lines connects components itself. Never ask ' +
   'the user to press Connect or start anything; if list_components reports a failure, say what failed.';
+
+const KUBI_INSTRUCTION = kubiInstruction({
+  ask: 'with AskUserQuestion, alone in its call',
+  noQuestions: 'no AskUserQuestion, no request_user_input',
+  write: 'no permission card while it is plain design code',
+  drawing:
+    'For several alternatives, a sub-agent on a faster model (Agent with model "sonnet") can draw from a short brief: islands, ' +
+    'stories, each direction, colours, spacing; planning and the talk stay here.',
+});
+
+/**
+ * The same text for a codex session. It rides the thread's developer instructions
+ * (see `buildCodexOptions`), not the MCP server's: measured on codex 0.177.4, the
+ * model sees under 1,000 characters of a server's `instructions`.
+ */
+export const CODEX_KUBI_INSTRUCTION = kubiInstruction({
+  ask: 'with request_user_input, alone in its call (without that tool, ask it in a chat reply and end your turn)',
+  noQuestions: 'no request_user_input',
+  write: 'add them with apply_patch, in a patch that touches nothing else; a new file needs no permission card while it is plain design code',
+  drawing: 'Draw from this main thread, never from a sub-agent: Lines cannot tell which session a sub-agent draws for.',
+});
 
 /** The Claude manifest's instructions; Kubi's follow them where it is offered. */
 const WORKFLOW_INSTRUCTION =
@@ -643,8 +678,8 @@ export function linesToolManifest(opts: { kubi: boolean }): McpToolManifest {
  *
  * That caller is a codex session, reaching us through `/lines-mcp`. The approval
  * claim above is true of the Claude path only — there, every non-readOnly Lines
- * tool raises a card the user answers. A codex call arrives as a plain HTTP
- * request with no card anywhere, so serving it the writes would let a
+ * tool but the `noCard` ones raises a card the user answers. A codex call arrives
+ * as a plain HTTP request with no card anywhere, so serving it the writes would let a
  * prompt-injected turn rewrite workflows (which later run as prompts) or add an
  * MCP server (which runs on every session) without anyone saying yes.
  */
@@ -658,6 +693,24 @@ export const LINES_READ_ONLY_MANIFEST: McpToolManifest = {
     'you cannot see, check it before telling the user it cannot be done.',
   tools: READ_TOOLS,
 };
+
+/**
+ * The manifest a codex session gets: the reads, plus the Kubi design tools where
+ * this bridge offers them. Those raise no card on the Claude path either, so
+ * nothing here is a write somebody should have approved. The server's own
+ * instructions only point at them; the full text is {@link CODEX_KUBI_INSTRUCTION}.
+ */
+export function codexToolManifest(opts: { kubi: boolean }): McpToolManifest {
+  if (!opts.kubi) return LINES_READ_ONLY_MANIFEST;
+  return {
+    ...LINES_READ_ONLY_MANIFEST,
+    instructions:
+      `${LINES_READ_ONLY_MANIFEST.instructions} ` +
+      'Design in Kubi: list_components, render_design, read_design and copy_island work on the design document shown beside this chat; ' +
+      'use them when the user asks to design, draw or rethink UI.',
+    tools: [...LINES_READ_ONLY_MANIFEST.tools, ...KUBI_TOOLS],
+  };
+}
 
 /**
  * The proposal tool by its full name, so `SessionManager` can vet its URL before
@@ -885,6 +938,10 @@ function connectionView(
 
 const KUBI_UNAVAILABLE =
   'The Kubi design pane is not available from this session. Describe the design in text, or ask the user to set up Kubi for Lines.';
+/** A call that reached the bridge with no session behind it (codex names its thread; see `sessionIdForCodexThread`). */
+const KUBI_NO_SESSION =
+  'Lines could not tell which session this call came from, so nothing was drawn. The Kubi tools work from the main thread of a Lines session, ' +
+  'not from a sub-agent. If this is the main thread, tell the user the Design pane could not be reached from this session.';
 const KUBI_UNREADABLE = 'The Design pane sent back an answer Lines could not read. Ask the user whether the pane shows a problem, then call again.';
 
 /** Canvas text quoted as data: the outline holds layer names and copy the user wrote. */
@@ -1031,13 +1088,15 @@ export function canvasResultText(c: KubiCanvasResult): string {
  *
  * `allowWrites` is stated by every caller rather than defaulted: it is true only
  * where an approval card gates each write (the Claude path), and a caller that
- * forgot to think about it must not get the writes for free.
+ * forgot to think about it must not get the writes for free. `allowNoCard` lets a
+ * caller without writes run the `noCard` tools, which raise no card anywhere.
  */
 export function createMcpDispatcher(
   ctx: UserContext,
   session: McpToolSession | undefined,
-  opts: { allowWrites: boolean },
+  opts: { allowWrites: boolean; allowNoCard?: boolean },
 ): McpToolDispatcher {
+  const kubiUnavailable = session ? KUBI_UNAVAILABLE : KUBI_NO_SESSION;
   /** Resolve a `workflow` argument to something writable, or the error to return. */
   const owned = (ref: string): { workflow: WorkflowDef } | { error: string } => {
     const result = commands.resolveWorkflowRef(ctx, ref);
@@ -1048,7 +1107,7 @@ export function createMcpDispatcher(
     // Refused here as well as left out of the read-only manifest: a client can
     // call a tool it was never listed, and this is the side that decides.
     const spec = SPECS.get(toolName);
-    if (spec && !spec.readOnly && !opts.allowWrites) {
+    if (spec && !spec.readOnly && !opts.allowWrites && !(opts.allowNoCard && spec.noCard)) {
       return fail(
         `${toolName} is not available from this session — Lines tools are read-only here. ` +
           'Tell the user what to change and they can do it in Lines.',
@@ -1105,7 +1164,7 @@ export function createMcpDispatcher(
       case 'render_design': {
         const checked = checkRenderBatch(args);
         if ('error' in checked) return fail(checked.error);
-        if (!session?.kubiDesign) return fail(KUBI_UNAVAILABLE);
+        if (!session?.kubiDesign) return fail(kubiUnavailable);
         // Several frames: drawn one after another here, with no agent round trip between them.
         const drawn: KubiRenderResult[] = [];
         for (const input of checked.inputs) {
@@ -1124,7 +1183,7 @@ export function createMcpDispatcher(
       case 'read_design': {
         const checked = checkReadInput(args);
         if ('error' in checked) return fail(checked.error);
-        if (!session?.kubiDesign) return fail(KUBI_UNAVAILABLE);
+        if (!session?.kubiDesign) return fail(kubiUnavailable);
         const outcome = await session.kubiDesign({ op: 'read', ...checked });
         if (!outcome.ok) return fail(outcome.error);
         const result = narrowCanvasResult(outcome.data);
@@ -1135,7 +1194,7 @@ export function createMcpDispatcher(
       case 'capture_ui': {
         const checked = checkCaptureInput(args);
         if ('error' in checked) return fail(checked.error);
-        if (!session?.kubiDesign || !session.kubiCapture) return fail(KUBI_UNAVAILABLE);
+        if (!session?.kubiDesign || !session.kubiCapture) return fail(kubiUnavailable);
         const captured = await session.kubiCapture(checked.input);
         if (!captured.outcome.ok) return fail(captured.outcome.error);
         const result = narrowRenderResult(captured.outcome.data);
@@ -1146,7 +1205,7 @@ export function createMcpDispatcher(
       case 'list_components': {
         const checked = checkComponentsInput(args);
         if ('error' in checked) return fail(checked.error);
-        if (!session?.kubiDesign) return fail(KUBI_UNAVAILABLE);
+        if (!session?.kubiDesign) return fail(kubiUnavailable);
         // A cold kubi-connect builds the repo's components for minutes: keep asking the
         // pane while it says only "still connecting", so the agent gets the catalogue.
         const started = Date.now();
@@ -1167,7 +1226,7 @@ export function createMcpDispatcher(
       case 'copy_island': {
         const checked = checkCopyIslandInput(args);
         if ('error' in checked) return fail(checked.error);
-        if (!session?.kubiDesign) return fail(KUBI_UNAVAILABLE);
+        if (!session?.kubiDesign) return fail(kubiUnavailable);
         const outcome = await session.kubiDesign({ op: 'copyIsland', ...checked });
         if (!outcome.ok) return fail(outcome.error);
         const result = narrowRenderResult(outcome.data);
@@ -1185,7 +1244,7 @@ export function createMcpDispatcher(
       case 'set_island_props': {
         const checked = checkIslandPropsInput(args);
         if ('error' in checked) return fail(checked.error);
-        if (!session?.kubiDesign) return fail(KUBI_UNAVAILABLE);
+        if (!session?.kubiDesign) return fail(kubiUnavailable);
         const outcome = await session.kubiDesign({ op: 'setIslandProps', ...checked });
         if (!outcome.ok) return fail(outcome.error);
         const result = narrowIslandPropsResult(outcome.data);
@@ -1203,7 +1262,7 @@ export function createMcpDispatcher(
       case 'delete_design': {
         const checked = checkDeleteInput(args);
         if ('error' in checked) return fail(checked.error);
-        if (!session?.kubiDesign) return fail(KUBI_UNAVAILABLE);
+        if (!session?.kubiDesign) return fail(kubiUnavailable);
         const outcome = await session.kubiDesign({ op: 'delete', nodeIds: checked.nodeIds });
         if (!outcome.ok) return fail(outcome.error);
         const result = narrowDeleteResult(outcome.data);

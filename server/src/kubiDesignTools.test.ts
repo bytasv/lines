@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { describe, test } from 'node:test';
 import {
   checkComponentsInput,
@@ -12,9 +13,11 @@ import {
   KUBI_STILL_CONNECTING,
 } from '@lines/shared';
 import {
+  CODEX_KUBI_INSTRUCTION,
   LINES_READ_ONLY_MANIFEST,
   LINES_TOOL_MANIFEST,
   canvasResultText,
+  codexToolManifest,
   componentsResultText,
   createMcpDispatcher,
   isUngatedLinesTool,
@@ -241,6 +244,24 @@ describe('the dispatcher', () => {
     assert.match(textOf(out), /#n9/);
   });
 
+  test('allowNoCard is exactly the Kubi tools, and they reach the relay', async () => {
+    const offered = linesToolManifest({ kubi: true }).tools;
+    const kubi = offered.slice(LINES_TOOL_MANIFEST.tools.length);
+    assert.ok(!LINES_TOOL_MANIFEST.tools.some((t) => t.noCard), 'no workflow or connection tool is noCard');
+    assert.ok(kubi.every((t) => t.noCard || t.readOnly), 'every Kubi tool runs without a card');
+    const s = session(() => ({ ok: true, data: renderData() }));
+    const out = await createMcpDispatcher(ctx, s, { allowWrites: false, allowNoCard: true })('render_design', { name: 'x', html: '<div/>' });
+    assert.equal(out.isError, undefined);
+    assert.equal(s.calls.length, 1);
+  });
+
+  test('with no session behind the call, the Kubi tools say so and draw nothing', async () => {
+    for (const tool of ['render_design', 'read_design', 'list_components']) {
+      const out = await createMcpDispatcher(ctx, undefined, { allowWrites: false, allowNoCard: true })(tool, { name: 'x', html: '<div/>' });
+      assert.equal(out.isError, true, tool);
+      assert.match(textOf(out), /could not tell which session/, tool);
+    }
+  });
   test('on a connection with no cards, the render is refused as a write', async () => {
     const s = session(() => ({ ok: true, data: renderData() }));
     const out = await createMcpDispatcher(ctx, s, { allowWrites: false })('render_design', { name: 'x', html: '<div/>' });
@@ -249,7 +270,43 @@ describe('the dispatcher', () => {
   });
 });
 
+describe('a codex session, where nothing raises a card', () => {
+  const kubiNames = linesToolManifest({ kubi: true }).tools.slice(LINES_TOOL_MANIFEST.tools.length).map((t) => t.name);
+
+  test('its manifest is the reads, plus the Kubi tools where Kubi is offered', () => {
+    assert.equal(codexToolManifest({ kubi: false }), LINES_READ_ONLY_MANIFEST);
+    const kubi = codexToolManifest({ kubi: true });
+    assert.deepEqual(
+      kubi.tools.map((t) => t.name),
+      [...LINES_READ_ONLY_MANIFEST.tools.map((t) => t.name), ...kubiNames],
+    );
+    // Whatever is listed raises no card for Claude either.
+    for (const t of kubi.tools) assert.ok(isUngatedLinesTool(`mcp__lines__${t.name}`), t.name);
+    // Codex shows the model under 1,000 characters of a server's instructions.
+    assert.ok((kubi.instructions ?? '').length < 1000, `${kubi.instructions?.length} characters`);
+    assert.match(kubi.instructions ?? '', /Design in Kubi/);
+  });
+
+  test('its Kubi text keeps the rules, in the limits, without what only Claude has', () => {
+    assert.ok(CODEX_KUBI_INSTRUCTION.length <= 4096, `${CODEX_KUBI_INSTRUCTION.length} characters`);
+    const kept = CODEX_KUBI_INSTRUCTION.slice(0, 2048);
+    assert.match(kept, /ask once with request_user_input/);
+    assert.match(kept, /"Design it in Kubi first" and "Skip, implement"/);
+    assert.match(CODEX_KUBI_INSTRUCTION, /never from a sub-agent/);
+    for (const text of [CODEX_KUBI_INSTRUCTION, codexToolManifest({ kubi: true }).instructions ?? '']) {
+      assert.doesNotMatch(text, /AskUserQuestion|ExitPlanMode|EnterPlanMode|sonnet|Claude/);
+    }
+  });
+});
+
 describe('where the tools are offered', () => {
+  test("Claude's instructions are unchanged by the codex wording", () => {
+    // Shared text with codex: an edit meant for one engine must not move the other.
+    // Changing Claude's text on purpose means updating this hash.
+    const text = linesToolManifest({ kubi: true }).instructions ?? '';
+    assert.equal(createHash('sha256').update(text).digest('hex'), '293605a0581d24502513a16003a6fa2fbbd9ee9965ec41bdfe844582e623b998');
+  });
+
   test('only in the Kubi manifest, with the instruction that points at them', () => {
     assert.equal(linesToolManifest({ kubi: false }), LINES_TOOL_MANIFEST);
     const names = (m: { tools: { name: string }[] }) => m.tools.map((t) => t.name);

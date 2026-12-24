@@ -264,7 +264,7 @@ restarts nothing.
 
 | | Claude | codex |
 | --- | --- | --- |
-| served | `LINES_TOOL_MANIFEST`, `allowWrites: true` | `LINES_READ_ONLY_MANIFEST`, `allowWrites: false` |
+| served | `LINES_TOOL_MANIFEST`, `allowWrites: true` | `codexToolManifest` (reads, plus Kubi tools where offered), `allowWrites: false, allowNoCard: true` |
 | hosting | in-process, built in the worker | child process, spawned by codex |
 | built by | `workerMcp.ts` (`buildMcpServer`) | `linesMcpStdio.ts` |
 | schema form | manifest → Zod (`tool()` wants Zod) | manifest → JSON Schema (MCP wants JSON Schema) |
@@ -293,13 +293,16 @@ context, and a store directory, for any string handed to it.
 **Write.** On the Claude door every write reaches the user as a permission card
 before it runs (`handlePreToolUse`/`handleCanUseTool`). Nothing on the codex door
 can raise one — the call is a plain HTTP request from codex's child — so it serves
-the reads (read-only, so they need no card because they change nothing), and the dispatcher refuses a write even when one is
-called unlisted, answering that Lines tools are read-only here and the user can
-make the change in Lines. Changing a workflow, a step or a connection from a codex
-session means asking the user to do it.
+the reads (read-only, so they need no card because they change nothing) and the Kubi tools marked
+`noCard`, which change only the session's own design document. The dispatcher refuses every other
+write even when one is called unlisted, answering that Lines tools are read-only here and the user
+can make the change in Lines. Changing a workflow, a step or a connection from a codex session means
+asking the user to do it.
 
 **Name its thread.** Codex names one MCP server for the whole `CODEX_HOME`, so a
-tool call arriving at the bridge cannot say which *thread* made it.
+tool call arriving at the bridge cannot say which *thread* made it. The thread id
+rides each call's `_meta`, and `SessionManager.sessionIdForCodexThread` finds the one
+codex session holding it; no match, or two, gives no session, never a guess.
 `list_mcp_connections` therefore omits per-session status. `authorize_mcp_connection`,
 the other session-scoped tool, is a write and no longer reaches its handler from
 this door at all; its decline for a call with no session (naming Settings →
@@ -314,7 +317,7 @@ When the Kubi design feature is enabled, the session's manifest also offers the 
 open Design pane through the bridge's relay rather than on the server.
 
 - `list_components`, `read_design` are read-only; the others are `noCard` writes into the open
-  document. Their control is the document itself: Kubi's own undo, and the pane's no-file-changes
+  document. Both doors offer them; on the codex door they reach the session found by thread id. Their control is the document itself: Kubi's own undo, and the pane's no-file-changes
   check, which keeps `.kubi/**` out of "changed".
 - The manifest's instructions set the order: list islands, write missing `.kubi/` definitions,
   compose frames, copy to change, and read code or sync only when the user asks.

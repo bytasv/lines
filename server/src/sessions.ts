@@ -137,6 +137,7 @@ import { planChatAnchor, planChatPlanFile, runPlanChatTurn, type PlanChatRunner 
 import { classifyTurnFailure, turnFailureAdvice, turnFailureRetryHint } from './turnFailure.ts';
 import {
   ADD_MCP_CONNECTION_TOOL,
+  CODEX_KUBI_INSTRUCTION,
   isLinesMcpTool,
   isUngatedLinesTool,
   linesToolManifest,
@@ -165,14 +166,13 @@ import {
 
 /**
  * Design mode is on: Plan with the user designing in Kubi (see SessionMeta.planDesign).
- * Only in plan, only with Kubi design enabled, never for Codex.
+ * Only in plan, only with Kubi design enabled, on either engine.
  */
 export function planDesignActive(meta: Pick<SessionMeta, 'permissionMode' | 'planDesign' | 'model'> | undefined): boolean {
   return (
     !!meta &&
     meta.permissionMode === 'plan' &&
     meta.planDesign === true &&
-    !isCodexSession(meta) &&
     kubiDesignEnabled()
   );
 }
@@ -201,6 +201,24 @@ When the user says to settle or write the plan, call EnterPlanMode, then write t
 /** The settle prompt "Settle plan" sends. */
 export const PLAN_DESIGN_SETTLE_PROMPT =
   'Write the plan that implements the design we picked in Kubi, then call ExitPlanMode.';
+
+/**
+ * The same two for a codex session, which has no plan tools of its own to call:
+ * its mode is fixed per turn by Lines, and its plan is the text its Plan-mode
+ * turn ends on (see reviewCodexPlan).
+ */
+export const CODEX_PLAN_DESIGN_PROMPT = `(Lines Design mode: you are designing with the user in Kubi, a sub-mode of Plan.)
+App code is read-only until a plan is approved. Change designs on the canvas, or in .kubi/ design files with apply_patch.
+End each turn with a short plain reply in the chat. Never use request_user_input while designing, and do not write a plan yet.
+The user presses "Settle plan" when a design is picked, and Lines then asks you for the plan. If they ask for it in words instead, point them to that button.`;
+
+export const CODEX_PLAN_DESIGN_SETTLE_PROMPT = 'Write the plan that implements the design we picked in Kubi.';
+
+/** What rides a prompt pushed to this session while it is designing, or null when it is not. */
+function planDesignPromptFor(meta: SessionMeta): string | null {
+  if (!planDesignActive(meta)) return null;
+  return isCodexSession(meta) ? CODEX_PLAN_DESIGN_PROMPT : PLAN_DESIGN_PROMPT;
+}
 
 /** The deny message for an app-file write while designing. */
 export const PLAN_DESIGN_WRITE_DENY =
@@ -1561,6 +1579,13 @@ interface LiveState {
    * happens to follow it.
    */
   codexPlanText?: string;
+  /** The codex turn in flight was started as a Design-mode turn, so its closing
+   *  text is a reply and not a plan, even if the user settles while it runs. */
+  codexDesignTurn?: boolean;
+  /** Codex file changes in progress, by item id, with the changes each makes. A
+   *  codex approval names no files, so this is how one is matched to what it
+   *  would write (see kubiPatchVerdict). */
+  codexFileChanges?: Map<string, unknown[]>;
 }
 
 /**
@@ -2202,6 +2227,17 @@ export class SessionManager {
     this.upsert(meta);
   }
 
+  /**
+   * The session a codex thread belongs to, for a tool call that names only its
+   * thread. The one codex session holding that id, or undefined: with no match,
+   * or two, the caller gets no session rather than a guess.
+   */
+  sessionIdForCodexThread(threadId: unknown): string | undefined {
+    if (typeof threadId !== 'string' || !threadId) return undefined;
+    const owners = [...this.sessions.values()].filter((m) => m.codexThreadId === threadId && isCodexSession(m));
+    return owners.length === 1 ? owners[0].id : undefined;
+  }
+
   /** The Lines tool manifest a Claude-path query gets: the Kubi tools only where this bridge offers them. */
   private linesManifest() {
     return linesToolManifest({ kubi: kubiDesignEnabled() });
@@ -2648,7 +2684,12 @@ export class SessionManager {
     const compress = settings?.compressResponses !== false;
     const effort = resolveReasoningEffort(meta, settings, capabilitiesFor('openai').reasoningEfforts);
     const codexMcp = this.mcp?.codexServerConfigs();
-    const instructions = compress ? COMPRESS_RESPONSES_PROMPT : '';
+    // Kubi's rules ride here because codex cuts an MCP server's own instructions
+    // short (see CODEX_KUBI_INSTRUCTION). Bound when the thread starts or resumes.
+    const instructions = [
+      ...(compress ? [COMPRESS_RESPONSES_PROMPT] : []),
+      ...(kubiDesignEnabled() ? [CODEX_KUBI_INSTRUCTION] : []),
+    ].join('\n\n');
     // Codex spawns MCP servers as child processes, so Lines' own tools reach it
     // as a real stdio server rather than the in-process one the Claude SDK hosts.
     const codexServers = mergeMcpServers(
@@ -2672,7 +2713,13 @@ export class SessionManager {
       // session that planned once is released again — see codexPlanMode.ts.
       // The effort rides here too, on every turn: unset leaves `reasoning_effort`
       // null for the worker to fill from codex's own preset, exactly as before.
-      collaborationMode: codexCollaborationMode(meta.permissionMode === 'plan', model, effort),
+      // Design mode runs as 'default': the real Plan mode ends every turn on a plan.
+      // The sandbox stays read-only either way, since it follows `permissionMode`.
+      collaborationMode: codexCollaborationMode(
+        meta.permissionMode === 'plan' && !planDesignActive(meta),
+        model,
+        effort,
+      ),
       // The one place OpenAI credentials enter a turn: as a directory, not a
       // token. See openaiAuth.ts for why Lines holds no copy of the tokens.
       codexHome: this.store.codexHome(),
@@ -2986,6 +3033,7 @@ export class SessionManager {
       this.failTurn(meta.id, OPENAI_CONNECT_MESSAGE);
       return;
     }
+    if (!intoLiveTurn) this.liveState(meta.id).codexDesignTurn = planDesignActive(meta);
     this.worker.push(
       meta.id,
       // `steer: true` delivers into the turn already running rather than starting
@@ -3479,7 +3527,7 @@ export class SessionManager {
     }
     this.pushTurnSafely(meta, {
       type: 'user',
-      message: { role: 'user', content: this.promptContent(last.text, last.attachments, false, planDesignActive(meta), this.overlapSent.get(sessionId)) },
+      message: { role: 'user', content: this.promptContent(last.text, last.attachments, false, planDesignPromptFor(meta), this.overlapSent.get(sessionId)) },
       parent_tool_use_id: null,
     });
   }
@@ -4033,6 +4081,7 @@ export class SessionManager {
    * `canInterject` holds — this does the push and nothing else.
    */
   private pushIntoLiveTurn(meta: SessionMeta, text: string, id?: string, voice?: boolean) {
+    const designPrompt = planDesignPromptFor(meta);
     const overlap = this.takeOverlapHint(meta);
     this.pushTurnSafely(
       meta,
@@ -4043,7 +4092,7 @@ export class SessionManager {
           content: [
             { type: 'text', text },
             ...(voice ? [{ type: 'text', text: VOICE_PROMPT }] : []),
-            ...(planDesignActive(meta) ? [{ type: 'text', text: PLAN_DESIGN_PROMPT }] : []),
+            ...(designPrompt ? [{ type: 'text', text: designPrompt }] : []),
             ...(overlap ? [{ type: 'text', text: overlap }] : []),
           ],
         },
@@ -4594,7 +4643,7 @@ export class SessionManager {
     const overlap = text.startsWith('/') ? null : this.takeOverlapHint(meta);
     if (overlap) this.overlapSent.set(sessionId, overlap);
     else this.overlapSent.delete(sessionId);
-    const content = this.promptContent(text, attachments, voice, planDesignActive(meta), overlap);
+    const content = this.promptContent(text, attachments, voice, planDesignPromptFor(meta), overlap);
     this.pushTurnSafely(
       meta,
       { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null },
@@ -4620,8 +4669,8 @@ export class SessionManager {
     text: string,
     attachments: PromptAttachment[],
     voice?: boolean,
-    /** Design mode is on: {@link PLAN_DESIGN_PROMPT} rides with the text. */
-    planDesign?: boolean,
+    /** Design mode's note, riding with the text (see planDesignPromptFor). */
+    designPrompt?: string | null,
     /** Another session edited this one's files (see takeOverlapHint). */
     overlap?: string | null,
   ): unknown[] {
@@ -4643,7 +4692,7 @@ export class SessionManager {
       ...(text ? [{ type: 'text', text }] : []),
       ...(mcpHint ? [{ type: 'text', text: mcpHint }] : []),
       ...(voice ? [{ type: 'text', text: VOICE_PROMPT }] : []),
-      ...(planDesign ? [{ type: 'text', text: PLAN_DESIGN_PROMPT }] : []),
+      ...(designPrompt ? [{ type: 'text', text: designPrompt }] : []),
       ...(overlap ? [{ type: 'text', text: overlap }] : []),
     ];
   }
@@ -6015,13 +6064,14 @@ export class SessionManager {
   }
 
   /**
-   * Turn Design mode on or off. On only in plan, with Kubi enabled, never for
-   * Codex. The SDK mode follows, never under a live permission request.
+   * Turn Design mode on or off. On only in plan, with Kubi enabled. The SDK mode
+   * follows, never under a live permission request; codex takes its mode with the
+   * next turn instead (see buildCodexOptions).
    */
   setPlanDesign(sessionId: string, on: boolean) {
     const meta = this.sessions.get(sessionId);
     if (!meta) return;
-    if (on && (meta.permissionMode !== 'plan' || isCodexSession(meta) || !kubiDesignEnabled())) return;
+    if (on && (meta.permissionMode !== 'plan' || !kubiDesignEnabled())) return;
     if ((meta.planDesign === true) === on) return;
     meta.planDesign = on ? true : undefined;
     this.upsert(meta);
@@ -6031,8 +6081,8 @@ export class SessionManager {
   /**
    * "Settle plan": leave Design mode for plain plan mode. Returns the prompt
    * that asks for the plan, for the caller to send through the normal prompt
-   * path (it queues or steers while a turn runs), or null when the session
-   * was not designing.
+   * path (while a turn runs it steers, or queues for codex, whose running turn
+   * keeps its mode), or null when the session was not designing.
    */
   settlePlanDesign(sessionId: string): string | null {
     const meta = this.sessions.get(sessionId);
@@ -6040,7 +6090,7 @@ export class SessionManager {
     meta.planDesign = undefined;
     this.upsert(meta);
     this.pushSdkModeWhenFree(sessionId);
-    return PLAN_DESIGN_SETTLE_PROMPT;
+    return isCodexSession(meta) ? CODEX_PLAN_DESIGN_SETTLE_PROMPT : PLAN_DESIGN_SETTLE_PROMPT;
   }
 
   /**
@@ -6267,7 +6317,6 @@ export class SessionManager {
         meta &&
         !meta.planDesign &&
         meta.permissionMode === 'plan' &&
-        !isCodexSession(meta) &&
         kubiDesignEnabled() &&
         Object.values(answers).some((a) => picksKubiDesign(a))
       ) {
@@ -6275,8 +6324,11 @@ export class SessionManager {
         this.upsert(meta);
         // This request is already off the live map, so it is held here by id;
         // any other live request holds the push too, and the last answer sends it.
-        for (const id of [requestId, ...(state?.pendingPermissions.keys() ?? [])]) {
-          this.modeAfterAnswer.set(id, { sessionId });
+        // Codex has no live mode to push: its next turn starts in the new one.
+        if (!isCodexSession(meta)) {
+          for (const id of [requestId, ...(state?.pendingPermissions.keys() ?? [])]) {
+            this.modeAfterAnswer.set(id, { sessionId });
+          }
         }
       }
     }
@@ -7354,6 +7406,23 @@ export class SessionManager {
     }
   }
 
+  /** Follow the codex file changes in progress (see LiveSessionState.codexFileChanges). */
+  private trackCodexFileChanges(sessionId: string, method: string, params: Record<string, unknown>) {
+    const live = this.liveState(sessionId);
+    const item = params.item as { type?: unknown; id?: unknown; changes?: unknown } | undefined;
+    if (method === 'item/started' && item?.type === 'fileChange' && typeof item.id === 'string') {
+      (live.codexFileChanges ??= new Map()).set(item.id, Array.isArray(item.changes) ? item.changes : []);
+    } else if (method === 'item/fileChange/patchUpdated' && typeof params.itemId === 'string') {
+      if (live.codexFileChanges?.has(params.itemId)) {
+        live.codexFileChanges.set(params.itemId, Array.isArray(params.changes) ? params.changes : []);
+      }
+    } else if (method === 'item/completed' && item?.type === 'fileChange' && typeof item.id === 'string') {
+      live.codexFileChanges?.delete(item.id);
+    } else if (method === 'turn/started' || method === 'turn/completed') {
+      live.codexFileChanges = undefined;
+    }
+  }
+
   private handleCodexNotification(
     sessionId: string,
     method: string,
@@ -7405,6 +7474,7 @@ export class SessionManager {
     // stopped instead of as a completed turn nobody asked to end.
     if (interrupted) this.interrupting.add(sessionId);
     this.trackCodexOpenMessage(sessionId, method, params);
+    this.trackCodexFileChanges(sessionId, method, params);
     // A steered message entering the turn: codex's ack, read off the raw
     // notification because the normalizer drops `userMessage` items. Matched on
     // the `clientId` the steer carried, falling back to its text for a codex that
@@ -7436,6 +7506,9 @@ export class SessionManager {
     // Whatever ends the turn ends the open message too: keep what streamed before
     // the settling `result` is handled below.
     if (method === 'turn/completed') this.flushAbandonedCodexMessage(sessionId);
+    // Read before the settle below: it may flush a queued prompt, and that opens
+    // the next turn with a flag of its own.
+    const designing = live.codexDesignTurn === true || planDesignActive(meta);
     for (const message of messages) {
       // Remembered before the event is handled, so a settle in the same batch
       // still sees the text that arrived with it.
@@ -7452,8 +7525,9 @@ export class SessionManager {
       live.codexPlanText = undefined;
       // A plan-mode turn ends by presenting a plan, and on codex the turn is over
       // by the time it lands — there is no blocked tool call to hang a card on, so
-      // the card is raised here and its answer drives the *next* turn.
-      if (meta?.permissionMode === 'plan' && plan?.trim() && !this.interrupting.has(sessionId)) {
+      // the card is raised here and its answer drives the *next* turn. A Design-mode
+      // turn ends on a plain reply about the design, which is no plan to approve.
+      if (meta?.permissionMode === 'plan' && !designing && plan?.trim() && !this.interrupting.has(sessionId)) {
         void this.reviewCodexPlan(sessionId, plan);
       }
     }
@@ -8264,9 +8338,7 @@ export class SessionManager {
    * definitions, fixtures, mocks, proposals), checked where it really lands so a
    * symlink cannot carry it out: the file and its path inside `.kubi/`, or null.
    */
-  private kubiScaffoldTarget(meta: SessionMeta, toolName: string, input: Record<string, unknown>): { target: string; rel: string } | null {
-    if (!KUBI_SCAFFOLD_WRITE_TOOLS.has(toolName)) return null;
-    const raw = String(input.file_path ?? '');
+  private kubiScaffoldTarget(meta: SessionMeta, raw: string): { target: string; rel: string } | null {
     if (!raw) return null;
     const target = path.resolve(meta.cwd, raw);
     for (const root of this.rootsFor(meta).length ? this.rootsFor(meta) : [meta.cwd]) {
@@ -8323,7 +8395,9 @@ export class SessionManager {
     input: Record<string, unknown>,
   ): { safe: true } | { safe: false; reason: string } | null {
     if (!meta || (meta.permissionMode !== 'plan' && meta.permissionMode !== 'default') || !kubiDesignEnabled()) return null;
-    const found = this.kubiScaffoldTarget(meta, toolName, input);
+    if (toolName === 'ApplyPatch') return this.kubiPatchVerdict(meta, input);
+    if (!KUBI_SCAFFOLD_WRITE_TOOLS.has(toolName)) return null;
+    const found = this.kubiScaffoldTarget(meta, String(input.file_path ?? ''));
     if (!found) return null;
     let current: string | null = null;
     try {
@@ -8335,6 +8409,45 @@ export class SessionManager {
     if (next === null) return { safe: false, reason: 'the edit could not be applied to the file as it is' };
     const verdict = kubiWriteSafety(found.rel, next);
     return verdict.safe ? { safe: true } : { safe: false, reason: verdict.reason };
+  }
+
+  /**
+   * The same verdict for a codex patch. Its approval names no files, so they are
+   * read off the one file change in progress; with none, or several, nothing says
+   * which one is being asked about and it is not treated as a design write. Safe
+   * only when every change adds a new design file. Any change outside `.kubi/`
+   * makes the whole patch an ordinary write.
+   */
+  private kubiPatchVerdict(
+    meta: SessionMeta,
+    input: Record<string, unknown>,
+  ): { safe: true } | { safe: false; reason: string } | null {
+    // `grantRoot` asks for more than this patch: write access to a whole folder.
+    if (!isCodexSession(meta) || input.grantRoot) return null;
+    const open = [...(this.live.get(meta.id)?.codexFileChanges?.values() ?? [])];
+    if (open.length !== 1 || !open[0].length) return null;
+    let flagged: string | null = null;
+    for (const raw of open[0]) {
+      const change = (raw ?? {}) as { path?: unknown; diff?: unknown; kind?: { type?: unknown; move_path?: unknown } | null };
+      const found = this.kubiScaffoldTarget(meta, typeof change.path === 'string' ? change.path : '');
+      if (!found) return null;
+      const movePath = change.kind?.move_path;
+      if (movePath && !(typeof movePath === 'string' && this.kubiScaffoldTarget(meta, movePath))) return null;
+      if (flagged) continue;
+      if (change.kind?.type !== 'add') {
+        const does = change.kind?.type === 'delete' ? 'deletes' : movePath ? 'moves' : 'changes';
+        flagged = `it ${does} ${found.rel}, which is already there`;
+      } else if (fs.existsSync(found.target)) {
+        flagged = `it replaces ${found.rel}, which is already there`;
+      } else if (typeof change.diff !== 'string') {
+        flagged = `the content of ${found.rel} could not be read`;
+      } else {
+        // For an added file codex sends its whole content as the diff.
+        const verdict = kubiWriteSafety(found.rel, change.diff);
+        if (!verdict.safe) flagged = verdict.reason;
+      }
+    }
+    return flagged ? { safe: false, reason: flagged } : { safe: true };
   }
 
   private planModeCheck(

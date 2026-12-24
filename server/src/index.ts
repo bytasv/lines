@@ -82,11 +82,13 @@ import {
 } from './guestWorkflows.ts';
 import { reportActivity, reportRelayStatus, requestKubiWorker, UpdateManager, type RelayLinkStatus } from './updates.ts';
 import {
-  LINES_READ_ONLY_MANIFEST,
+  codexToolManifest,
   createMcpDispatcher,
   type McpAuthorizeOutcome,
+  type McpToolSession,
 } from './mcpWorkflowTools.ts';
 import { KubiDesignRelay, kubiDesignEnabled, type KubiRelayOp } from './kubiDesignRelay.ts';
+import { isCodexSession } from './sessions.ts';
 import { captureForAgent, kubiRepo, kubiWebOrigin } from './kubiCapture.ts';
 import { gitToplevel, KubiRunnerManager, kubiSetupMissingText, productionRunner, type KubiRunnerOptions } from './kubiRunner.ts';
 import { AGENT_AUTH_WAIT_MS, McpAuthPending, type McpAuthSettled } from './mcpAuth.ts';
@@ -901,12 +903,13 @@ async function handleLinesMcp(req: http.IncomingMessage, res: http.ServerRespons
   let size = 0;
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    // A tool call is small. The cap is what stops a wedged child streaming the
+    // The largest call is a render_design batch: 8 frames of HTML and CSS, up to
+    // 2.4 million characters. The cap is what stops a wedged child streaming the
     // bridge out of memory.
-    if (size > 1_000_000) return deny(413, 'payload too large');
+    if (size > 8_000_000) return deny(413, 'payload too large');
     chunks.push(chunk as Buffer);
   }
-  let body: { op?: string; userId?: string; tool?: string; args?: Record<string, unknown> };
+  let body: { op?: string; userId?: string; tool?: string; args?: Record<string, unknown>; threadId?: unknown };
   try {
     body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as typeof body;
   } catch {
@@ -921,21 +924,33 @@ async function handleLinesMcp(req: http.IncomingMessage, res: http.ServerRespons
   const ctx = registry.peek(body.userId ?? LOCAL_USER);
   if (!ctx) return deny(404, 'no such user');
 
-  // Reads only, in the manifest and in the dispatcher both. Nothing on this path
-  // raises an approval card — it is a plain HTTP call from codex's child — so a
-  // write here would land with nobody having said yes: a prompt-injected turn
+  // Reads and the card-free Kubi tools only, in the manifest and in the
+  // dispatcher both. Nothing on this path raises an approval card — it is a plain
+  // HTTP call from codex's child — so any other write here would land with nobody having said yes: a prompt-injected turn
   // could rewrite a workflow or add an MCP server that runs in every session.
   if (body.op === 'manifest') {
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify(LINES_READ_ONLY_MANIFEST));
+    res.end(JSON.stringify(codexToolManifest({ kubi: kubiDesignEnabled() })));
     return;
   }
   if (body.op !== 'call' || !body.tool) return deny(400, 'unknown op');
 
-  // No session: codex names one MCP server for the whole CODEX_HOME, so a call
-  // arriving here cannot say which thread made it. The session-scoped reads
-  // answer without it — see McpToolSession.
-  const result = await createMcpDispatcher(ctx, undefined, { allowWrites: false })(body.tool, body.args ?? {});
+  // Codex names one MCP server for the whole CODEX_HOME, so the calling session is
+  // read off the thread id each call carries. A thread no single session owns (a
+  // codex sub-agent's, say) gets no session, never a guess: the reads still
+  // answer and the Kubi tools decline — see McpToolSession.
+  const sessionId = ctx.sessions.sessionIdForCodexThread(body.threadId);
+  // A stopped turn closes the request; stop waiting on the browser with it.
+  const abort = new AbortController();
+  res.on('close', () => {
+    if (!res.writableEnded) abort.abort();
+  });
+  const result = await createMcpDispatcher(
+    ctx,
+    sessionId ? mcpToolSession(ctx, sessionId, abort.signal) : undefined,
+    { allowWrites: false, allowNoCard: true },
+  )(body.tool, body.args ?? {});
+  if (abort.signal.aborted) return;
   res.writeHead(200, { 'content-type': 'application/json' });
   res.end(JSON.stringify(result));
 }
@@ -1591,6 +1606,35 @@ function kubiSetupMissing(ctx: UserContext, sessionId: string): string | null {
  */
 const mcpToolAborts = new Map<string, AbortController>();
 
+/** The calling session as the Lines tools see it, for a call from either engine. `signal` ends a wait on the browser. */
+function mcpToolSession(ctx: UserContext, sessionId: string, signal: AbortSignal): McpToolSession {
+  return {
+    sessionId,
+    authorize: (serverName) => authorizeConnectionForAgent(ctx, sessionId, serverName),
+    ...(kubiDesignEnabled()
+      ? {
+          kubiDesign: (call: KubiRelayOp) => {
+            if (call.op === 'components') {
+              // No `.kubi/` yet: nothing to connect until the agent writes the setup, so say how.
+              const missing = kubiSetupMissing(ctx, sessionId);
+              if (missing) return Promise.resolve({ ok: false as const, error: missing });
+              // Listing islands needs the repo's runner: bring it up (the pane connects it).
+              kubiRunnerAction(ctx, sessionId, 'ensure');
+            }
+            return kubiRelayFor(ctx).request(sessionId, call, signal);
+          },
+          kubiCapture: (input: KubiCaptureInput) =>
+            captureForAgent({
+              sessionId,
+              input,
+              relay: (call) => kubiRelayFor(ctx).request(sessionId, call, signal),
+              signal,
+            }),
+        }
+      : {}),
+  };
+}
+
 async function handleMcpToolRpcImpl(ctx: UserContext, rpc: WorkerRpc): Promise<void> {
   const toolName = String(rpc.payload.tool ?? '');
   const args = (rpc.payload.args ?? {}) as Record<string, unknown>;
@@ -1602,31 +1646,7 @@ async function handleMcpToolRpcImpl(ctx: UserContext, rpc: WorkerRpc): Promise<v
     // as an approval card first (handlePreToolUse/handleCanUseTool).
     result = await createMcpDispatcher(
       ctx,
-      {
-        sessionId: rpc.sessionId,
-        authorize: (serverName) => authorizeConnectionForAgent(ctx, rpc.sessionId, serverName),
-        ...(kubiDesignEnabled()
-          ? {
-              kubiDesign: (call: KubiRelayOp) => {
-                if (call.op === 'components') {
-                  // No `.kubi/` yet: nothing to connect until the agent writes the setup, so say how.
-                  const missing = kubiSetupMissing(ctx, rpc.sessionId);
-                  if (missing) return Promise.resolve({ ok: false as const, error: missing });
-                  // Listing islands needs the repo's runner: bring it up (the pane connects it).
-                  kubiRunnerAction(ctx, rpc.sessionId, 'ensure');
-                }
-                return kubiRelayFor(ctx).request(rpc.sessionId, call, abort.signal);
-              },
-              kubiCapture: (input: KubiCaptureInput) =>
-                captureForAgent({
-                  sessionId: rpc.sessionId,
-                  input,
-                  relay: (call) => kubiRelayFor(ctx).request(rpc.sessionId, call, abort.signal),
-                  signal: abort.signal,
-                }),
-            }
-          : {}),
-      },
+      mcpToolSession(ctx, rpc.sessionId, abort.signal),
       { allowWrites: true },
     )(toolName, args);
   } catch (err) {
@@ -2087,7 +2107,10 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
       if (!text || !mayPrompt) break;
       // A parked plan step iterates on the same step, like a typed reply.
       if (workflows.iterateIfWaiting(msg.sessionId, text, [], actor)) break;
-      sessions.userPrompt(msg.sessionId, text, [], [], { actor });
+      // Codex fixes its mode when a turn starts, so a steer would ask for the plan
+      // in a turn still running as a design one: wait for the next turn instead.
+      const meta = sessions.get(msg.sessionId);
+      sessions.userPrompt(msg.sessionId, text, [], [], { actor, queue: !!meta && isCodexSession(meta) });
       break;
     }
     case 'permissionResponse': {

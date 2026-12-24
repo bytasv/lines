@@ -9,7 +9,8 @@ import type { AuthManager } from './auth.ts';
 import { GuardAllowlist } from './autoGuard.ts';
 import { McpConnections } from './mcpConnections.ts';
 import type { OpenaiAuthManager } from './openaiAuth.ts';
-import { SessionManager, VOICE_PROMPT } from './sessions.ts';
+import { CODEX_KUBI_INSTRUCTION } from './mcpWorkflowTools.ts';
+import { CODEX_PLAN_DESIGN_PROMPT, SessionManager, VOICE_PROMPT } from './sessions.ts';
 import { createStore } from './store.ts';
 import type { WorkerClient } from './workerClient.ts';
 
@@ -923,4 +924,71 @@ test("codex's own plan item is what the card shows, not a closing remark", async
   assert.ok(card, 'a plan card was raised');
   assert.match(String(card!.input?.plan), /Add flag/);
   assert.doesNotMatch(String(card!.input?.plan), /Let me know/);
+});
+
+test('a codex thread names its one session, and nothing else', () => {
+  const h = harness();
+  const s1 = h.sessions.get('s1')!;
+  assert.equal(h.sessions.sessionIdForCodexThread('th_1'), undefined, 'no session has it');
+  s1.codexThreadId = 'th_1';
+  assert.equal(h.sessions.sessionIdForCodexThread('th_1'), 's1');
+  for (const bad of [undefined, '', 7, 'th_2']) assert.equal(h.sessions.sessionIdForCodexThread(bad), undefined);
+  // Two owners: no guess.
+  h.sessions.adoptSynced({ ...meta('s2', 'gpt-6.1-terra'), codexThreadId: 'th_1', updatedAt: 2 } as SessionMeta);
+  assert.ok(h.sessions.get('s2'));
+  assert.equal(h.sessions.sessionIdForCodexThread('th_1'), undefined);
+});
+
+test("Kubi's rules reach codex as developer instructions, only where Kubi is offered", async () => {
+  process.env.LINES_CODEX_PATH = FAKE_CODEX;
+  await refreshCodex();
+  const instructions = async () => {
+    const h = harness();
+    h.sessions.prompt('s1', 'go');
+    await settle();
+    return String(h.pushes[0]!.options.developerInstructions ?? '');
+  };
+  assert.ok((await instructions()).endsWith(CODEX_KUBI_INSTRUCTION));
+  process.env.LINES_KUBI_DESIGN = '0';
+  try {
+    assert.ok(!(await instructions()).includes('Kubi'));
+  } finally {
+    delete process.env.LINES_KUBI_DESIGN;
+  }
+});
+
+test('designing runs codex in its Default mode, read-only, and its reply is no plan; settling plans again', async () => {
+  process.env.LINES_CODEX_PATH = FAKE_CODEX;
+  await refreshCodex();
+  const h = harness();
+  const modeOf = (i: number) => (h.pushes[i]!.options.collaborationMode as { mode?: string }).mode;
+  const planCards = () =>
+    h.broadcasts.filter(
+      (m) => m.type === 'event' && m.event.kind === 'permission' && (m.event.data as { toolName?: string }).toolName === 'ExitPlanMode',
+    ).length;
+  const endTurn = async (id: string, text: string) => {
+    h.sessions.handleWorkerEvent('s1', notify('item/completed', { item: { type: 'agentMessage', id, text } }));
+    h.sessions.handleWorkerEvent('s1', notify('turn/completed', { turn: { id, status: 'completed' } }));
+    await settle();
+  };
+  h.sessions.setPermissionMode('s1', 'plan');
+  h.sessions.setPlanDesign('s1', true);
+  h.sessions.prompt('s1', 'redesign the sidebar');
+  await settle();
+  assert.equal(modeOf(0), 'default');
+  assert.equal(h.pushes[0]!.options.sandboxMode, 'read-only');
+  assert.ok((h.pushes[0]!.message as { text: string }).text.endsWith(CODEX_PLAN_DESIGN_PROMPT));
+
+  // Settled while that turn still runs: its closing reply is still not a plan.
+  const text = h.sessions.settlePlanDesign('s1')!;
+  h.sessions.userPrompt('s1', text, [], [], { queue: true });
+  assert.equal(h.pushes.length, 1, 'queued, not steered');
+  await endTurn('t1', 'I drew two takes. I would pick the first.');
+  assert.equal(planCards(), 0);
+
+  assert.equal(h.pushes.length, 2, 'the settle prompt opened the next turn');
+  assert.equal(modeOf(1), 'plan');
+  assert.equal((h.pushes[1]!.message as { text: string }).text, text);
+  await endTurn('t2', '1. Move the header');
+  assert.equal(planCards(), 1, 'and that turn ends on a plan to approve');
 });

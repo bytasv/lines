@@ -18,6 +18,7 @@
  * stderr, which codex surfaces as the server's log.
  */
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import os from 'node:os';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -81,24 +82,69 @@ function readRunFile(file: string): BridgeRunFile {
  * and rebinds; this process is long-lived because codex keeps it for the life of
  * the thread, so a cached port and token would go stale under it and every tool
  * would start failing with nothing to point at.
+ *
+ * `node:http`, not `fetch`: a Kubi call can wait on the user's browser for longer
+ * than the 5 minutes fetch gives a response to start, and nothing here may end it
+ * before codex does. `signal` is that end: a stopped turn closes the request,
+ * which is how the bridge learns to stop waiting.
  */
 async function callBridge(
   runFile: string,
   userId: string,
   body: Record<string, unknown>,
+  signal?: AbortSignal,
 ): Promise<unknown> {
   const { port, token } = readRunFile(runFile);
-  const res = await fetch(`http://127.0.0.1:${port}/lines-mcp`, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      // Bearer on the loopback interface, matched in constant time by the bridge.
-      authorization: `Bearer ${token}`,
+  const payload = Buffer.from(JSON.stringify({ ...body, userId }));
+  const { status, statusText, text } = await new Promise<{ status: number; statusText: string; text: string }>(
+    (resolve, reject) => {
+      const req = http.request(
+        {
+          host: '127.0.0.1',
+          port,
+          path: '/lines-mcp',
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'content-length': payload.length,
+            // Bearer on the loopback interface, matched in constant time by the bridge.
+            authorization: `Bearer ${token}`,
+          },
+          signal,
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (chunk: Buffer) => chunks.push(chunk));
+          res.on('error', reject);
+          res.on('end', () =>
+            resolve({
+              status: res.statusCode ?? 0,
+              statusText: res.statusMessage ?? '',
+              text: Buffer.concat(chunks).toString('utf8'),
+            }),
+          );
+        },
+      );
+      req.on('error', reject);
+      req.end(payload);
     },
-    body: JSON.stringify({ ...body, userId }),
-  });
-  if (!res.ok) throw new Error(`bridge answered ${res.status} ${res.statusText}`);
-  return res.json();
+  );
+  if (status < 200 || status >= 300) throw new Error(`bridge answered ${status} ${statusText}`);
+  return JSON.parse(text);
+}
+
+/**
+ * The codex thread a tool call came from, off the request's `_meta`. Codex sends
+ * it twice: `threadId`, and `thread_id` inside its turn metadata (measured on
+ * 0.177.4). Undefined when neither is there; the bridge then has no session for
+ * the call and the session-scoped tools decline.
+ */
+export function callingThreadId(meta: Record<string, unknown> | undefined): string | undefined {
+  const turn = meta?.['x-codex-turn-metadata'] as { thread_id?: unknown } | null | undefined;
+  for (const id of [meta?.threadId, turn?.thread_id]) {
+    if (typeof id === 'string' && id) return id;
+  }
+  return undefined;
 }
 
 /**
@@ -138,14 +184,16 @@ async function main() {
     })),
   }));
 
-  server.setRequestHandler(CallToolRequestSchema, async (request) => {
-    const { name, arguments: args } = request.params;
+  server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+    const { name, arguments: args, _meta } = request.params;
+    const threadId = callingThreadId(_meta);
     try {
-      const result = (await callBridge(runFile, userId, {
-        op: 'call',
-        tool: name,
-        args: args ?? {},
-      })) as McpToolResult;
+      const result = (await callBridge(
+        runFile,
+        userId,
+        { op: 'call', tool: name, args: args ?? {}, ...(threadId ? { threadId } : {}) },
+        extra.signal,
+      )) as McpToolResult;
       // Same widening `workerMcp.ts` needs: the SDK's result type carries an
       // index signature for MCP's `_meta`/task passthrough, which the protocol's
       // narrowed result deliberately omits.
@@ -201,6 +249,13 @@ export function linesMcpServerConfig(userId: string): Record<string, unknown> {
     // ELECTRON_RUN_AS_NODE is how the desktop build's Electron binary agrees to
     // behave as plain node; harmless everywhere else.
     env: { ELECTRON_RUN_AS_NODE: '1' },
+    // Codex would otherwise ask, through an MCP elicitation Lines refuses, before
+    // every tool not marked read-only. Safe to waive: the bridge serves this
+    // connection nothing that needs a card, and refuses it if called anyway.
+    default_tools_approval_mode: 'approve',
+    // Longer than any Kubi call takes (KUBI_CONNECT_WAIT_MS alone is 12 minutes);
+    // the bridge ends its own waits well before this.
+    tool_timeout_sec: 1800,
   };
 }
 

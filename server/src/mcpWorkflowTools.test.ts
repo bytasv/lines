@@ -82,6 +82,7 @@ function harness(opts: { authorize?: (name: string) => Promise<McpAuthorizeOutco
     ),
     // What `/lines-mcp` builds for a codex session: no card in front of it.
     callReadOnly: createMcpDispatcher(ctx, undefined, { allowWrites: false }),
+    callCodex: createMcpDispatcher(ctx, undefined, { allowWrites: false, allowNoCard: true }),
   };
 }
 
@@ -638,6 +639,19 @@ test('a dispatcher without writes refuses every write and changes nothing', asyn
     assert.equal((await h.callReadOnly(tool, {})).isError, true, tool);
   }
   assert.deepEqual(h.syncCalls, [], 'nothing reached storage');
+});
+
+test('allowNoCard opens none of the carded writes', async () => {
+  const h = harness();
+  const before = h.workflows.list().length;
+  for (const spec of LINES_TOOL_MANIFEST.tools.filter((t) => !t.readOnly)) {
+    const out = await h.callCodex(spec.name, spec.name === 'add_mcp_connection' ? LINEAR : { name: 'Sneaky', steps: [] });
+    assert.equal(out.isError, true, spec.name);
+    assert.match(text(out), /read-only/, spec.name);
+  }
+  assert.equal(h.workflows.list().length, before);
+  assert.deepEqual(h.mcp.list(), []);
+  assert.deepEqual(h.syncCalls, []);
 });
 
 test('a dispatcher without writes still answers the reads', async () => {

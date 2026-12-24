@@ -5,7 +5,7 @@
       "id": "openai-codex-sessions",
       "name": "OpenAI Codex sessions",
       "doc": "features/openai-codex-sessions.md",
-      "purpose": "Run a session's turns on an OpenAI model through the codex CLI: device-code account login, the app-server engine, and the per-provider capability table every UI gate reads.",
+      "purpose": "Run a session's turns on an OpenAI model through the codex CLI: device-code account login, the app-server engine, the per-provider capability table every UI gate reads, and the Kubi design tools and Design mode served to codex.",
       "covers": [
         "openai-account-login",
         "codex-turn-engine",
@@ -36,7 +36,8 @@
         "web/src/lib/capabilities.ts",
         "web/src/components/ProviderMark.tsx",
         "web/src/components/UsageIndicator.tsx",
-        "server/src/mcpWorkflowTools.ts"
+        "server/src/mcpWorkflowTools.ts",
+        "server/src/linesMcpStdio.ts"
       ],
       "symbols": [
         "OpenaiAuthManager",
@@ -53,7 +54,9 @@
         "forkCodex",
         "runHelperQuery",
         "helperCwd",
-        "LINES_READ_ONLY_MANIFEST"
+        "codexToolManifest",
+        "CODEX_KUBI_INSTRUCTION",
+        "SessionManager.sessionIdForCodexThread"
       ],
       "tests": [
         "server/src/openaiAuth.test.ts",
@@ -72,8 +75,8 @@
         "reading that file is allowed and writing it twice is not — the usage poller reads the access token per request, never caches it, and a stale token empties the chip (no data until codex refreshes it) rather than being refreshed here",
         "CODEX_HOME shadows the user's own ~/.codex/config.toml, so their terminal codex configuration does not apply inside Lines",
         "a cross-provider setModel is refused once a session has run: nothing carries a conversation between a claudeSessionId and a codexThreadId; SessionManager.switchProvider is the deliberate way past that refusal (see cross-provider-model-switching)",
-        "workflow steps run on Claude models only, refused on both the client pickers and the server validator",
-        "Lines' own workflow tools are read-only in a codex session: a codex call reaches the bridge as a plain HTTP request on POST /lines-mcp with no permission card on its path, so that route serves LINES_READ_ONLY_MANIFEST and dispatches with createMcpDispatcher(ctx, undefined, { allowWrites: false }); a Claude session keeps the writes, each behind its card (allowWrites: true)",
+        "workflow steps run on Claude models only (the server refuses an OpenAI model on a step), while conversation, plan mode and Design mode work on codex",
+        "Lines' own workflow tools are read-only in a codex session, and the Kubi design tools are the only writes it gets: a codex call reaches the bridge as a plain HTTP request on POST /lines-mcp with no permission card on its path, so that route serves codexToolManifest and dispatches with createMcpDispatcher(ctx, session, { allowWrites: false, allowNoCard: true }), which refuses every carded write; the session is found from the call's thread id, and no single match gives the reads only; a Claude session keeps the writes, each behind its card (allowWrites: true)",
         "output_tokens means exactly what the provider called output; reasoning tokens ride beside it and the spend accumulator adds them explicitly",
         "codex reports tokens and never a price; a codex spend row now shows an estimated $ instead, computed from a static price table and always marked with a ~ so it can never look like a provider-reported figure (see usage-and-cost)",
         "a stopped codex turn settles as stopped, never as a failure with a Retry",
@@ -414,7 +417,7 @@
         "plan side-chat is Claude-only; the planSideChat capability is false for codex",
         "the AI permission judge (aiPermissionJudge, off unless true) decides a card-raising call only when no hard rule applies (always-ask tools, MCP elicitations, add_mcp_connection, Lines MCP writes, persistent-file and credential calls, permissionCeiling sessions, codex sessions, a card already on screen, plan-mode writes); safe allows with resolvedBy 'ai-judge', unsafe denies with the reason, anything unparseable or failed raises the card; three consecutive judge denials pause it until a user answers a card",
         "after the user answers \"Design it in Kubi first\", the session is in Design mode: the file tools may write under the repo's .kubi/ folder without a card only where the write is a safe design file (paths that stay inside .kubi/ after resolving links); app-file writes are refused, and Settle plan, EnterPlanMode, a non-plan mode or an approved plan ends the mode",
-        "Design mode exists only on a Claude plan session with Kubi enabled; a Codex session never enters it, and leaving plan mode clears it",
+        "Design mode exists on a plan session with Kubi enabled, on Claude and codex alike; leaving plan mode clears it",
         "while designing, an app-file write is refused whatever planModeRejectWrites says; an unrecognised call asks; a .kubi/** write passes only when it is a safe design file",
         "Design mode turns on only when the answer to the opening \"Design it in Kubi first\" question resolves, or from the composer's Design toggle; it ends on Settle plan, on the agent's EnterPlanMode, on any non-plan mode, and when a plan is approved",
         "a mode change made while Design mode starts or ends reaches the CLI only after the pending permission answer, never under a live request",
@@ -2354,7 +2357,7 @@
       "id": "workflow-mcp-tools",
       "name": "Conversational workflow/step editing (in-process MCP tools)",
       "doc": "features/workflow-mcp-tools.md",
-      "purpose": "Expose workflow/step list/read/create/update/delete as in-process MCP tools (mcp__lines__*) so a session can discuss and edit its own workflows in conversation instead of only via the WorkflowEditor modal; writes are permission-gated, reads are not, and the codex door (/lines-mcp), which has no approval card, serves the reads only.",
+      "purpose": "Expose workflow/step list/read/create/update/delete as in-process MCP tools (mcp__lines__*) so a session can discuss and edit its own workflows in conversation instead of only via the WorkflowEditor modal; writes are permission-gated, reads are not, and the codex door (/lines-mcp), which has no approval card, serves the reads and the card-free Kubi design tools only.",
       "entryPoints": [
         "web/src/components/NewSessionPicker.tsx",
         "web/src/components/workflow/WorkflowEditor.tsx",
@@ -2407,7 +2410,8 @@
         "createdAtOf",
         "earliest",
         "KUBI_TOOLS",
-        "linesToolManifest"
+        "linesToolManifest",
+        "codexToolManifest"
       ],
       "tests": [
         "server/src/workerMcp.test.ts",
@@ -2431,8 +2435,8 @@
         "a workflow's createdAt is stamped once on first save and never restamped; a fresh (empty) id always mints a new one, so duplicate()/create_workflow can never inherit the source's birthday",
         "a step's createdAt is the lineage's creation, not the mint time of the version being read; every version of one step reports the same createdAt, and that version's own mint time is its updatedAt",
         "creation time only ever moves earlier, never later, everywhere it merges (earliest/LEAST) — idempotent and order-independent across peers, so a client or blob that omits createdAt can never erase a known one",
-        "a write runs only where an approval card gated it: the codex door (POST /lines-mcp) has no card on its path, so it serves LINES_READ_ONLY_MANIFEST and dispatches with allowWrites: false, while the Claude door keeps every write behind its card (allowWrites: true)",
-        "the Kubi design tools (render_design, read_design, capture_ui, delete_design, list_components, copy_island, set_island_props) are offered only when the Kubi design feature is enabled; list_components and read_design are read-only, the rest are noCard writes into the user's open Kubi document"
+        "a write runs only where an approval card gated it: the codex door (POST /lines-mcp) has no card on its path, so it serves codexToolManifest and dispatches with allowWrites: false and allowNoCard: true, so only the noCard Kubi tools run there, while the Claude door keeps every write behind its card (allowWrites: true)",
+        "the Kubi design tools (render_design, read_design, capture_ui, delete_design, list_components, copy_island, set_island_props) are offered only when the Kubi design feature is enabled, on both doors; list_components and read_design are read-only, the rest are noCard writes into the user's open Kubi document"
       ],
       "architecturalRules": [
         "tool names/descriptions/schemas live entirely on the bridge (mcpWorkflowTools.ts) and are hot-reloadable; only the workflow-agnostic conversion (workerMcp.ts) and protocol shape (workerProtocol.ts) sit in the worker's minimal import graph",
@@ -5946,7 +5950,7 @@
         "canvas notes: Add note (or ⌘/Ctrl+Enter) pins the typed text on the attached selection; notes show as numbered chips above the composer, and a chip re-selects its layers, changing page first if needed; Send folds them into one numbered message with each note's layers as a kubi mention and the change instruction written once; sending clears them; until then they are kept per session in this browser, and nothing is sent before Send",
         "a live component the design stretches across its column fills that width when its new parent is an auto-layout frame, a slot or a static layout; otherwise it hugs its content",
         "read_design and the design outline in chat report the size a hugging or filling layer draws at; a fixed layer reports its set size",
-        "designing is a plain chat, plan mode included: the agent draws options as frames and asks in its reply, never with question cards; answering \"Design it in Kubi first\" switches the session into Design mode",
+        "designing is a plain chat, plan mode included, on Claude and GPT sessions alike: the agent draws options as frames and asks in its reply, never with question cards; answering \"Design it in Kubi first\" switches the session into Design mode",
         "The opening question gets its own card only when it is alone, single-pick, with exactly two options, one of them Kubi's; any other question keeps the list card.",
         "The follow-up after Kubi is a second answer in the same question, so it goes out as \"Design it in Kubi first (Recommended), A few directions\" and the bridge still reads it as Kubi.",
         "On the opening card a click only selects the follow-up answer; Enter or Start designing sends it. Other question cards still send on click.",
