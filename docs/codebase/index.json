@@ -37,7 +37,8 @@
         "web/src/components/ProviderMark.tsx",
         "web/src/components/UsageIndicator.tsx",
         "server/src/mcpWorkflowTools.ts",
-        "server/src/linesMcpStdio.ts"
+        "server/src/linesMcpStdio.ts",
+        "shared/shellCommand.ts"
       ],
       "symbols": [
         "OpenaiAuthManager",
@@ -56,7 +57,9 @@
         "helperCwd",
         "codexToolManifest",
         "CODEX_KUBI_INSTRUCTION",
-        "SessionManager.sessionIdForCodexThread"
+        "SessionManager.sessionIdForCodexThread",
+        "splitCommands",
+        "unwrapShell"
       ],
       "tests": [
         "server/src/openaiAuth.test.ts",
@@ -68,7 +71,8 @@
         "server/src/helperQuery.test.ts",
         "server/src/sessions.autoName.test.ts",
         "server/src/sessions.switchProvider.test.ts",
-        "server/src/mcpWorkflowTools.test.ts"
+        "server/src/mcpWorkflowTools.test.ts",
+        "server/src/shellCommand.test.ts"
       ],
       "businessRules": [
         "$CODEX_HOME/auth.json is the only store of OpenAI secrets; Lines writes it exactly once at login and never again, because OpenAI rotates the refresh token on every refresh",
@@ -227,7 +231,8 @@
         "server/src/planSideChat.ts",
         "web/src/components/PlanChat.tsx",
         "web/src/lib/planFocus.ts",
-        "shared/kubiDesign.ts"
+        "shared/kubiDesign.ts",
+        "server/src/kubiWriteSafety.ts"
       ],
       "symbols": [
         "PermissionMode",
@@ -330,7 +335,9 @@
         "setPlanDesign",
         "settlePlanDesign",
         "shouldAutoOpenPlanFocus",
-        "picksKubiDesign"
+        "picksKubiDesign",
+        "kubiWriteSafety",
+        "contentAfterPatch"
       ],
       "tests": [
         "server/src/autoGuard.plan.test.ts",
@@ -347,7 +354,9 @@
         "server/src/sessions.aiJudge.test.ts",
         "server/src/autoGuard.judge.test.ts",
         "server/src/sessions.planDesign.test.ts",
-        "server/src/planFocus.test.ts"
+        "server/src/planFocus.test.ts",
+        "server/src/kubiWriteSafety.test.ts",
+        "server/src/sessions.kubiScaffold.test.ts"
       ],
       "businessRules": [
         "desktop plan focus mode fills only the session card (rail, projects panel and tab strip stay usable); phone plan focus stays full screen; a plan whose focus mode the user closed stays closed across tab switches and window refocus until focus is reopened by the user",
@@ -1652,7 +1661,8 @@
         "web/src/lib/activityHandoff.ts",
         "web/src/lib/mcpTools.ts",
         "web/src/components/McpToolLabel.tsx",
-        "web/src/components/KubiChoice.tsx"
+        "web/src/components/KubiChoice.tsx",
+        "shared/shellCommand.ts"
       ],
       "symbols": [
         "Markdown",

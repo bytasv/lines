@@ -257,12 +257,24 @@ export function toolSearchServer(input: Record<string, unknown> | undefined): st
   return [...servers][0];
 }
 
-/** Built-in tools whose own name reads badly in a tally. */
-const BUILTIN_LABELS: Record<string, string> = { ToolSearch: 'Tool search' };
+/** Built-in tools whose own name reads badly in a tally or on a card. */
+const BUILTIN_LABELS: Record<string, string> = {
+  ToolSearch: 'Tool search',
+  ApplyPatch: 'Edit',
+  ViewImage: 'View image',
+};
 
-/** The grouping key for a tally: the server for an MCP tool, the tool name otherwise. */
+/** A built-in tool's name as people read it. */
+export function builtinToolLabel(name: string): string {
+  return BUILTIN_LABELS[name] ?? name;
+}
+
+/** The grouping key for a tally: the server for an MCP tool, the tool's label otherwise. */
 export function mcpGroupKey(name: string): { key: string; server?: string; label: string } {
   const parsed = parseMcpToolName(name);
-  if (!parsed) return { key: name, label: BUILTIN_LABELS[name] ?? name };
+  if (!parsed) {
+    const label = builtinToolLabel(name);
+    return { key: label, label };
+  }
   return { key: `mcp:${parsed.server}`, server: parsed.server, label: mcpProvider(parsed.server).label };
 }

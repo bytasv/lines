@@ -38,7 +38,10 @@ const FORBIDDEN: { re: RegExp; what: string }[] = [
   { re: /\bimport\s*\(/, what: 'a dynamic import()' },
   { re: /\bprocess\b/, what: 'process' },
   { re: /\bglobalThis\b|\bglobal\b|\bwindow\s*\[|\bself\s*\[/, what: 'the global object' },
-  { re: /\beval\b|\bFunction\b|\bconstructor\b|__proto__|\bprototype\b|\bReflect\b|\bProxy\b/, what: 'eval, Function or prototype access' },
+  { re: /\beval\b|\bFunction\b|\bconstructor\b|__proto__|\bReflect\b|\bProxy\b/, what: 'eval, Function or prototype access' },
+  // Design files say "the prototype" in prose all the time. Reaching a real one takes a dot, a quote, a brace
+  // or a comma before the name, never another word on the same line.
+  { re: /(?<![A-Za-z][ \t]+)\bprototype\b/, what: 'eval, Function or prototype access' },
   { re: /__dirname|__filename|__kubiStub|(?<![.\w])module\s*[.[]|(?<![.\w])exports\s*[.[]|\bimport\.meta\b/, what: 'module internals' },
   { re: /\bBuffer\b|\bWebAssembly\b|\bWorker\b|\bSharedArrayBuffer\b|\bAtomics\b/, what: 'Buffer, WebAssembly or workers' },
   { re: /\bfetch\b|\bXMLHttpRequest\b|\bWebSocket\b|\bEventSource\b|\bsendBeacon\b/, what: 'network access' },
@@ -109,4 +112,53 @@ export function contentAfterWrite(toolName: string, input: Record<string, unknow
     return text;
   }
   return null;
+}
+
+const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
+
+/**
+ * The file as a codex `update` would leave it. Codex sends a plain unified diff:
+ * `@@` hunks, no `---`/`+++` header. Strict, because the result decides whether
+ * anyone is asked: every hunk applies at its stated lines and in order, with each
+ * context and removed line exactly as it is in the file. Null for anything else,
+ * an empty diff included: not safe.
+ */
+export function contentAfterPatch(current: string, diff: string): string | null {
+  // Lines keep their newline, so a missing one at the end of the file counts as a difference.
+  const before: string[] = current.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+  const after: string[] = [];
+  const rows = diff.split('\n');
+  if (rows.at(-1) === '') rows.pop();
+  if (rows.length === 0) return null;
+  /** Lines of `before` already accounted for. */
+  let read = 0;
+  /** Lines above a hunk. An empty range names the line before it, not its first line. */
+  const above = (start: string, count: number) => (count === 0 ? Number(start) : Number(start) - 1);
+  for (let i = 0; i < rows.length; ) {
+    const header = HUNK_HEADER.exec(rows[i++]);
+    if (!header) return null;
+    let oldLeft = Number(header[2] ?? 1);
+    let newLeft = Number(header[4] ?? 1);
+    if (oldLeft === 0 && newLeft === 0) return null;
+    const at = above(header[1], oldLeft);
+    if (at < read || at > before.length) return null;
+    while (read < at) after.push(before[read++]);
+    if (after.length !== above(header[3], newLeft)) return null;
+    while (oldLeft > 0 || newLeft > 0) {
+      const row = rows[i++] ?? '';
+      const mark = row[0];
+      if (mark !== ' ' && mark !== '-' && mark !== '+') return null;
+      const unterminated = rows[i]?.startsWith('\\ ') === true;
+      if (unterminated) i++;
+      const line = row.slice(1) + (unterminated ? '' : '\n');
+      if (mark !== '+' && (oldLeft-- <= 0 || before[read++] !== line)) return null;
+      if (mark !== '-') {
+        if (newLeft-- <= 0) return null;
+        after.push(line);
+      }
+    }
+  }
+  while (read < before.length) after.push(before[read++]);
+  // Only the last line may go without its newline.
+  return after.slice(0, -1).every((line) => line.endsWith('\n')) ? after.join('') : null;
 }

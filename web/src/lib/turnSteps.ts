@@ -1,6 +1,7 @@
+import { splitCommands, unwrapShell } from '@lines/shared';
 import type { ToolBlock, ToolGroupItem, TranscriptItem } from './transcript.ts';
 import { groupSummary } from './transcript.ts';
-import { toolSummary } from './toolFields.ts';
+import { fileName, firstLine, patchChanges, toolSummary } from './toolFields.ts';
 import { humanizeToolName, mcpProvider, parseMcpToolName, toolSearchServer, toolSearchTitle } from './mcpTools.ts';
 
 /**
@@ -144,10 +145,99 @@ const TOOL_VERBS: Record<string, string> = {
   Glob: 'Find',
   WebFetch: 'Fetch',
   WebSearch: 'Search the web for',
+  ViewImage: 'View',
 };
 
 function capped(text: string): string {
   return text.length > LABEL_CAP ? text.slice(0, LABEL_CAP - 1).trimEnd() + '…' : text;
+}
+
+/** `a.ts`, or `a.ts (+2 more)`. */
+function named(paths: string[]): string {
+  const more = paths.length - 1;
+  return more > 0 ? `${fileName(paths[0])} (+${more} more)` : fileName(paths[0]);
+}
+
+// Flags whose value is the next argument. A short one can end a cluster (`-nA 3`);
+// with anything after it, the value is already there (`-A3`).
+const RG_VALUES =
+  /^(?:-[^-ABCEMTdefgjmrt]*[ABCEMTdefgjmrt]|--(?:after-context|before-context|colors?|context|file|i?glob|max-(?:columns|count|depth)|regexp|replace|sortr?|type(?:-not)?))$/;
+const GREP_VALUES =
+  /^(?:-[^-ABCDdefm]*[ABCDdefm]|--(?:after-context|before-context|context|exclude(?:-dir)?|file|include|max-count|regexp))$/;
+const HEAD_VALUES = /^(?:-[^-cn]*[cn]|--(?:bytes|lines))$/;
+const SED_VALUES = /^(?:-[^-ef]*[ef]|--(?:expression|file))$/;
+
+/** A command's arguments that are neither flags nor the value of one that `values` matches. */
+function operands(args: string[], values?: RegExp): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--') return [...out, ...args.slice(i + 1)];
+    if (values?.test(args[i])) i++;
+    else if (!args[i].startsWith('-')) out.push(args[i]);
+  }
+  return out;
+}
+
+/** What `rg` or `grep` looks for. Undefined for `rg --files`, which only lists. */
+function searchPattern(args: string[], values: RegExp): string | undefined {
+  if (args.includes('--files')) return undefined;
+  const flag = args.findIndex((a) => /^(?:-[^-]*e|--regexp)$/.test(a) && values.test(a));
+  return flag < 0 ? operands(args, values)[0] : args[flag + 1];
+}
+
+/** The files `sed -n '1,9p' <file>` prints. None for a sed that edits or rewrites. */
+function sedFiles(args: string[]): string[] {
+  const prints = args.some((a) => /^-[^-efi]*n/.test(a)) && !args.some((a) => /^(?:-[^-ef]*i|--in-place)/.test(a));
+  if (!prints) return [];
+  // The first operand is the script, unless `-e` or `-f` brought one.
+  return operands(args, SED_VALUES).slice(args.some((a) => SED_VALUES.test(a)) ? 0 : 1);
+}
+
+/**
+ * What a shell call does, from its first simple command: `Read b.ts` for
+ * `sed -n '1,9p' a/b.ts; …`, `Run npm test` for anything without a better word.
+ */
+function commandLabel(source: string): string | null {
+  const commands = splitCommands(unwrapShell(source));
+  // `cd <repo> && …` is how agents open most shell calls; the rest says what it does.
+  const command = commands.find((c) => c.words[0] !== 'cd') ?? commands[0];
+  if (!command) return null;
+  const [program, ...args] = command.words;
+  switch (program) {
+    case 'rg':
+    case 'grep':
+    case 'egrep': {
+      const pattern = searchPattern(args, program === 'rg' ? RG_VALUES : GREP_VALUES);
+      if (pattern) return capped(`Search for ${pattern}`);
+      break;
+    }
+    case 'cat':
+    case 'head':
+    case 'tail':
+    case 'sed': {
+      // `cat > a.mjs <<'JS'` is how agents write a file from the shell.
+      const written = command.redirects.find((r) => /^1?>>?$/.test(r.operator) && r.target !== '/dev/null');
+      if (written) return capped(`Write ${fileName(written.target)}`);
+      const files = program === 'sed' ? sedFiles(args) : operands(args, program === 'cat' ? undefined : HEAD_VALUES);
+      if (files.length > 0) return capped(`Read ${named(files)}`);
+      break;
+    }
+    case 'ls': {
+      const paths = operands(args);
+      return capped(`List ${paths.length > 0 ? named(paths) : 'files'}`);
+    }
+  }
+  // `python3 - <<'PY'` has lost its heredoc here; the dash that read it says nothing.
+  return capped(`Run ${firstLine(command.text.replace(/ -$/, ''))}`);
+}
+
+/** `Edit demo.ts (+1 more)` for a codex patch, by what it does to its files. */
+function patchLabel(tool: ToolBlock): string | null {
+  const changes = patchChanges(tool);
+  if (changes.length === 0) return null;
+  const all = (type: string) => changes.every((c) => c.type === type);
+  const verb = all('add') ? 'Write' : all('delete') ? 'Delete' : 'Edit';
+  return capped(`${verb} ${named(changes.map((c) => c.path))}`);
 }
 
 function toolLabel(tools: ToolBlock[]): string | null {
@@ -170,8 +260,9 @@ function toolLabel(tools: ToolBlock[]): string | null {
   if (verb && path) return `${verb} ${path.split('/').pop()}`;
   const target = str(first.input?.pattern) ?? str(first.input?.query) ?? str(first.input?.url);
   if (verb && target) return capped(`${verb} ${target}`);
-  // `cd <repo> && …` is how agents open most shell calls; the rest says what it does.
-  const summary = toolSummary(first).replace(/^cd\s+\S+\s*(?:&&|;)\s*/, '');
+  const action = first.name === 'Bash' ? commandLabel(str(first.input?.command) ?? '') : patchLabel(first);
+  if (action) return action;
+  const summary = toolSummary(first);
   // An MCP call reads `Linear · Create issue <summary>`, not its raw `mcp__linear__create_issue`.
   const mcp = parseMcpToolName(first.name);
   if (mcp) {

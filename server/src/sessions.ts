@@ -93,7 +93,7 @@ import {
 } from '@lines/shared';
 import { LINES_MCP_SERVER } from './mcpWorkflowTools.ts';
 import { kubiDesignEnabled } from './kubiDesignRelay.ts';
-import { contentAfterWrite, kubiWriteSafety } from './kubiWriteSafety.ts';
+import { contentAfterPatch, contentAfterWrite, kubiWriteSafety } from './kubiWriteSafety.ts';
 
 /** The file tools whose writes into `.kubi/` count as Kubi design files. */
 const KUBI_SCAFFOLD_WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit']);
@@ -8476,9 +8476,11 @@ export class SessionManager {
   /**
    * The same verdict for a codex patch. Its approval names no files, so they are
    * read off the one file change in progress; with none, or several, nothing says
-   * which one is being asked about and it is not treated as a design write. Safe
-   * only when every change adds a new design file. Any change outside `.kubi/`
-   * makes the whole patch an ordinary write.
+   * which one is being asked about and it is not treated as a design write. Each
+   * file is judged on what the patch would leave in it, as Claude's writes are.
+   * Always flagged: a delete, a move, a diff that does not fit the file as it is,
+   * and a file changed twice, since each change is judged against the file on
+   * disk. Any change outside `.kubi/` makes the whole patch an ordinary write.
    */
   private kubiPatchVerdict(
     meta: SessionMeta,
@@ -8488,6 +8490,16 @@ export class SessionManager {
     if (!isCodexSession(meta) || input.grantRoot) return null;
     const open = [...(this.live.get(meta.id)?.codexFileChanges?.values() ?? [])];
     if (open.length !== 1 || !open[0].length) return null;
+    // By inode where there is one: two spellings (case, an inner link) can name one file.
+    const fileKey = (target: string) => {
+      try {
+        const { dev, ino } = fs.statSync(target);
+        return `${dev}:${ino}`;
+      } catch {
+        return target;
+      }
+    };
+    const seen = new Set<string>();
     let flagged: string | null = null;
     for (const raw of open[0]) {
       const change = (raw ?? {}) as { path?: unknown; diff?: unknown; kind?: { type?: unknown; move_path?: unknown } | null };
@@ -8496,20 +8508,37 @@ export class SessionManager {
       const movePath = change.kind?.move_path;
       if (movePath && !(typeof movePath === 'string' && this.kubiScaffoldTarget(meta, movePath))) return null;
       if (flagged) continue;
-      if (change.kind?.type !== 'add') {
-        const does = change.kind?.type === 'delete' ? 'deletes' : movePath ? 'moves' : 'changes';
+      const type = change.kind?.type;
+      const key = fileKey(found.target);
+      if (movePath || (type !== 'add' && type !== 'update')) {
+        const does = type === 'delete' ? 'deletes' : movePath ? 'moves' : 'changes';
         flagged = `it ${does} ${found.rel}, which is already there`;
-      } else if (fs.existsSync(found.target)) {
-        flagged = `it replaces ${found.rel}, which is already there`;
+      } else if (seen.has(key)) {
+        flagged = `it changes ${found.rel} twice in one patch`;
       } else if (typeof change.diff !== 'string') {
         flagged = `the content of ${found.rel} could not be read`;
       } else {
-        // For an added file codex sends its whole content as the diff.
-        const verdict = kubiWriteSafety(found.rel, change.diff);
-        if (!verdict.safe) flagged = verdict.reason;
+        flagged = this.codexChangeFlag(found, type, change.diff);
       }
+      seen.add(key);
     }
     return flagged ? { safe: false, reason: flagged } : { safe: true };
+  }
+
+  /** Why one added or updated file of a codex patch is not safe to write; null when it is. */
+  private codexChangeFlag(found: { target: string; rel: string }, type: 'add' | 'update', diff: string): string | null {
+    // For an added file codex sends its whole content as the diff.
+    let next: string | null = diff;
+    if (type === 'update') {
+      try {
+        next = contentAfterPatch(fs.readFileSync(found.target, 'utf8'), diff);
+      } catch {
+        return 'the current file could not be read';
+      }
+    }
+    if (next === null) return 'the edit could not be applied to the file as it is';
+    const verdict = kubiWriteSafety(found.rel, next);
+    return verdict.safe ? null : verdict.reason;
   }
 
   private planModeCheck(

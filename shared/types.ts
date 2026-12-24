@@ -5632,9 +5632,11 @@ export * from './providers.ts';
  * Codex event shapes and their normalization into Claude SDK messages,
  * re-exported so callers reach them the same way they reach everything else in
  * this package. Safe above the cycle-sensitive block below: `./codex.ts` imports
- * nothing at all, so nothing of ours is read at its top level.
+ * only `./shellCommand.ts`, which imports nothing, so nothing of ours is read at
+ * their top level.
  */
 export * from './codex.ts';
+export * from './shellCommand.ts';
 
 /**
  * The end-to-end encryption layer, re-exported beside the wire messages that

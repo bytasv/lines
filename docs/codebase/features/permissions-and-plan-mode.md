@@ -604,7 +604,11 @@ action buttons, and an item persisted without its input has nothing to expand.
 
 The agent writes Kubi's design files under the repo's `.kubi/` folder (component definitions,
 fixtures, mocks, proposals) in plan and default mode without a card, when the write is safe
-(`server/src/kubiWriteSafety.ts`). Only `Write`, `Edit` and `MultiEdit` qualify. The path must stay
+(`server/src/kubiWriteSafety.ts`). `Write`, `Edit` and `MultiEdit` qualify, and so does a codex
+`ApplyPatch`, file by file: each file is judged on the content the patch would leave, with the
+patch applied strictly to the file as it is now. A new file and a write over an existing one are
+judged the same way. A delete, a move, a second change to the same file in one patch, or a diff
+that does not apply to the file as it is always asks. The path must stay
 inside `.kubi/` after resolving links, dangling links included. The file must be a design type
 (`.tsx`, `.ts`, `.jsx`, `.js`, `.css`, `.scss`, `.json`, `.svg`, `.md`), not hidden, and not a
 settings file (`sync.json`, `package.json`, `tsconfig*.json`, build tool configs). For code types,

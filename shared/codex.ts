@@ -26,6 +26,7 @@
  */
 import type { ThreadItem } from './codexProtocol/v2/ThreadItem.ts';
 import type { TokenUsageBreakdown } from './codexProtocol/v2/TokenUsageBreakdown.ts';
+import { splitCommands, unwrapShell } from './shellCommand.ts';
 import type { ContextUsage } from './types.ts';
 
 export type { ThreadItem, TokenUsageBreakdown };
@@ -173,17 +174,44 @@ function toolInputFor(item: ThreadItem): Record<string, unknown> {
   }
 }
 
+/** Commands whose exit code 1 means "no match". */
+const SEARCH_COMMANDS = new Set(['rg', 'grep', 'egrep']);
+/** Commands that can end a script before its last command runs. */
+const ENDING_COMMANDS = new Set(['set', 'setopt', 'exit', 'return', 'exec', 'trap']);
+/** A line the shell itself printed, e.g. `zsh:1: no matches found: *.tsx`. */
+const SHELL_ERROR = /^(?:\/\S*\/)?(?:zsh|bash|sh):/m;
+
+/**
+ * Whether exit code 1 only says that a search matched nothing. The code is the
+ * last command's, so `rg` or `grep` has to be that command and sure to have run:
+ * not behind `&&` or `||`, nothing before it that can end the script, and no
+ * error from the shell, which exits 1 too when it refuses a glob with no match.
+ */
+function foundNothing(command: string, output: string): boolean {
+  const commands = splitCommands(unwrapShell(command));
+  let at = commands.length - 1;
+  if (!SEARCH_COMMANDS.has(commands[at]?.words[0] ?? '')) return false;
+  // Back to the start of its pipeline: `make | rg x` runs as one.
+  while (commands[at].separator === '|') at--;
+  if (commands[at].separator === '&&' || commands[at].separator === '||') return false;
+  return !commands.some((c) => ENDING_COMMANDS.has(c.words[0])) && !SHELL_ERROR.test(output);
+}
+
 /** Text the tool card shows as the call's output, and whether it failed. */
 function toolResultFor(item: ThreadItem): { text: string; isError: boolean } {
   switch (item.type) {
     case 'commandExecution': {
+      const output = item.aggregatedOutput ?? '';
       const failed = item.status === 'failed' || (item.exitCode != null && item.exitCode !== 0);
       const code = item.exitCode != null ? `\nExit code: ${item.exitCode}` : '';
-      return { text: `${item.aggregatedOutput ?? ''}${code}`, isError: failed };
+      return {
+        text: `${output}${code}`,
+        isError: failed && !(item.exitCode === 1 && foundNothing(item.command, output)),
+      };
     }
     case 'fileChange':
       return {
-        text: item.changes.map((c) => `${c.kind} ${c.path}`).join('\n'),
+        text: item.changes.map((c) => `${c.kind.type} ${c.path}`).join('\n'),
         isError: item.status === 'failed',
       };
     case 'mcpToolCall': {

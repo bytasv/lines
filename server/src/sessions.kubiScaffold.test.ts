@@ -131,6 +131,25 @@ test('default mode: a design file skips the card', async () => {
 
 type Change = { path: string; kind: { type: string; move_path?: string | null }; diff: string };
 const add = (file: string, diff = 'export default {};\n'): Change => ({ path: file, kind: { type: 'add' }, diff });
+const change = (file: string, diff: string, move_path: string | null = null): Change => ({ path: file, kind: { type: 'update', move_path }, diff });
+
+const INDEX = `import { entry } from './entry';
+import { Shot } from './Shot';
+export const PROPOSALS = {
+  'landing/shot': entry(Shot, {}),
+};
+export const last = 1;
+`;
+/** Registers one more proposal in INDEX, in the shape codex sends: hunks with one line of context, no file header. */
+const REGISTER = `@@ -2,2 +2,3 @@
+ import { Shot } from './Shot';
++import { Scroll } from './Scroll';
+ export const PROPOSALS = {
+@@ -4,2 +5,3 @@
+   'landing/shot': entry(Shot, {}),
++  'landing/scroll': entry(Scroll, {}),
+ };
+`;
 
 function codexHarness() {
   const repo = fs.mkdtempSync(path.join(tmp, 'repo-'));
@@ -160,19 +179,50 @@ test('codex: new design files are written with no card, recorded as for Claude',
   assert.match(h.cards().at(-1)?.guardReason ?? '', /Kubi design file/);
 });
 
-test('codex: changing, moving, deleting or flagged design files raise the card with the reason', async () => {
-  const cases: [(h: ReturnType<typeof codexHarness>) => Change, RegExp][] = [
-    [(h) => ({ path: h.kubi('Card.kubi.tsx'), kind: { type: 'update', move_path: null }, diff: '' }), /changes Card\.kubi\.tsx/],
-    [(h) => ({ path: h.kubi('Card.kubi.tsx'), kind: { type: 'update', move_path: h.kubi('B.kubi.tsx') }, diff: '' }), /moves Card/],
-    [(h) => ({ path: h.kubi('Card.kubi.tsx'), kind: { type: 'delete' }, diff: '' }), /deletes Card/],
-    [(h) => add(h.kubi('Card.kubi.tsx')), /replaces Card/],
-    [(h) => add(h.kubi('New.kubi.tsx'), 'process.exit(1)'), /uses process/],
+test('codex: a design file already there can be changed or replaced with no card, as Claude can', async () => {
+  const h = codexHarness();
+  fs.mkdirSync(h.kubi('proposals'), { recursive: true });
+  fs.writeFileSync(h.kubi('proposals', 'index.tsx'), INDEX);
+  // One patch that changes a file and adds two, as codex sends it.
+  h.start(
+    'p1',
+    change(h.kubi('proposals', 'index.tsx'), REGISTER),
+    add(h.kubi('proposals', 'Scroll.tsx'), 'export const Scroll = () => null;\n'),
+    add(h.kubi('proposals', 'scroll.css'), '.root { padding: 3px; }\n'),
+  );
+  assert.equal(await h.ask(), 'allow');
+  assert.match(h.cards().at(-1)?.guardReason ?? '', /Kubi design file/);
+  h.complete('p1');
+  h.start('p2', add(h.kubi('proposals', 'index.tsx'), 'export default {};\n'));
+  assert.equal(await h.ask(), 'allow', 'an add over a file that is there replaces it');
+});
+
+test('codex: any other change to a design file raises the card with the reason', async () => {
+  const index = (h: ReturnType<typeof codexHarness>) => h.kubi('proposals', 'index.tsx');
+  const cases: [(h: ReturnType<typeof codexHarness>) => Change[], RegExp][] = [
+    [(h) => [change(index(h), REGISTER, h.kubi('B.tsx'))], /moves proposals.index\.tsx/],
+    [(h) => [{ path: index(h), kind: { type: 'delete' }, diff: INDEX }], /deletes proposals.index\.tsx/],
+    [(h) => [add(h.kubi('New.kubi.tsx'), 'process.exit(1)')], /uses process/],
+    [(h) => [add(index(h), 'process.exit(1)')], /uses process/],
+    [(h) => [change(index(h), "@@ -6 +6 @@\n-export const last = 1;\n+export const last = process.env;\n")], /uses process/],
+    // Judged on the file it leaves: this diff only deletes a comment, which joins `import` to `(`.
+    [(h) => [change(h.kubi('split.ts'), "@@ -1,3 +1,2 @@\n export const load = () => import\n-  // the shot\n   ('./Shot');\n")], /dynamic import/],
+    [(h) => [change(index(h), REGISTER.replace("{ Shot } from './Shot'", "{ Shot } from './Other'"))], /could not be applied/],
+    [(h) => [change(index(h), '')], /could not be applied/],
+    [(h) => [change(h.kubi('gone.tsx'), REGISTER)], /could not be read/],
+    [(h) => [change(h.kubi('sync.json'), '@@ -1 +1 @@\n-{}\n+{"components":{}}\n')], /settings file/],
+    // Each change is judged against the file on disk, so a second one to the same file is not.
+    [(h) => [change(index(h), REGISTER), change(index(h), REGISTER)], /twice in one patch/],
+    [(h) => [change(index(h), REGISTER), change(h.kubi('alias', 'index.tsx'), REGISTER)], /twice in one patch/],
   ];
-  for (const [change, why] of cases) {
+  for (const [changes, why] of cases) {
     const h = codexHarness();
-    fs.mkdirSync(h.kubi());
-    fs.writeFileSync(h.kubi('Card.kubi.tsx'), 'export default {}');
-    h.start('p1', change(h));
+    fs.mkdirSync(h.kubi('proposals'), { recursive: true });
+    fs.symlinkSync(h.kubi('proposals'), h.kubi('alias'));
+    fs.writeFileSync(index(h), INDEX);
+    fs.writeFileSync(h.kubi('split.ts'), "export const load = () => import\n  // the shot\n  ('./Shot');\n");
+    fs.writeFileSync(h.kubi('sync.json'), '{}\n');
+    h.start('p1', ...changes(h));
     assert.equal(await h.ask(), undefined, `${why}: waits for the user`);
     assert.match(h.cards().at(-1)?.askReason ?? '', why);
   }

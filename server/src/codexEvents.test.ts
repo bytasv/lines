@@ -165,6 +165,46 @@ test('a non-zero exit code makes the tool result an error', () => {
   assert.equal(block.is_error, true);
 });
 
+test('a search that found nothing is not an error, and keeps its exit code in the text', () => {
+  const result = (command: string, exitCode: number, aggregatedOutput: string | null = '') =>
+    blocks(
+      run('item/completed', {
+        item: { type: 'commandExecution', id: 'i', command, aggregatedOutput, exitCode, status: 'failed' },
+      }).messages[1],
+    )[0];
+
+  for (const command of [
+    `/bin/zsh -lc "rg -n 'const SHIP' a.ts"`,
+    `/bin/zsh -lc "ls -a | grep -E '(AGENTS|CLAUDE)'"`,
+    // The code is the last command's: what came before it does not matter.
+    `/bin/zsh -lc "cat a.ts\nrg -n 'x' b.ts"`,
+    'test -d web && ls web; egrep x a.ts',
+    `/bin/zsh -lc "python3 - <<'PY'\nexit(0)\nPY\nrg x a.ts"`,
+  ]) {
+    assert.equal(result(command, 1).is_error, undefined, command);
+    assert.equal(result(command, 2).is_error, true, `${command}: exit 2 is a real failure`);
+  }
+  assert.equal(result('rg x', 1, null).content, '\nExit code: 1');
+
+  for (const command of [
+    'false',
+    'rg x a.ts | wc -l',
+    'npm run build && rg x dist',
+    'npm run build && cat out.log | grep warning',
+    'test -f a.ts || rg x b.ts',
+    'cd web || exit 1; rg x src',
+    'set -e; npm run build; rg x dist',
+    'for f in *.ts; do grep x $f; done',
+    '(npm run build && rg x dist)',
+    "echo 'done; rg x'",
+  ]) {
+    assert.equal(result(command, 1).is_error, true, command);
+  }
+  // zsh refused the glob, so `rg` never ran.
+  assert.equal(result('rg x src/lib/useRow*', 1, 'zsh:1: no matches found: src/lib/useRow*\n').is_error, true);
+  assert.equal(result('cd web; rg x src', 1, 'bash: line 1: cd: web: No such file or directory\n').is_error, true);
+});
+
 test('a file change renders plain, never as an edit tool', () => {
   // Codex reports no before/after, so pairing it into a diff card would promise a
   // diff that does not exist — and the file-write tool names are what the
@@ -173,13 +213,17 @@ test('a file change renders plain, never as an edit tool', () => {
     item: {
       type: 'fileChange',
       id: 'i9',
-      changes: [{ path: '/repo/a.ts', kind: 'update' }],
+      changes: [
+        { path: '/repo/a.ts', kind: { type: 'update', move_path: null }, diff: '@@ -1 +1 @@\n-a\n+b\n' },
+        { path: '/repo/b.ts', kind: { type: 'add' }, diff: 'b\n' },
+      ],
       status: 'completed',
     },
   });
   const use = blocks(out.messages[0])[0];
   assert.equal(use.name, 'ApplyPatch');
   assert.ok(!['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(String(use.name)));
+  assert.equal(blocks(out.messages[1])[0].content, 'update /repo/a.ts\nadd /repo/b.ts');
 });
 
 test('items with a real Claude-shaped home use it rather than being dropped', () => {

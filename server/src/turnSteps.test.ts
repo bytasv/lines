@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { foldAgentTurns, groupTally, type ToolBlock, type TranscriptItem } from '../../web/src/lib/transcript.ts';
+import { toolFields, toolSummary } from '../../web/src/lib/toolFields.ts';
+import {
+  foldAgentTurns,
+  groupDiffTotals,
+  groupSummary,
+  groupTally,
+  type ToolBlock,
+  type TranscriptItem,
+} from '../../web/src/lib/transcript.ts';
 import { narrationLabel, taskCarries, turnSteps, type TurnStep } from '../../web/src/lib/turnSteps.ts';
 
 /**
@@ -49,7 +57,7 @@ describe('turnSteps', () => {
   test('tools with no narration before them get a label from the tool summary', () => {
     const out = steps([group(tool('t1', 'Bash', { command: 'npm test' }))]);
     assert.equal(out.length, 1);
-    assert.equal(out[0].label, 'Bash npm test');
+    assert.equal(out[0].label, 'Run npm test');
   });
 
   test('silent tool calls are a step each; narration absorbs the calls after it', () => {
@@ -219,6 +227,123 @@ describe('turnSteps', () => {
   });
 });
 
+describe('labels of shell calls', () => {
+  const label = (command: string) => steps([group(tool('t1', 'Bash', { command }))])[0].label;
+  const check = (cases: Record<string, string>) => {
+    for (const [command, want] of Object.entries(cases)) assert.equal(label(command), want, command);
+  };
+
+  test('codex commands read without their shell wrapper', () => {
+    check({
+      [`/bin/zsh -lc "rg -n 'const REPLY|const SHIP' a/demo.ts; ls -la a/"`]: 'Search for const REPLY|const SHIP',
+      [`/bin/zsh -lc "sed -n '1,9p' a/b.ts; cat c.ts"`]: 'Read b.ts',
+      [`/bin/zsh -lc "ls -la .kubi/proposals/landing/; ls .kubi"`]: 'List landing',
+      [`/bin/zsh -lc 'git status --short'`]: 'Run git status --short',
+      '/bin/zsh -lc pwd': 'Run pwd',
+    });
+  });
+
+  test('a search is named by its pattern, wherever the flags put it', () => {
+    check({
+      'rg -n -C 4 "foo bar" src': 'Search for foo bar',
+      "rg -g '*.ts' -trust foo src": 'Search for foo',
+      "rg -n 'foo:' -A23 src/store.ts": 'Search for foo:',
+      "rg -n -- '--input-height|textarea' a.css": 'Search for --input-height|textarea',
+      'grep -rnE -A 3 "a|b" src': 'Search for a|b',
+      'grep -rn --include="*.ts" -e foo src': 'Search for foo',
+      'egrep -c foo a.ts': 'Search for foo',
+      // Lists files: there is no pattern, and the glob is not one.
+      "rg --files -g 'AGENTS.md' web": "Run rg --files -g 'AGENTS.md' web",
+    });
+  });
+
+  test('reading, writing and listing files', () => {
+    check({
+      'cat -n package.json web/package.json': 'Read package.json (+1 more)',
+      'cat a/index.tsx | tail -75': 'Read index.tsx',
+      'head -n 20 a/b.ts': 'Read b.ts',
+      'tail -5 /tmp/build.log 2>/dev/null': 'Read build.log',
+      "sed -n -e '1,5p' -e '9p' a/b.ts": 'Read b.ts',
+      "sed -i '' 's/a/b/' a/b.ts": "Run sed -i '' 's/a/b/' a/b.ts",
+      [`cat > /tmp/check.mjs <<'JS'\nimport fs from 'fs';\nJS\nnode /tmp/check.mjs`]: 'Write check.mjs',
+      ls: 'List files',
+      'ls -la web server': 'List web (+1 more)',
+    });
+  });
+
+  test('a leading cd is skipped; anything else reads as a run, on one capped line', () => {
+    check({
+      'cd /repo && npm test': 'Run npm test',
+      'cd /repo; rg foo': 'Search for foo',
+      'cd /repo': 'Run cd /repo',
+      "python3 - <<'PY'\nprint(1)\nPY": 'Run python3',
+      "node -e 'const a = 1;\nconsole.log(a);'": "Run node -e 'const a = 1; …",
+      'npm test > out.log 2>&1 && echo done': 'Run npm test > out.log 2>&1',
+    });
+    const long = label(`node ${'x'.repeat(200)}`);
+    assert.ok(long.length === 80 && long.endsWith('…'));
+  });
+});
+
+describe('codex patches and pictures', () => {
+  const change = (path: string, type: string, diff = '') => ({ path, kind: { type }, diff });
+  const patch = (...changes: unknown[]) => tool('p1', 'ApplyPatch', { changes });
+  const label = (t: ToolBlock) => steps([group(t)])[0].label;
+  const UPDATE = '@@ -1,3 +1,4 @@\n a\n-b\n---c\n+B\n+C\n+\n';
+
+  test('a patch is named by what it does to its files', () => {
+    assert.equal(label(patch(change('/r/a/demo.ts', 'update'))), 'Edit demo.ts');
+    assert.equal(label(patch(change('/r/index.tsx', 'update'), change('/r/New.tsx', 'add'))), 'Edit index.tsx (+1 more)');
+    assert.equal(label(patch(change('/r/A.tsx', 'add'), change('/r/a.css', 'add'))), 'Write A.tsx (+1 more)');
+    assert.equal(label(patch(change('/r/old.ts', 'delete'))), 'Delete old.ts');
+    assert.equal(label(patch()), '1 action · Edit ×1');
+    assert.equal(label(tool('v1', 'ViewImage', { file_path: '/r/shots/hero.png' })), 'View hero.png');
+  });
+
+  test('its card names the files, then shows each one with its diff', () => {
+    const t = patch(change('/r/index.tsx', 'update', UPDATE), change('/r/New.tsx', 'add', 'x\n'));
+    assert.equal(toolSummary(t), 'index.tsx, New.tsx');
+    assert.deepEqual(toolFields(t), [
+      { key: 'changes.0', label: '/r/index.tsx', value: UPDATE, kind: 'code' },
+      { key: 'changes.1', label: '/r/New.tsx', value: 'x\n', kind: 'code' },
+    ]);
+    // A list that is not a codex patch, or not one we can read, still shows.
+    assert.equal(toolFields(tool('m1', 'mcp__x__y', { changes: [1] }))[0].kind, 'json');
+    assert.equal(toolFields(patch(null, 1))[0].kind, 'json');
+  });
+
+  test('a command card shows the script, not the shell around it', () => {
+    const t = tool('b1', 'Bash', { command: `/bin/zsh -lc "rg -n 'a' b.ts"` });
+    assert.equal(toolSummary(t), "rg -n 'a' b.ts");
+    assert.equal(toolFields(t)[0].value, "rg -n 'a' b.ts");
+  });
+
+  test('its lines count toward the totals', () => {
+    assert.deepEqual(groupDiffTotals([patch(change('/r/a.ts', 'update', UPDATE))]), { added: 3, removed: 2 });
+    assert.deepEqual(
+      groupDiffTotals([
+        patch(change('/r/new.ts', 'add', 'a\n\nb'), change('/r/old.ts', 'delete', 'a\nb\n'), change('/r/empty.ts', 'add')),
+        tool('e1', 'Edit', { file_path: '/r/b.ts', old_string: 'x', new_string: 'y' }),
+      ]),
+      { added: 4, removed: 3 },
+    );
+    assert.equal(groupDiffTotals([tool('b1', 'Bash', { command: 'ls' })]), null);
+  });
+
+  test('tallies call them Edit and View image', () => {
+    const tools = [
+      patch(change('/r/a.ts', 'update')),
+      tool('e1', 'Edit', { file_path: '/r/b.ts' }),
+      tool('v1', 'ViewImage', { file_path: '/r/a.png' }),
+    ];
+    assert.deepEqual(groupTally(tools), [
+      { label: 'Edit', count: 2 },
+      { label: 'View image', count: 1 },
+    ]);
+    assert.equal(groupSummary(tools), '3 actions · Edit ×2, View image ×1');
+  });
+});
+
 describe('turnSteps with MCP calls', () => {
   test('a silent MCP call reads by provider and tool, with its server for the logo', () => {
     const out = steps([group(tool('t1', 'mcp__linear__create_issue', {}))]);
@@ -231,6 +356,17 @@ describe('turnSteps with MCP calls', () => {
     const out = steps([group(tool('t1', 'mcp__vercel__get_runtime_logs', { query: 'timeout' }))]);
     assert.match(out[0].label, /^Vercel · Get runtime logs/);
     assert.equal(out[0].mcpServer, 'vercel');
+  });
+
+  test('a codex MCP call reads by its arguments, not by the server and tool its name already has', () => {
+    const call = (args: unknown) =>
+      steps([group(tool('t1', 'mcp__lines__read_design', { server: 'lines', tool: 'read_design', arguments: args }))])[0].label;
+    assert.equal(call({ query: 'Scroll' }), 'Lines · Read design query: Scroll');
+    assert.equal(call({ nodeIds: ['a'] }), 'Lines · Read design nodeIds');
+    for (const none of [{}, null]) assert.equal(call(none), 'Lines · Read design');
+    // Claude's own input can hold the same keys, and arguments we cannot read stay as they came.
+    assert.equal(toolSummary(tool('t1', 'mcp__acme__run', { server: 'eu', arguments: { a: 1 } })), 'server: eu');
+    assert.equal(call('{"a":1}'), 'Lines · Read design server: lines');
   });
 
   test('a narrated step keeps its narration and gets no logo', () => {

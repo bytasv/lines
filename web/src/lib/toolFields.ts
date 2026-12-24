@@ -1,3 +1,5 @@
+import { unwrapShell } from '@lines/shared';
+import { parseMcpToolName } from './mcpTools.ts';
 import type { ToolBlock } from './transcript.ts';
 
 /**
@@ -13,7 +15,7 @@ export type FieldKind = 'primary' | 'code' | 'path' | 'text' | 'json';
 
 /** One renderable line of a tool call's input. */
 export interface ToolField {
-  /** The input key, unchanged — also the React key. */
+  /** The input key (`changes.0` for one file of a patch) — also the React key. */
   key: string;
   label: string;
   value: string;
@@ -58,14 +60,56 @@ function classify(key: string, raw: unknown): ToolField | null {
   return null;
 }
 
+/** The last part of a path, which is what a one-line row has room for. */
+export function fileName(path: string): string {
+  return path.split('/').filter(Boolean).pop() ?? path;
+}
+
+/** One file of a codex patch. */
+export interface PatchChange {
+  path: string;
+  /** `add`, `delete` or `update`. */
+  type: string;
+  /** A unified diff for an update, the file's whole content otherwise. */
+  diff: string;
+}
+
+/** The files a codex patch (`ApplyPatch`) changes; none for any other call. */
+export function patchChanges(tool: ToolBlock): PatchChange[] {
+  const changes = tool.name === 'ApplyPatch' ? tool.input?.changes : undefined;
+  if (!Array.isArray(changes)) return [];
+  return changes.flatMap((change: { path?: unknown; kind?: { type?: unknown } | null; diff?: unknown } | null) => {
+    if (typeof change?.path !== 'string') return [];
+    return [{ path: change.path, type: String(change.kind?.type ?? 'update'), diff: String(change.diff ?? '') }];
+  });
+}
+
+/**
+ * A call's input without what codex puts around it: the shell a command runs in,
+ * and the server and tool an MCP call's arguments sit beside, which its name
+ * already says. Claude's inputs come back as they are.
+ */
+function bareInput(tool: ToolBlock): Record<string, unknown> {
+  const input = tool.input ?? {};
+  if (tool.name === 'Bash' && typeof input.command === 'string') {
+    return { ...input, command: unwrapShell(input.command) };
+  }
+  const mcp = parseMcpToolName(tool.name);
+  const args = input.arguments;
+  const wrapped = mcp !== null && input.server === mcp.server && input.tool === mcp.tool;
+  if (wrapped && typeof args === 'object' && !Array.isArray(args)) return { ...args };
+  return input;
+}
+
 /**
  * An opaque tool input as an ordered, renderable field list — the structured
  * replacement for dumping `JSON.stringify(input)` into the card body. Input
  * shapes are free-form (they reach the web verbatim from the SDK), so every
- * field is typeof-guarded and anything unclassifiable degrades to `json`.
+ * field is typeof-guarded and anything unclassifiable degrades to `json`. A
+ * codex patch gets a field per file.
  */
 export function toolFields(tool: ToolBlock): ToolField[] {
-  const input = tool.input ?? {};
+  const input = bareInput(tool);
   const fields: ToolField[] = [];
   let primaryKey: string | undefined;
 
@@ -78,8 +122,13 @@ export function toolFields(tool: ToolBlock): ToolField[] {
     }
   }
 
+  const changes = patchChanges(tool);
+  for (const [i, { path, diff }] of changes.entries()) {
+    fields.push({ key: `changes.${i}`, label: path, value: cap(diff), kind: 'code' });
+  }
+
   for (const [key, raw] of Object.entries(input)) {
-    if (key === primaryKey) continue;
+    if (key === primaryKey || (key === 'changes' && changes.length > 0)) continue;
     const field = classify(key, raw);
     if (field) fields.push(field);
   }
@@ -116,18 +165,27 @@ function questionSummary(input: Record<string, unknown>): string | null {
 export function toolSummary(tool: ToolBlock): string {
   const asked = tool.name === 'AskUserQuestion' ? questionSummary(tool.input) : null;
   if (asked) return truncate(asked);
+  if (tool.name === 'ApplyPatch' && Array.isArray(tool.input?.changes)) {
+    return truncate(patchChanges(tool).map((c) => fileName(c.path)).join(', '));
+  }
   // Never a serialized object here — that is the noise this replaces. When every
   // field is structured (most MCP tools), the key names alone say more.
   const first = toolFields(tool).find((f) => f.kind !== 'json');
   if (!first) {
-    const keys = Object.keys(tool.input ?? {});
+    const keys = Object.keys(bareInput(tool));
     return keys.length > 0 ? truncate(keys.join(', ')) : '';
   }
-  const text = (first.kind === 'primary' ? first.value : `${first.label}: ${first.value}`).trim();
-  // Multi-line values (a heredoc command, a Write body) only ever show their first
-  // line here; the expanded body carries the rest.
+  return truncate(firstLine(first.kind === 'primary' ? first.value : `${first.label}: ${first.value}`));
+}
+
+/**
+ * The first line of a value, marked when there is more (a heredoc command, a
+ * Write body); the expanded body carries the rest.
+ */
+export function firstLine(value: string): string {
+  const text = value.trim();
   const line = text.split('\n', 1)[0].trim();
-  return truncate(line.length < text.length ? `${line} …` : line);
+  return line.length < text.length ? `${line} …` : line;
 }
 
 /**

@@ -27,6 +27,7 @@ import type { ResultSpendPayload } from '@lines/shared';
 import { START_SESSION_TOOL } from './startSession.ts';
 import { mcpGroupKey, mcpToolTitle } from './mcpTools.ts';
 import { answersFromResult, approvalCommentCount } from './askLog.ts';
+import { patchChanges } from './toolFields.ts';
 
 export interface ToolBlock {
   type: 'tool';
@@ -1535,16 +1536,35 @@ export function groupTally(tools: ToolBlock[]): TallyPart[] {
   return [...parts.values()];
 }
 
-/** Aggregate +N/−N over edit tools in a group, or null if none. */
+/** +N/−N of a codex patch, counted off its diffs. Null for any other call. */
+function patchStats(tool: ToolBlock): { added: number; removed: number } | null {
+  const changes = patchChanges(tool);
+  if (changes.length === 0) return null;
+  const count = (text: string, line: RegExp) => text.match(line)?.length ?? 0;
+  let added = 0;
+  let removed = 0;
+  for (const { type, diff } of changes) {
+    // An added or deleted file comes as its whole content, with no marks.
+    if (type === 'add') added += count(diff, /^.*\n|.+$/gm);
+    else if (type === 'delete') removed += count(diff, /^.*\n|.+$/gm);
+    else {
+      added += count(diff, /^\+/gm);
+      removed += count(diff, /^-/gm);
+    }
+  }
+  return { added, removed };
+}
+
+/** Aggregate +N/−N over edit tools and codex patches in a group, or null if none. */
 export function groupDiffTotals(tools: ToolBlock[]): { added: number; removed: number } | null {
   let added = 0;
   let removed = 0;
   let any = false;
   for (const t of tools) {
-    const entry = toolDiff(t);
-    if (!entry) continue;
-    added += entry.stats.added;
-    removed += entry.stats.removed;
+    const stats = toolDiff(t)?.stats ?? patchStats(t);
+    if (!stats) continue;
+    added += stats.added;
+    removed += stats.removed;
     any = true;
   }
   return any ? { added, removed } : null;

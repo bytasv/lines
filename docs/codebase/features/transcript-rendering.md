@@ -139,6 +139,12 @@ How everything in the transcript is drawn: text, tool calls, and subagent runs.
 - `toolSummary(tool): string` — the collapsed row's one-liner, built from the same field list
   (`AskUserQuestion` instead summarizes its first question text); this replaced the old
   `summarizeInput`'s `JSON.stringify` fallback
+- Codex calls read like Claude's. A shell command is shown without its `zsh -lc` wrapper and labelled
+  by its first command (`Read`, `Search for`, `List`, `Write`, otherwise `Run …`). A codex `ApplyPatch`
+  is `Edit`, `Write` or `Delete` by what it does to its files, shows each file's diff in the body, and
+  counts its `+` and `−` lines in the totals; `ViewImage` is `View`. Stored tool names do not change, and
+  labels are computed when drawn, so old transcripts read the same way. The shell reading is in
+  `shared/shellCommand.ts`.
 - `BODY_CAP` (6000 chars) — shared cap on every rendered value (a field, the raw JSON, a tool
   result, a spawn prompt) so a large input can't stall first paint
 - `parseQuestionAnswers(result)` — an `AskUserQuestion` result is prose (`Your questions have

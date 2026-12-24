@@ -27,7 +27,7 @@ import {
 } from '../lib/transcript';
 import { isAgentTool } from '../lib/agents';
 import { BODY_CAP, toolFields, toolSummary, type ToolField } from '../lib/toolFields';
-import { parseMcpToolName, toolSearchTarget } from '../lib/mcpTools';
+import { builtinToolLabel, parseMcpToolName, toolSearchTarget } from '../lib/mcpTools';
 import { McpToolLabel, ToolSearchLabel } from './McpToolLabel';
 import { QuestionReview } from './QuestionPrompt';
 import { TaskBody, TaskHeader } from './TaskCall';
@@ -259,7 +259,7 @@ export const ToolCallCard = memo(function ToolCallCard({
                   color={tool.isError ? 'red' : editTool ? 'teal' : 'blue'}
                   tt="none"
                 >
-                  {tool.name}
+                  {builtinToolLabel(tool.name)}
                 </Badge>
               )}
               <Text size="xs" c="dimmed" ff="monospace" truncate style={{ flex: 1 }}>

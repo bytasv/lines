@@ -999,5 +999,10 @@
       ]
     }
   ],
-  "desktopPending": []
+  "desktopPending": [
+    {
+      "text": "GPT no longer stops to ask each time it changes an existing Kubi design file; deleting or moving one still asks.",
+      "image": "desktop-next-gpt-design-edits.png"
+    }
+  ]
 }

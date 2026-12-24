@@ -114,7 +114,13 @@ the transport was.
   say so. A Claude session keeps the writes, each behind its card (`allowWrites: true`). Codex's own
   approvals are unaffected: commands and file changes still reach the card through `canUseTool`.
   A codex `ApplyPatch` names no files, so a design write into `.kubi/` is judged from the one file
-  change in progress, not from the approval.
+  change in progress, not from the approval, file by file as the design rules in
+  [permissions-and-plan-mode](permissions-and-plan-mode.md) describe. With zero or several patches
+  in progress it is an ordinary write.
+- A command that exits 1 is not a failed row when its last simple command is `rg`, `grep` or
+  `egrep`, run on its own rather than behind `&&` or `||`, with nothing earlier in the script that
+  could end it and no error printed by the shell: both mean "no match" there. Exit 2 and every other
+  code stay failures, and the `Exit code` line is kept. Rows already stored keep the flag they had.
 - `output_tokens` means exactly what the provider called output. Reasoning tokens ride beside
   it in `reasoning_output_tokens` and the spend accumulator adds them explicitly.
 - A turn's usage is every model request it made. `thread/tokenUsage/updated` names the latest
