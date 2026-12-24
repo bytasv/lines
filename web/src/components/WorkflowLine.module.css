@@ -272,7 +272,8 @@
   align-items: center;
   gap: 10px;
   flex-shrink: 0;
-  margin: 0;
+  /* Everything after the words sits on the right, whichever of it is there. */
+  margin: 0 auto 0 0;
   padding: 0;
   border: 0;
   background: none;
@@ -337,7 +338,8 @@
 }
 
 .turn {
-  animation: turnIn 320ms ease-out both;
+  /* No fill mode: a held opacity would beat the figures' fade (.lines-header-detail). */
+  animation: turnIn 320ms ease-out;
 }
 
 @keyframes turnIn {
@@ -356,7 +358,6 @@
 
 .figures {
   flex-shrink: 0;
-  margin-left: auto;
 }
 
 /* --- the right side: settings, then the next move --- */
@@ -365,10 +366,12 @@
   display: flex;
   align-items: center;
   flex-shrink: 0;
+  transition: margin-right 460ms var(--line-move);
 }
 
-.words > .end:nth-child(2) {
-  margin-left: auto;
+/* The settings icon last: its glyph, not its button box, ends where the line does. */
+.root:not([data-phone]) .end:has(.tune):not(:has(.go[data-on])) {
+  margin-right: -4px;
 }
 
 /* Nothing on the right: the figures end at the column's edge, not a gap before it. */
@@ -446,34 +449,22 @@
 
 /* --- less room --- */
 
-/* What to do about it is on the button, so the words about it go first. */
-@container (max-width: 640px) {
-  .note:not([data-unusual]) .more {
-    display: none;
-  }
-}
-
 @container (max-width: 480px) {
   .words {
     --name-room: calc(100cqi - 225px);
   }
 
   .word,
-  .note:not([data-unusual]),
   .root[data-acting] .figures {
     display: none;
   }
 
-  .root[data-acting] .end {
-    margin-left: auto;
-  }
-
   /* Nothing else says it, so it gets a line of its own. */
-  .words:has([data-unusual]) {
+  .words:has(.note) {
     flex-wrap: wrap;
   }
 
-  .note[data-unusual] {
+  .note {
     order: 1;
     flex-basis: 100%;
     margin-top: -8px;
@@ -610,6 +601,7 @@
   .fill,
   .segment,
   .roll,
+  .end,
   .go,
   .go[data-on],
   .chevron svg {

@@ -13,6 +13,7 @@ import {
   kubiProjectUrl,
   parseKubiMessage,
   parseKubiProjectUrl,
+  showsDesignToggle,
   themeTokensFrom,
   isKubiChromeShortcut,
 } from '../../web/src/lib/kubiEmbed.ts';
@@ -178,6 +179,19 @@ describe('designPaneAvailable', () => {
       assert.equal(designPaneAvailable({ ...open, canManage: caps(preset) }), false, preset);
     }
     assert.equal(designPaneAvailable({ ...open, canManage: false }), false, 'read-only');
+  });
+});
+
+describe('showsDesignToggle', () => {
+  test('with a linked document, or while designing in Plan mode', () => {
+    assert.equal(showsDesignToggle({ permissionMode: 'default', design: { projectId: ID, name: 'Onboarding' } }), true);
+    assert.equal(showsDesignToggle({ permissionMode: 'plan', planDesign: true }), true);
+  });
+  test('not otherwise: Design mode counts only inside Plan mode', () => {
+    assert.equal(showsDesignToggle({ permissionMode: 'default' }), false);
+    assert.equal(showsDesignToggle({ permissionMode: 'plan' }), false);
+    assert.equal(showsDesignToggle({ permissionMode: 'plan', planDesign: false }), false);
+    assert.equal(showsDesignToggle({ permissionMode: 'default', planDesign: true }), false);
   });
 });
 

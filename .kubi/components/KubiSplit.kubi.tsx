@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { ActionIcon, Divider, Text } from '@mantine/core';
-import { IconFolder, IconShare } from '@tabler/icons-react';
+import { ActionIcon, Text } from '@mantine/core';
+import { IconShare } from '@tabler/icons-react';
 import { Composer } from '../../web/src/components/Composer';
 import { KubiSplit } from '../../web/src/components/KubiPane';
 import { Transcript } from '../../web/src/components/Transcript';
@@ -11,8 +11,8 @@ import { withSessionStore } from '../decorators';
 import { DesignCanvas, useFixtureDesign } from '../designPane';
 import { CONVERSATION_EVENTS, SESSION_IDLE } from '../fixtures';
 
-// The session card with its Design pane open: one header row, then the chat, the
-// edge between them and the canvas. SessionView passes in its own header parts
+// The session card with its Design pane open: the chat under its title, the edge,
+// and Kubi's controls over the canvas. SessionView passes in its own header parts
 // and the conversation; Kubi's frame is drawn over the pane by KubiHosts, so a
 // picture of a document stands in for it here.
 
@@ -54,23 +54,17 @@ function DesignCard({ chatHidden, paneWidth = 1192, paneHeight = 738 }: Args) {
         session={session}
         origin="https://kubi.design"
         headerLeft={
-          <>
-            <ActionIcon variant="subtle" color="gray" size="sm" aria-label="Copy working directory">
-              <IconFolder size={13} />
-            </ActionIcon>
-            <Text fw={600} size="sm" truncate style={{ minWidth: 0 }}>
-              {SESSION_IDLE.name}
-            </Text>
-          </>
+          <Text fw={600} size="sm" truncate style={{ minWidth: 0 }}>
+            {SESSION_IDLE.name}
+          </Text>
         }
         headerActions={
-          <ActionIcon variant="subtle" color="gray" size="sm" aria-label="Share this session">
+          <ActionIcon variant="subtle" color="gray" c="dimmed" size="sm" aria-label="Share this session">
             <IconShare size={14} />
           </ActionIcon>
         }
         conversation={
           <>
-            <Divider />
             <Transcript sessionId={SESSION_IDLE.id} events={CONVERSATION_EVENTS} />
             <Composer session={SESSION_IDLE} />
           </>

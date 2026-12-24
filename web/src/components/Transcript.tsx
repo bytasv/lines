@@ -2097,6 +2097,7 @@ export function Transcript({
       {stepCount == null && (
         <Box
           ref={progressTrackRef}
+          className={isPhone ? undefined : 'lines-transcript-column'}
           style={{
             position: 'absolute',
             top: 0,
@@ -2105,6 +2106,8 @@ export function Transcript({
             left: isPhone ? 16 : 0,
             right: isPhone ? 16 : 0,
             height: isPhone ? 2 : 3,
+            borderRadius: isPhone ? undefined : 1.5,
+            overflow: isPhone ? undefined : 'hidden',
             zIndex: 2,
             display: 'none',
             background: isPhone ? undefined : 'var(--mantine-color-default-border)',

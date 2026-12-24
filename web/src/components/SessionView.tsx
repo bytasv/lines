@@ -1,10 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActionIcon, Alert, Badge, Box, Button, Divider, Group, Loader, Stack, Text, Tooltip } from '@mantine/core';
-import { useClipboard } from '@mantine/hooks';
+import { ActionIcon, Alert, Badge, Box, Button, Group, Loader, Stack, Text, Tooltip } from '@mantine/core';
 import {
   IconAlertTriangle,
-  IconCheck,
-  IconFolder,
   IconGitBranch,
   IconLogin,
   IconPlayerPlay,
@@ -36,7 +33,7 @@ import { showsNewSessionView } from '../lib/recentWorkflows';
 import { SettingsModal } from './SettingsModal';
 import { ShareSessionModal } from './ShareModal';
 import { DesignToggle, KubiSplit, useKubiOrigin } from './KubiPane';
-import { designPaneAvailable } from '../lib/kubiEmbed';
+import { designPaneAvailable, showsDesignToggle } from '../lib/kubiEmbed';
 import { useKubiRequests } from '../lib/kubiRequests';
 import { MachineDot } from './MachineDot';
 import { PresenceStack } from './PresenceStack';
@@ -175,7 +172,6 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
   const openLoginModal = useStore((s) => s.openLoginModal);
   const connected = useStore((s) => s.connectionStatus === 'connected');
   const projects = useStore((s) => s.projects);
-  const clipboard = useClipboard({ timeout: 1500 });
 
   // Gated on the session's own link: `send` drops a non-prompt message on a dead
   // link, and with `loaded` still unset nothing would ever re-send it — the
@@ -292,28 +288,6 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
 
   const headerLeft = (
     <>
-      {/* Ahead of the name, where the path used to trail it: this is the one
-          control in the header, and a leading icon reads as one. The path itself
-          is noise — a managed work tree's is long and says nothing the branch
-          doesn't — but it stays one click away, since it is what you paste into a
-          terminal to get there. */}
-      <Tooltip
-        label={clipboard.copied ? 'Copied' : `${session.cwd} — click to copy`}
-        openDelay={200}
-        multiline
-        maw={420}
-        styles={{ tooltip: { wordBreak: 'break-all' } }}
-      >
-        <ActionIcon
-          variant="subtle"
-          color="gray"
-          size="sm"
-          aria-label="Copy working directory"
-          onClick={() => clipboard.copy(session.cwd)}
-        >
-          {clipboard.copied ? <IconCheck size={13} /> : <IconFolder size={13} />}
-        </ActionIcon>
-      </Tooltip>
       {renaming ? (
         <InlineSessionName
           sessionId={sessionId}
@@ -350,6 +324,7 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
           <ActionIcon
             variant="subtle"
             color="gray"
+            c="dimmed"
             size="sm"
             aria-label="Share this session"
             onClick={() => setSharing(true)}
@@ -367,36 +342,32 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
         Deliberately not one of the global banners — those keep their own
         "exactly one at a time" precedence for the primary machine. */}
     {(access || remote.isRemote) && (
-      <>
-        {!isPhone && <Divider />}
-        <Box py={6} bg="var(--mantine-color-default-hover)">
-          <Group gap="xs" wrap="nowrap" className="lines-transcript-column">
-            <MachineDot
-              health={linkedMachineHealth({
-                bridgeAttached: health.bridgeAttached,
-                worker: health.worker,
-                storage: health.storage,
-              })}
-            />
-            <Text size="xs" c="dimmed">
-              Running on{' '}
-              {hostMachineName ??
-                `${remote.ownerProfile?.name ?? access?.ownerProfile?.name ?? access?.ownerProfile?.email ?? 'another person'}’s machine`}
-            </Text>
-            {access && (
-              <Badge size="xs" variant="light" color="gray">
-                {presetOfCaps(access.caps, access.scope)
-                  ? PRESET_COPY[presetOfCaps(access.caps, access.scope)!].label
-                  : 'custom access'}
-              </Badge>
-            )}
-          </Group>
-        </Box>
-      </>
+      <Box py={6} bg="var(--mantine-color-default-hover)">
+        <Group gap="xs" wrap="nowrap" className="lines-transcript-column">
+          <MachineDot
+            health={linkedMachineHealth({
+              bridgeAttached: health.bridgeAttached,
+              worker: health.worker,
+              storage: health.storage,
+            })}
+          />
+          <Text size="xs" c="dimmed">
+            Running on{' '}
+            {hostMachineName ??
+              `${remote.ownerProfile?.name ?? access?.ownerProfile?.name ?? access?.ownerProfile?.email ?? 'another person'}’s machine`}
+          </Text>
+          {access && (
+            <Badge size="xs" variant="light" color="gray">
+              {presetOfCaps(access.caps, access.scope)
+                ? PRESET_COPY[presetOfCaps(access.caps, access.scope)!].label
+                : 'custom access'}
+            </Badge>
+          )}
+        </Group>
+      </Box>
     )}
-    {!isPhone && <Divider />}
     {(showPicker || (workflow && session.workflow)) && (
-      <div className={showPicker ? pickerStyles.stepperSlot : undefined}>
+      <div className={`lines-session-steps ${showPicker ? pickerStyles.stepperSlot : ''}`}>
         {workflow && session.workflow && (
           <WorkflowStepper session={session} workflow={workflow} approvalInQuestion={approvalInQuestion} />
         )}
@@ -548,26 +519,26 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
     <Stack gap={0} h="100%" data-testid="session-view">
       {/* One line at any width: the name side shrinks and ellipsizes, the
           trailing actions never wrap under it. It shares the transcript's column;
-          the -4px margins put the outer icons, not their button boxes, on its edges. */}
+          the -4px margin puts the Share icon, not its button box, on its edge. */}
       {!isPhone && (
         <Group
-          className="lines-transcript-column"
-          py={8}
+          className="lines-transcript-column lines-session-title"
           justify="space-between"
           wrap="nowrap"
           data-testid="session-header"
         >
-          <Group gap="xs" wrap="nowrap" ml={-4} style={{ flex: 1, minWidth: 0 }}>
+          <Group gap="xs" wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
             {headerLeft}
           </Group>
           <Group gap="xs" wrap="nowrap" mr={canShare ? -4 : undefined} style={{ flexShrink: 0 }}>
             <PresenceStack sessionId={sessionId} />
-            {turnCost && (
-              <Text size="xs" c="dimmed">
+            {/* A workflow has its figures in the step row. */}
+            {turnCost && !(workflow && session.workflow) && (
+              <Text size="xs" c="dimmed" className="lines-header-detail">
                 {turnCost}
               </Text>
             )}
-            {designAvailable && <DesignToggle open={false} onClick={() => setDesignOpen(true)} />}
+            {designAvailable && showsDesignToggle(session) && <DesignToggle open={false} onClick={() => setDesignOpen(true)} />}
             {shareButton}
           </Group>
         </Group>

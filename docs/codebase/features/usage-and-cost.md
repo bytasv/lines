@@ -516,6 +516,11 @@ session-level `hasEstimatedSpend` reading.
   is never read, so their spend is excluded — the table under-reports true account spend by
   whatever those helpers cost.
 - `costByModel` is additive; only the repair script rebuilds it.
+- The session header's price and time (the "last turn" figure, when the session has no workflow)
+  are hidden until the pointer is over the title or the step row, or keyboard focus is inside them.
+  They fade in without moving anything. With a workflow, the title row shows no cost; the step row
+  carries the figures instead. On a phone the header shows no figures at all: they appear only in
+  the step list. A tablet on the desktop layout cannot hover, so it always shows them.
 - A turn on a provider whose capability table says `cost: false` is priced from
   `ModelOption.price` via `estimateSpendUsd` instead of left uncosted; `estimateSpendUsd` returns
   `undefined` (never `0`) for a model with no price entry, since a zero would render as "this turn

@@ -6,17 +6,15 @@ import { PanelEdge } from '../../web/src/components/PanelEdge';
 // hover. A hidden panel has no edge; it waits in the rail's tab (RailTab).
 
 interface Args {
-  divider?: boolean;
   /** The edge runs the height of what it sits beside. */
   edgeHeight?: number;
 }
 
-function Edge({ divider, edgeHeight = 240 }: Args) {
+function Edge({ edgeHeight = 240 }: Args) {
   const [width, setWidth] = useState(280);
   return (
     <div style={{ position: 'relative', width: 'var(--lines-card-gap)', height: edgeHeight, background: 'var(--lines-chrome)' }}>
       <PanelEdge
-        divider={divider}
         width={width}
         min={280}
         max={560}
@@ -34,10 +32,8 @@ export default {
   render: (args: Args) => <Edge {...args} />,
   title: 'Shell/PanelEdge',
   argTypes: {
-    divider: { type: 'boolean' },
     edgeHeight: { type: 'number' },
   },
 };
 
 export const Open = {};
-export const OpenDivider = { args: { divider: true } };

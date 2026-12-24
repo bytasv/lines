@@ -25,7 +25,7 @@ import { useCan } from '../lib/can';
 import { withLiveSpend } from '../lib/format';
 import { permissionModeLabel } from '../lib/permissionModes';
 import { useStepResolver } from '../lib/useStepResolver';
-import { gateNote, gateWords, headerView, totalFigures, type HeaderButton, type StepFigures } from '../lib/workflowHeader';
+import { gateWords, headerView, totalFigures, type HeaderButton, type StepFigures } from '../lib/workflowHeader';
 import { useStore } from '../store';
 import { send } from '../ws';
 import { revealWorkflowStep } from '../lib/workflowReveal';
@@ -33,7 +33,6 @@ import { ConfirmModal } from './ConfirmModal';
 import { WorkflowRunModal } from './workflow/WorkflowRunModal';
 import { UpdatePopover } from './workflow/StepCard';
 import { GoalModal } from './GoalModal';
-import { goalStatusLabel } from './GoalChip';
 import { crossesProvider, effortLabel, gateLabel, modelLabel, startLabel } from './workflow/StepSettings';
 import { WorkflowLine, type SettingsSection } from './WorkflowLine';
 
@@ -297,9 +296,8 @@ function SessionStepper({ session, workflow, approvalInQuestion = false }: Stepp
   const view = headerView({
     state,
     status: session.status,
-    autoAdvance: contents.map((c) => c?.autoAdvance),
     backgroundCount,
-    goalLabel: stepGoal && goalStatusLabel(stepGoal).label,
+    interruptedAt: session.interruptedAt,
     choosingConcept: approvalInQuestion,
     packageBlocked,
     planDesign: session.permissionMode === 'plan' && session.planDesign === true,
@@ -399,7 +397,6 @@ function SessionStepper({ session, workflow, approvalInQuestion = false }: Stepp
             name: nameOf(step),
             figures: figures[i],
             gate: gateWords(contents[i]?.autoAdvance, last),
-            next: gateNote(contents[i]?.autoAdvance, last),
             started: state.stepStatuses[i] !== 'pending',
             details: (
               <StepDetails

@@ -22,6 +22,9 @@ the web build has `VITE_KUBI_URL`, production included.
   Lines' own empty state instead of Kubi's empty page.
 - **Canvas notes.** Select a layer, type a note and pin it. Notes collect across layers and go out
   as one message with Send.
+- **Layout.** The chat keeps its title row and sits beside the pane, which has its own controls row
+  above the canvas. The canvas has a thin top and left edge with a rounded corner; the chat's edge
+  is the line between the two columns. Opening Design does not move the chat's header.
 - **Panels.** Kubi's side panels start hidden. The pane header toggles them, and Cmd/Ctrl+`.`
   works from Lines too. The choice is remembered per browser.
 - **Hiding the chat.** The conversation beside the pane hides by its edge or from the rail's tab. The
@@ -121,6 +124,9 @@ Kubi's dev stack on the machine, it comes from the Kubi checkout and talks to th
 
 ## Business rules
 
+- The Design button in the session header shows only when the session has a linked document or
+  Design mode is on (Plan mode with "Design" on). An agent's design call still opens the pane by
+  itself. To link an existing document to a session with no design yet, turn Design mode on first.
 - The pane exists only when the bridge enables Kubi and the web app knows Kubi's address. It is
   hidden on phones and wherever the session cannot be managed. A guest sees it only with Full
   access; the guest's pane opens the owner's linked document and never creates, links or unlinks

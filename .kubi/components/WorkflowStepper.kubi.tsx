@@ -123,7 +123,7 @@ function Still({ peek, read, open, session, workflow, approvalInQuestion }: Args
   // Clipped: the words waiting below their line are out of sight, but would still
   // make the island taller than the header.
   return (
-    <div ref={root} style={{ overflow: 'hidden' }}>
+    <div ref={root} className="lines-session-steps" style={{ overflow: 'hidden' }}>
       <WorkflowStepper session={session} workflow={workflow} approvalInQuestion={approvalInQuestion} />
     </div>
   );

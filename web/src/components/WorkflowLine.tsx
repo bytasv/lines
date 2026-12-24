@@ -37,8 +37,6 @@ export interface LineStep {
   figures: StepFigures;
   /** Whether it stops for you, in the list, for a step still to come. */
   gate: string;
-  /** The same as the note beside it: "then waits for you". */
-  next: string;
   /** It has started, so the transcript has a place to jump to. */
   started: boolean;
   /** Its settings, on hover in the list. */
@@ -157,7 +155,7 @@ function Line({
     >
       {steps.map((step, i) => {
         const now = i === view.at && !finished && view.phase !== 'not-started';
-        const full = finished || (view.phase !== 'not-started' && i < view.at) || (now && isFull(view.phase));
+        const full = finished || (view.phase !== 'not-started' && i < view.at) || (now && isFull(view));
         return (
           <button
             key={i}
@@ -186,7 +184,7 @@ function Line({
                 data-on={full || undefined}
                 data-filling={(now && view.phase === 'filling') || undefined}
               />
-              {now && isWorking(view.phase) && <span className={styles.light} />}
+              {now && isWorking(view) && <span className={styles.light} />}
             </span>
           </button>
         );
@@ -279,7 +277,7 @@ function Settings({ sections }: { sections: SettingsSection[] }) {
       }}
     >
       <Menu.Target>
-        <ActionIcon variant="subtle" color="gray" size={22} aria-label="Step settings" className={styles.tune}>
+        <ActionIcon variant="subtle" color="gray" c="dimmed" size={22} aria-label="Step settings" className={styles.tune}>
           <IconAdjustmentsHorizontal size={14} />
         </ActionIcon>
       </Menu.Target>
@@ -379,11 +377,8 @@ export function WorkflowLine({
   const shown = peek ?? view.at;
   const step = steps[shown];
   const current = shown === view.at && phase !== 'finished' && phase !== 'not-started';
-  const past = phase === 'finished' || (phase !== 'not-started' && shown < view.at);
-  const note = whole ? '' : current ? view.note : past ? 'done' : step?.next;
-  const more = current ? view.more : undefined;
-  const unusual = current && !!view.unusual;
-  const figures = whole ? (phase === 'finished' ? total : undefined) : step?.figures;
+  // A phone has them in the list only.
+  const figures = isPhone ? undefined : whole ? (phase === 'finished' ? total : undefined) : step?.figures;
 
   const rows = <StepRows steps={steps} view={view} phone={isPhone} onPoint={setPointed} onPick={pick} />;
 
@@ -449,10 +444,10 @@ export function WorkflowLine({
           </Popover.Target>
           <Popover.Dropdown>{rows}</Popover.Dropdown>
         </Popover>
-        {note && (
-          <span className={`${styles.note} ${styles.turn}`} data-unusual={unusual || undefined} key={`${shown} ${note}`}>
-            {note}
-            {more && <span className={styles.more}>{more}</span>}
+        {current && view.note && (
+          <span className={`${styles.note} ${styles.turn}`} key={view.note}>
+            {view.note}
+            {view.more && <span className={styles.more}>{view.more}</span>}
           </span>
         )}
         {figures && (
@@ -462,7 +457,7 @@ export function WorkflowLine({
             withArrow
             fz="xs"
           >
-            <span className={`${styles.figures} ${styles.turn}`} key={`${shown} ${whole}`}>
+            <span className={`${styles.figures} ${styles.turn} lines-header-detail`} key={`${shown} ${whole}`}>
               <Figures value={figures} />
             </span>
           </Tooltip>

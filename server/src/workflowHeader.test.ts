@@ -5,6 +5,8 @@ import {
   FILL_MS,
   figuresText,
   headerView,
+  isFull,
+  isWorking,
   totalFigures,
   trail,
   type HeaderInput,
@@ -13,12 +15,11 @@ import {
 
 type Patch = Partial<Omit<HeaderInput, 'state'>> & { state?: Partial<HeaderInput['state']> };
 
-/** Step 2 of 3 at work: the first waited for an approval, the second goes on by itself. */
+/** Step 2 of 3 at work. */
 function view({ state, ...patch }: Patch = {}): HeaderView {
   return headerView({
     state: { started: true, stepIndex: 1, stepStatuses: ['done', 'running', 'pending'], ...state },
     status: 'running',
-    autoAdvance: [false, true, false],
     backgroundCount: 0,
     choosingConcept: false,
     packageBlocked: false,
@@ -46,40 +47,37 @@ const goal = (patch: Partial<StepGoal> = {}): StepGoal => ({
   ...patch,
 });
 
-const said = (v: HeaderView) => v.note + (v.more ?? '');
+const said = (v: HeaderView) => (v.note ?? '') + (v.more ?? '');
 
 describe('headerView', () => {
   test('not started: no note and no button', () => {
     const v = view({ status: 'idle', state: { started: false, stepIndex: 0, stepStatuses: ['pending', 'pending'] } });
-    assert.deepEqual([v.phase, v.note, v.button], ['not-started', '', null]);
+    assert.deepEqual([v.phase, said(v), v.button], ['not-started', '', null]);
   });
 
-  test('running: says what comes next', () => {
-    assert.deepEqual([view().phase, view().note, view().button], ['running', 'then goes on by itself', null]);
-    assert.equal(view({ autoAdvance: [false, false, false] }).note, 'then waits for you');
-    assert.equal(view({ autoAdvance: [false, undefined, false] }).note, '');
-    assert.equal(view({ state: { stepIndex: 2, stepStatuses: ['done', 'done', 'running'] } }).note, 'the last step');
+  test('running: no note, towards a goal or not', () => {
+    assert.deepEqual([view().phase, said(view()), view().button], ['running', '', null]);
+    assert.equal(said(view({ state: { stepIndex: 2, stepStatuses: ['done', 'done', 'running'] } })), '');
+    assert.equal(said(view({ state: { stepGoal: goal() } })), '');
   });
 
-  test('running towards a goal', () => {
-    assert.equal(view({ state: { stepGoal: goal() } }).note, 'working towards its goal, turn 2 of 10');
-    assert.equal(view({ state: { stepGoal: goal({ turnsUsed: 0 }) } }).note, 'working towards its goal');
-    // The judge runs with no turn live: not an interruption.
+  test('a goal being judged is not an interruption, though no turn is live', () => {
     const judged = view({ status: 'idle', state: { stepGoal: goal({ status: 'evaluating' }) } });
-    assert.deepEqual([judged.phase, judged.note], ['running', 'checking its goal']);
-    assert.equal(view({ state: { stepGoal: goal({ stepIndex: 0 }) } }).note, 'then goes on by itself');
+    assert.deepEqual([judged.phase, said(judged)], ['running', '']);
+    // Another step's goal says nothing about this one.
+    const other = view({ status: 'idle', state: { stepGoal: goal({ status: 'evaluating', stepIndex: 0 }) } });
+    assert.equal(other.phase, 'interrupted');
   });
 
   test('waiting for a permission or an answer', () => {
     const v = view({ status: 'waiting-permission' });
-    assert.deepEqual([v.phase, v.note, v.button], ['asking', 'waiting for your answer', null]);
+    assert.deepEqual([v.phase, said(v), v.button], ['asking', '', null]);
   });
 
   test('stopping, marked as completed', () => {
     const v = view({ state: { advanceOnComplete: 'interrupted' } });
     assert.equal(v.phase, 'stopping');
-    assert.equal(said(v), 'Stopping — the next step starts once it settles');
-    assert.equal(v.button, null);
+    assert.deepEqual([said(v), v.button], ['', null]);
     // An approved plan flags the same field without stopping anything.
     assert.equal(view({ state: { advanceOnComplete: true } }).phase, 'running');
   });
@@ -87,9 +85,9 @@ describe('headerView', () => {
   test('parked', () => {
     const v = parked();
     assert.equal(v.phase, 'parked');
-    assert.equal(said(v), 'Finished — approve, or reply to keep iterating');
+    assert.equal(said(v), '');
     assert.deepEqual(v.button, { kind: 'approve', label: 'Approve', busy: false, disabled: false, confirm: false });
-    assert.equal(said(parked({ goalLabel: 'Met', state: { stepGoal: goal({ status: 'met' }) } })), 'Goal met — approve, or reply to keep iterating');
+    assert.equal(said(parked({ state: { stepGoal: goal({ status: 'met' }) } })), '');
     assert.equal(parked({ planDesign: true }).button?.kind, 'settle');
     assert.equal(parked({ planDesign: true }).button?.label, 'Settle plan');
     assert.equal(parked({ rendersNext: true }).button?.label, 'Approve & render');
@@ -98,7 +96,7 @@ describe('headerView', () => {
 
   test('parked on a Studio concept: the choice is in the transcript', () => {
     const v = parked({ choosingConcept: true });
-    assert.deepEqual([v.phase, v.note, v.button], ['parked', 'choose a concept below', null]);
+    assert.deepEqual([v.phase, said(v), v.button], ['parked', '', null]);
   });
 
   test('parked with background tasks live: Approve asks first', () => {
@@ -117,34 +115,36 @@ describe('headerView', () => {
     }
   });
 
-  test('advancing', () => {
-    const state = { advancing: true, stepStatuses: ['done', 'done', 'pending'] as const };
-    const auto = view({ state: { ...state, stepStatuses: [...state.stepStatuses] } });
-    assert.equal(said(auto), 'Done — wrapping up the output…');
-    assert.equal(auto.button, null);
-    const gated = view({ autoAdvance: [false, false, false], state: { ...state, stepStatuses: [...state.stepStatuses] } });
-    assert.equal(said(gated), 'Approved — wrapping up the output…');
+  test('advancing: at work, not full, with nothing to say', () => {
+    const state = (): Patch['state'] => ({ advancing: true, stepStatuses: ['done', 'done', 'pending'] });
+    const v = view({ state: state() });
+    assert.deepEqual([v.phase, said(v), v.button], ['advancing', '', null]);
+    assert.deepEqual([isWorking(v), isFull(v)], [true, false]);
     // The last step advances too, before the run reads as finished.
     assert.equal(view({ state: { advancing: true, stepIndex: 2, stepStatuses: ['done', 'done', 'done'] } }).phase, 'advancing');
     // Skipping a failed step advances with the session still in its error.
-    assert.equal(view({ status: 'error', state: { ...state, stepStatuses: [...state.stepStatuses] } }).phase, 'advancing');
+    assert.equal(view({ status: 'error', state: state() }).phase, 'advancing');
   });
 
-  test('stopped on an error: the red alert has the actions', () => {
+  test('stopped on an error: the red alert says so and has the actions', () => {
     const running = view({ status: 'error' });
-    assert.deepEqual([running.phase, running.note, running.button], ['failed', 'Stopped on an error', null]);
+    assert.deepEqual([running.phase, said(running), running.button], ['failed', '', null]);
     const failed = parked({ status: 'error', state: { stepFailure: 'turn' } });
-    assert.deepEqual([failed.phase, failed.button], ['failed', null]);
-    // The alert is gone but the failure is not: there has to be a way on.
-    assert.equal(parked({ state: { stepFailure: 'turn' } }).button?.kind, 'approve');
-    assert.equal(parked({ packageBlocked: true, state: { stepFailure: 'turn' } }).button, null);
+    assert.deepEqual([failed.phase, said(failed), failed.button], ['failed', '', null]);
+    // The alert is gone but the failure is not: there has to be a reason and a way on.
+    const left = parked({ state: { stepFailure: 'turn' } });
+    assert.deepEqual([left.phase, said(left), left.button?.kind], ['failed', 'Stopped on an error', 'approve']);
+    const blocked = parked({ packageBlocked: true, state: { stepFailure: 'turn' } });
+    assert.deepEqual([said(blocked), blocked.button], ['Stopped on an error', null]);
     // An error after a clean park (a failed compaction) leaves the step approvable.
     assert.equal(parked({ status: 'error' }).phase, 'parked');
   });
 
-  test('interrupted: still running, with no turn live', () => {
+  test('interrupted: said only when the Continue banner does not', () => {
     const v = view({ status: 'idle' });
-    assert.deepEqual([v.phase, v.note, v.button], ['interrupted', 'Interrupted', null]);
+    assert.deepEqual([v.phase, said(v), v.button], ['interrupted', 'Interrupted', null]);
+    const bannered = view({ status: 'idle', interruptedAt: 5 });
+    assert.deepEqual([bannered.phase, said(bannered)], ['interrupted', '']);
   });
 
   test('never started', () => {
@@ -184,10 +184,18 @@ describe('trail', () => {
   test('a step that was at work fills before the next opens', () => {
     const { draw, hold } = trail(second, third);
     assert.deepEqual([draw.phase, draw.at, hold], ['filling', 1, FILL_MS]);
-    // Still so while it is held, and through an advance that is over at once.
+    // Still so while it is held.
     assert.equal(trail(draw, third).hold, FILL_MS);
-    assert.equal(trail(second, advancing).draw.phase, 'filling');
     assert.equal(trail(third, view({ state: { stepIndex: 2, stepStatuses: ['done', 'done', 'done'] } })).draw.phase, 'filling');
+  });
+
+  test('an automatic advance keeps the light, and fills once the next step opens', () => {
+    const { draw, hold } = trail(second, advancing);
+    assert.deepEqual([draw, hold], [advancing, 0]);
+    assert.deepEqual([isWorking(draw), isFull(draw)], [true, false]);
+    const opened = trail(draw, third);
+    assert.deepEqual([opened.draw.phase, opened.draw.at, opened.hold], ['filling', 1, FILL_MS]);
+    assert.equal(trail(draw, thirdPending).draw.phase, 'filling');
   });
 
   test('a step that parks offers Approve at once', () => {
@@ -198,8 +206,9 @@ describe('trail', () => {
   test('an approval keeps its button, busy; nothing slides in for an automatic step', () => {
     const { draw, hold } = trail(parked(), advancing);
     assert.equal(hold, 0);
-    assert.equal(draw.note, 'Approved');
+    assert.equal(said(draw), '');
     assert.equal(draw.button?.busy, true);
+    assert.deepEqual([isWorking(draw), isFull(draw)], [false, true]);
     assert.equal(trail(draw, advancing).draw.button?.busy, true);
     assert.equal(trail(draw, third).draw, third);
     assert.equal(trail(null, advancing).draw.button, null);

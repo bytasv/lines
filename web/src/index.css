@@ -101,6 +101,34 @@
   margin-inline: auto;
 }
 
+/* The session's title row (SessionView, KubiSplit). The line under it, a workflow's
+   or the transcript's reading line, starts 44px from the top of the card. */
+.lines-session-title {
+  box-sizing: content-box;
+  flex-shrink: 0;
+  height: 22px;
+  padding-block: 12px 10px;
+}
+
+/* The workflow line brings its own 10px. */
+.lines-session-title:has(+ .lines-session-steps) {
+  padding-bottom: 0;
+}
+
+/* Price and time in the header: there on hover or keyboard focus, their space always
+   kept. Always shown where nothing can hover. */
+@media (hover: hover) {
+  .lines-header-detail {
+    opacity: 0;
+    transition: opacity 160ms ease;
+  }
+
+  :is(.lines-session-title, .lines-session-steps):is(:hover, :has(:focus-visible)) .lines-header-detail,
+  .lines-session-title:is(:hover, :has(:focus-visible)) ~ .lines-session-steps .lines-header-detail {
+    opacity: 1;
+  }
+}
+
 /* Pays the top inset back on anything that starts at the top of the screen.
    Global rather than phone-only: an iPad home-screen app has the inset too. */
 .lines-safe-top {
@@ -255,10 +283,9 @@
 
 /* An open panel's edge (PanelEdge.tsx): the projects panel's, in the gap before
    the card (SidebarEdge.tsx), and the conversation's, beside the Design pane
-   (KubiPane.tsx). The pointer on it lights a 1px line at once (a divider edge
-   keeps it up all the time), and resting there brings up a round pill on the
-   line; pressed, the line takes the accent. A placement class positions the edge
-   and makes it var(--lines-card-gap) wide. */
+   (KubiPane.tsx). The pointer on it lights a 1px line at once, and resting there
+   brings up a round pill on the line; pressed, the line takes the accent. A
+   placement class positions the edge and makes it var(--lines-card-gap) wide. */
 .lines-panel-edge {
   cursor: pointer;
   outline: none;
@@ -289,7 +316,6 @@
 }
 
 .lines-panel-edge[data-hover]::before,
-.lines-panel-edge[data-divider]::before,
 .lines-panel-edge:focus-visible::before {
   opacity: 1;
 }

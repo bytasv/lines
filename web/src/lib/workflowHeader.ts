@@ -36,11 +36,10 @@ export interface HeaderView {
   phase: HeaderPhase;
   /** The step it is on, from 0. */
   at: number;
-  note: string;
-  /** The rest of the note, dropped when there is little room. */
+  /** Only for a state nothing else on screen explains. */
+  note?: string;
+  /** The rest of the note. */
   more?: string;
-  /** Neither the button nor a banner says it, so a phone gives it a line of its own. */
-  unusual?: boolean;
   button: HeaderButton | null;
 }
 
@@ -50,14 +49,12 @@ export interface HeaderInput {
     'started' | 'stepIndex' | 'stepStatuses' | 'stepFailure' | 'stepGoal' | 'advancing' | 'advanceOnComplete'
   >;
   status: SessionStatus;
-  /** Per step, whether it goes on by itself; undefined when its content is not available here. */
-  autoAdvance: (boolean | undefined)[];
   /** Background tasks the session's CLI still runs. Any implicit advance (auto-
    *  advance, an approved plan, a met goal) is held server-side while there are any
    *  (see WorkflowEngine.holdForBackground). */
   backgroundCount: number;
-  /** The step's goal as its chip labels it (GoalChip's `goalStatusLabel`). */
-  goalLabel?: string;
+  /** When the app closed mid-turn; set, the Continue banner is up (SessionView). */
+  interruptedAt?: number;
   /** A Studio concept is being chosen in the transcript, and that choice is the approval. */
   choosingConcept: boolean;
   /** The step's package has produced nothing to hand over yet. */
@@ -68,28 +65,23 @@ export interface HeaderInput {
   rendersNext: boolean;
 }
 
-/** Whether a light passes through the current segment. */
-export const isWorking = (phase: HeaderPhase) => phase === 'running' || phase === 'stopping';
+/** Whether a light passes through the current segment. An automatic advance (no button) still
+ *  works: merging the step's output can take a minute. */
+export const isWorking = ({ phase, button }: HeaderView) =>
+  phase === 'running' || phase === 'stopping' || (phase === 'advancing' && !button);
 
 /** Whether the current segment is full, though the run has not left it. */
-export const isFull = (phase: HeaderPhase) =>
+export const isFull = ({ phase, button }: HeaderView) =>
   phase === 'filling' ||
   phase === 'parked' ||
   phase === 'compacting' ||
-  phase === 'advancing' ||
-  phase === 'resumable';
+  phase === 'resumable' ||
+  (phase === 'advancing' && !!button);
 
 /** Whether a step stops for you. Empty for the last one, or one whose content is not available here. */
 export function gateWords(autoAdvance: boolean | undefined, last: boolean): string {
   if (last || autoAdvance === undefined) return '';
   return autoAdvance ? 'goes on by itself' : 'waits for you';
-}
-
-/** What follows a step, as the note beside it. */
-export function gateNote(autoAdvance: boolean | undefined, last: boolean): string {
-  if (last) return 'the last step';
-  const words = gateWords(autoAdvance, last);
-  return words && `then ${words}`;
 }
 
 const startButton: HeaderButton = { kind: 'start', label: 'Start step', confirm: true };
@@ -99,16 +91,17 @@ export function headerView(input: HeaderInput): HeaderView {
   const count = state.stepStatuses.length;
   const at = Math.min(Math.max(state.stepIndex, 0), Math.max(count - 1, 0));
   const step = state.stepStatuses[at];
-  const last = at === count - 1;
-  const view = (phase: HeaderPhase, note: string, rest: Partial<HeaderView> = {}): HeaderView => ({
+  const view = (phase: HeaderPhase, rest: Partial<HeaderView> = {}): HeaderView => ({
     phase,
     at,
-    note,
     button: null,
     ...rest,
   });
+  /** The red alert says it whenever the session itself is in the error. */
+  const failed = (button: HeaderButton | null = null) =>
+    view('failed', { button, ...(status !== 'error' && { note: 'Stopped on an error' }) });
 
-  if (!state.started) return view('not-started', '');
+  if (!state.started) return view('not-started');
 
   /** Server-owned: an approve is in flight and the step's output is being consolidated. */
   const advancing = !!state.advancing;
@@ -116,13 +109,10 @@ export function headerView(input: HeaderInput): HeaderView {
   const stopping = state.advanceOnComplete === 'interrupted';
 
   // Ahead of the error: skipping a failed step advances with the session still in it.
-  if (advancing) {
-    return view('advancing', input.autoAdvance[at] ? 'Done' : 'Approved', { more: ' — wrapping up the output…' });
-  }
-  if (count > 0 && state.stepStatuses.every((s) => s === 'done')) return view('finished', '');
-  if (stopping) return view('stopping', 'Stopping', { more: ' — the next step starts once it settles' });
+  if (advancing) return view('advancing');
+  if (count > 0 && state.stepStatuses.every((s) => s === 'done')) return view('finished');
+  if (stopping) return view('stopping');
 
-  const goal = state.stepGoal?.stepIndex === at ? state.stepGoal : undefined;
   const live = isSessionInterruptible(status);
 
   if (step === 'waiting-approval') {
@@ -147,43 +137,35 @@ export function headerView(input: HeaderInput): HeaderView {
       // The red alert carries Retry and Skip step. Without it (the session has left
       // the error, say through a compaction) the way past the step has to be here.
       const alerted = status === 'error' || input.packageBlocked;
-      return view('failed', 'Stopped on an error', { button: alerted ? null : approve });
+      return failed(alerted ? null : approve);
     }
-    if (input.choosingConcept) return view('parked', 'choose a concept below');
+    // The choice is in the transcript.
+    if (input.choosingConcept) return view('parked');
     if (compacting) {
-      return view('compacting', 'Compacting context', {
+      return view('compacting', {
+        note: 'Compacting context',
         more: ' — still waiting for you',
-        unusual: true,
         button: approve,
       });
     }
     if (backgroundBusy) {
       const one = backgroundCount === 1;
-      return view('parked', `Waiting on ${backgroundCount} background ${one ? 'task' : 'tasks'}`, {
+      return view('parked', {
+        note: `Waiting on ${backgroundCount} background ${one ? 'task' : 'tasks'}`,
         more: ` — continues when ${one ? 'it reports' : 'they report'} back`,
-        unusual: true,
         button: approve,
       });
     }
-    // The goal says why the step stopped.
-    const ended = goal && goal.status !== 'active' && goal.status !== 'evaluating' && input.goalLabel;
-    return view('parked', ended ? `Goal ${ended.toLowerCase()}` : 'Finished', {
-      more: ' — approve, or reply to keep iterating',
-      button: approve,
-    });
+    return view('parked', { button: approve });
   }
 
   if (step === 'running') {
-    if (status === 'error') return view('failed', 'Stopped on an error');
-    if (status === 'waiting-permission') return view('asking', 'waiting for your answer');
-    // The judge runs between turns, with none of them live.
-    if (goal?.status === 'evaluating') return view('running', 'checking its goal');
-    if (!live) return view('interrupted', 'Interrupted');
-    if (goal?.status === 'active') {
-      const turn = goal.turnsUsed > 0 ? `, turn ${goal.turnsUsed} of ${goal.maxTurns}` : '';
-      return view('running', `working towards its goal${turn}`);
-    }
-    return view('running', gateNote(input.autoAdvance[at], last));
+    if (status === 'error') return failed();
+    if (status === 'waiting-permission') return view('asking');
+    // A goal's judge runs between turns, with none of them live.
+    const judging = state.stepGoal?.stepIndex === at && state.stepGoal.status === 'evaluating';
+    if (live || judging) return view('running');
+    return view('interrupted', input.interruptedAt ? {} : { note: 'Interrupted' });
   }
 
   if (step === 'done') {
@@ -191,20 +173,20 @@ export function headerView(input: HeaderInput): HeaderView {
      *  death mid-consolidation). Deliberately NOT gated on isSessionActive: the session
      *  status is whatever it was before the approve — usually the stale 'waiting-approval'
      *  from the park — and `advancing` is the only honest marker of a live advance. */
-    return view('resumable', 'Done, but the next step never started', {
-      unusual: true,
+    return view('resumable', {
+      note: 'Done, but the next step never started',
       button: { kind: 'continue', label: 'Continue' },
     });
   }
 
-  if (status === 'error') return view('failed', 'Stopped on an error', { button: startButton });
+  if (status === 'error') return failed(startButton);
   // Pending under a live turn: its first prompt is on the way.
-  if (isSessionActive(status)) return view('running', gateNote(input.autoAdvance[at], last));
+  if (isSessionActive(status)) return view('running');
   /** The current step never got its first turn and nothing is in flight to give it one
    *  (an advance that died mid-flight) — so only the user can start it. */
-  return view('stalled', 'Never started', {
+  return view('stalled', {
+    note: 'Never started',
     more: ', and nothing is running',
-    unusual: true,
     button: startButton,
   });
 }
@@ -219,13 +201,13 @@ export const FILL_MS = 380;
 export function trail(shown: HeaderView | null, next: HeaderView): { draw: HeaderView; hold: number } {
   if (!shown) return { draw: next, hold: 0 };
   const same = shown.at === next.at;
-  const worked = isWorking(shown.phase) || shown.phase === 'asking' || shown.phase === 'filling';
+  const worked = isWorking(shown) || shown.phase === 'asking' || shown.phase === 'filling';
 
   if (next.phase === 'advancing' && same && shown.button) {
-    return { draw: { ...next, note: 'Approved', button: { ...shown.button, busy: true } }, hold: 0 };
+    return { draw: { ...next, button: { ...shown.button, busy: true } }, hold: 0 };
   }
   // Leaving a step that was at work: its segment fills up first.
-  if (worked && (next.at > shown.at || next.phase === 'finished' || (next.phase === 'advancing' && same))) {
+  if (worked && (next.at > shown.at || next.phase === 'finished')) {
     return { draw: { ...shown, phase: 'filling', button: null }, hold: FILL_MS };
   }
   // An advance broadcasts the next step as pending before its turn starts, and a

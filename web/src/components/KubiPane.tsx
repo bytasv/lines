@@ -1988,7 +1988,7 @@ export function KubiFrame({ design }: { design: KubiDesign }) {
  * The edge between the conversation and the pane: the shared panel edge
  * (PanelEdge), the same control as the projects panel's. A click hides the
  * conversation, a drag resizes it, and letting go far enough left hides it. Its
- * line stays up: it is the only thing between the conversation and the canvas.
+ * hover line lies on the canvas's own left border (`.sheet`).
  */
 export function DesignEdge({
   width,
@@ -2011,7 +2011,6 @@ export function DesignEdge({
   return (
     <PanelEdge
       className={classes.edge}
-      divider
       width={width}
       min={CONVERSATION_MIN_PX}
       // For assistive tech only, so read as the body stands at this render.
@@ -2031,6 +2030,7 @@ export function DesignToggle({ open, closing, onClick }: { open: boolean; closin
       size="compact-xs"
       variant={open ? 'light' : 'subtle'}
       color={open ? undefined : 'gray'}
+      c={open ? undefined : 'dimmed'}
       aria-pressed={open}
       loading={closing}
       leftSection={<IconLayoutBoard size={13} />}
@@ -2042,8 +2042,8 @@ export function DesignToggle({ open, closing, onClick }: { open: boolean; closin
 }
 
 /**
- * The open pane's whole session card: one header row whose left part is exactly
- * as wide as the conversation column, then the conversation | edge | Kubi body.
+ * The open pane's whole session card: the conversation under its title | edge |
+ * the pane, Kubi's controls over the canvas.
  */
 export function KubiSplit({
   session,
@@ -2106,48 +2106,44 @@ export function KubiSplit({
   };
 
   return (
-    <Stack gap={0} h="100%">
-      <Group px="md" py={8} gap={0} wrap="nowrap">
-        {chatShown && (
-          <>
-            <Group gap="xs" wrap="nowrap" style={{ width: width - 16, flexShrink: 0, minWidth: 0 }}>
+    <div ref={bodyRef} className={classes.split}>
+      {chatShown && (
+        <>
+          <Stack gap={0} h="100%" style={{ width, flexShrink: 0, minWidth: 0 }}>
+            <Group gap="xs" wrap="nowrap" className="lines-transcript-column lines-session-title">
               {headerLeft}
             </Group>
-            <div className={classes.headerDivider} />
-          </>
-        )}
-        {design ? <KubiHeaderControls design={design} /> : <div style={{ flex: 1 }} />}
-        <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }} ml="xs">
-          <Tooltip
-            label={closeAnyway ? 'Kubi did not confirm the save. Click to close anyway.' : 'Close Design'}
-            withArrow
-          >
-            <span>
-              <DesignToggle open closing={closing} onClick={() => void close()} />
-            </span>
-          </Tooltip>
-          {headerActions}
-        </Group>
-      </Group>
-      <div className={classes.divider} />
-      <div ref={bodyRef} className={classes.body}>
-        {chatShown && (
-          <>
-            <Stack gap={0} h="100%" style={{ width, flexShrink: 0, minWidth: 0 }}>
-              {conversation}
-            </Stack>
-            <DesignEdge
-              width={width}
-              onWidth={setWidth}
-              onHide={() => setChatHidden(sessionId, true)}
-              containerRef={bodyRef}
-            />
-          </>
-        )}
+            {conversation}
+          </Stack>
+          <DesignEdge
+            width={width}
+            onWidth={setWidth}
+            onHide={() => setChatHidden(sessionId, true)}
+            containerRef={bodyRef}
+          />
+        </>
+      )}
+      <div key="pane" className={classes.column} data-beside-chat={chatShown || undefined}>
+        <div className={classes.controls}>
+          {design ? <KubiHeaderControls design={design} /> : <div style={{ flex: 1 }} />}
+          <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }} ml="xs">
+            <Tooltip
+              label={closeAnyway ? 'Kubi did not confirm the save. Click to close anyway.' : 'Close Design'}
+              withArrow
+            >
+              <span>
+                <DesignToggle open closing={closing} onClick={() => void close()} />
+              </span>
+            </Tooltip>
+            {headerActions}
+          </Group>
+        </div>
         {/* Mounted through every toggle: a new slot would re-attach the editor. */}
-        <div key="slot" ref={setSlot} className={classes.pane} data-testid="kubi-slot" />
+        <div className={classes.sheet}>
+          <div ref={setSlot} className={classes.pane} data-testid="kubi-slot" />
+        </div>
       </div>
-    </Stack>
+    </div>
   );
 }
 
@@ -2245,6 +2241,7 @@ function KubiHostFrame({
 }) {
   const sessionId = session.id;
   const visible = !!slot;
+  const besideChat = !useStore((s) => s.chatHidden[sessionId]);
   const design = useKubiDesign(session, origin, visible);
   useLayoutEffect(() => publishKubiDesign(sessionId, design));
 
@@ -2302,8 +2299,10 @@ function KubiHostFrame({
         height: place.height,
         display: 'flex',
         flexDirection: 'column',
-        // Fixed over the session card, which cannot clip it: the card's own corner (index.css).
+        // Fixed over the session card, which cannot clip it: the card's own corner (index.css),
+        // and, beside the chat, the inside of the canvas's (`.sheet`).
         borderBottomRightRadius: 12,
+        borderTopLeftRadius: besideChat ? 11 : undefined,
         overflow: 'hidden',
         zIndex: visible ? 1 : -1,
         opacity: visible ? 1 : 0,

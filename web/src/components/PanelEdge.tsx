@@ -28,10 +28,10 @@ const NUDGE_PX = 16;
  * rail's tab (RailTab). Hiding on release, not on the way, keeps the edge
  * mounted for the whole press.
  *
- * The pointer on the edge lights a 1px line at once (a `divider` edge keeps its
- * line up all the time); resting there brings up a round ‹ pill at the pointer,
- * in the rail's own colour with its faint edge line and soft shadow. A press
- * turns it into ↔, the drag, and back into ‹ where letting go would hide.
+ * The pointer on the edge lights a 1px line at once; resting there brings up a
+ * round ‹ pill at the pointer, in the rail's own colour with its faint edge line
+ * and soft shadow. A press turns it into ↔, the drag, and back into ‹ where
+ * letting go would hide.
  *
  * Pointer events with capture, so a drag keeps going over an iframe (the Kubi
  * canvas) instead of stalling where the frame swallows the moves.
@@ -47,7 +47,6 @@ export function PanelEdge({
   min,
   max,
   label,
-  divider,
   className,
   style,
   onResize,
@@ -62,8 +61,6 @@ export function PanelEdge({
   max: number;
   /** What assistive tech hears (the shortcut included, if any). */
   label: string;
-  /** The line separates two surfaces of one colour: always shown, not only on hover. */
-  divider?: boolean;
   /** Its placement. */
   className?: string;
   style?: CSSProperties;
@@ -265,7 +262,6 @@ export function PanelEdge({
       aria-valuemax={max}
       tabIndex={0}
       data-testid={testId}
-      data-divider={divider || undefined}
       data-hover={hovered || undefined}
       data-shown={shown || undefined}
       data-pressed={pressed || undefined}

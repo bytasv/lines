@@ -709,14 +709,21 @@ installed icon, no new package). No other new dependencies.
   just until the next step's status arrives.
 - The button is also disabled while the client is disconnected, since a dropped WS message
   would otherwise leave the click looking like it did nothing.
-- The header is one row, 51px tall, in every state: a segment per step across the column, the
-  words for the step under way beneath, and the next move (Approve, Continue, Start step, Settle
-  plan) always last on the right. Its footprint is paid continuously, so it stays one row, and on
-  a phone it is paid out of the transcript.
+- The header is a block of two rows with no separator above the transcript: the session's title
+  row, then the step row, 85px together. The step row is 51px in every state: a segment per step
+  across the column, the words for the step under way beneath, and the next move (Approve,
+  Continue, Start step, Settle plan) always last on the right. Its footprint is paid continuously,
+  so it keeps its height, and on a phone it is paid out of the transcript.
+- The words are silent in routine states (a step running, waiting for Approve, finished, or
+  advancing). They say something only for the rare states nothing else on screen explains: context
+  compacting, waiting on background tasks, step never started, step done but next never started,
+  "Stopped on an error" when the red alert is not up, and "Interrupted" when the Continue banner is
+  not up.
 - The words name only the current step. The other steps are reached through the list the words
   open, or by clicking a segment, which is the step's start marker in the transcript.
-- The words switch to an in-progress message ("Approved — wrapping up the output…") while
-  advancing, then move on once the next step's state (or the workflow-done state) replaces it.
+- While an automatic advance merges the step's output, which can take up to a minute, the words stay
+  silent and a light keeps passing through the segment. The segment fills once the next step opens,
+  not at the start of the merge. Approve, when clicked, shows its loader instead.
   Where the step's name is in question, a short pause (380ms) holds the previous state, so the
   briefly broadcast `pending` between two steps never flashes "Never started".
 - The picker, stepper and package controls share the transcript's centered column. The picker

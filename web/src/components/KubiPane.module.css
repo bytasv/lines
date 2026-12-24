@@ -41,26 +41,55 @@
   position: relative;
   z-index: 2;
   flex: 0 0 var(--lines-card-gap);
+  /* Beside the canvas, not the controls over it. */
+  margin-top: 44px;
 }
 
-.body {
+/* Its hover line starts below the canvas's rounded corner. */
+.edge:global(.lines-panel-edge)::before {
+  top: 12px;
+}
+
+.split {
+  display: flex;
+  height: 100%;
+}
+
+.column {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* As tall as the title row beside it, its content on the title's centre line. */
+.controls {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  height: 44px;
+  padding: 2px var(--mantine-spacing-md) 0;
+}
+
+/* The canvas's own edge. KubiHosts draws the editor over the slot inside it. */
+.sheet {
   flex: 1;
   min-height: 0;
   display: flex;
+  overflow: hidden;
+  border-top: 1px solid var(--mantine-color-default-border);
 }
 
-.divider {
-  height: 1px;
-  flex-shrink: 0;
-  background: var(--mantine-color-default-border);
+.column[data-beside-chat] .controls {
+  padding-left: 2px;
 }
 
-.headerDivider {
-  width: 1px;
-  height: 18px;
-  flex-shrink: 0;
-  margin: 0 10px 0 4px;
-  background: var(--mantine-color-default-border);
+/* The left border lies under the edge's line, in the middle of the gap. */
+.column[data-beside-chat] .sheet {
+  margin-left: calc(var(--lines-card-gap) / -2);
+  border-left: 1px solid var(--mantine-color-default-border);
+  border-top-left-radius: 12px;
 }
 
 /* First-time "use this repo's real components" bar, above the canvas. */

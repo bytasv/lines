@@ -11,7 +11,7 @@
  * origin; this module checks the payload. Anything malformed, oversized or of an
  * unknown type parses to null and is dropped.
  */
-import { DESIGN_NAME_MAX, KUBI_REQUEST_ID, isDesignProjectId, type KubiDesignTarget } from '@lines/shared';
+import { DESIGN_NAME_MAX, KUBI_REQUEST_ID, isDesignProjectId, type KubiDesignTarget, type SessionMeta } from '@lines/shared';
 
 export const KUBI_EMBED_PROTOCOL = 'kubi-embed/1';
 /** The `embed` query value Kubi keys its embed mode on. */
@@ -535,4 +535,13 @@ export function themeTokensFrom(vars: Record<string, string>): KubiThemeTokens {
  */
 export function designPaneAvailable(gate: { kubiOrigin: string | null; isPhone: boolean; canManage: boolean }): boolean {
   return gate.kubiOrigin !== null && !gate.isPhone && gate.canManage;
+}
+
+/**
+ * Whether the header offers the Design button, where the pane is available at
+ * all: the session has a document, or is designing (Plan's Design mode). An
+ * agent's design call opens the pane without it.
+ */
+export function showsDesignToggle(session: Pick<SessionMeta, 'design' | 'permissionMode' | 'planDesign'>): boolean {
+  return !!session.design || (session.permissionMode === 'plan' && !!session.planDesign);
 }
