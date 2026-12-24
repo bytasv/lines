@@ -195,6 +195,15 @@ and each answer's `ownerId` comes from the row's `user_id`, not the blob. On the
 `resolveSteps` checks every row and keeps only the exact `ownerId/stepId/version` triples it asked
 for before `addStepVersions` files them.
 
+`unresolvedRefs()` covers the frozen workflows of sessions as well as the library: a session keeps
+the pins it was attached with after its library workflow moves on, while a sync pulls only each
+step's latest version. Each missing pin is asked for once, the library's first because of the cap.
+What `hello` sends (`listPinnedSteps`) stays library-only.
+
+Pins name their owner, so changing a user id means re-keying steps, step history, workflows and
+session snapshots together. A snapshot left on the old id pins versions nobody owns any more, and
+its next step parks as unresolved.
+
 The consequence for someone else's unpublished version: a pin to one — never published, or
 unpublished since (`deleteStep` flips every version's flag off, which is now a revocation for other
 users' pins) — resolves only from what this bridge already holds in memory. Foreign pins are not

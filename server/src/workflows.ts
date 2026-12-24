@@ -999,9 +999,22 @@ export class WorkflowEngine {
     return [...seen.values()];
   }
 
-  /** Refs whose pinned version isn't cached yet — userContext resolves these from storage. */
+  /**
+   * Refs whose pinned version isn't cached yet — userContext resolves these from storage.
+   *
+   * Covers sessions' frozen workflows as well as the library: a session keeps the
+   * pins it was attached with, while a sync pulls only each step's latest version.
+   * Library refs come first, since storage caps how many it answers per batch.
+   */
   unresolvedRefs(): StepRef[] {
-    return this.refs().filter((r) => !this.stepVersions.has(stepKey(r.ownerId, r.stepId, r.version)));
+    const missing = new Map<string, StepRef>();
+    const sessionSteps = this.sessions.list().flatMap((s) => s.workflow?.def?.steps ?? []);
+    for (const step of [...this.refs(), ...sessionSteps]) {
+      if (!isStepRef(step)) continue;
+      const key = stepKey(step.ownerId, step.stepId, step.version);
+      if (!missing.has(key) && !this.stepVersions.has(key)) missing.set(key, step);
+    }
+    return [...missing.values()];
   }
 
   /**

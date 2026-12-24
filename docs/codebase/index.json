@@ -758,6 +758,7 @@
         "POST /steps/resolve answers only the caller's own versions and anyone's published ones; another user's private version comes back exactly as a missing one does — a pin is not a grant, and unpublishing revokes other users' pins, which then park as unresolved",
         "addStepVersions adopts only the requested step's history and resolveSteps only the requested ownerId/stepId/version triples, since a version is filed under the owner it names",
         "pin/restore is disabled for the currently active version; restore is also disabled for a version that needs review, since the restored head is signed by this machine",
+        "unresolvedRefs covers sessions' frozen workflows as well as the library, library pins first, each missing pin once; changing a user id means re-keying steps, step history, workflows and session snapshots together",
         "a held-back workflow or step version is kept and badged but refused by assertRunnable, attach and runStep until reviewed; approving echoes the shown digest (a stale one is refused); edits and copies (Duplicate, Make an editable copy) never clear a mark",
         "the review dialog (UntrustedReviewModal) freezes what it shows when it opens, so content that changes while it is open is refused by the bridge rather than confirmed unseen",
         "workflow re-pin changes only which immutable version a ref points to; step-library restore creates a brand-new head version with old content — history is never rewritten",

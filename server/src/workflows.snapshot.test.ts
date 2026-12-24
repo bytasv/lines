@@ -164,3 +164,54 @@ test('a session attached before snapshots still follows the live row', async () 
   await settle();
   assert.match(h.prompts.join('\n'), /do edited step 2/);
 });
+
+const pin = (version: number, ownerId = USER, stepId = 's1') => ({ kind: 'ref' as const, stepId, ownerId, version });
+
+/** A session pinned to s1@1 whose v1 this bridge no longer holds, its library workflow moved on to s1@2. */
+function withLostPin() {
+  const first = harness();
+  const v1 = first.workflows.saveStep(content(1, { promptTemplate: 'pinned v1' }), 's1', false, undefined);
+  const saved = first.workflows.save({ id: '', name: 'Pinned', steps: [pin(1)] });
+  const ids = [first.newSession().id, first.newSession().id];
+  for (const id of ids) first.workflows.attach(id, saved.id);
+  first.workflows.saveStep(content(1, { promptTemplate: 'pinned v2' }), 's1', false, undefined);
+  first.workflows.save({ ...saved, steps: [pin(2)] });
+  // What a second machine has after a sync: the head alone, no older versions.
+  first.store.saveStepVersions(first.store.loadStepVersions().filter((s) => s.version === 2));
+  const workflows = new WorkflowEngine(first.store, first.sessions, () => {}, USER);
+  return { h: { ...first, workflows }, v1, ids, saved };
+}
+
+test("a session's older pin is resolved after its library workflow moved on", async () => {
+  const { h, v1, ids } = withLostPin();
+  assert.deepEqual(h.workflows.unresolvedRefs(), [pin(1)], 'two sessions sharing a pin ask for it once');
+  assert.deepEqual(h.workflows.listPinnedSteps().map((s) => s.version), [2], 'the hello payload stays library-only');
+
+  h.workflows.addStepVersions([v1]);
+  assert.deepEqual(h.workflows.unresolvedRefs(), []);
+
+  assert.equal(h.workflows.startIfPending(ids[0], 'the task'), true);
+  await settle();
+  assert.equal(h.sessions.get(ids[0])!.workflow?.stepFailure, undefined);
+  assert.match(h.prompts.join('\n'), /pinned v1/);
+});
+
+test('a missing pin shared by the library and several sessions is returned once', () => {
+  const { h, saved } = withLostPin();
+  h.workflows.save({ ...saved, steps: [pin(1), pin(2)] });
+  assert.deepEqual(h.workflows.unresolvedRefs(), [pin(1)]);
+});
+
+test("another user's version fetched for a session pin stays held for review", async () => {
+  const h = harness();
+  const meta = h.newSession();
+  h.workflows.attachInline(meta.id, { id: 'wf', name: 'Theirs', steps: [pin(1, 'u2', 's9')] });
+  assert.deepEqual(h.workflows.unresolvedRefs(), [pin(1, 'u2', 's9')]);
+
+  h.workflows.addStepVersions([{ ...content(9), id: 's9', ownerId: 'u2', version: 1, published: true }]);
+  assert.deepEqual(h.workflows.unresolvedRefs(), []);
+  assert.equal(h.workflows.startIfPending(meta.id, 'the task'), true);
+  await settle();
+  assert.equal(h.sessions.get(meta.id)!.workflow?.stepFailure, 'pre-run');
+  assert.deepEqual(h.prompts, [], 'nothing reached the worker');
+});
