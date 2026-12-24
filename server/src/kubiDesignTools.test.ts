@@ -294,6 +294,8 @@ describe('a codex session, where nothing raises a card', () => {
     assert.match(kept, /ask once with request_user_input/);
     assert.match(kept, /"Design it in Kubi first" and "Skip, implement"/);
     assert.match(CODEX_KUBI_INSTRUCTION, /never from a sub-agent/);
+    assert.match(CODEX_KUBI_INSTRUCTION, /read the app's theme and page CSS and the repo's design rules/);
+    assert.match(CODEX_KUBI_INSTRUCTION, /never in palette or typeface, unless the user asks for a new visual identity/);
     for (const text of [CODEX_KUBI_INSTRUCTION, codexToolManifest({ kubi: true }).instructions ?? '']) {
       assert.doesNotMatch(text, /AskUserQuestion|ExitPlanMode|EnterPlanMode|sonnet|Claude/);
     }
@@ -345,6 +347,8 @@ describe('where the tools are offered', () => {
     assert.match(capture?.description ?? '', /^Only when the user explicitly asks/);
     const render = m.tools.find((t) => t.name === 'render_design');
     assert.match(render?.description ?? '', /<kubi-component name=/);
+    assert.match(render?.description ?? '', /alternatives too, unless the user asks for a new visual identity/);
+    assert.ok((render?.description ?? '').length <= 2048, `${render?.description.length} characters`);
     assert.ok(!LINES_TOOL_MANIFEST.tools.some((t) => t.name === 'list_components'));
   });
 

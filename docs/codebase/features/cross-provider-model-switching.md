@@ -15,7 +15,8 @@ It drops the stranded conversation, summarizes it with a one-shot helper query, 
 the fresh conversation with that summary as a hand-off prompt — the same mechanism a
 cross-provider workflow step already used (`WorkflowEngine.runStep`'s `crossesProvider`
 handling). The summary is **lossy by design**: the transcript keeps a durable marker
-saying so, and the confirm dialog says so before the click.
+saying so, and the confirm dialog says so before the click. The user's own messages are the
+exception: they are carried word for word, so a brief written in them survives the summary.
 
 `setModel`'s refusal is untouched and stays strict — every other caller (notably
 `WorkflowEngine.runStep`, which calls it unconditionally on every step) relies on it as a
@@ -58,6 +59,10 @@ flag that loosens the first one.
   under Data flow. `by` carries `actor`, `canSetModel`, `needsApproval` — the half of the
   authz decision `MESSAGE_AUTHZ` cannot express with one cap (see
   [session-collaboration](session-collaboration.md)).
+- `handoffMessages` — the "What the user wrote" section of the hand-off: the user's latest
+  messages, oldest first, newest kept, capped in total; a single message longer than the cap is
+  cut and says so. Built from the transcript with earlier switch spans and compact spans stripped,
+  so a second switch does not nest the first hand-off. Included when the summary fails too.
 - `handoffSummary`/`handoffQuery` — summarize the whole transcript (`collectTurns` from
   turn 0) into a briefing under ~120 words, with per-field and total character caps and
   a hard output cap. Falls back to `lastAssistantText`, then a fixed "no summary could be
@@ -110,7 +115,8 @@ flag that loosens the first one.
     already performs for a crossing step).
 11. Emits `'provider-switch'` with `from`/`to`/`summarized`/`fromSessionId`.
 12. Sets `workflow.providerSwitched = true` when the session has one.
-13. Seeds with `prompt(sessionId, handoffPrompt(...), 'workflow', [], [], by.actor)` —
+13. Seeds with `prompt(sessionId, handoffPrompt(...), 'workflow', [], [], by.actor)` — the seed
+    holds the summary, then the user's own messages —
     `source: 'workflow'` reused rather than a third value, since its only two
     behavioural effects (skip auto-name, skip interrupted-advance clear) are both no-ops
     here.
@@ -140,7 +146,8 @@ flag that loosens the first one.
 - A cross-provider switch is **lossy**: the summary is capped to roughly six bullets
   under 120 words, and the transcript's `'provider-switch'` marker is the only durable
   signal that everything above it is invisible to the model below — it renders even when
-  the summary failed.
+  the summary failed. What the user wrote is carried verbatim, up to 24,000 characters,
+  newest first; messages sent into a running turn are not carried.
 - Unlike `rewindBlock`, `providerSwitchBlock` does **not** refuse on a live turn or on a
   workflow session in any state. A live turn is stopped first (see Data flow); a workflow
   session's own state (`advancing`/`advanceOnComplete`) is what actually blocks, because

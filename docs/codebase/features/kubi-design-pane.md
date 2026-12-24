@@ -142,6 +142,8 @@ Kubi's dev stack on the machine, it comes from the Kubi checkout and talks to th
   Picking Kubi asks "What do you want to see first?" with "A few directions" already picked, "One design",
   or the user's own words. Answering "Design it in Kubi first", with or without the follow-up, switches the
   session into Design mode (see [permissions-and-plan-mode](permissions-and-plan-mode.md#design-mode-plan-sub-mode)).
+- Alternatives keep the app's palette and typeface unless the user asks for a new visual identity. The GPT
+  wording tells the agent to read the app's theme and screenshots before drawing; Claude's instruction text is unchanged.
 - The agent's Kubi instructions must fit under the 4,096 characters Claude Code keeps of an MCP server's
   instructions. The opening rule and what its answer means sit in the first 2,048, which
   `kubiDesignTools.test.ts` holds.

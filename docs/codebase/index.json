@@ -5970,6 +5970,7 @@
         "The follow-up after Kubi is a second answer in the same question, so it goes out as \"Design it in Kubi first (Recommended), A few directions\" and the bridge still reads it as Kubi.",
         "On the opening card a click only selects the follow-up answer; Enter or Start designing sends it. Other question cards still send on click.",
         "The agent's Kubi instructions stay under 4,096 characters, with the opening rule in the first 2,048.",
+        "alternatives keep the app's palette and typeface unless the user asks for a new visual identity; only the GPT wording tells the agent to read the theme and screenshots first, Claude's text is unchanged",
         "the Kubi frame sends a `shortcut` message (panels or projects; any other name is dropped) for Lines' ⌘\\ and ⌘B pressed in the canvas; the pane acts on it only while visible, and the chat can be hidden beside the pane without reloading the frame"
       ],
       "architecturalRules": [

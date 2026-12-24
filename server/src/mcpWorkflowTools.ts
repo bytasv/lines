@@ -399,7 +399,7 @@ const KUBI_TOOLS: McpToolSpec[] = [
       'not margins, floats or absolute positioning. Explicit sizes on fixed things (inputs, buttons, avatars, icons); `flex: 1` or `width: 100%` for what fills. ' +
       'Plain CSS in `css` or inline styles; no scripts, event handlers or external stylesheets (Google Fonts are fine). ' +
       'Name the parts with data-testid ("Email field", "Primary button") — those become the layer names. Images as https: or data: URLs. ' +
-      'Real copy, never lorem ipsum. Style form controls fully (border, radius, padding, font). Match the app\'s fonts, colours and spacing from its code unless asked for something new.\n\n' +
+      'Real copy, never lorem ipsum. Style form controls fully (border, radius, padding, font). Match the app\'s fonts, colours and spacing from its code, alternatives too, unless the user asks for a new visual identity.\n\n' +
       "Existing parts of the app go in as live islands, never redrawn: <kubi-component name=\"Composer\" story=\"Running\" props='{…}'></kubi-component> " +
       '(names, stories and props from list_components). Lay islands out with plain HTML frames around them, one labelled frame per state; ' +
       'give those frames no fixed height (an island sizes itself and would spill out of one).',
@@ -623,6 +623,8 @@ interface KubiEngineWording {
   write: string;
   /** Who draws. */
   drawing: string;
+  /** Where the look comes from, ending in a space; empty for an engine that needs no telling. */
+  look: string;
 }
 
 const kubiInstruction = (w: KubiEngineWording): string =>
@@ -644,6 +646,7 @@ const kubiInstruction = (w: KubiEngineWording): string =>
   'answer in their own words. A plan-mode session is then in Design mode ' +
   '(app code read-only) until the user presses "Settle plan", which asks you for the plan. ' +
   // How to draw.
+  w.look +
   "How: (1) mcp__lines__list_components shows the islands, the repo's real components. (2) If one the task needs, its nested parts or " +
   'its siblings have no definition, write .kubi/components/<Name>.kubi.tsx like the existing ones (read two or three first; one per component; touch only ' +
   `.kubi/** while designing; ${w.write}: no require, Node modules, process, network or eval), ` +
@@ -664,6 +667,8 @@ const KUBI_INSTRUCTION = kubiInstruction({
   drawing:
     'For several alternatives, a sub-agent on a faster model (Agent with model "sonnet") can draw from a short brief: islands, ' +
     'stories, each direction, colours, spacing; planning and the talk stay here.',
+  // Claude's text is within 30 characters of the limit, and it keeps to the app's palette unasked.
+  look: '',
 });
 
 /**
@@ -676,6 +681,10 @@ export const CODEX_KUBI_INSTRUCTION = kubiInstruction({
   noQuestions: 'no request_user_input',
   write: 'add them with apply_patch, in a patch that touches nothing else; a new file needs no permission card while it is plain design code',
   drawing: 'Draw from this main thread, never from a sub-agent: Lines cannot tell which session a sub-agent draws for.',
+  look:
+    "Look: before the first drawing, read the app's theme and page CSS and the repo's design rules, and look at a few existing " +
+    'screenshots if there are any. Take every colour, font and radius from them. Alternatives differ in layout, story and copy, never in ' +
+    'palette or typeface, unless the user asks for a new visual identity; "different angles" is not that. ',
 });
 
 const START_SESSION_INSTRUCTION =

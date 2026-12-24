@@ -1672,6 +1672,10 @@ const HANDOFF_TOTAL_MAX = 60_000;
 /** Ceiling on the summary itself. The prompt asks for well under this; the cap is
  *  what stops an ignored instruction being sent as a turn. */
 const HANDOFF_SUMMARY_MAX = 4_000;
+/** Ceiling on the "What the user wrote" section that follows the summary. */
+const HANDOFF_MESSAGES_MAX = 24_000;
+/** Below this much room left, a cut message says too little to be worth carrying. */
+const HANDOFF_MESSAGE_MIN = 500;
 
 /** Seed text when neither the summary nor the last assistant text produced one.
  *  The switch still goes through — a missing summary is never a failed switch. */
@@ -1680,17 +1684,70 @@ const NO_HANDOFF_SUMMARY =
   'context you need before continuing.';
 
 /**
+ * The user's latest messages, word for word and oldest first, for the seed prompt.
+ * A summary loses exactly what a brief is made of (tone, palette, references), so
+ * the brief itself goes along.
+ *
+ * Filled from the newest message back. One that no longer fits ends the list; only
+ * a message longer than the whole cap is cut, because it would otherwise never be
+ * carried at all. Both are said in the text. Empty when there is nothing to carry.
+ */
+function handoffMessages(messages: string[]): string {
+  const texts = messages.map((m) => m.trim()).filter(Boolean);
+  const kept: string[] = [];
+  let room = HANDOFF_MESSAGES_MAX;
+  let next = texts.length - 1;
+  for (; next >= 0; next--) {
+    const text = texts[next]!;
+    const heading = `### Message ${next + 1} of ${texts.length}\n\n`;
+    const block = heading + text;
+    if (block.length + 2 <= room) {
+      kept.unshift(block);
+      room -= block.length + 2;
+      continue;
+    }
+    if (block.length + 2 > HANDOFF_MESSAGES_MAX) {
+      const note = `\n\n[Message cut here: it is ${text.length} characters long and the rest did not fit]`;
+      const space = room - heading.length - note.length - 2;
+      if (space >= HANDOFF_MESSAGE_MIN) {
+        kept.unshift(heading + text.slice(0, space) + note);
+        next--;
+      }
+    }
+    break;
+  }
+  if (!kept.length) return '';
+  const omitted = next + 1;
+  return (
+    '## What the user wrote\n\n' +
+    'Their messages to the previous model, word for word, oldest first. The requirements and ' +
+    'preferences in them still apply; the work they ask for may already be done.\n\n' +
+    (omitted ? `[${omitted} earlier message${omitted === 1 ? '' : 's'} omitted]\n\n` : '') +
+    kept.join('\n\n')
+  );
+}
+
+/**
  * The seed prompt a switched session starts from. Mirrors the auto-prepend a
  * crossing workflow step uses (`## Context from the previous step` + a `---`
  * separator), with headings that name a provider switch instead of a step.
  */
-function handoffPrompt(fromModel: string, toModel: string, summary: string): string {
+function handoffPrompt(
+  fromModel: string,
+  toModel: string,
+  summary: string,
+  messages: string[],
+): string {
+  const wrote = handoffMessages(messages);
   return (
     `## Context from the previous model\n\n` +
     `This session was running on \`${fromModel}\` and has been switched to \`${toModel}\`. ` +
     'The earlier turns are still in the transcript, but they are **not** in your context — ' +
-    'this summary is all you have of them, and it is lossy. Ask rather than guess when ' +
-    `something it does not cover matters.\n\n${summary}\n\n---\n\n` +
+    (wrote
+      ? 'all you have of them is this summary, which is lossy, and the user\'s own messages below it. '
+      : 'this summary is all you have of them, and it is lossy. ') +
+    `Ask rather than guess when something not covered here matters.\n\n${summary}\n\n` +
+    `${wrote ? `${wrote}\n\n` : ''}---\n\n` +
     'Acknowledge briefly what you understand the state of this work to be, then wait for ' +
     'the next instruction.'
   );
@@ -5910,6 +5967,13 @@ export class SessionManager {
         return { ok: false, code: 'no-session', reason: 'That session is gone.' };
       }
 
+      // Without the hand-off turns of earlier switches: their seeds already quote
+      // these messages, and would nest a copy of them in the new one.
+      const messages = collectTurns(
+        withoutProviderSwitchSpans(withoutCompactSpans(this.store.loadTranscript(sessionId))),
+        0,
+      ).map((turn) => turn.user);
+
       // Read before the reset drops it. A rewind to a turn above the marker below
       // resumes this conversation rather than starting another fresh one.
       const abandoned =
@@ -5946,7 +6010,14 @@ export class SessionManager {
       // both no-ops here. On a workflow session the step is parked (guaranteed
       // above), so onWorkflowTurnComplete ignores this turn entirely. It renders
       // as an ordinary user bubble, exactly as a workflow hand-off does today.
-      this.prompt(sessionId, handoffPrompt(fromModel, resolved, summary.text), 'workflow', [], [], by.actor);
+      this.prompt(
+        sessionId,
+        handoffPrompt(fromModel, resolved, summary.text, messages),
+        'workflow',
+        [],
+        [],
+        by.actor,
+      );
       return { ok: true };
     } finally {
       this.switchingProvider.delete(sessionId);
@@ -6049,8 +6120,9 @@ export class SessionManager {
         'Rules: use only what is in the conversation above — you may have project ' +
         'files, memories or other context available, and none of it belongs in this ' +
         'summary. Be brief: at most six short bullets, under 120 words. Cover only ' +
-        'what is needed to carry on — the task, decisions made, files and commands ' +
-        'touched, what is still open. Name specifics (paths, identifiers, numbers) ' +
+        'what is needed to carry on — decisions made, files and commands touched, what ' +
+        'is still open. The user’s own messages are handed over separately, word for ' +
+        'word, so do not restate them. Name specifics (paths, identifiers, numbers) ' +
         'rather than describing them. Say nothing about a topic the conversation did ' +
         'not raise, and add no preamble, caveats or closing advice. A short ' +
         'conversation gets a short summary; one exchange may need one line.';

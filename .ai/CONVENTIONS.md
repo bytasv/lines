@@ -19,6 +19,17 @@ Do not read the entire documentation directory or repository unless necessary.
 
 Clearly report assumptions, failed checks, and unresolved uncertainty.
 
+## Visual design
+
+Lines is monochrome. These rules hold for app UI, the landing page and every design proposal or alternative, unless the user asks for a new visual identity.
+
+- Colours come from `web/src/theme.ts` and `web/src/index.css`: black, white and neutral greys, with no tinted backgrounds and no accent hue. "Active" is shown by contrast and shape.
+- Hue is only for status and attention: blue running, green done, yellow needs you, red error or delete.
+- Use the app's typeface (`fontFamily` in `web/src/theme.ts`, a system sans) and its monospace for code. No serif or display fonts.
+- Keep text compact, on the theme's font sizes, spacing and radius.
+- Provider and Kubi brand colours appear only on their own marks.
+- Content inside a sample product shown in a mockup may have its own colours; the frame around it may not.
+
 ## Design proposals (Kubi)
 
 Design proposals stay on the machine they were made on. Their code lives in `.kubi/proposals/`, which git ignores, is registered in `.kubi/proposals/index.tsx`, and is drawn with the `Proposal` island (its `proposal` arg picks one).

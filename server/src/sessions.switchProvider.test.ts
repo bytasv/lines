@@ -357,6 +357,88 @@ test('a summary that hangs still completes the switch', async () => {
   assert.equal(h.prompts.length, 1);
 });
 
+// ---------------------------------------------------------------------------
+// What the user wrote — their messages ride the seed word for word
+// ---------------------------------------------------------------------------
+
+/** Append user messages after the harness's own opening turn (seq 0 and 1). */
+const say = (h: ReturnType<typeof harness>, ...texts: string[]) =>
+  texts.forEach((text, i) => h.store.appendTranscript('s1', ev(2 + i, 'user', { text })));
+
+/** The seed's "What the user wrote" section, without the closing instruction. */
+const wrote = (prompt: string) =>
+  prompt.slice(prompt.indexOf('## What the user wrote')).split('\n\n---\n\nAcknowledge')[0]!;
+
+test('a rule deep in a long message reaches the new model', async () => {
+  const h = harness();
+  const brief = `${'background. '.repeat(700)}Restrained colour palette.`;
+  say(h, brief, '   ', 'start with the hero');
+  await h.sessions.switchProvider('s1', 'gpt-6.1-terra');
+
+  const seed = h.prompts[0]!;
+  assert.ok(seed.includes(brief), 'word for word');
+  const order = ['PORT IS 8123', '## What the user wrote', 'read config.ts', brief, 'start with the hero'];
+  const at = order.map((text) => seed.indexOf(text));
+  assert.ok(at.every((n) => n >= 0), String(at));
+  assert.deepEqual(at, [...at].sort((a, b) => a - b), 'after the summary, oldest first');
+  assert.match(seed, /### Message 3 of 3/, 'the empty one is skipped');
+  assert.doesNotMatch(seed, /omitted|Message cut here/);
+});
+
+test('the cap keeps the newest messages, whole', async () => {
+  const h = harness();
+  say(h, `OLD ${'a'.repeat(12_000)}`, `MID ${'b'.repeat(12_000)}`, `NEW ${'c'.repeat(10_000)}`);
+  await h.sessions.switchProvider('s1', 'gpt-6.1-terra');
+
+  const section = wrote(h.prompts[0]!);
+  assert.ok(section.includes(`MID ${'b'.repeat(12_000)}`));
+  assert.ok(section.includes(`NEW ${'c'.repeat(10_000)}`));
+  assert.doesNotMatch(section, /OLD|read config\.ts/);
+  assert.match(section, /\[2 earlier messages omitted\]/);
+  assert.doesNotMatch(section, /Message cut here/);
+});
+
+test('a message longer than the whole cap is cut, and says so', async () => {
+  const h = harness();
+  say(h, `BRIEF ${'a'.repeat(40_000)}`, 'make it calmer');
+  await h.sessions.switchProvider('s1', 'gpt-6.1-terra');
+
+  const section = wrote(h.prompts[0]!);
+  assert.match(section, /BRIEF a{20000}/);
+  assert.match(section, /\[Message cut here: it is 40006 characters long/);
+  assert.match(section, /make it calmer/);
+  assert.match(section, /\[1 earlier message omitted\]/);
+  assert.ok(section.length < 24_500, `${section.length} characters`);
+});
+
+test('a second switch does not nest the first seed', async () => {
+  const h = harness();
+  await h.sessions.switchProvider('s1', 'gpt-6.1-terra');
+  h.sessions.handleWorkerEvent('s1', { type: 'result', subtype: 'success' });
+  h.store.appendTranscript('s1', ev(100, 'user', { text: 'now tighten it' }));
+  const verdict = await h.sessions.switchProvider('s1', 'claude-sonnet-5-6');
+  assert.equal(verdict.ok, true, verdict.ok === false ? verdict.reason : '');
+
+  const seed = h.prompts[1]!;
+  for (const once of ['## Context from the previous model', '## What the user wrote', 'read config.ts and remember the port']) {
+    assert.equal(seed.split(once).length - 1, 1, once);
+  }
+  assert.match(seed, /### Message 2 of 2\n\nnow tighten it/);
+});
+
+test('the messages are carried when the summary fails or times out', async () => {
+  const failed = harness();
+  failed.stubSummary(null);
+  await failed.sessions.switchProvider('s1', 'gpt-6.1-terra');
+  assert.match(wrote(failed.prompts[0]!), /read config\.ts and remember the port/);
+
+  const hung = harness();
+  hung.sessions.switchSummaryTimeoutMs = 5;
+  hung.stubSummary(new Promise(() => {}));
+  await hung.sessions.switchProvider('s1', 'gpt-6.1-terra');
+  assert.match(wrote(hung.prompts[0]!), /read config\.ts and remember the port/);
+});
+
 test('a second switch is refused by the guard, not run twice', async () => {
   const h = harness();
   let release: (v: string) => void = () => {};
