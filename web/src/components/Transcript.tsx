@@ -53,6 +53,7 @@ import type {
   Attachment,
   ContextCompactData,
   GoalMarkerData,
+  ParallelOverlapData,
   PermissionRequestData,
   ProviderSwitchData,
   TranscriptEvent,
@@ -93,6 +94,7 @@ import { formatDuration, formatSpendUsd, formatTokens, skippableFailedStep } fro
 import { useClaudeLoginNeeded } from '../lib/can';
 import { PromptAuthor } from './PromptAuthor';
 import { Markdown } from './Markdown';
+import { SessionChip } from './SessionChip';
 import { readingBlock, VoiceLine } from './ReadAloud';
 import { ToolGroup } from './ToolGroup';
 import { PermissionPrompt } from './PermissionPrompt';
@@ -311,6 +313,30 @@ function ProviderSwitchMarker({ data, handoff }: { data: ProviderSwitchData; han
         </Collapse>
       )}
     </Stack>
+  );
+}
+
+/** Another running session edited the same files as this one. */
+function ParallelOverlapRow({ data }: { data: ParallelOverlapData }) {
+  return (
+    <Group gap={6} fz="xs" c="dimmed" className="md-body">
+      <span>Also being edited in</span>
+      <SessionChip sessionId={data.siblingId} fallback="another session" />
+      {data.files.map((file) => (
+        <Tooltip key={file} label={file} openDelay={400} withArrow>
+          <a
+            className="file-link"
+            href="#"
+            onClick={(e) => {
+              e.preventDefault();
+              useStore.getState().openFileLink(file);
+            }}
+          >
+            {file.split('/').pop()}
+          </a>
+        </Tooltip>
+      ))}
+    </Group>
   );
 }
 
@@ -1087,6 +1113,8 @@ const Item = memo(function Item({
       );
     case 'provider-switch':
       return <ProviderSwitchMarker data={item.data} handoff={item.handoff} />;
+    case 'parallel-overlap':
+      return <ParallelOverlapRow data={item.data} />;
     case 'task':
       // One dimmed row in the same register as session-init, and only for an orphan —
       // a task whose launching tool card is known renders as state on that card

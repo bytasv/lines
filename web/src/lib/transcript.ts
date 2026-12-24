@@ -4,6 +4,7 @@ import type {
   ContextCompactData,
   FileSnapshotData,
   GoalMarkerData,
+  ParallelOverlapData,
   PermissionRequestData,
   PlanChatEventData,
   PromptMention,
@@ -168,6 +169,7 @@ export type TranscriptItem =
   | { kind: 'goal'; key: string; data: GoalMarkerData }
   | ContextCompactItem
   | ProviderSwitchItem
+  | { kind: 'parallel-overlap'; key: string; data: ParallelOverlapData }
   | TaskItem;
 
 /**
@@ -568,6 +570,26 @@ export function buildTranscript(
         lastPlanWrite = null;
         items.push({ kind: 'goal', key: `g${event.seq}`, data: event.data as GoalMarkerData });
         break;
+      case 'parallel-overlap': {
+        const data = event.data as ParallelOverlapData;
+        // One row per session and turn: later files join the row already there.
+        let row: Extract<TranscriptItem, { kind: 'parallel-overlap' }> | undefined;
+        for (let i = items.length - 1; i >= 0 && items[i].kind !== 'user'; i--) {
+          const item = items[i];
+          if (item.kind === 'parallel-overlap' && item.data.siblingId === data.siblingId) {
+            row = item;
+            break;
+          }
+        }
+        if (row) {
+          row.data = { ...data, files: [...new Set([...row.data.files, ...data.files])] };
+          break;
+        }
+        // The row is a boundary, so tools after it start a group of their own.
+        main.openGroup = null;
+        items.push({ kind: 'parallel-overlap', key: `po${event.seq}`, data });
+        break;
+      }
       case 'context-compact': {
         const data = event.data as ContextCompactData;
         // An auto-compaction only ever emits 'done', so a 'done' with nothing open
@@ -1008,6 +1030,12 @@ function reuseItem(old: TranscriptItem, next: TranscriptItem): TranscriptItem {
       }
       return o;
     }
+    case 'parallel-overlap': {
+      const o = old as typeof next;
+      return o.data.siblingId === next.data.siblingId && o.data.files.join('\n') === next.data.files.join('\n')
+        ? o
+        : next;
+    }
     case 'streaming':
       return (old as typeof next).text === next.text ? old : next;
     case 'system-init': {
@@ -1163,6 +1191,8 @@ export function foldAgentTurns(items: TranscriptItem[]): TranscriptItem[] {
       it.kind === 'goal' ||
       it.kind === 'context-compact' ||
       it.kind === 'provider-switch' ||
+      // A warning for the user: folded into the turn it would go unseen.
+      it.kind === 'parallel-overlap' ||
       (it.kind === 'permission' && it.data.toolName === 'ExitPlanMode') ||
       // A question's card is the question and, once answered, its decision log:
       // the tool row it replaces was a boundary, so the card is one too.

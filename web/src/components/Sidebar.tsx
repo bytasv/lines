@@ -27,7 +27,6 @@ import {
   IconBook,
   IconChevronDown,
   IconCircleCheck,
-  IconCircleCheckFilled,
   IconDots,
   IconDotsVertical,
   IconEye,
@@ -79,6 +78,7 @@ import {
   sessionActivityAt,
   sessionRowMeta,
   sessionStatusDetail,
+  sessionStatusWords,
   withLiveSpend,
 } from '../lib/format';
 import { useCan, useCanOnSession, useIsGuest, useSessionMachine } from '../lib/can';
@@ -121,6 +121,7 @@ import { OpenProjectButton, OpenProjectItems, ProjectActionsMenu } from './Proje
 import { FileSearchResults, FlagToggle } from './FileSearchPanel';
 import { FileTree } from './FileTree';
 import { PillSwitch } from './PillSwitch';
+import { SessionStatusIcon } from './SessionStatusIcon';
 import { SearchPlaceholder, SessionSearchResults } from './SessionSearchResults';
 import { GroupNamePopover, MUTE_TOOLTIP, SessionGroupSection } from './SessionGroupSection';
 import phone from './Phone.module.css';
@@ -355,45 +356,8 @@ const SessionRow = memo(function SessionRow({
   const openSessionTab = useStore((s) => s.openSessionTab);
   const showSession = useStore((s) => s.showSession);
   const [menuOpen, setMenuOpen] = useState(false);
-  const archivedOnly = session.archived && !session.completed;
-  // Left of the name, in the status margin: what the session is doing, or how it
-  // ended. Every kind drawn the same size (about 10px): the dot (index.css,
-  // `.lines-row .status-dot`), the spinner, and the checks, whose 13px glyphs
-  // draw a 10px circle.
-  const statusIcon =
-    session.completed ? (
-      <IconCircleCheck size={13} color="var(--mantine-color-green-6)" />
-    ) : archivedOnly ? (
-      // Archived without being completed reads apart from a completed one.
-      <IconArchive size={13} color="var(--mantine-color-dimmed)" />
-    ) : session.status === 'running' ? (
-      <Loader size={10} />
-    ) : finished ? (
-      // Filled check: same "done" green as the manual-completed outline check,
-      // inverted fill so the two read apart.
-      <IconCircleCheckFilled size={13} color="var(--mantine-color-green-6)" />
-    ) : (
-      // `running` renders a Loader above, so only non-running statuses reach
-      // here — `actionable` is the whole pulse rule.
-      <span
-        className="status-dot"
-        data-pulse={status.actionable ? true : undefined}
-        style={
-          {
-            '--status-dot-color': `var(--mantine-color-${status.color}-6)`,
-            '--status-pulse-color': `var(--mantine-color-${status.color}-5)`,
-          } as CSSProperties
-        }
-      />
-    );
   // The second line: the status in words, plus what it is waiting on.
-  const statusWords = session.archived
-    ? session.completed
-      ? 'Completed'
-      : 'Archived'
-    : finished
-      ? 'Workflow finished'
-      : status.label.charAt(0).toUpperCase() + status.label.slice(1);
+  const statusWords = sessionStatusWords(session);
   const statusColor =
     session.archived || status.color === 'gray' ? 'dimmed' : finished ? 'green.6' : `${status.color}.6`;
   const statusDetail = sessionStatusDetail(session, {
@@ -435,7 +399,8 @@ const SessionRow = memo(function SessionRow({
       }
     >
       <Center h={18} style={{ flex: isPhone ? '0 0 24px' : '0 0 16px' }}>
-        {statusIcon}
+        {/* Left of the name, in the status margin. */}
+        <SessionStatusIcon session={session} />
       </Center>
       {/* On a phone the ⋯ is always there, so the text keeps clear of it. */}
       <Box style={{ flex: 1, minWidth: 0, paddingRight: isPhone && canMenu ? 28 : 0 }}>

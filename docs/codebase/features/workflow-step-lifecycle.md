@@ -511,7 +511,8 @@ Before a step's prompt is sent, `runStep` resolves the hand-off values it will n
 from the workflow, `{feedback}` from a retry, and — only when entering a fresh-start step that
 has predecessors — `{previous}` from `lastStepOutput ?? lastAssistantText(...)`), then calls
 `substituteTokens` **once** on the raw template. That single `String.replace` fills `{task}`,
-`{feedback}`, `{previous}`, `{roots}` (see [multi-repo-commits](multi-repo-commits.md)), and
+`{feedback}`, `{previous}`, `{roots}` (see [multi-repo-commits](multi-repo-commits.md)), `{parallel}` (see
+[parallel-session-awareness](parallel-session-awareness.md)), and
 every `{outputs.<name>}` from `meta.workflow.outputs` (per-session,
 never shared across sessions) in one pass, so text pulled in by one token is never rescanned
 for another. An `{outputs.<name>}` that is absent or resolves to blank/whitespace is reported

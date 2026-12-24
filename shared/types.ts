@@ -1696,6 +1696,8 @@ export interface TranscriptEvent {
    *                 (see PlanChatEventData). Its own kind and never 'user', for
    *                 the reason 'interject' is: a 'user' event opens a turn, and a
    *                 side question runs on a fork, outside every turn.
+   * - 'parallel-overlap': another running session edited the same files (see
+   *                 ParallelOverlapData)
    */
   kind:
     | 'user'
@@ -1708,8 +1710,35 @@ export interface TranscriptEvent {
     | 'context-compact'
     | 'provider-switch'
     | 'goal'
-    | 'plan-chat';
+    | 'plan-chat'
+    | 'parallel-overlap';
   data: unknown;
+}
+
+/**
+ * Two running sessions have uncommitted edits in the same files. Written to both
+ * transcripts, each naming the other. Carries no session name: a guest invited to
+ * one session may not see the other, and the browser fills the name in for those
+ * who can.
+ */
+export interface ParallelOverlapData {
+  siblingId: string;
+  /** Absolute paths both sessions edited. */
+  files: string[];
+}
+
+/** Another session of the same user working in the same git work tree. */
+export interface ParallelSession {
+  id: string;
+  name: string;
+  status: SessionStatus;
+  /** In-app link, for citing the session as `[name](link)`. */
+  link: string;
+  /** Mid-turn, or parked in a workflow. */
+  live: boolean;
+  updatedAt?: number;
+  /** Uncommitted files this session edited, absolute paths. */
+  files: string[];
 }
 
 /**
@@ -3903,6 +3932,9 @@ export interface UserUiSettings {
    *  longer carry their own toggle, so changing it applies the next time each
    *  session's worker starts a fresh query (not to one already running). */
   compressResponses?: boolean;
+  /** Warn a session, and its agent, when another running session edits the same
+   *  files. On unless explicitly `false`. Global, read fresh on every overlap. */
+  parallelAwareness?: boolean;
   /**
    * Experimental: start every Claude query with
    * `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`, so the CLI may batch tool calls into

@@ -212,7 +212,8 @@ fetching it. A click is a deliberate navigation, not a load: an http(s) URL open
 (`target="_blank"`, `rel="noopener noreferrer"`), and a file path — usually a screenshot the agent
 saved — opens that file: on desktop with a project open, as a file tab in the strip (`openFileLink`);
 on a phone, or with no project, in the file preview. `onLinkClick` takes over when the host routes
-links itself (the [docs-reader](docs-reader.md)). A source with nothing to open (`none`), or
+links itself (the [docs-reader](docs-reader.md)). A link to `/session/<id>` renders as a live session
+pill instead (see [parallel-session-awareness](parallel-session-awareness.md)). A source with nothing to open (`none`), or
 an image that is itself a link's label (`MarkdownLinkContent`), renders as an inert chip. Loading
 inline on click is deliberately not offered.
 

@@ -473,3 +473,11 @@ export function formatDuration(ms: number): string {
   const hours = Math.floor(totalMin / 60);
   return `${hours}h ${totalMin % 60}m`;
 }
+
+/** A session's status in words, as its sidebar row and its pill in replies show it. */
+export function sessionStatusWords(session: SessionMeta): string {
+  if (session.archived) return session.completed ? 'Completed' : 'Archived';
+  const { label, actionable } = sessionRowMeta(session);
+  if (!session.completed && !actionable && isWorkflowFinished(session)) return 'Workflow finished';
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}

@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.90",
+      "date": "2026-12-24",
+      "items": [
+        {
+          "text": "When two running sessions edit the same file, both now tell you, and agents can name another session in a reply as a live badge: see its status and click to open it.",
+          "image": "web-0.1.90-parallel-sessions.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.89",
       "date": "2026-12-24",
       "items": [

@@ -60,6 +60,7 @@ import type { KubiRelayOp, KubiRelayOutcome } from './kubiDesignRelay.ts';
 import type { CaptureOutcome } from './kubiCapture.ts';
 import type { JsonSchemaNode, McpToolManifest, McpToolResult, McpToolSpec } from './workerProtocol.ts';
 import type { UserContext } from './userContext.ts';
+import { editingAny } from './parallelSessions.ts';
 import * as commands from './workflowCommands.ts';
 
 /** Server name, so the model sees these as `mcp__lines__*`. */
@@ -97,7 +98,7 @@ const STEP: JsonSchemaNode = {
     promptTemplate: {
       type: 'string',
       description:
-        'The prompt sent to the agent. Tokens: {task} (the run description), {feedback}, {previous} (previous step output), {roots} (the workspace folders, their git repos and branches), {outputs.<name>} (a named output published by an EARLIER step).',
+        'The prompt sent to the agent. Tokens: {task} (the run description), {feedback}, {previous} (previous step output), {roots} (the workspace folders, their git repos and branches), {parallel} (other sessions with uncommitted changes in the same repo, and their files), {outputs.<name>} (a named output published by an EARLIER step).',
     },
     model: { type: 'string', description: `Model id, e.g. ${DEFAULT_MODEL}. Defaults to ${DEFAULT_MODEL}.` },
     permissionMode: {
@@ -171,6 +172,26 @@ const PROPOSED_TRANSPORT: JsonSchemaNode = {
 };
 
 const READ_TOOLS: McpToolSpec[] = [
+  {
+    name: 'list_parallel_sessions',
+    description:
+      "List this user's other sessions working in the same git repo right now, with their status and the uncommitted files each one edited. Call it before committing, or when the working tree holds changes you did not make, to learn whose they are. When you mention one of these sessions to the user, link it: `[<name>](<link>)`, using the returned `name` and `link` as they are; Lines shows it as a live status badge.",
+    readOnly: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        files: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Only sessions that edited one of these files. Absolute, or relative to your working folder.',
+        },
+        cwd: {
+          type: 'string',
+          description: 'Absolute path of the folder you are working in. Needed only when the tool asks for it.',
+        },
+      },
+    },
+  },
   {
     name: 'list_workflows',
     description:
@@ -1035,6 +1056,21 @@ export function createMcpDispatcher(
     }
     switch (toolName) {
       // ---- reads ----
+      case 'list_parallel_sessions': {
+        const cwd = str(args.cwd) || undefined;
+        if (!session && !cwd) return fail('Pass `cwd`: the absolute path of the folder you are working in.');
+        const sessions = await ctx.sessions.parallelSessions({ sessionId: session?.sessionId, cwd });
+        const wanted = Array.isArray(args.files) ? args.files.map(str).filter(Boolean) : [];
+        const base = (session && ctx.sessions.get(session.sessionId)?.cwd) ?? cwd ?? '/';
+        const matching = wanted.length ? editingAny(sessions, wanted, base) : sessions;
+        return ok({
+          sessions: matching,
+          note:
+            'Files changed from a shell command are not tracked, so an unlisted file may still belong to another session.' +
+            (session ? '' : ' The list may include the session you are running in.'),
+        });
+      }
+
       case 'list_workflows':
         return ok(commands.listWorkflowsView(ctx, scopeOf(args.scope), num(args.limit)));
 

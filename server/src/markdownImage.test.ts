@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { markdownImageTarget, markdownLinkPath } from '../../web/src/lib/markdownImage.ts';
+import { markdownImageTarget, markdownLinkPath, markdownLinkSession } from '../../web/src/lib/markdownImage.ts';
 
 /**
  * The markdown image rule, tested from the server's runner because that is the
@@ -93,4 +93,12 @@ describe('markdownLinkPath', () => {
       assert.equal(markdownLinkPath(href), null, String(href));
     }
   });
+});
+
+test('markdownLinkSession takes only the app’s own session route', () => {
+  assert.equal(markdownLinkSession('/session/abc-123'), 'abc-123');
+  assert.equal(markdownLinkSession('/session/a%20b'), 'a b');
+  for (const href of ['/session/', '/session/a/b', 'session/a', '/src/session/a', 'https://evil.example/session/a', undefined]) {
+    assert.equal(markdownLinkSession(href), null);
+  }
 });

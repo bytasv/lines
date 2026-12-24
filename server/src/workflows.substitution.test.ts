@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { substituteTokens, usesHandoffTokens } from './workflows.ts';
 
-const NONE = { task: '', feedback: '', previous: '', roots: '' };
+const NONE = { task: '', feedback: '', previous: '', roots: '', parallel: '' };
 
 test('a template pulling only {outputs.*} counts as carrying its own hand-off', () => {
   // Regression: this returned false, so runStep also auto-prepended the same text
@@ -33,7 +33,7 @@ test('a template with no tokens is left alone', () => {
 test('substituteTokens fills every token in one pass', () => {
   const r = substituteTokens(
     '{task}\n{outputs.plan}\n{previous}\n{roots}{feedback}',
-    { task: 'T', feedback: ' F', previous: 'P', roots: 'R' },
+    { task: 'T', feedback: ' F', previous: 'P', roots: 'R', parallel: '' },
     { plan: 'PLAN' },
   );
   assert.equal(r.prompt, 'T\nPLAN\nP\nR F');
@@ -53,7 +53,7 @@ test('tokens inside substituted output text are left alone', () => {
   const plan = 'The step fills {previous} and {roots}; see {previous} again.';
   const r = substituteTokens(
     'Implement {outputs.plan}',
-    { task: '', feedback: '', previous: 'PREV', roots: 'ROOTS' },
+    { task: '', feedback: '', previous: 'PREV', roots: 'ROOTS', parallel: '' },
     { plan },
   );
   assert.equal(r.prompt, `Implement ${plan}`);
@@ -70,4 +70,9 @@ test('substituteTokens reports absent and blank output names once each', () => {
 test('an unfilled {previous} collapses to empty for a non-fresh step', () => {
   const r = substituteTokens('Do it.\n{previous}', NONE, {});
   assert.equal(r.prompt, 'Do it.\n');
+});
+
+test('{parallel} is filled in and is not a hand-off', () => {
+  assert.equal(usesHandoffTokens('Commit. {parallel}'), false);
+  assert.equal(substituteTokens('Commit. {parallel}', { ...NONE, parallel: 'none' }, {}).prompt, 'Commit. none');
 });

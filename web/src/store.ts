@@ -174,6 +174,7 @@ const PLAN_AI_READ_CHECK_KEY = 'lines.planModeAiReadCheck';
 const AI_PERMISSION_JUDGE_KEY = 'lines.aiPermissionJudge';
 const AI_PERMISSION_JUDGE_MODEL_KEY = 'lines.aiPermissionJudgeModel';
 const COMPRESS_RESPONSES_KEY = 'lines.compressResponses';
+const PARALLEL_AWARENESS_KEY = 'lines.parallelAwareness';
 const CLAUDE_CODE_MODE_KEY = 'lines.claudeCodeMode';
 const PLAN_REASONING_EFFORT_KEY = 'lines.planReasoningEffort';
 const SMART_ROUTING_KEY = 'lines.smartRouting';
@@ -372,6 +373,11 @@ function loadAiPermissionJudgeModel(): string {
 /** On unless explicitly turned off, matching the bridge-side default. */
 function loadCompressResponses(): boolean {
   return localStorage.getItem(COMPRESS_RESPONSES_KEY) !== 'false';
+}
+
+/** On unless explicitly turned off, matching the bridge-side default. */
+function loadParallelAwareness(): boolean {
+  return localStorage.getItem(PARALLEL_AWARENESS_KEY) !== 'false';
 }
 
 /** Off unless explicitly turned on, matching the bridge-side default. */
@@ -1484,6 +1490,8 @@ interface UiState {
   aiPermissionJudgeModel: string;
   /** Append the response-compression ruleset to every session's system prompt. Global. */
   compressResponses: boolean;
+  /** Warn when two running sessions edit the same files. Global. */
+  parallelAwareness: boolean;
   /** Experimental: run Claude queries with Code Mode on. Global. */
   claudeCodeMode: boolean;
   /** Dictation language: `auto` or an ISO 639-1 code. Synced with the settings. */
@@ -1772,6 +1780,7 @@ interface UiState {
   setAiPermissionJudge: (on: boolean) => void;
   setAiPermissionJudgeModel: (model: string) => void;
   setCompressResponses: (on: boolean) => void;
+  setParallelAwareness: (on: boolean) => void;
   setClaudeCodeMode: (on: boolean) => void;
   setVoiceLanguage: (code: string) => void;
   setVoiceTranslate: (on: boolean) => void;
@@ -1908,6 +1917,7 @@ export const useStore = create<UiState>((set, get) => {
         aiPermissionJudge: s.aiPermissionJudge,
         aiPermissionJudgeModel: s.aiPermissionJudgeModel,
         compressResponses: s.compressResponses,
+        parallelAwareness: s.parallelAwareness,
         claudeCodeMode: s.claudeCodeMode,
         voiceLanguage: s.voiceLanguage,
         voiceTranslate: s.voiceTranslate,
@@ -2059,6 +2069,7 @@ export const useStore = create<UiState>((set, get) => {
         ? aiPermissionJudgeModel(s.aiPermissionJudgeModel)
         : state.aiPermissionJudgeModel,
       compressResponses: s.compressResponses ?? state.compressResponses,
+      parallelAwareness: s.parallelAwareness ?? state.parallelAwareness,
       claudeCodeMode: s.claudeCodeMode ?? state.claudeCodeMode,
       voiceLanguage: s.voiceLanguage ?? state.voiceLanguage,
       voiceTranslate: s.voiceTranslate ?? state.voiceTranslate,
@@ -2082,6 +2093,7 @@ export const useStore = create<UiState>((set, get) => {
     if (s.aiPermissionJudge != null) localStorage.setItem(AI_PERMISSION_JUDGE_KEY, String(s.aiPermissionJudge));
     if (s.aiPermissionJudgeModel) localStorage.setItem(AI_PERMISSION_JUDGE_MODEL_KEY, s.aiPermissionJudgeModel);
     if (s.compressResponses != null) localStorage.setItem(COMPRESS_RESPONSES_KEY, String(s.compressResponses));
+    if (s.parallelAwareness != null) localStorage.setItem(PARALLEL_AWARENESS_KEY, String(s.parallelAwareness));
     if (s.claudeCodeMode != null) localStorage.setItem(CLAUDE_CODE_MODE_KEY, String(s.claudeCodeMode));
     if (s.voiceLanguage) localStorage.setItem(VOICE_LANGUAGE_KEY, s.voiceLanguage);
     if (s.voiceTranslate != null) localStorage.setItem(VOICE_TRANSLATE_KEY, String(s.voiceTranslate));
@@ -2292,6 +2304,7 @@ export const useStore = create<UiState>((set, get) => {
   aiPermissionJudge: loadAiPermissionJudge(),
   aiPermissionJudgeModel: loadAiPermissionJudgeModel(),
   compressResponses: loadCompressResponses(),
+  parallelAwareness: loadParallelAwareness(),
   claudeCodeMode: loadClaudeCodeMode(),
   voiceLanguage: loadVoiceLanguage(),
   voiceTranslate: localStorage.getItem(VOICE_TRANSLATE_KEY) === 'true',
@@ -2964,6 +2977,12 @@ export const useStore = create<UiState>((set, get) => {
   setCompressResponses: (on) => {
     localStorage.setItem(COMPRESS_RESPONSES_KEY, String(on));
     set({ compressResponses: on });
+    pushSettings();
+  },
+
+  setParallelAwareness: (on) => {
+    localStorage.setItem(PARALLEL_AWARENESS_KEY, String(on));
+    set({ parallelAwareness: on });
     pushSettings();
   },
 

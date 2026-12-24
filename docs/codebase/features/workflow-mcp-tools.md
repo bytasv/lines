@@ -70,6 +70,7 @@ has no approval card in front of it, so it gets the reads only.
 - `buildMcpServer(manifest, invoke)` — worker-side; every tool handler forwards
   to `invoke`, which is `rpcCall(sessionId, 'mcpTool', ...)`
 - `LINES_TOOL_MANIFEST` — server name `lines`, so tools appear as
+  `mcp__lines__list_parallel_sessions` (see [parallel-session-awareness](parallel-session-awareness.md)),
   `mcp__lines__list_workflows`, `..._get_workflow`, `..._list_steps`,
   `..._get_step`, `..._list_step_versions` (reads), and `..._create_workflow`,
   `..._update_workflow`, `..._delete_workflow`, `..._save_step`,
@@ -292,7 +293,7 @@ context, and a store directory, for any string handed to it.
 **Write.** On the Claude door every write reaches the user as a permission card
 before it runs (`handlePreToolUse`/`handleCanUseTool`). Nothing on the codex door
 can raise one — the call is a plain HTTP request from codex's child — so it serves
-the six reads (read-only, so they need no card because they change nothing), and the dispatcher refuses a write even when one is
+the reads (read-only, so they need no card because they change nothing), and the dispatcher refuses a write even when one is
 called unlisted, answering that Lines tools are read-only here and the user can
 make the change in Lines. Changing a workflow, a step or a connection from a codex
 session means asking the user to do it.

@@ -5969,6 +5969,85 @@
         "file-routes-over-ws (kubiGuard, kubiCapture)",
         "permissions-and-plan-mode (.kubi/** consent)"
       ]
+    },
+    {
+      "id": "parallel-session-awareness",
+      "name": "Parallel session awareness",
+      "doc": "features/parallel-session-awareness.md",
+      "purpose": "Tell an agent which of the user's other sessions have uncommitted edits in the same git work tree, warn when two running sessions change the same file, and render links to other sessions as live status pills.",
+      "entryPoints": [
+        "server/src/mcpWorkflowTools.ts",
+        "server/src/workflows.ts",
+        "server/src/sessions.ts",
+        "web/src/components/Markdown.tsx",
+        "web/src/components/Transcript.tsx",
+        "web/src/components/SessionsSection.tsx"
+      ],
+      "files": [
+        "server/src/editLedger.ts",
+        "server/src/parallelSessions.ts",
+        "server/src/sessions.ts",
+        "server/src/git.ts",
+        "server/src/mcpWorkflowTools.ts",
+        "server/src/workflows.ts",
+        "shared/types.ts",
+        "web/src/components/SessionChip.tsx",
+        "web/src/components/SessionChip.module.css",
+        "web/src/components/SessionStatusIcon.tsx",
+        "web/src/components/Sidebar.tsx",
+        "web/src/components/Markdown.tsx",
+        "web/src/components/Transcript.tsx",
+        "web/src/lib/markdownImage.ts",
+        "web/src/lib/transcript.ts",
+        "web/src/lib/format.ts"
+      ],
+      "symbols": [
+        "EditLedger",
+        "SessionManager.parallelSessions",
+        "SessionManager.reportOverlaps",
+        "SessionManager.takeOverlapHint",
+        "renderParallel",
+        "overlapHint",
+        "sessionLink",
+        "dirtyFiles",
+        "lastCommitAt",
+        "ParallelSession",
+        "ParallelOverlapData",
+        "parallelAwareness",
+        "SessionChip",
+        "SessionStatusIcon",
+        "sessionStatusWords",
+        "markdownLinkSession",
+        "ParallelOverlapRow"
+      ],
+      "dependencies": [],
+      "tests": [
+        "server/src/sessions.parallel.test.ts",
+        "server/src/git.dirtyFiles.test.ts",
+        "server/src/markdownImage.test.ts",
+        "server/src/workflows.substitution.test.ts"
+      ],
+      "businessRules": [
+        "silent by default: an agent hears about other sessions only when it asks, when a step prompt uses {parallel}, or on an actual overlap",
+        "an edit counts only once its tool result comes back clean; edits made from Bash are not tracked",
+        "only the same user's non-archived sessions in the same git work tree; a separate worktree never overlaps",
+        "an overlap needs both sessions running and is reported once per pair and file, to both",
+        "when git cannot say what is dirty, every edited file is listed rather than none",
+        "a session the browser does not hold renders as plain text, not a dead link"
+      ],
+      "architecturalRules": [
+        "the edit ledger is in memory and derived from transcript events; the transcript is the durable record",
+        "the parallel-overlap event carries the sibling's id, never its name: a guest may not see that session",
+        "the sidebar row and the pill share SessionStatusIcon and sessionStatusWords so they cannot disagree",
+        "git.ts stays pure git; agent-facing wording lives in parallelSessions.ts"
+      ],
+      "relatedDecisions": [
+        "workflow-mcp-tools",
+        "multi-repo-commits",
+        "git-worktrees",
+        "transcript-rendering",
+        "session-collaboration"
+      ]
     }
   ]
 }

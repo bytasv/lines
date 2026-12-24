@@ -78,6 +78,7 @@ import type { Store } from './store.ts';
 import type { SessionManager } from './sessions.ts';
 import { goalContinuationText, goalDrivesTurns, goalStartText, type GoalVerdict } from './goals.ts';
 import { isHeld, ItemTrust, markAfterSave, runnableDigest, settledHold, unmarked, vouchedFor } from './syncSignature.ts';
+import { renderParallel } from './parallelSessions.ts';
 import { groupByRepo, repoBranch, type RepoGroup } from './git.ts';
 
 const stepKey = (ownerId: string, id: string, version: number) => `${ownerId}/${id}/${version}`;
@@ -213,10 +214,12 @@ export function usesHandoffTokens(template: string): boolean {
   return /\{previous\}|\{outputs\./.test(template);
 }
 
-const TOKEN_RE = /\{(task|feedback|previous|roots|outputs\.[\w-]+)\}/g;
+const TOKEN_RE = /\{(task|feedback|previous|roots|parallel|outputs\.[\w-]+)\}/g;
 
 /** Cheap pre-check so a template that never mentions `{roots}` costs no git calls. */
 const USES_ROOTS_RE = /\{roots\}/;
+/** Same for `{parallel}`, which also reads other sessions' edits. */
+const USES_PARALLEL_RE = /\{parallel\}/;
 
 /**
  * The workspace as a step needs to understand it: which folders are in scope,
@@ -272,6 +275,7 @@ export function substituteTokens(
     feedback: string;
     previous: string;
     roots: string;
+    parallel: string;
   },
   outputs: Record<string, string>,
 ): { prompt: string; missing: string[] } {
@@ -2065,6 +2069,9 @@ export class WorkflowEngine {
     // when the template asks for it — it costs a --show-toplevel plus an
     // --abbrev-ref per root, on the step-entry path the user waits through.
     const roots = USES_ROOTS_RE.test(content.promptTemplate) ? await this.renderWorkspace(meta) : '';
+    const parallel = USES_PARALLEL_RE.test(content.promptTemplate)
+      ? renderParallel(await this.sessions.parallelSessions({ sessionId }), meta.cwd)
+      : '';
 
     // Every token is filled in one pass over the *template*, so text pulled in by
     // one token can never be rescanned for another (see substituteTokens). An
@@ -2078,7 +2085,7 @@ export class WorkflowEngine {
     const base = template.includes('{feedback}') ? template : template + '{feedback}';
     const resolved = substituteTokens(
       base,
-      { task: meta.workflow.task ?? '', feedback: feedbackText, previous, roots },
+      { task: meta.workflow.task ?? '', feedback: feedbackText, previous, roots, parallel },
       meta.workflow.outputs ?? {},
     );
     let prompt = resolved.prompt;

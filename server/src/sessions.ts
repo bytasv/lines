@@ -25,6 +25,8 @@ import type {
   ModelProvider,
   PendingSteer,
   PermissionMode,
+  ParallelOverlapData,
+  ParallelSession,
   PermissionRequestData,
   PermissionRisk,
   PlanChatEventData,
@@ -102,6 +104,9 @@ import { mergeMcpServers } from './workerProtocol.ts';
 import { runnableDigest } from './syncSignature.ts';
 import type { Store } from './store.ts';
 import type { SpendHistory } from './spendHistory.ts';
+import { EditLedger } from './editLedger.ts';
+import { dirtyFiles, lastCommitAt, repoRoot } from './git.ts';
+import { overlapHint, sessionLink } from './parallelSessions.ts';
 import { COMPRESS_RESPONSES_PROMPT } from './caveman.ts';
 import { codexCollaborationMode } from './codexPlanMode.ts';
 import {
@@ -1648,6 +1653,11 @@ function handoffPrompt(fromModel: string, toModel: string, summary: string): str
   );
 }
 
+/** How far back a finished session is still checked for uncommitted edits. */
+const PARALLEL_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
+/** Most stored transcripts one parallelSessions call replays. */
+const PARALLEL_REPLAY_MAX = 30;
+
 export class SessionManager {
   private sessions = new Map<string, SessionMeta>();
   /**
@@ -1657,6 +1667,14 @@ export class SessionManager {
    */
   private deletedAt = new Map<string, number>();
   private live = new Map<string, LiveState>();
+  /** Files each session edited, for telling parallel sessions about each other. */
+  private edits = new EditLedger();
+  /** Overlaps already reported: both session ids and the file. */
+  private overlapsSeen = new Set<string>();
+  /** Overlaps to tell the agent about on its next prompt: session -> sibling -> files. */
+  private overlapsOwed = new Map<string, Map<string, Set<string>>>();
+  /** The overlap note the current turn's prompt carried, so a re-push repeats it. */
+  private overlapSent = new Map<string, string>();
   /** Sessions with a manual interrupt in flight — lets an `ended` without a
    *  `result` still settle the turn (see handleWorkerEnded). */
   private interrupting = new Set<string>();
@@ -2249,7 +2267,125 @@ export class SessionManager {
       const d = data as Partial<PermissionRequestData> | null;
       if (d?.resolution && d.requestId) this.endPlanChat(sessionId, d.requestId);
     }
+    if (persistToDisk && (kind === 'sdk' || kind === 'file-snapshot')) {
+      const edited = this.edits.observe(sessionId, event, this.sessions.get(sessionId)?.cwd ?? '/');
+      if (edited.length) {
+        this.reportOverlaps(sessionId, edited).catch((err) => console.warn('[parallel]', err));
+      }
+    }
     return event.seq;
+  }
+
+  /** The files a session edited, replaying its transcript the first time. */
+  private editsOf(meta: SessionMeta): ReadonlyMap<string, number> {
+    if (!this.edits.isLoaded(meta.id)) {
+      this.edits.load(meta.id, this.store.loadTranscript(meta.id), meta.cwd);
+    }
+    return this.edits.filesOf(meta.id);
+  }
+
+  /**
+   * This session just edited `files`: tell it, and any other running session that
+   * has uncommitted edits in one of them, about each other. Once per pair and
+   * file. Paths are absolute, so a session in its own worktree never matches.
+   */
+  private async reportOverlaps(sessionId: string, files: string[]): Promise<void> {
+    if (this.store.loadSettings()?.parallelAwareness === false) return;
+    for (const other of [...this.sessions.values()]) {
+      if (other.id === sessionId || other.archived || !isSessionActive(other.status)) continue;
+      const theirs = this.editsOf(other);
+      const shared: string[] = [];
+      for (const file of files) {
+        const editedAt = theirs.get(file);
+        const key = [...[sessionId, other.id].sort(), file].join('\n');
+        if (editedAt === undefined || this.overlapsSeen.has(key)) continue;
+        // Claimed before the await, so two quick edits cannot both report it.
+        this.overlapsSeen.add(key);
+        // Their edit is already committed: nothing left to collide with.
+        if ((await lastCommitAt(file)) > editedAt) this.overlapsSeen.delete(key);
+        else shared.push(file);
+      }
+      if (!shared.length || !this.sessions.has(sessionId) || !this.sessions.has(other.id)) continue;
+      for (const [id, siblingId] of [[sessionId, other.id], [other.id, sessionId]] as const) {
+        this.emitEvent(id, 'parallel-overlap', { siblingId, files: shared } satisfies ParallelOverlapData);
+        const owed = this.overlapsOwed.get(id) ?? new Map<string, Set<string>>();
+        owed.set(siblingId, new Set([...(owed.get(siblingId) ?? []), ...shared]));
+        this.overlapsOwed.set(id, owed);
+      }
+    }
+  }
+
+  /** The overlap note owed to this session's agent, handed over once. */
+  private takeOverlapHint(meta: SessionMeta): string | null {
+    const owed = this.overlapsOwed.get(meta.id);
+    if (!owed) return null;
+    this.overlapsOwed.delete(meta.id);
+    const overlaps = [...owed].flatMap(([id, files]) => {
+      const session = this.sessions.get(id);
+      return session ? [{ session, files: [...files] }] : [];
+    });
+    return overlapHint(overlaps, meta.cwd);
+  }
+
+  /**
+   * The user's other sessions in the same git work tree(s), each with the
+   * uncommitted files it edited. Sessions with none are listed only while they
+   * are running. `cwd` stands in for the caller when its session is unknown (the
+   * codex tool path), and then nothing can be left out as "self".
+   *
+   * When git cannot say what is dirty, every edited file is kept: naming a file
+   * that was committed costs a second look, missing one costs someone's work.
+   */
+  async parallelSessions(caller: { sessionId?: string; cwd?: string }): Promise<ParallelSession[]> {
+    const self = caller.sessionId ? this.sessions.get(caller.sessionId) : undefined;
+    const cwd = self?.cwd ?? caller.cwd;
+    if (!cwd) return [];
+    const projects = this.store.loadProjects();
+    const repoOf = new Map<string, Promise<string | null>>();
+    const reposFor = async (dir: string) => {
+      const roots = rootsForCwd(projects, dir).map((root) => {
+        if (!repoOf.has(root)) repoOf.set(root, repoRoot(root));
+        return repoOf.get(root)!;
+      });
+      return (await Promise.all(roots)).filter((r) => r !== null);
+    };
+    const mine = [...new Set(await reposFor(cwd))];
+    if (!mine.length) return [];
+    const dirty = await Promise.all(mine.map((root) => dirtyFiles(root)));
+    const uncommitted = (file: string) =>
+      mine.some((root, i) => dirty[i]?.has(file) ?? file.startsWith(root + path.sep));
+
+    const seenAt = (s: SessionMeta) => s.updatedAt ?? s.createdAt;
+    const cutoff = Date.now() - PARALLEL_LOOKBACK_MS;
+    const candidates = [...this.sessions.values()]
+      .filter((s) => s.id !== self?.id && !s.archived && (isSessionActive(s.status) || seenAt(s) > cutoff))
+      .sort((a, b) => seenAt(b) - seenAt(a));
+
+    const found: ParallelSession[] = [];
+    let replayed = 0;
+    for (const s of candidates) {
+      if (!(await reposFor(s.cwd)).some((root) => mine.includes(root))) continue;
+      const live = isSessionActive(s.status);
+      if (!this.edits.isLoaded(s.id)) {
+        // Replaying a transcript is a synchronous read on the bridge's one
+        // thread, so it is capped, and other sessions get a turn in between.
+        if (!live && replayed >= PARALLEL_REPLAY_MAX) continue;
+        replayed++;
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      const files = [...this.editsOf(s).keys()].filter(uncommitted).sort();
+      if (!files.length && !live) continue;
+      found.push({
+        id: s.id,
+        name: s.name,
+        status: s.status,
+        link: sessionLink(s.id),
+        live,
+        updatedAt: s.updatedAt,
+        files,
+      });
+    }
+    return found;
   }
 
   /**
@@ -2382,6 +2518,9 @@ export class SessionManager {
     this.compacting.delete(id);
     this.nameRetry.delete(id);
     this.manualNamed.delete(id);
+    this.edits.forget(id);
+    this.overlapsOwed.delete(id);
+    this.overlapSent.delete(id);
     this.store.deleteTranscript(id);
   }
 
@@ -3340,7 +3479,7 @@ export class SessionManager {
     }
     this.pushTurnSafely(meta, {
       type: 'user',
-      message: { role: 'user', content: this.promptContent(last.text, last.attachments, false, planDesignActive(meta)) },
+      message: { role: 'user', content: this.promptContent(last.text, last.attachments, false, planDesignActive(meta), this.overlapSent.get(sessionId)) },
       parent_tool_use_id: null,
     });
   }
@@ -3894,6 +4033,7 @@ export class SessionManager {
    * `canInterject` holds — this does the push and nothing else.
    */
   private pushIntoLiveTurn(meta: SessionMeta, text: string, id?: string, voice?: boolean) {
+    const overlap = this.takeOverlapHint(meta);
     this.pushTurnSafely(
       meta,
       {
@@ -3904,6 +4044,7 @@ export class SessionManager {
             { type: 'text', text },
             ...(voice ? [{ type: 'text', text: VOICE_PROMPT }] : []),
             ...(planDesignActive(meta) ? [{ type: 'text', text: PLAN_DESIGN_PROMPT }] : []),
+            ...(overlap ? [{ type: 'text', text: overlap }] : []),
           ],
         },
         parent_tool_use_id: null,
@@ -4449,7 +4590,11 @@ export class SessionManager {
 
     this.openTurn(meta, { text, source, attachments: stored, mentions, actor, step, voice });
 
-    const content = this.promptContent(text, attachments, voice, planDesignActive(meta));
+    // A slash command goes to the CLI alone; the note waits for the next prompt.
+    const overlap = text.startsWith('/') ? null : this.takeOverlapHint(meta);
+    if (overlap) this.overlapSent.set(sessionId, overlap);
+    else this.overlapSent.delete(sessionId);
+    const content = this.promptContent(text, attachments, voice, planDesignActive(meta), overlap);
     this.pushTurnSafely(
       meta,
       { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null },
@@ -4477,6 +4622,8 @@ export class SessionManager {
     voice?: boolean,
     /** Design mode is on: {@link PLAN_DESIGN_PROMPT} rides with the text. */
     planDesign?: boolean,
+    /** Another session edited this one's files (see takeOverlapHint). */
+    overlap?: string | null,
   ): unknown[] {
     const blocks: unknown[] = [];
     for (const att of attachments) {
@@ -4497,6 +4644,7 @@ export class SessionManager {
       ...(mcpHint ? [{ type: 'text', text: mcpHint }] : []),
       ...(voice ? [{ type: 'text', text: VOICE_PROMPT }] : []),
       ...(planDesign ? [{ type: 'text', text: PLAN_DESIGN_PROMPT }] : []),
+      ...(overlap ? [{ type: 'text', text: overlap }] : []),
     ];
   }
 

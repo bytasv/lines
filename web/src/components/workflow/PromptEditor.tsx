@@ -129,6 +129,11 @@ export function PromptEditor({
                 hint="The project's folders, with repo root and branch."
                 onPick={() => insert('{roots}')}
               />
+              <TokenItem
+                token="{parallel}"
+                hint="Other sessions with uncommitted changes in this repo, and their files."
+                onPick={() => insert('{parallel}')}
+              />
               <Menu.Divider />
               <Text fz={11} c="dimmed" px="sm" py={4} lh={1.35}>
                 In a fresh start, a prompt using {'{previous}'} or an output gets no automatic hand-off.

@@ -1,0 +1,46 @@
+/* Sits inside a sentence: no taller than its line. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  max-width: 100%;
+  padding: 0 8px 0 7px;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: 11px;
+  background: var(--mantine-color-default-hover);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.chip:hover {
+  background: color-mix(in srgb, var(--mantine-color-text) 9%, transparent);
+}
+
+.chip:focus-visible {
+  outline: 1px solid var(--mantine-primary-color-filled);
+  outline-offset: 1px;
+}
+
+/* One slot for every status mark, so the name does not move when it changes. */
+.mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 13px;
+}
+
+.name {
+  overflow: hidden;
+  max-width: 240px;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+
+.status {
+  flex: none;
+  color: var(--mantine-color-dimmed);
+  font-size: 11px;
+}

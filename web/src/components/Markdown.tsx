@@ -8,8 +8,9 @@ import { isExternalHref } from '@lines/shared';
 import { rehypeFilePaths } from '../lib/rehypeFilePaths';
 import { rehypeColorSwatches } from '../lib/rehypeColorSwatches';
 import { InlineColorSwatch } from './InlineColorSwatch';
-import { markdownLinkPath } from '../lib/markdownImage';
+import { markdownLinkPath, markdownLinkSession } from '../lib/markdownImage';
 import { MarkdownImage, MarkdownLinkContent } from './MarkdownImage';
+import { SessionChip } from './SessionChip';
 import { useStore } from '../store';
 
 const remarkPlugins: PluggableList = [remarkGfm];
@@ -115,6 +116,9 @@ export const Markdown = memo(function Markdown({
                 </a>
               );
             }
+            // Before the file branch, which would read `/session/<id>` as a path.
+            const linkedSession = markdownLinkSession(href);
+            if (linkedSession) return <SessionChip sessionId={linkedSession} fallback={children} />;
             // A link to a file opens that file, like a bare path does. Followed
             // as an href it would load that path off this origin and reload the app.
             const linkedFile = onLinkClick ? null : markdownLinkPath(href);

@@ -53,6 +53,20 @@ export function markdownImageTarget(src: string | undefined, base: string): Mark
 }
 
 /**
+ * The session a markdown link points at (`/session/<id>`, the app's own route), or
+ * null. Agents write these to name another session; `Markdown` shows a live pill.
+ */
+export function markdownLinkSession(href: string | undefined): string | null {
+  const id = href?.trim().match(/^\/session\/([^/?#]+)\/?$/)?.[1];
+  if (!id) return null;
+  try {
+    return decodeURIComponent(id);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The file a markdown link points at, or null for anything that is not a path
  * (a URL, an in-page `#anchor`, an empty href).
  *

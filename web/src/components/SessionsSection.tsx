@@ -40,6 +40,8 @@ export function SessionsSection({ onOpenUpdates }: { onOpenUpdates: () => void }
   const setAutoContinueInterrupted = useStore((s) => s.setAutoContinueInterrupted);
   const compressResponses = useStore((s) => s.compressResponses);
   const setCompressResponses = useStore((s) => s.setCompressResponses);
+  const parallelAwareness = useStore((s) => s.parallelAwareness);
+  const setParallelAwareness = useStore((s) => s.setParallelAwareness);
   const claudeCodeMode = useStore((s) => s.claudeCodeMode);
   const setClaudeCodeMode = useStore((s) => s.setClaudeCodeMode);
   const planReasoningEffort = useStore((s) => s.planReasoningEffort);
@@ -230,6 +232,12 @@ export function SessionsSection({ onOpenUpdates }: { onOpenUpdates: () => void }
           description="Resume a turn that died with the app instead of waiting for the Continue button"
           checked={autoContinueInterrupted}
           onChange={setAutoContinueInterrupted}
+        />
+        <SettingsSwitchRow
+          label="Warn when sessions edit the same files"
+          description="When two running sessions change the same file, both show a note and their agents are told"
+          checked={parallelAwareness}
+          onChange={setParallelAwareness}
         />
       </SettingsGroup>
 
