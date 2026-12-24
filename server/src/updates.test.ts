@@ -71,6 +71,26 @@ test('a running turn blocks the restart', () => {
   });
 });
 
+test('a check is passed to the shell, also while a session is running', () => {
+  for (const status of ['idle', 'running'] as const) {
+    withSend((calls) => {
+      const { mgr } = manager([session(status)]);
+      // Unlike a restart, a check kills nothing, so a live turn must not refuse it.
+      assert.equal(mgr.requestCheck(), true);
+      assert.deepEqual(calls, [{ type: 'updateCheckRequest' }]);
+    });
+  }
+});
+
+test('a check is not sent into a closed shell channel', () => {
+  withSend((calls) => {
+    Object.defineProperty(process, 'connected', { value: false, configurable: true });
+    const { mgr } = manager([session('idle')]);
+    assert.equal(mgr.requestCheck(), false);
+    assert.deepEqual(calls, []);
+  });
+});
+
 test('only a running turn or a live background task blocks it', () => {
   withSend(() => {
     // A parked waiting-approval step has no live turn and is persisted on the
@@ -128,6 +148,7 @@ test('without the desktop shell it is completely inert', () => {
     assert.equal(mgr.supervised, false);
     // Tilt and `npm run dev` must never see an update path at all.
     assert.equal(mgr.requestRestart(), false);
+    assert.equal(mgr.requestCheck(), false);
     assert.deepEqual(sent, []);
   } finally {
     (process as { send?: unknown }).send = original;
@@ -145,6 +166,19 @@ test('status from the shell is broadcast with the live busy flag folded in', () 
   // The shell cannot know this; the bridge supplies it.
   assert.equal(msg.status.restartBlocked, true);
   assert.equal(mgr.current().restartBlocked, true);
+});
+
+test('the check fields from the shell reach the browser unchanged', () => {
+  const { mgr, sent } = manager([session('idle')]);
+  const check = { canCheck: true, checking: false, checkedAt: 1_700_000_000_000 };
+  process.emit('message', { type: 'updateStatus', status: { state: 'idle', ...check } } as never, undefined);
+
+  const { status } = sent.at(-1) as { status: Record<string, unknown> };
+  const current = mgr.current();
+  for (const key of ['canCheck', 'checking', 'checkedAt'] as const) {
+    assert.equal(status[key], check[key]);
+    assert.equal(current[key], check[key]);
+  }
 });
 
 test('a ready update is re-sent when a session starts or finishes', () => {

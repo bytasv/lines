@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.92",
+      "date": "2026-12-24",
+      "items": [
+        {
+          "text": "Check for desktop app updates from your phone: tap Check now in Settings → Updates and your Mac looks for a new version right away (needs desktop app 0.2.98 or newer).",
+          "image": "web-0.1.92-check-now.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.91",
       "date": "2026-12-24",
       "items": [

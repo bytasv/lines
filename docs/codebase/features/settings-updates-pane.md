@@ -72,6 +72,7 @@ is picked up within seconds, with no restart and no manual "check again".
   floor is `CLAUDE_CODE_MODE_MIN_VERSION` in `shared/types.ts`, separate from `MIN_CLAUDE_VERSION`
 - `UpdatesSection`, `VersionRow`, `CliBadge` — the pane, its repeated row shape, and the
   shared not-ok badge both CLI rows use
+- `CheckNowButton` — sends `checkForUpdate`, spins while the shell reports `checking`
 
 ## Data flow
 
@@ -94,6 +95,10 @@ install: within one cache window the next probe reports `ok` and the next tick b
 The web store applies `cliStatus` exactly like a `hello`'s fields (per-machine, `fromPrimary`
 gated for the scalar reads), and the model picker's `warn` option
 ([model-selector](model-selector.md)) and the Updates pane both clear on their own.
+
+**Check now.** The browser's `checkForUpdate` goes to the bridge, which asks the desktop shell to
+check its feed. The shell's answer comes back as `updateStatus` with the new check fields, so the
+row updates the same way it does for any other shell report.
 
 ## Tests
 
@@ -141,9 +146,17 @@ gated for the scalar reads), and the model picker's `warn` option
   `restartBlockers` when present. The bridge re-sends a `'ready'` status as sessions start and
   finish, so the button follows them. The row's version
   is the one on offer (available, downloading or staged), else the published DMG's.
-- The desktop row itself is hidden when `DESKTOP_DOWNLOAD_ENABLED` is false and no update is
-  downloading or staged — a button pointing at nothing is worse than no row (same rule
+- The desktop row itself is hidden when `DESKTOP_DOWNLOAD_ENABLED` is false, no update is
+  downloading or staged, and the shell cannot check — a button pointing at nothing is worse than no row (same rule
   `DownloadDesktopApp.tsx` follows).
+- **Check now** sends the owner-gated `checkForUpdate`; the bridge hands it to the desktop shell as a
+  manual check (see [desktop-app](desktop-app.md)). It shows only when the shell reports `canCheck`,
+  which older shells, dev builds and Tilt never do, and it is hidden while a version is downloading or
+  staged, since the shell would skip the check then. It shows a spinner while `checking`. The result
+  arrives as an ordinary `updateStatus`; nothing is shown optimistically.
+- The desktop row's second line describes the last check: `checking…` while one is in flight,
+  `couldn't check for updates` after an error, `up to date · checked <ago>` when idle with a
+  `checkedAt`, and `latest published` otherwise. Downloading and ready keep their own lines.
 - The download link is a plain anchor to `DESKTOP_DOWNLOAD_URL`, not `installUpdate`: a download is
   the manual path for a shell that cannot install the update itself (see `UpdateBanner.tsx` and
   [desktop-app](desktop-app.md)).

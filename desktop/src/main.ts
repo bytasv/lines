@@ -258,12 +258,12 @@ let notifiedUpdateVersion: string | null = null;
 let updatesEnabled = false;
 /** Why they are not, when they are not — a tray row, never silence. */
 let updatesDisabledReason: string | null = null;
-/** A check is in flight; drives the transient `Checking for updates…` row. */
+/** A check is in flight; drives the transient `Checking for updates…` row, here and in the browser. */
 let checking = false;
 /**
- * When the last check settled, success or failure. Shell-local rather than a new
- * `UpdateStatus` field: the browser can neither trigger a check nor act on one,
- * so widening the wire protocol would earn nothing.
+ * When the last check settled, success or failure. Sent to the browser as
+ * `UpdateStatus.checkedAt`: it can ask for a check, and "up to date" is `idle`
+ * both before and after one, so without this the request would appear to do nothing.
  */
 let lastCheckAt: number | null = null;
 /** The single pending post-failure retry, so an offline machine cannot loop. */
@@ -773,7 +773,7 @@ function spawnChild(name: 'worker' | 'bridge', ipc: boolean): ChildProcess {
 
 /**
  * The bridge reports update state and relay health over `process.send`, and
- * takes the restart request back the same way. An IPC channel needs no port, no
+ * takes the restart and check requests back the same way. An IPC channel needs no port, no
  * loopback listener and no shared secret — the bridge is already our child.
  */
 function wireBridgeIpc() {
@@ -781,6 +781,10 @@ function wireBridgeIpc() {
     if (msg?.type === 'updateRestartRequest') {
       // The bridge only asks once it knows no session is active.
       restartForUpdate();
+    } else if (msg?.type === 'updateCheckRequest') {
+      shellLog(`[update] check requested from a browser enabled=${updatesEnabled} checking=${checking}`);
+      // Same gate as the tray's "Check for updates" item.
+      if (updatesEnabled && !checking) void runCheck({ manual: true });
     } else if (msg?.type === 'relayStatus') {
       applyRelayStatus(msg.status as RelayLinkStatus);
     } else if (msg?.type === 'activity') {
@@ -790,8 +794,9 @@ function wireBridgeIpc() {
     }
   });
   // The bridge's UpdateManager is created fresh on every (re)spawn, so re-send
-  // whatever we already know instead of leaving the browser at 'idle'.
-  if (update.state !== 'idle') sendUpdateStatus();
+  // whatever we already know. 'idle' included: it carries `canCheck`, and a
+  // respawned bridge without it would hide the browser's "Check now".
+  sendUpdateStatus();
 }
 
 /**
@@ -890,7 +895,14 @@ function releasePowerBlocker() {
  * same race landing between the check and the write.
  */
 function sendUpdateStatus() {
-  if (bridge?.connected) bridge.send({ type: 'updateStatus', status: update }, () => {});
+  if (!bridge?.connected) return;
+  const status: UpdateStatus = {
+    ...update,
+    canCheck: updatesEnabled,
+    checking,
+    checkedAt: lastCheckAt ?? undefined,
+  };
+  bridge.send({ type: 'updateStatus', status }, () => {});
 }
 
 function setUpdateStatus(status: UpdateStatus) {
@@ -1119,6 +1131,7 @@ async function runCheck({ manual }: { manual?: boolean }): Promise<void> {
     return;
   }
   checking = true;
+  sendUpdateStatus();
   updateTray();
   shellLog(`[update] checking manual=${Boolean(manual)}`);
   let failure: string | null = null;
@@ -1138,6 +1151,7 @@ async function runCheck({ manual }: { manual?: boolean }): Promise<void> {
   } finally {
     checking = false;
     lastCheckAt = Date.now();
+    sendUpdateStatus();
     updateTray();
   }
   if (manual) await answerManualCheck(failure);

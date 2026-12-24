@@ -15,6 +15,7 @@ import { blocksRestart, type ServerMessage, type SessionMeta, type UpdateStatus 
 /** Messages exchanged with the desktop shell over the Node IPC channel. */
 type ToShell =
   | { type: 'updateRestartRequest' }
+  | { type: 'updateCheckRequest' }
   | { type: 'relayStatus'; status: RelayLinkStatus }
   | { type: 'activity'; busy: boolean }
   | { type: 'kubiWorkerWanted'; sessionId: string };
@@ -156,6 +157,17 @@ export class UpdateManager {
   requestRestart(): boolean {
     if (!this.supervised || this.busy) return false;
     if (process.connected) process.send?.({ type: 'updateRestartRequest' } satisfies ToShell, () => {});
+    return true;
+  }
+
+  /**
+   * Ask the shell to check its feed now. Not gated on {@link busy}: a check
+   * restarts nothing. The answer arrives as an ordinary `updateStatus`; `false`
+   * means there is no shell to ask.
+   */
+  requestCheck(): boolean {
+    if (!this.supervised || !process.connected) return false;
+    process.send?.({ type: 'updateCheckRequest' } satisfies ToShell, () => {});
     return true;
   }
 }

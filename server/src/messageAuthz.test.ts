@@ -96,6 +96,7 @@ describe('MESSAGE_AUTHZ', () => {
     // Spends a scarce reset credit on the host's OpenAI account.
     assert.ok(ownerOnly.includes('openaiConsumeResetCredit'));
     assert.ok(ownerOnly.includes('installUpdate'));
+    assert.ok(ownerOnly.includes('checkForUpdate'));
     assert.ok(ownerOnly.includes('pickFolder'));
     // The host's own TypeSafe key, billed to them.
     assert.ok(ownerOnly.includes('setTypesafeKey'));

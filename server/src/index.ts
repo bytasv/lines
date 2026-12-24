@@ -1770,6 +1770,12 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
       updates.requestRestart();
       ws.send(JSON.stringify({ type: 'updateStatus', status: updates.current() } satisfies ServerMessage));
       break;
+    case 'checkForUpdate':
+      // The shell reports the check itself. This reply covers what it skips: a
+      // version already downloading or staged, or no shell at all.
+      updates.requestCheck();
+      ws.send(JSON.stringify({ type: 'updateStatus', status: updates.current() } satisfies ServerMessage));
+      break;
     case 'presence': {
       // Identity comes from the connection, never the message: the body carries
       // only what they are looking at, so a client cannot present as anyone else.

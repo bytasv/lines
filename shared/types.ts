@@ -169,6 +169,15 @@ export interface UpdateStatus {
   restartBlocked?: boolean;
   /** The sessions refusing the restart, so the banner can name them and jump there. */
   restartBlockers?: { id: string; title: string }[];
+  /**
+   * This shell answers `checkForUpdate` and its updater is running. Absent from
+   * older shells, dev builds and Tilt, where asking would do nothing.
+   */
+  canCheck?: boolean;
+  /** A check of the update feed is in flight. */
+  checking?: boolean;
+  /** When the last check settled, success or failure (ms epoch). */
+  checkedAt?: number;
 }
 
 /** Who the client is actually talking to, sent on `hello`. */
@@ -3027,6 +3036,7 @@ export const MESSAGE_AUTHZ: Record<ClientMessage['type'], MessageAuthz> = {
   // machine. Owner only, permanently.
   authorizeMcpConnection: { needs: 'owner' },
   installUpdate: { needs: 'owner' },
+  checkForUpdate: { needs: 'owner' },
   // Who may reach this machine at all. Owner only, permanently: a guest who
   // could mint or widen a grant could hand out the host's computer.
   mintGuestGrant: { needs: 'owner' },
@@ -3613,6 +3623,8 @@ export type ClientMessage =
   | { type: 'fileRequest'; reqId: string; kind: FileRequestKind; params: FileRequestParams }
   /** Apply a downloaded update now. Ignored while a session is active. */
   | { type: 'installUpdate' }
+  /** Ask the desktop shell to check its update feed now. Offered only on `UpdateStatus.canCheck`. */
+  | { type: 'checkForUpdate' }
   | { type: 'ping' };
 
 /** One plan rate-limit window (5-hour, weekly, per-model, ...), from Claude's OAuth usage

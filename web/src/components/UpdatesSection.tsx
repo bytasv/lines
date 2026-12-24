@@ -11,6 +11,7 @@ import {
 import { CLAUDE_INSTALL_URL, CODEX_INSTALL_COMMAND, type UpdateStatus } from '@lines/shared';
 import { useStore } from '../store';
 import { send } from '../ws';
+import { formatAgo } from '../lib/format';
 import {
   DESKTOP_DOWNLOAD_ENABLED,
   DESKTOP_DOWNLOAD_URL,
@@ -30,9 +31,9 @@ import { SettingsGroup, SettingsRow } from './SettingsLayout';
  * outdated" comparison: `DESKTOP_DOWNLOAD_VERSION` against the bridge's would
  * read as "update available" on every dev checkout (bridge 0.1.0 against a
  * published 0.2.x), so the only "available" verdict shown is the desktop shell's
- * own, from `updateStatus`. Nothing here triggers a check either — it shows
- * whatever that shell last reported. The one action beyond a link is "Restart to
- * update", once the shell has a version downloaded and staged.
+ * own, from `updateStatus`. Two actions go back to that shell: "Check now", when
+ * it says it can check (`canCheck`), and "Restart to update", once it has a
+ * version downloaded and staged.
  *
  * Host-only by construction: SettingsModal's GUEST_SECTIONS filters to Machines,
  * and these rows describe the host's machine.
@@ -48,6 +49,8 @@ export function UpdatesSection({ onOpenWhatsNew }: { onOpenWhatsNew: () => void 
   const selfUpdating = update?.state === 'downloading' || update?.state === 'ready';
   // The version on offer, when the shell has one; the published DMG's otherwise.
   const offered = updateAvailable || selfUpdating ? update?.version : undefined;
+  // Downloading and ready already say what is happening, and the shell skips a check then.
+  const canCheck = update?.canCheck === true && !selfUpdating;
 
   return (
     <>
@@ -142,18 +145,12 @@ export function UpdatesSection({ onOpenWhatsNew }: { onOpenWhatsNew: () => void 
           — else the published DMG's. The running desktop version is the
           bridge row above, which in a packaged install is stamped from the same
           desktop/package.json. */}
-      {(DESKTOP_DOWNLOAD_ENABLED || selfUpdating) && (
+      {(DESKTOP_DOWNLOAD_ENABLED || selfUpdating || canCheck) && (
         <SettingsGroup>
           <VersionRow
             name="Desktop app"
             version={offered ?? DESKTOP_DOWNLOAD_VERSION ?? undefined}
-            detail={
-              update?.state === 'ready'
-                ? 'downloaded, ready to install'
-                : update?.state === 'downloading'
-                  ? `downloading · ${update.progress ?? 0}%`
-                  : 'latest published'
-            }
+            detail={desktopDetail(update)}
             badge={
               updateAvailable ? (
                 <Badge size="xs" color="indigo" variant="light">
@@ -168,20 +165,25 @@ export function UpdatesSection({ onOpenWhatsNew }: { onOpenWhatsNew: () => void 
             action={
               update?.state === 'ready' ? (
                 <RestartButton status={update} />
-              ) : update?.state === 'downloading' ? undefined : DESKTOP_DOWNLOAD_ENABLED ? (
-                // A plain link while the shell cannot install it itself: a
-                // download only that shell's machine could use (see UpdateBanner).
-                <Button
-                  size="xs"
-                  variant={updateAvailable ? 'filled' : 'light'}
-                  component="a"
-                  href={DESKTOP_DOWNLOAD_URL}
-                  target="_blank"
-                  rel="noreferrer"
-                  leftSection={<IconDownload size={14} />}
-                >
-                  Download
-                </Button>
+              ) : update?.state === 'downloading' ? undefined : DESKTOP_DOWNLOAD_ENABLED || canCheck ? (
+                <Group gap="xs" justify="flex-end">
+                  {canCheck && <CheckNowButton checking={update?.checking === true} />}
+                  {/* A plain link while the shell cannot install it itself: a
+                      download only that shell's machine could use (see UpdateBanner). */}
+                  {DESKTOP_DOWNLOAD_ENABLED && (
+                    <Button
+                      size="xs"
+                      variant={updateAvailable ? 'filled' : 'light'}
+                      component="a"
+                      href={DESKTOP_DOWNLOAD_URL}
+                      target="_blank"
+                      rel="noreferrer"
+                      leftSection={<IconDownload size={14} />}
+                    >
+                      Download
+                    </Button>
+                  )}
+                </Group>
               ) : undefined
             }
           />
@@ -191,6 +193,36 @@ export function UpdatesSection({ onOpenWhatsNew }: { onOpenWhatsNew: () => void 
   );
 }
 
+/** The Desktop app row's second line: what the shell is doing, or what its last check found. */
+function desktopDetail(update: UpdateStatus | null): string {
+  if (update?.state === 'ready') return 'downloaded, ready to install';
+  if (update?.state === 'downloading') return `downloading · ${update.progress ?? 0}%`;
+  if (update?.checking) return 'checking…';
+  if (update?.state === 'error') return "couldn't check for updates";
+  if (update?.state === 'idle' && update.checkedAt) {
+    const ago = formatAgo(update.checkedAt);
+    return `up to date · checked ${ago === 'now' ? 'just now' : `${ago} ago`}`;
+  }
+  return 'latest published';
+}
+
+/**
+ * Ask the desktop app to check its update feed now, from any browser, a phone
+ * included. The result comes back as `updateStatus`, which the row shows.
+ */
+function CheckNowButton({ checking }: { checking: boolean }) {
+  return (
+    <Button
+      size="xs"
+      variant="default"
+      loading={checking}
+      leftSection={<IconRefresh size={14} />}
+      onClick={() => send({ type: 'checkForUpdate' })}
+    >
+      Check now
+    </Button>
+  );
+}
 
 /**
  * Restart the desktop app on this machine into the staged update. The bridge

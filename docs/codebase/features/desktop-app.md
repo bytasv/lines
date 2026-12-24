@@ -55,7 +55,7 @@ point a user at.
 - `server/src/updates.ts` — `UpdateManager`, `reportRelayStatus`
 - `server/src/relayClient.ts` — `RelayClient.onStatus`, the raw open/close the tray's connection
   state is derived from
-- `shared/types.ts` — `UpdateStatus`, `installUpdate`, `updateStatus`
+- `shared/types.ts` — `UpdateStatus`, `installUpdate`, `checkForUpdate`, `updateStatus`
 - `server/src/claudeCli.ts` — finds the machine's `claude`, with a version floor
 - `server/src/whisperCli.ts` — finds `whisper-cli`; `LINES_WHISPER_BUNDLED_BIN` (set from
   `desktop/whisper/whisper-cli` in the packaged resources) is checked before Homebrew
@@ -363,6 +363,8 @@ while any session blocks. Every send in both directions is guarded on
 `connected` with a no-op error callback rather than sent bare: a respawned-after-crash or
 killed-on-quit child leaves a non-null handle whose channel is already closed, and `send` into a
 closed channel throws synchronously — uncaught, that took the whole shell down.
+
+A browser can also ask for a check. The owner-only `checkForUpdate` reaches `UpdateManager.requestCheck()`, which sends `updateCheckRequest` over the same channel. Unlike a restart it is not refused while a session runs, since a check restarts nothing. The shell runs the tray's manual check (`runCheck({ manual: true })`), which is skipped while a check is already in flight and does nothing when checks are not running here. As with the tray item, that manual check opens the result dialog on the Mac. Every status the shell sends carries `canCheck` (checks are running here), `checking`, and `checkedAt` (when the last check settled). The browser shows its Check now control only where `canCheck` is set, so an older shell that never sends it gets no button. Without a supervising shell `requestCheck()` returns false, and the reply is the current status either way.
 
 On a signed build (`CAN_SELF_INSTALL`) the update installs itself. `autoDownload` fetches a found
 version in the background (`'downloading'`, with progress in steps of ten so the tray menu and the
@@ -843,9 +845,9 @@ in `LINES_BRIDGE_DIRECT=token` mode.
   duplicating the tray-copy and recheck logic.
 - `autoUpdater.logger` is wired to the shell's log file before every guard in `startUpdateChecks`
   runs, so the reason a check never happened is captured too, not just the reason one failed.
-- `UpdateStatus` is deliberately not widened with a last-checked timestamp — the browser can
-  neither trigger nor act on a check, so that state stays shell-local rather than crossing the wire
-  protocol.
+- `UpdateStatus` carries `canCheck`, `checking`, and `checkedAt` to the browser because the browser can
+  request a check. `checkedAt` lets an "up to date" answer say when it was last checked; without it,
+  a tap on Check now would look like it did nothing.
 - `updateTray()` only calls `setContextMenu`/`setTitle` when a signature of the rendered template
   actually changes, since it runs every 2s and would otherwise reinstall a byte-identical `NSMenu`
   tens of thousands of times a day and could swap the menu out from under one the user has open.
