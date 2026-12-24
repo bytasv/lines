@@ -806,6 +806,16 @@
   ],
   "desktop": [
     {
+      "version": "0.2.100",
+      "date": "2026-12-24",
+      "items": [
+        {
+          "text": "GPT no longer stops to ask each time it changes an existing Kubi design file; deleting or moving one still asks.",
+          "image": "desktop-next-gpt-design-edits.png"
+        }
+      ]
+    },
+    {
       "version": "0.2.82",
       "date": "2026-12-16",
       "items": [
@@ -999,10 +1009,5 @@
       ]
     }
   ],
-  "desktopPending": [
-    {
-      "text": "GPT no longer stops to ask each time it changes an existing Kubi design file; deleting or moving one still asks.",
-      "image": "desktop-next-gpt-design-edits.png"
-    }
-  ]
+  "desktopPending": []
 }
