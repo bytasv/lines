@@ -35,7 +35,8 @@ the web build has `VITE_KUBI_URL`, production included.
 - **Full-screen Preview.** Kubi's Preview mode covers the whole display, with the browser's full
   screen where the browser allows it, and hides all of Lines' chrome: tabs, rail, projects panel,
   chat and the pane's own bar. Only the design and a small "Exit preview" control stay, faint
-  until hovered or focused. Leaving Preview (the control, Esc, the browser leaving full screen, an
+  until hovered or focused. It covers the display as soon as Preview is pressed, before Kubi has drawn
+  the design. On an empty page, which Kubi does not preview, nothing happens. Leaving Preview (the control, Esc, the browser leaving full screen, an
   alert click, or switching session) brings everything back as it was, panel state included.
   Questions and permission cards are covered while previewing; alerts still fire.
 - **Pane state.** Open or closed is remembered per session in this browser.

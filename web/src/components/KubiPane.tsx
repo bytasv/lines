@@ -1569,7 +1569,27 @@ function GuardBadge({ guard }: { guard: GuardView | null }) {
  * not the pane: modals are portalled to the body. Refused, Preview fills the window.
  */
 function requestFullScreen(): void {
-  document.documentElement.requestFullscreen?.()?.catch(() => undefined);
+  fullScreenAskedAt = Date.now();
+  document.documentElement
+    .requestFullscreen?.()
+    // Left again before it was granted.
+    ?.then(() => {
+      if (!useStore.getState().previewSession) leaveFullScreen();
+    })
+    .catch(() => undefined);
+}
+
+/** macOS animates a window into full screen; the desktop app loses track of one told to leave meanwhile. */
+const FULL_SCREEN_SETTLE_MS = 1200;
+let fullScreenAskedAt = 0;
+
+/** Out of full screen, once the window has finished entering it, unless Preview is back by then. */
+function leaveFullScreen(): void {
+  const settle = Math.max(0, fullScreenAskedAt + FULL_SCREEN_SETTLE_MS - Date.now());
+  window.setTimeout(() => {
+    if (!document.fullscreenElement || useStore.getState().previewSession) return;
+    document.exitFullscreen().catch(() => undefined);
+  }, settle);
 }
 
 /** The header half that belongs to the pane: document, page, mode, save state, proof, open in Kubi. */
@@ -1623,7 +1643,12 @@ export function KubiHeaderControls({ design }: { design: KubiDesign }) {
           size="xs"
           value={design.mode}
           onChange={(v) => {
-            if (v === 'preview') requestFullScreen();
+            // Covered at once: Kubi says it is in Preview only once the design is drawn, which can
+            // take seconds. It ignores the ask on an empty page, so that one waits for its answer.
+            if (v === 'preview' && !design.empty) {
+              useStore.getState().setPreviewSession(design.sessionId);
+              requestFullScreen();
+            }
             design.post({ type: 'setMode', mode: v as KubiMode });
           }}
           data={[
@@ -2188,29 +2213,37 @@ export function DesignToggle({ open, closing, onClick }: { open: boolean; closin
 }
 
 /**
- * Full-screen Preview for the pane on screen, while its document is in Preview.
- * There is one way out, whoever asks (the button, Esc, the browser leaving full
- * screen, an alert, the pane going away): `previewSession` is cleared, which
- * shows the shell again at once and puts Kubi back in Design. The shell itself is
- * never changed, so there is nothing to restore.
+ * Sessions whose Preview was left before Kubi had entered it. Kubi may still
+ * enter it afterwards; it is then sent back to Design instead of covering the app.
+ */
+const leftEarly = new Set<string>();
+
+/**
+ * Full-screen Preview for the pane on screen: from the press on Preview, or from
+ * Kubi entering it by itself, until it is left. There is one way out, whoever asks
+ * (the button, Esc, the browser leaving full screen, an alert, the pane going
+ * away): `previewSession` is cleared, which shows the shell again at once and puts
+ * Kubi back in Design. The shell itself is never changed, so there is nothing to
+ * restore.
  */
 function useFullPreview(sessionId: string, design: KubiDesign | undefined): void {
+  const covered = useStore((s) => s.previewSession === sessionId);
   const previewing = !!design && isPreviewing(design);
+  // Something in the pane the user has to see, or no document any more.
+  const blocked = !design?.ready || !!design.problem || design.picturing;
   const designRef = useRef(design);
   designRef.current = design;
+  /** Kubi has entered Preview since the app was covered. */
+  const entered = useRef(false);
+  const leave = useCallback(() => {
+    const { previewSession, setPreviewSession } = useStore.getState();
+    if (previewSession === sessionId) setPreviewSession(null);
+  }, [sessionId]);
+
   useLayoutEffect(() => {
-    if (!previewing) return;
-    const { setPreviewSession } = useStore.getState();
-    const leave = () => {
-      if (useStore.getState().previewSession === sessionId) setPreviewSession(null);
-    };
-    setPreviewSession(sessionId);
-    const unsubscribe = useStore.subscribe((now, before) => {
-      if (before.previewSession !== sessionId || now.previewSession === sessionId) return;
-      // Kubi's own Esc has already left Preview.
-      if (designRef.current?.mode === 'preview') designRef.current.post({ type: 'setMode', mode: 'design' });
-      if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
-    });
+    if (!covered) return;
+    leftEarly.delete(sessionId);
+    entered.current = !!designRef.current && isPreviewing(designRef.current);
     // The browser takes Esc for itself in full screen: this is how it is heard.
     const onFullscreen = () => {
       if (!document.fullscreenElement) leave();
@@ -2225,12 +2258,32 @@ function useFullPreview(sessionId: string, design: KubiDesign | undefined): void
     document.addEventListener('fullscreenchange', onFullscreen);
     window.addEventListener('keydown', onKey, true);
     return () => {
-      leave();
-      unsubscribe();
       document.removeEventListener('fullscreenchange', onFullscreen);
       window.removeEventListener('keydown', onKey, true);
+      leave();
+      if (!entered.current) leftEarly.add(sessionId);
+      // Kubi's own Esc has already left Preview.
+      if (!entered.current || designRef.current?.mode === 'preview') {
+        designRef.current?.post({ type: 'setMode', mode: 'design' });
+      }
+      leaveFullScreen();
     };
-  }, [previewing, sessionId]);
+  }, [covered, sessionId, leave]);
+
+  useLayoutEffect(() => {
+    if (!previewing) return;
+    if (leftEarly.delete(sessionId)) {
+      designRef.current?.post({ type: 'setMode', mode: 'design' });
+      return;
+    }
+    entered.current = true;
+    useStore.getState().setPreviewSession(sessionId);
+    return leave;
+  }, [previewing, sessionId, leave]);
+
+  useLayoutEffect(() => {
+    if (covered && blocked) leave();
+  }, [covered, blocked, leave]);
 }
 
 /** Preview's one control, over the design's top right corner. */
