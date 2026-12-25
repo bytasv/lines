@@ -1,18 +1,20 @@
-/* Sits inside a sentence: no taller than its line. */
+/* One more inline reference in the sentence: the same box as a file link
+   (`.md-body a.file-link` in index.css), in the text's own font because it holds a
+   name, not a path. No fixed height, so it stays inside its line. */
 .chip {
   display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 22px;
+  align-items: baseline;
+  gap: 4px;
   max-width: 100%;
-  padding: 0 8px 0 7px;
+  padding: 0 4px;
   border: 1px solid var(--mantine-color-default-border);
-  border-radius: 11px;
+  border-radius: 4px;
   background: var(--mantine-color-default-hover);
-  font-size: 13px;
-  line-height: 20px;
+  /* UnstyledButton sets its own size; the chip takes the sentence's. */
+  font-size: inherit;
+  line-height: 1.2;
   white-space: nowrap;
-  vertical-align: middle;
+  vertical-align: baseline;
 }
 
 .chip:hover {
@@ -24,23 +26,21 @@
   outline-offset: 1px;
 }
 
-/* One slot for every status mark, so the name does not move when it changes. */
+/* One slot for every status mark, so the name does not move when it changes. A width,
+   not a flex-basis: Safari ignores the basis when it sizes the chip, and would cut
+   short names off beside the narrower marks. */
 .mark {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 13px;
+  align-self: center;
+  flex: none;
+  width: 13px;
 }
 
 .name {
   overflow: hidden;
-  max-width: 240px;
+  min-width: 0;
+  max-width: 320px;
   text-overflow: ellipsis;
-  font-weight: 500;
-}
-
-.status {
-  flex: none;
-  color: var(--mantine-color-dimmed);
-  font-size: 11px;
 }

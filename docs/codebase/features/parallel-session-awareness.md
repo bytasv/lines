@@ -4,7 +4,8 @@
 
 Let an agent know about the user's other sessions working in the same git work tree: which files
 they have uncommitted edits in, and when two running sessions change the same file. Agents name
-another session with a link that renders as a live status pill.
+another session with a link that renders as an inline chip: a live status mark and the session's
+name, with its status in words in the tooltip.
 
 Silent by default. An ordinary turn carries nothing extra; the agent hears about other sessions
 when it asks, when a workflow step's prompt asks, or when an actual overlap happens.
@@ -24,7 +25,7 @@ when it asks, when a workflow step's prompt asks, or when an actual overlap happ
 - `server/src/git.ts`: `dirtyFiles`, `lastCommitAt`
 - `server/src/mcpWorkflowTools.ts`: the tool
 - `server/src/workflows.ts`: the `{parallel}` token
-- `web/src/components/SessionChip.tsx`: the pill; `SessionStatusIcon.tsx`: the status mark it shares with the sidebar row
+- `web/src/components/SessionChip.tsx`: the chip; `SessionStatusIcon.tsx`: the status mark it shares with the sidebar row
 - `web/src/lib/markdownImage.ts`: `markdownLinkSession`, which recognises `/session/<id>`
 - `web/src/components/Transcript.tsx`: `ParallelOverlapRow`
 
@@ -50,7 +51,7 @@ when it asks, when a workflow step's prompt asks, or when an actual overlap happ
 - An overlap is reported once per pair of sessions and file.
 - If git cannot report what is dirty, every edited file is listed rather than none.
 - The overlap event carries the other session's id and never its name, because a guest invited to
-  one session may not see the other. The pill then reads "another session".
+  one session may not see the other. The chip then reads "another session".
 - A session the browser does not hold renders as plain text, not as a dead link.
 
 ## Limits
