@@ -62,9 +62,9 @@ describe('a pinch', () => {
     near(held.y, 100);
   });
 
-  test('goes far enough to see a wide design at twice its real size', () => {
-    near(max, 2880 / 390);
-    assert.equal(maxZoom(PHONE_DESIGN, restSize(PHONE_DESIGN, TURNED)), 3);
+  test('goes past the real size, but not far into pixels', () => {
+    near(max, 2160 / 390);
+    assert.equal(maxZoom(PHONE_DESIGN, restSize(PHONE_DESIGN, TURNED)), 2);
   });
 
   test('gives way past either end, and goes back to it once let go', () => {

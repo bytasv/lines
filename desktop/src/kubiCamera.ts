@@ -50,10 +50,10 @@ export interface KubiPhotograph {
   thumb: Buffer;
 }
 
-/** The most pixels one picture has: what a phone can still decode a few of. */
-const PICTURE_PX = 16_000_000;
-/** A design no wider than this is a phone's own size: three pixels for each of its, as on one. */
-const PHONE_WIDTH = 600;
+/** The most pixels one picture has: what a phone can still decode a few of. A 1440px page keeps its full density to 2400px down. */
+const PICTURE_PX = 32_000_000;
+/** Pixels for each CSS px of a design: a phone's own, so that zoomed to its real size it is as sharp as the phone. */
+const DENSITY = 3;
 /** A list's picture fits in this, px. */
 const THUMB: Size = { width: 450, height: 600 };
 /** Of a longer page the list shows the top, this many times as tall as it is wide. */
@@ -63,9 +63,9 @@ const THUMB_ASPECT = 2.2;
 const LOOKS = 8;
 const LOOK_MS = 60;
 
-/** Pixels of the picture for each CSS px of a design: enough to read it zoomed in. */
+/** Pixels of the picture for each CSS px of a design: fewer only for a very big one. */
 export function pictureDensity({ width, height }: Size): number {
-  return Math.min(width <= PHONE_WIDTH ? 3 : 2, Math.sqrt(PICTURE_PX / (width * height)));
+  return Math.min(DENSITY, Math.sqrt(PICTURE_PX / (width * height)));
 }
 
 /** A PNG's chunks: its 8-byte signature aside, each a length, a type, the data and a checksum. */

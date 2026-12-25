@@ -85,11 +85,11 @@ const camera = (w: CameraWindow | null) => {
 };
 
 describe('pictureDensity', () => {
-  test('three px for a phone-size design, two for a wider one, fewer for a very big one', () => {
+  test('as many px as the phone it is seen on has, for any design but a very big one', () => {
     assert.equal(pictureDensity({ width: 390, height: 844 }), 3);
-    assert.equal(pictureDensity({ width: 1280, height: 900 }), 2);
+    assert.equal(pictureDensity({ width: 1440, height: 2400 }), 3);
     const long = pictureDensity({ width: 1440, height: 9000 });
-    assert.ok(long < 2 && 1440 * long * 9000 * long <= 16_000_001);
+    assert.ok(long < 2 && 1440 * long * 9000 * long <= 32_000_001);
   });
 });
 
@@ -99,26 +99,27 @@ describe('KubiCamera', () => {
     const { c, joined } = camera(w);
     const got = await c.take(take());
     assert.ok(got);
-    assert.deepEqual(state.size, [1440, 900], 'two px per px is what this display has');
-    assert.equal(state.scale, 1);
-    assert.deepEqual(captured[0], { x: 0, y: 0, width: 1280, height: 900 });
+    assert.deepEqual(state.size, [2160, 1350], 'this display has two px per px: the window makes up the third');
+    assert.equal(state.scale, 1.5);
+    assert.deepEqual(state.view, VIEW, 'the page sees no difference');
+    assert.deepEqual(captured[0], { x: 0, y: 0, width: 1920, height: 1350 });
     assert.deepEqual(state.options[0], { stayHidden: true });
     assert.equal(joined.length, 0);
-    assert.ok(got.png.includes('2560x1800'));
+    assert.ok(got.png.includes('3840x2700'));
     assert.ok(got.thumb.includes('IDAT') && got.thumb.length > 0);
   });
 
   test('gives the same picture on any display and at any zoom: only the window grows', async () => {
     for (const { ratio, zoom, size } of [
-      { ratio: 1, zoom: 1, size: [2880, 1800] },
-      { ratio: 2, zoom: 1, size: [1440, 900] },
-      { ratio: 2, zoom: 1.25, size: [1440, 900] },
+      { ratio: 1, zoom: 1, size: [4320, 2700] },
+      { ratio: 2, zoom: 1, size: [2160, 1350] },
+      { ratio: 2, zoom: 1.25, size: [2160, 1350] },
     ]) {
       const { w, state, captured } = fakeWindow({ ratio, zoom });
       const got = await camera(w).c.take(take());
       assert.deepEqual(state.size, size, `${ratio}x at ${zoom}`);
-      assert.deepEqual([captured[0].width * ratio, captured[0].height * ratio], [2560, 1800], `${ratio}x at ${zoom}`);
-      assert.ok(got!.png.includes('2560x1800'));
+      assert.deepEqual([captured[0].width * ratio, captured[0].height * ratio], [3840, 2700], `${ratio}x at ${zoom}`);
+      assert.ok(got!.png.includes('3840x2700'));
       if (state.scale !== 1) assert.deepEqual(state.view, { width: 1440 * zoom, height: 900 * zoom }, 'the page sees no difference');
     }
   });
@@ -132,7 +133,7 @@ describe('KubiCamera', () => {
     assert.equal(await c.take(part(900, 900)), null);
     const got = await c.take(part(1800, 300));
     assert.ok(got);
-    assert.deepEqual(joined, [{ bitmap: 'at 900;at 900;at 300;', size: { width: 2560, height: 4200 } }]);
+    assert.deepEqual(joined, [{ bitmap: 'at 1350;at 1350;at 450;', size: { width: 3840, height: 6300 } }]);
     assert.ok(captured.every((r) => r.y === 0), 'the page moves, not the camera');
     assert.ok(got.png.includes('iCCP') && got.thumb.includes('iCCP'), 'whose colours they are');
   });

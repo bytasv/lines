@@ -46,9 +46,9 @@ export function restPlace(rest: Size, stage: Size): Place {
   return { zoom: 1, x: 0, y: Math.max(0, (rest.height - stage.height) / 2) };
 }
 
-/** The most a pinch leaves a picture at: twice its real size, or three times its size at rest. */
+/** The most a pinch leaves a picture at: half as large again as life, past which there are no more pixels to see, or twice its size at rest. */
 export function maxZoom(picture: Size, rest: Size): number {
-  return Math.max(3, (2 * picture.width) / rest.width);
+  return Math.max(2, (1.5 * picture.width) / rest.width);
 }
 
 /** What a double tap zooms to: its real size, where that is a zoom to speak of and not a leap. */
