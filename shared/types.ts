@@ -1589,6 +1589,11 @@ export interface SessionMeta {
    *  API-side refusals the banner spells out. Unset when the failure is unclassified
    *  and the raw text stands. Same lifetime as `errorMessage` (setStatus clears both). */
   errorKind?: SessionErrorKind;
+  /** Why the running turn is being re-sent without the user, while that is going
+   *  on: the Claude login is being renewed, the API is overloaded, or the token
+   *  endpoint cannot be reached. Cleared once the new attempt reports. Live-only:
+   *  a recovery does not survive a bridge restart. */
+  recovering?: 'auth' | 'overloaded' | 'offline';
   /** Tool that triggered the current `waiting-permission` pause (e.g. `AskUserQuestion`,
    *  `ExitPlanMode`), so the UI can vary the badge label/color. Cleared on any other status. */
   pendingPermissionTool?: string;

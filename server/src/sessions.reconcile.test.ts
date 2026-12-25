@@ -591,6 +591,7 @@ test('lastTurnSettled reads the last turn from the tail', () => {
     'idle-query noise and subagent streams do not reopen the turn',
   );
   assert.equal(lastTurnSettled([prompt(0), sdk(1, { type: 'assistant' })]), false, 'no result yet');
+  assert.equal(lastTurnSettled([prompt(0), sdk(1, { ...result, recovering: true })]), false, 'being re-sent');
   assert.equal(lastTurnSettled([sdk(0, result), prompt(1)]), false, 'a new prompt started a turn');
   assert.equal(
     lastTurnSettled([sdk(0, result), sdk(1, { type: 'assistant' })]),

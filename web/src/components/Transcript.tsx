@@ -93,6 +93,7 @@ import { useStepResolver } from '../lib/useStepResolver';
 import { mentionKindMeta } from '../lib/mentions';
 import { formatDuration, formatSpendUsd, formatTokens, skippableFailedStep } from '../lib/format';
 import { useClaudeLoginNeeded } from '../lib/can';
+import { sessionRecoveryText } from '../lib/recoveryStatus';
 import { PromptAuthor } from './PromptAuthor';
 import { Markdown } from './Markdown';
 import { SessionChip } from './SessionChip';
@@ -463,7 +464,7 @@ function FailedTurnActions({ sessionId }: { sessionId: string }) {
   return (
     <>
       {needsSignIn && loggedOut && (
-        <Button size="compact-xs" color="red" leftSection={<IconLogin size={12} />} onClick={openLoginModal}>
+        <Button size="compact-xs" leftSection={<IconLogin size={12} />} onClick={openLoginModal}>
           Sign in
         </Button>
       )}
@@ -471,7 +472,7 @@ function FailedTurnActions({ sessionId }: { sessionId: string }) {
         <Button
           size="compact-xs"
           variant="light"
-          color="red"
+          color="gray"
           leftSection={<IconPlayerSkipForward size={12} />}
           // ws.ts silently drops non-prompt messages on a closed socket.
           disabled={!connected}
@@ -483,7 +484,7 @@ function FailedTurnActions({ sessionId }: { sessionId: string }) {
       <Button
         size="compact-xs"
         variant="light"
-        color="red"
+        color="gray"
         leftSection={<IconRefresh size={12} />}
         onClick={() => send({ type: 'retryTurn', sessionId })}
       >
@@ -1054,11 +1055,13 @@ const Item = memo(function Item({
         </Text>
       );
     case 'result': {
-      // A turn that ended badly (or is being re-sent) is news and keeps its row —
+      // Being re-sent: the turn goes on, and the activity row says what it waits for.
+      if (item.recovering) return null;
+      // A turn that ended badly is news and keeps its row —
       // it is also the only mount point for the Retry actions. A successful one is
       // not: inside a turn card the header chips already say what it cost, and at
       // top level it reduces to a quiet trailing figure.
-      if (!item.isError && !item.stopped && !item.recovering) {
+      if (!item.isError && !item.stopped) {
         return inTurn ? null : <ResultMeta item={item} sessionId={sessionId} />;
       }
       return (
@@ -1066,10 +1069,8 @@ const Item = memo(function Item({
           <Group gap="xs" justify="center">
             <Text size="xs" c={item.isError ? 'red' : 'dimmed'} ta="center">
               {/* A stopped turn is the user's own doing, not a failure: neutral, and
-                  Retry drops out on its own because `isError` is false. A recovering
-                  one reads neutrally for the same reason — the turn is still going,
-                  the bridge is just sending it again. */}
-              {item.recovering ? 'retrying…' : item.stopped ? 'turn stopped' : 'turn failed'}
+                  Retry drops out on its own because `isError` is false. */}
+              {item.stopped ? 'turn stopped' : 'turn failed'}
               {item.costUsd != null ? ` · ${formatSpendUsd(item.costUsd, estimated)}` : ''}
               {item.durationMs != null ? ` · ${(item.durationMs / 1000).toFixed(1)}s` : ''}
             </Text>
@@ -1079,8 +1080,7 @@ const Item = memo(function Item({
           {item.error && (
             <Text
               size="xs"
-              c="red"
-              opacity={0.75}
+              c="dimmed"
               ta="center"
               lineClamp={3}
               style={{ overflowWrap: 'anywhere' }}
@@ -1255,13 +1255,15 @@ const AgentTurn = memo(function AgentTurn({
 
   // The cost and time the header used to carry; on a checklist they sit at the
   // end of the last row instead.
-  const costText =
-    result?.costUsd != null
+  // An attempt the bridge re-sent is billed already; the open one adds its estimate.
+  const openSpend = result?.settled ? undefined : liveSpend;
+  const costText = openSpend
+    ? formatSpendUsd((result?.costUsd ?? 0) + openSpend.costUsd, true)
+    : result?.costUsd != null
       ? formatSpendUsd(result.costUsd, estimated)
-      : !result && liveSpend
-        ? formatSpendUsd(liveSpend.costUsd, true)
-        : null;
-  const durationText = result?.durationMs != null ? formatDuration(result.durationMs) : null;
+      : null;
+  const durationText =
+    result?.durationMs != null && (result.settled || !active) ? formatDuration(result.durationMs) : null;
 
   // The AI summary, once the server has written one, says what the turn amounted
   // to. It lands after the turn ends, so it animates when it arrives (not on mount).
@@ -1542,6 +1544,8 @@ export function Transcript({
   const status = useStore((s) => s.sessions[sessionId]?.status);
   const turnStartedAt = useStore((s) => s.sessions[sessionId]?.turnStartedAt);
   const lastEventAt = useStore((s) => s.lastEventAt[sessionId]);
+  // Why the turn is being re-sent, while it is (a string or null, so the selector is stable).
+  const recoveryText = useStore((s) => sessionRecoveryText(s.sessions[sessionId]));
   // The active group is the latest tool-group while the session is live — it renders
   // expanded; any earlier group auto-collapses. Computed on the flat list so the key is
   // found even when the group is nested inside a folded turn. Pending permissions belong to it.
@@ -1584,6 +1588,8 @@ export function Transcript({
   // "Writing plan…" — but never the streaming-text tail.
   const showActivity = useMemo(() => {
     if (status !== 'running') return false;
+    // The wait has a cause worth naming, whatever the tail shows.
+    if (recoveryText) return true;
     const last = items.at(-1);
     if (!last) return true;
     if (last.kind === 'streaming') return false;
@@ -1596,7 +1602,7 @@ export function Transcript({
     const phaseOverride = live?.phase === 'thinking' || live?.phase === 'tool-prep';
     if (!phaseOverride && last.key === activeGroupKey) return false;
     return true;
-  }, [items, status, live, activeGroupKey, activeTurnKey]);
+  }, [items, status, live, activeGroupKey, activeTurnKey, recoveryText]);
   // The row appears only once it has been wanted for a moment, and goes at once.
   // Some tail states last a few milliseconds (an answer done, its result not yet
   // in): without this the row would grow in and vanish again right away.
@@ -2193,6 +2199,8 @@ export function Transcript({
               startedAt={activityStartedAt}
               live={live}
               lastEventAt={lastEventAt}
+              text={recoveryText ?? undefined}
+              recovering={recoveryText !== null}
             />
           )}
         </Stack>

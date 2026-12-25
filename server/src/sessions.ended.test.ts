@@ -10,11 +10,11 @@ import type {
   TranscriptEvent,
 } from '@lines/shared';
 import { formatPlanComments, KEEP_PLANNING_MESSAGE } from '@lines/shared';
-import type { AuthManager, TokenRejection } from './auth.ts';
+import { AuthManager, type TokenRejection } from './auth.ts';
 import { GuardAllowlist } from './autoGuard.ts';
 import { SessionManager } from './sessions.ts';
 import { SpendHistory } from './spendHistory.ts';
-import { createStore } from './store.ts';
+import { createStore, type Store, type StoredAuth } from './store.ts';
 
 const meta = (id: string): SessionMeta =>
   ({
@@ -38,25 +38,28 @@ interface Push {
 /**
  * A manager over a throwaway store, with token-rejection notifications counted.
  * `rejection` is what the fake AuthManager reports back; `withAuth: false` builds
- * the ambient-token manager, which has no login flow to offer.
+ * the ambient-token manager, which has no login flow to offer. `realAuth` swaps
+ * in an actual AuthManager, and `ids` adds sessions beside s1.
  */
 function harness(
   rejection: TokenRejection = { outcome: 'refreshed' },
   withAuth = true,
+  { realAuth, ids = ['s1'] }: { realAuth?: AuthManager; ids?: string[] } = {},
 ) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lines-ended-'));
-  fs.writeFileSync(path.join(root, 'sessions.json'), JSON.stringify([meta('s1')]));
+  fs.writeFileSync(path.join(root, 'sessions.json'), JSON.stringify(ids.map(meta)));
   const store = createStore(root);
   let rejections = 0;
   let reports = rejection;
-  const auth = {
+  const auth = realAuth ?? ({
+    isSuperseded: () => false,
     getAccessTokenSync: () => 'tok',
     ensureFreshToken: async () => 'tok',
     handleTokenRejected: async () => {
       rejections++;
       return reports;
     },
-  } as unknown as AuthManager;
+  } as unknown as AuthManager);
   const broadcasts: ServerMessage[] = [];
   const spendHistory = new SpendHistory(store, (msg) => broadcasts.push(msg));
   const sessions = new SessionManager(
@@ -367,7 +370,7 @@ test('an auth failure still wins over the other classifications', async () => {
 // Transparent turn recovery. A rejected token or a momentarily overloaded API
 // says nothing about the work, so the turn is re-driven instead of settled: the
 // session never leaves 'running', and the failed attempt stays in the transcript
-// as a neutral `recovering` row. Only a credential the user has to fix surfaces.
+// as a hidden `recovering` result. Only a credential the user has to fix surfaces.
 // ---------------------------------------------------------------------------
 
 /** A session one prompt into a turn — what every recovery is anchored to. */
@@ -407,10 +410,14 @@ test('a refreshed token re-sends the same turn instead of settling it', async ()
   assert.ok(h.closes.every((id) => id === 's1'), 'only the rejected query is closed');
 });
 
-test('a second auth failure on the same turn settles for real', async () => {
+test('a third auth failure on the same turn settles for real', async () => {
   const h = midTurn();
-  h.sessions.handleWorkerEvent('s1', failedResult(CLI_REVOKED));
-  await drain();
+  for (const sent of [1, 2]) {
+    h.sessions.handleWorkerEvent('s1', failedResult(CLI_REVOKED));
+    await drain();
+    assert.equal(h.sessions.get('s1')!.status, 'running');
+    assert.equal(h.pushes.length, sent);
+  }
   h.sessions.handleWorkerEvent('s1', failedResult(CLI_REVOKED));
   await drain();
   h.sessions.flushPersist();
@@ -418,7 +425,7 @@ test('a second auth failure on the same turn settles for real', async () => {
   const meta = h.sessions.get('s1')!;
   assert.equal(meta.status, 'error');
   assert.match(meta.errorMessage!, /Retry to continue/); // today's banner, unchanged
-  assert.equal(h.pushes.length, 1, 'the budget is spent, so nothing is re-sent');
+  assert.equal(h.pushes.length, 2, 'the budget is spent, so nothing is re-sent');
   assert.equal(lastResult(h.transcript()).recovering, undefined);
 });
 
@@ -574,6 +581,211 @@ test('a hold that never reconnects fails the turn with the refusal banner', asyn
   assert.match(meta.errorMessage!, /Could not refresh the Claude login/);
   assert.equal(meta.errorKind, undefined, 'no sign-in button: the credential is fine');
   assert.deepEqual(h.pushes, []);
+});
+
+/**
+ * Sessions on an actual AuthManager, each one prompt into a turn sent with
+ * `tok0`. Every refresh request hands out the next token (`tok1`, `tok2`, …).
+ */
+async function onOneToken(t: { after: (fn: () => void) => void }, ids: string[]) {
+  const original = globalThis.fetch;
+  let refreshes = 0;
+  globalThis.fetch = (async () => {
+    refreshes++;
+    return new Response(
+      JSON.stringify({ access_token: `tok${refreshes}`, refresh_token: `r${refreshes}`, expires_in: 86_400 }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  }) as typeof fetch;
+  t.after(() => {
+    globalThis.fetch = original;
+  });
+  let saved: StoredAuth | null = {
+    version: 1,
+    accessToken: 'tok0',
+    refreshToken: 'r0',
+    expiresAt: Date.now() + 24 * 60 * 60_000,
+    scopes: [],
+  };
+  const auth = new AuthManager({
+    loadAuth: () => saved,
+    saveAuth: (next: StoredAuth) => (saved = next),
+    deleteAuth: () => (saved = null),
+  } as unknown as Store);
+  const h = harness(undefined, true, { realAuth: auth, ids });
+  for (const id of ids) {
+    h.sessions.get(id)!.status = 'idle';
+    h.sessions.prompt(id, `go on ${id}`);
+  }
+  // Real I/O promises (Response.json) take more than microtasks.
+  const settle = async () => {
+    for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+  };
+  await settle();
+  assert.equal(h.pushes.length, ids.length);
+  return { ...h, auth, settle, refreshes: () => refreshes };
+}
+
+test('parallel sessions on one old token cause a single refresh, and all recover', async (t) => {
+  const ids = ['s1', 's2', 's3'];
+  const h = await onOneToken(t, ids);
+  // Late rejections land past the 5 s memo of the refresh that replaced the token.
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ['Date'], now });
+  for (const id of ids) {
+    h.sessions.handleWorkerEvent(id, failedResult(CLI_REVOKED));
+    await h.settle();
+    t.mock.timers.tick(20_000);
+  }
+
+  assert.equal(h.refreshes(), 1);
+  assert.equal(h.pushes.length, 6, 'each turn was sent again once');
+  for (const id of ids) assert.equal(h.sessions.get(id)!.status, 'running');
+});
+
+test('a rejection of a replaced token spends no attempt', async (t) => {
+  const h = await onOneToken(t, ['s1']);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  // Another session's refresh replaces the token under this turn, over and over:
+  // more times than the budget would allow.
+  for (let i = 0; i < 4; i++) {
+    t.mock.timers.tick(20_000);
+    await h.auth.forceRefresh();
+    h.sessions.handleWorkerEvent('s1', failedResult(CLI_REVOKED));
+    await h.settle();
+    assert.equal(h.sessions.get('s1')!.status, 'running');
+  }
+  assert.equal(h.refreshes(), 4, 'the session itself never asked for one');
+
+  // The budget is still whole: two re-sends for the current token, then the failure.
+  for (const status of ['running', 'running', 'error']) {
+    t.mock.timers.tick(20_000);
+    h.sessions.handleWorkerEvent('s1', failedResult(CLI_REVOKED));
+    await h.settle();
+    assert.equal(h.sessions.get('s1')!.status, status);
+  }
+});
+
+test('a replaced token is still re-sent once the budget is spent', async (t) => {
+  const h = await onOneToken(t, ['s1']);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  for (let i = 0; i < 2; i++) {
+    t.mock.timers.tick(20_000);
+    h.sessions.handleWorkerEvent('s1', failedResult(CLI_REVOKED));
+    await h.settle();
+  }
+  await h.auth.forceRefresh();
+  h.sessions.handleWorkerEvent('s1', failedResult(CLI_REVOKED));
+  await h.settle();
+
+  assert.equal(h.sessions.get('s1')!.status, 'running');
+  assert.equal(lastResult(h.transcript()).recovering, true);
+});
+
+test('a crash on a replaced token does not rotate the current one', async (t) => {
+  const h = await onOneToken(t, ['s1']);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  await h.auth.forceRefresh();
+  t.mock.timers.tick(20_000);
+  h.sessions.handleWorkerEnded('s1', CLI_REVOKED);
+  await h.settle();
+
+  assert.equal(h.refreshes(), 1);
+  assert.match(h.sessions.get('s1')!.errorMessage!, /Retry to continue/);
+});
+
+/** The `recovering` values the client was sent, repeats dropped. */
+const recoveringSent = (h: { broadcasts: ServerMessage[] }) => {
+  // Metas are broadcast by reference, so read them as they are sent.
+  const seen: (string | undefined)[] = [];
+  const push = h.broadcasts.push.bind(h.broadcasts);
+  h.broadcasts.push = (...msgs) => {
+    for (const m of msgs) {
+      if (m.type === 'sessionUpsert' && seen.at(-1) !== m.session.recovering) seen.push(m.session.recovering);
+    }
+    return push(...msgs);
+  };
+  return seen;
+};
+
+test('the client is told what a turn is waiting for until the new attempt reports', async () => {
+  const h = midTurn();
+  const seen = recoveringSent(h);
+  h.sessions.handleWorkerEvent('s1', failedResult(CLI_REVOKED));
+  await drain();
+  assert.equal(h.sessions.get('s1')!.recovering, 'auth');
+
+  h.sessions.handleWorkerEvent('s1', { type: 'system', subtype: 'init', model: 'claude-opus-5-6' });
+  assert.equal(h.sessions.get('s1')!.recovering, undefined);
+  assert.deepEqual(seen.slice(-2), ['auth', undefined]);
+});
+
+test('a leftover event of the replaced query does not end the wait', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = midTurn();
+  h.sessions.handleWorkerEvent('s1', failedResult(OVERLOADED));
+  await drain();
+  h.sessions.handleWorkerEvent('s1', { type: 'system', subtype: 'commands_changed' });
+  assert.equal(h.sessions.get('s1')!.recovering, 'overloaded');
+
+  t.mock.timers.tick(2_000);
+  await drain();
+  h.sessions.handleWorkerEvent('s1', { type: 'system', subtype: 'init', model: 'claude-opus-5-6' });
+  assert.equal(h.sessions.get('s1')!.recovering, undefined);
+});
+
+test('only a machine with no network reads as offline', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const offline = Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } });
+  const h = midTurn({ outcome: 'refresh-failed', error: offline });
+  const seen = recoveringSent(h);
+  h.sessions.handleWorkerEvent('s1', failedResult(CLI_REVOKED));
+  await drain();
+  assert.equal(h.sessions.get('s1')!.recovering, 'offline');
+
+  // The endpoint answers again, unhelpfully: that is not offline.
+  h.setRejection({ outcome: 'refresh-failed', error: new Error('Token refresh failed (500)') });
+  t.mock.timers.tick(5_000);
+  await drain();
+  assert.equal(h.sessions.get('s1')!.recovering, 'auth');
+  assert.deepEqual(seen.slice(-3), ['auth', 'offline', 'auth']);
+});
+
+test('Stop, a new prompt and giving up all end the wait', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const stopped = midTurn();
+  stopped.sessions.handleWorkerEvent('s1', failedResult(OVERLOADED));
+  await drain();
+  stopped.sessions.interrupt('s1');
+  assert.equal(stopped.sessions.get('s1')!.recovering, undefined);
+
+  const prompted = midTurn();
+  prompted.sessions.handleWorkerEvent('s1', failedResult(OVERLOADED));
+  await drain();
+  prompted.sessions.prompt('s1', 'do this instead');
+  assert.equal(prompted.sessions.get('s1')!.recovering, undefined);
+
+  const signedOut = midTurn({ outcome: 'signed-out' });
+  signedOut.sessions.handleWorkerEvent('s1', failedResult(CLI_REVOKED));
+  await drain();
+  assert.equal(signedOut.sessions.get('s1')!.recovering, undefined);
+});
+
+test('a recovery cut off by a restart is not still shown after it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = midTurn();
+  h.sessions.handleWorkerEvent('s1', failedResult(OVERLOADED));
+  await drain();
+  h.sessions.flushPersist();
+
+  const store = createStore(h.root);
+  assert.equal(store.loadSessions()[0]!.recovering, 'overloaded', 'persisted mid-recovery');
+  const next = new SessionManager(store, new GuardAllowlist(store), () => {});
+  assert.equal(next.get('s1')!.recovering, undefined);
+  // The hidden attempt left no failed row, so the session has to say it stopped.
+  next.reconcileWithWorker([], { autoContinue: false });
+  assert.equal(next.get('s1')!.status, 'idle');
+  assert.ok(next.get('s1')!.interruptedAt);
 });
 
 test('failTurn classifies the same way, so a refused push is covered too', () => {

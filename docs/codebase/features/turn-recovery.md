@@ -46,10 +46,11 @@ rejection as an ordinary error result rather than a query crash — or that `res
 overload/rate-limit, the turn is no longer settled at all: it is **transparently re-driven**. The
 failed attempt is never shown to the user as a failure — the turn stays `running`, a fresh query
 is spawned underneath it (a refreshed token, or after a short backoff), and the same prompt is
-silently re-sent. The transcript keeps the failed attempt as a dimmed one-liner (same treatment as
-a stopped turn), never a red banner. Only two things still end on a manual banner: a stored
+silently re-sent. The transcript keeps the failed attempt in the log but draws no row for it; the
+live status line says what the turn is waiting for (renewing the login, overload backoff, or
+being offline), and the usage popover names it too. Only two things still end on a manual banner: a stored
 credential that genuinely needs re-authentication (the refresh token itself is dead), and a
-recovery that has exhausted its attempt budget (2 total for auth, 3 for overloaded) or a
+recovery that has exhausted its attempt budget (3 total for auth, 3 for overloaded) or a
 connectivity hold that outlasted 5 minutes offline — see "Transparent turn recovery" below. This
 reverses two of this feature's own former rules (no auto-retry, Retry stays manual); the reason
 those rules existed — a login completing later, or on another device, must not fire N queued
@@ -242,8 +243,9 @@ transiently (offline at wake, 5xx) was never retried, so the token rotted until 
   `401 Unauthorized`, `403 Forbidden`, `oauth … token … expired`, `oauth … token … revoked`,
   `oauth … session … expired`, `oauth authentication failed`, `please run /login`,
   `please login again`, `re-authenticate to continue`)
-- `AuthManager.handleTokenRejected(): Promise<TokenRejection>` — no-op-but-reports when
-  already logged out (`{ outcome: 'signed-out' }`), else one `forceRefresh()`; success is
+- `AuthManager.handleTokenRejected(rejected?): Promise<TokenRejection>` — no-op-but-reports when
+  already logged out (`{ outcome: 'signed-out' }`) or when `rejected` is superseded
+  (`{ outcome: 'refreshed' }`, no request), else one `forceRefresh()`; success is
   `{ outcome: 'refreshed' }`, a dead refresh token is `{ outcome: 'signed-out' }`, any other
   failure (5xx, offline) is `{ outcome: 'refresh-failed', error }` and leaves the session
   signed in
@@ -299,7 +301,11 @@ transiently (offline at wake, 5xx) was never retried, so the token rotted until 
 - `LiveState.recovery?: { kind, attempts, epoch, timer? }` — live-only record of a turn being
   re-driven; `attempts` is per kind (`TURN_ATTEMPTS`), `epoch` invalidates stale in-flight work
 - `TURN_ATTEMPTS: Record<'auth' | 'overloaded', number>` (`sessions.ts`) — total attempts allowed
-  per kind, original attempt included (`auth: 2`, `overloaded: 3`)
+  per kind, original attempt included (`auth: 3`, `overloaded: 3`)
+- `SessionMeta.recovering?: 'auth' | 'overloaded' | 'offline'` (`shared/types.ts`) — the live reason a
+  running turn is being re-sent; see "Recovering stamp" in Data flow
+- `AuthManager.isSuperseded(token)` (`auth.ts`) — true when logged in and the stored access token is
+  not `token`; an unknown token is not superseded
 - `SessionManager.beginRecovery(sessionId, kind, resultText)` (private) — closes the query and
   starts either the auth-refresh race or the overloaded backoff
 - `SessionManager.repushTurnSilently(sessionId, ctx)` (private) — re-sends
@@ -511,8 +517,9 @@ appends, so a verdict decided after the event is written could never reach the d
 It returns `'auth' | 'overloaded' | null`, requiring: `msg.type === 'result'`, not `stopped`, the
 same `is_error`/non-`success` predicate the settle path uses, not mid-compaction
 (`LiveState.compactResume` unset — a compaction reports through its own channel), the session
-still `running`/`waiting-permission`, and that kind's attempt budget (`TURN_ATTEMPTS`: `auth` 2,
-`overloaded` 3, original attempt included) not yet spent. Auth wins outright when the text matches
+still `running`/`waiting-permission`, and that kind's attempt budget (`TURN_ATTEMPTS`: `auth` 3,
+`overloaded` 3, original attempt included) not yet spent. A rejection of a token that has already
+been replaced (see the superseded-token rule below) spends no attempt. Auth wins outright when the text matches
 both an auth pattern and `'overloaded'`, mirroring `classifyFailure`'s existing precedence. A
 non-null verdict stamps `{ ...msg, recovering: true }` at the same `emitEvent` call that stamps
 `stopped` — see `isRecoveringResult`.
@@ -530,20 +537,37 @@ settles, keyed off that attempt's own `resultSeq`). It **does** still run
 `epoch`, increments that kind's attempt counter, closes the query (the child holds the rejected
 token, or is dead weight either way), and:
 
-- `'auth'` → `auth.handleTokenRejected()` raced against a 20s timeout. `refreshed` →
-  `repushTurnSilently`. `signed-out` → `settleTurnFailed` with the Sign-in banner — the one case
+- `'auth'` → `auth.handleTokenRejected(token)` raced against a 20s timeout, naming the token the
+  failed query was spawned with (read before `closeQuery` forgets it). `refreshed` →
+  `repushTurnSilently`. The record's `recovering` stamp is `'auth'` while this runs. `signed-out` → `settleTurnFailed` with the Sign-in banner — the one case
   still surfaced to the user, since `logout()` has already broadcast `authStatus` and opened the
   login modal. `refresh-failed` → the connectivity hold below, and this attempt is **not**
   charged against the budget (no turn was ever re-sent).
 - `'overloaded'` → wait on a backoff (2s → 8s → 30s indexed by attempt), then
   `repushTurnSilently`.
 
+**Superseded tokens.** A rejection names the token it was refused with. If `AuthManager` already
+replaced that token (`isSuperseded`: logged in, and the stored access token differs), no refresh
+request is made: `handleTokenRejected(rejected)` and `forceRefresh(rejected)` answer with the
+current token. The rule is inferred from timing — a refresh appears to revoke the previous token —
+so it is not a documented API contract. Such a rejection also spends no attempt, and
+`recoveryKindFor` returns `'auth'` for it even with the budget spent, which keeps the verdict
+synchronous. An unknown token (after a bridge restart) counts as not superseded. The usage poller
+passes its rejected token the same way, so its 401 cannot start the same rotation cascade.
+
+**Recovering stamp.** While a turn is re-driven, `SessionMeta.recovering` is `'auth'`,
+`'overloaded'` or `'offline'` (offline only when the connectivity hold's refresh failed with a
+network error; any other refresh failure stays `'auth'`). It is set in `beginRecovery` and the hold,
+and cleared on the first worker event of the re-sent attempt, on Stop or a new prompt
+(`cancelRecovery`), when a non-running status is set, and on load. It is live-only and broadcast
+through the ordinary `sessionUpsert`. The client reads it for the status line and the usage popover.
+
 **Connectivity hold.** A `refresh-failed` outcome is re-probed on a 5s-doubling backoff capped at
 60s, for a total budget of 5 minutes. `auth.ts`'s `isOfflineError(err)` distinguishes "no route to
 the network" (`TypeError` whose `cause.code` is `ENOTFOUND`/`EAI_AGAIN`/`ECONNREFUSED`/
-`ENETUNREACH`) from an ordinary refresh failure, but the hold's behavior is identical either way —
+`ENETUNREACH`) from an ordinary refresh failure. The hold's retry behaviour is the same either way —
 a refresh that finally succeeds *is* the came-back-online signal, so there is nothing else to
-watch for. Budget exhausted → `settleTurnFailed` with the plain `authRefusalMessage` banner
+watch for — but `recovering` shows `'offline'` only for the network case. Budget exhausted → `settleTurnFailed` with the plain `authRefusalMessage` banner
 (no `errorKind`, no Sign in button — the stored credential itself is fine).
 
 **Re-sending without a second `'user'` event.** `repushTurnSilently` reads
@@ -581,9 +605,11 @@ so the check adds `&& !this.live.get(meta.id)?.recovery`, and a `hello` landing 
 leaves the session alone rather than demoting it and possibly firing an auto-continue nudge on top
 of a turn that is about to resume on its own.
 
-**Live-only.** `LiveState.recovery` is never persisted. A bridge restart mid-recovery drops it, so
-the surviving turn is picked up by the ordinary interrupted-turn path instead (Continue banner,
-resume on click or auto-continue) — it does not need its own crash-recovery story.
+**Live-only.** `LiveState.recovery` and `SessionMeta.recovering` are never persisted. A bridge restart
+mid-recovery drops them. The hidden attempt is still a `recovering` result in the log, so
+`lastTurnSettled` does not count it as a settled turn: the surviving turn is picked up by the
+ordinary interrupted-turn path (Continue banner, resume on click or auto-continue) — it does not
+need its own crash-recovery story.
 
 **Refresh-token rotation.** `AuthManager` memoizes `lastRefreshAt`; a rejection arriving within 5s
 of a refresh that just landed reports `{ outcome: 'refreshed' }` without a second network call.
@@ -963,13 +989,14 @@ message type, no new modal, no new client state, no DB migration.
   in-flight turn on one session, decided from that turn's own `result`, never from an `authStatus`
   broadcast or any other event that could fan out across sessions.
 - Only two failure kinds are ever transparently re-driven — a rejected auth token and an
-  overloaded/rate-limited API — and only within a fixed attempt budget (`auth`: 2 attempts total,
+  overloaded/rate-limited API — and only within a fixed attempt budget (`auth`: 3 attempts total,
+  not counting rejections of an already-replaced token,
   `overloaded`: 3) or, for auth, a 5-minute connectivity hold. `filtered`, `context` and `invalid`
   are deterministic: re-sending them verbatim reproduces them, so they keep today's manual Retry
   unconditionally.
 - `stepFailure` is persisted (part of `WorkflowState`), so a reload while parked in the failed
   state still shows Retry.
-- An auth-classified turn failure attempts exactly one token refresh, then always rewrites the
+- An auth-classified turn failure attempts one token refresh (a superseded token attempts none), then always rewrites the
   banner to name the next action — Retry, Sign in, or "check your connection" — instead of
   leaving the raw CLI text up with only a Retry button.
 - `errorKind: 'auth'` is set only for `'signed-out'`; a `'refreshed'` or `'refresh-failed'`

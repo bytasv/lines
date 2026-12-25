@@ -354,8 +354,9 @@ server as `mcpServer` so its logo leads the label.
 A row's label keeps its space: in a narrow chat the tally shortens with an ellipsis, then hides, and
 the figures are never cut off. The row's own width decides this, not the window's.
 
-Passthrough items (a pending permission, a failed, stopped or recovering result, an interjection, live
-streaming text) render between rows and never inside a step. A successful result gets no entry. A
+Passthrough items (a pending permission, a failed or stopped result, an interjection, live
+streaming text) render between rows and never inside a step. A successful result gets no entry, and
+neither does a result the bridge is re-sending the turn after (`recovering`), which draws nothing. A
 step's open state is sticky per session in a module-scope map, and steps start closed.
 
 Motion is per change, never per mount: a live turn's first rows take over the activity row's slot
@@ -388,9 +389,10 @@ into the turn around it, which is the intended reading.
 nothing folds) it renders a small right-aligned dimmed meta line (`$0.42 · 29s`) instead
 of a centered "turn done" row. `Item` learns whether it's inside a card from a new
 `inTurn` prop, passed by `AgentTurn`'s children map — the same prop-threading pattern
-already used for `retryKey`/`activeGroupKey`. A failed/stopped/recovering result is
-unchanged: it keeps its centered row, its error body, and is still the only mount point
-for `FailedTurnActions` (Sign in / Skip step / Retry). `estimated` is read per site via
+already used for `retryKey`/`activeGroupKey`. A failed or stopped result keeps its centered row
+and is still the only mount point for `FailedTurnActions` (Sign in / Skip step / Retry). A failed row
+is quieter than before: the reason is dimmed rather than red, and the action buttons are gray; only
+the "turn failed" label stays red. A recovering result renders nothing. `estimated` is read per site via
 `hasEstimatedSpend(session.costByModel)` with a boolean store selector, matching
 `SessionView`'s "last turn" figure — see [usage-and-cost](usage-and-cost.md).
 
@@ -616,8 +618,8 @@ they belong to the card and not to the compaction.
 - A successful turn's cost and duration render as chips on the turn's header (Compact
   level) rather than as their own centered row; a turn with no header card (text-only,
   or Full/Grouped level) shows them as a small right-aligned dimmed line instead. A
-  failed, stopped, or recovering turn keeps its centered row, error text, and Retry
-  affordance unchanged — only the success case moved.
+  or stopped turn keeps its centered row, dimmed error text, and Retry affordance; a turn the bridge
+  is re-sending draws no row. Only the success case moved.
 - Only three workflow-marker events render in the transcript: `started` (as an invisible
   anchor, not a divider), a failure park
   (`waiting-approval` with `failed` or `missingOutputs`), and `workflow-done`. A clean
@@ -853,8 +855,8 @@ they belong to the card and not to the compaction.
   doc's `system` switch grew, and the resolve-in-place idiom borrowed from `openCompact`.
 - [turn-interjection](turn-interjection.md) — `InterjectionRow`, and why it must not clear the
   subagent sinks or `foldAgentTurns`'s buffer the way `'user'` does.
-- [turn-recovery](turn-recovery.md) — the failed/stopped/recovering `result` row this
-  feature's success-row change deliberately leaves untouched, including the `Retry`
-  mount point.
+- [turn-recovery](turn-recovery.md) — the failed/stopped `result` row this feature's
+  success-row change deliberately leaves in place, including the `Retry` mount point, and the
+  `recovering` result that draws nothing.
 - [usage-and-cost](usage-and-cost.md) — `formatSpendUsd`/`formatDuration`/`hasEstimatedSpend`,
   shared by the turn-header chips and the result meta line.

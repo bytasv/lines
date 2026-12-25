@@ -87,6 +87,10 @@ user can iterate with a follow-up prompt or explicitly move on via Approve or th
 and even when a plan-approval advance was already pending when Stop was pressed — Stop is
 explicit intent to halt, and overrides both.
 
+Only a failure the bridge gives up on parks a step. A turn re-sent after a rejected token or an
+overloaded API (see [turn-recovery](turn-recovery.md)) fires no completion, so the step stays
+`running` until the re-sent attempt settles or the recovery's budget is spent.
+
 If a turn stalls, hover over the current step and confirm **Mark as completed**.
 The workflow advances immediately, when the interrupted turn settles, or when the
 watchdog fires. The checkmark stays unavailable while a required package result

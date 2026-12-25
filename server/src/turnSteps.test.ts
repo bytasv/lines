@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { toolFields, toolSummary } from '../../web/src/lib/toolFields.ts';
+import type { TranscriptEvent } from '@lines/shared';
 import {
+  buildTranscript,
   foldAgentTurns,
   groupDiffTotals,
   groupSummary,
   groupTally,
+  turnToolStats,
   type ToolBlock,
   type TranscriptItem,
 } from '../../web/src/lib/transcript.ts';
@@ -34,6 +37,11 @@ function group(...tools: ToolBlock[]): TranscriptItem {
 
 function result(key: string, isError: boolean): TranscriptItem {
   return { kind: 'result', key, isError, stopped: false, recovering: false } as TranscriptItem;
+}
+
+/** An attempt the bridge re-sent the turn after. */
+function lost(key: string, costUsd?: number): TranscriptItem {
+  return { kind: 'result', key, isError: false, stopped: false, recovering: true, costUsd } as TranscriptItem;
 }
 
 function steps(items: TranscriptItem[], live = false): TurnStep[] {
@@ -526,5 +534,78 @@ describe('foldAgentTurns for the checklist', () => {
       out.map((i) => i.kind),
       ['user', 'agent-turn', 'streaming'],
     );
+  });
+});
+
+describe('a turn the bridge re-sent', () => {
+  const ERROR = 'Failed to authenticate. API Error: 401 OAuth access token has been revoked.';
+  const events = (...data: Record<string, unknown>[]): TranscriptEvent[] => [
+    { seq: 1, ts: 1, kind: 'user', data: { text: 'go on', source: 'user' } } as TranscriptEvent,
+    ...data.map((d, i) => ({ seq: i + 2, ts: i + 2, kind: 'sdk', data: d }) as TranscriptEvent),
+  ];
+  const message = (text: string, model: string, parent: string | null = null) => ({
+    type: 'assistant',
+    parent_tool_use_id: parent,
+    message: { model, content: [{ type: 'text', text }] },
+  });
+  const failed = (extra: Record<string, unknown> = {}) => ({
+    type: 'result',
+    subtype: 'success',
+    is_error: true,
+    result: ERROR,
+    ...extra,
+  });
+  const kinds = (list: TranscriptEvent[]) => buildTranscript(list).items.map((i) => i.kind);
+
+  test('a lost attempt gets no checklist entry', () => {
+    const work = group(tool('t1', 'Read', { file_path: '/x/a.ts' }));
+    const entries = turnSteps([work, lost('r1'), group(tool('t2', 'Bash', { command: 'ls' }))], true);
+    assert.deepEqual(entries.map((e) => e.kind), ['step', 'step']);
+  });
+
+  test('the CLI message repeating the error is dropped, for a lost attempt and a failure', () => {
+    assert.deepEqual(kinds(events(message(ERROR, '<synthetic>'), failed({ recovering: true }))), ['user', 'result']);
+    const { items } = buildTranscript(events(message(ERROR, '<synthetic>'), failed()));
+    assert.deepEqual(items.map((i) => i.kind), ['user', 'result']);
+    const last = items.at(-1)!;
+    assert.equal(last.kind === 'result' && last.error, ERROR);
+  });
+
+  test('anything else before a failure is kept', () => {
+    // The agent's own words, even the same ones.
+    assert.deepEqual(kinds(events(message(ERROR, 'claude-opus-5-6'), failed())), ['user', 'assistant', 'result']);
+    // A stand-in that says something the result does not.
+    assert.deepEqual(kinds(events(message('No response requested.', '<synthetic>'), failed())), [
+      'user',
+      'assistant',
+      'result',
+    ]);
+    // A stand-in on a turn that ended well, or that the user stopped.
+    for (const end of [{ is_error: false }, { stopped: true }]) {
+      assert.deepEqual(kinds(events(message(ERROR, '<synthetic>'), failed(end))), ['user', 'assistant', 'result']);
+    }
+  });
+
+  test('lost attempts alone do not make a turn card', () => {
+    const user = { kind: 'user', key: 'u1', text: 'go on' } as TranscriptItem;
+    const kindsOf = (items: TranscriptItem[]) => foldAgentTurns(items).map((i) => i.kind);
+    assert.deepEqual(kindsOf([user, lost('r1'), lost('r2')]), ['user', 'result', 'result']);
+    assert.deepEqual(kindsOf([user, lost('r1'), result('r2', true)]), ['user', 'result', 'result']);
+    assert.deepEqual(kindsOf([user, lost('r1'), group(tool('t1', 'Read', {}))]), ['user', 'agent-turn']);
+  });
+
+  test('the turn costs what all its attempts cost, and is unsettled until one lands', () => {
+    const work = group(tool('t1', 'Read', {}));
+    const ok = { ...result('r2', false), costUsd: 0.5 } as TranscriptItem;
+    assert.deepEqual(turnToolStats([work, lost('r1', 0.25)]).result, {
+      costUsd: 0.25,
+      durationMs: undefined,
+      settled: false,
+    });
+    assert.deepEqual(turnToolStats([work, lost('r1', 0.25), ok]).result, {
+      costUsd: 0.75,
+      durationMs: undefined,
+      settled: true,
+    });
   });
 });

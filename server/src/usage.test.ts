@@ -13,12 +13,18 @@ interface TestPoller {
   readonly snapshot: UsageSnapshot | null;
 }
 
-function makePoller(opts: { loggedIn?: () => boolean; token?: () => Promise<string> } = {}) {
+function makePoller(
+  opts: {
+    loggedIn?: () => boolean;
+    token?: () => Promise<string>;
+    forceRefresh?: (rejected?: string) => Promise<string>;
+  } = {},
+) {
   const sent: ServerMessage[] = [];
   const auth = {
     isLoggedIn: () => opts.loggedIn?.() ?? true,
     ensureFreshToken: opts.token ?? (async () => 'tok'),
-    forceRefresh: async () => 'tok',
+    forceRefresh: opts.forceRefresh ?? (async () => 'tok'),
   } as unknown as AuthManager;
   const poller = new UsagePoller((msg) => sent.push(msg), auth) as unknown as TestPoller;
   return { poller, sent };
@@ -47,6 +53,18 @@ test('successful poll stores and broadcasts a snapshot', async (t) => {
     sent.map((m) => m.type),
     ['usage'],
   );
+});
+
+test('a 401 names the token it was refused with, so a replaced one is not rotated', async (t) => {
+  let hits = 0;
+  t.after(stubFetch(() => (hits++ === 0 ? Promise.resolve(new Response('', { status: 401 })) : okResponse())));
+  const refused: (string | undefined)[] = [];
+  const { poller } = makePoller({ forceRefresh: async (token) => (refused.push(token), 'tok2') });
+
+  await poller.fetch();
+
+  assert.deepEqual(refused, ['tok']);
+  assert.ok(poller.snapshot);
 });
 
 test('repeated transient failures keep the stale snapshot and never broadcast null', async (t) => {

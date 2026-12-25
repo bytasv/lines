@@ -70,12 +70,13 @@ function answeredByPerson(item: Extract<TranscriptItem, { kind: 'permission' }>)
 }
 
 /**
- * A successful result: it renders nothing inside a turn card (the last row
- * carries its cost and time), so it gets no entry at all — not a step of its
- * own, and not an empty passthrough slot that would add a gap as the turn ends.
+ * A successful result, or one the bridge is re-sending the turn after: it renders
+ * nothing inside a turn card (the last row carries its cost and time), so it gets
+ * no entry at all — not a step of its own, and not an empty passthrough slot that
+ * would add a gap as the turn ends.
  */
 function isQuietResult(item: TranscriptItem): boolean {
-  return item.kind === 'result' && !item.isError && !item.stopped && !item.recovering;
+  return item.kind === 'result' && !item.isError && !item.stopped;
 }
 
 function assistantText(item: Extract<TranscriptItem, { kind: 'assistant' }>): string {

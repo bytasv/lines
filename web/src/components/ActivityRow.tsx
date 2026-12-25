@@ -66,6 +66,7 @@ export function ActivityRow({
   live,
   lastEventAt,
   text,
+  recovering,
   step,
   sessionId,
 }: {
@@ -76,6 +77,8 @@ export function ActivityRow({
   lastEventAt?: number;
   /** Phase text to show instead of the one derived from `live` (the plan side-chat's). */
   text?: string;
+  /** `text` says why the turn is waiting, so its silence needs no warning. */
+  recovering?: boolean;
   /**
    * Render as a checklist step row (TurnChecklist's in-progress row): same icon
    * column, size and padding, so when the turn card replaces this row only the
@@ -101,7 +104,7 @@ export function ActivityRow({
   // main agent, so a "Claude:" prefix on every row is noise.
   const agent = live?.subagent ? agentMeta(live.subagentType) : live ? MAIN_AGENT_META : null;
   const named = Boolean(live?.subagent);
-  const quietNote = quiet != null && quiet > QUIET_WARN_S && (
+  const quietNote = !recovering && quiet != null && quiet > QUIET_WARN_S && (
     <Text span size="sm" c={quiet > QUIET_ALARM_S ? 'orange' : 'dimmed'}>
       {` · no output for ${quiet}s`}
     </Text>

@@ -81,9 +81,9 @@ export interface ResultItem {
   /** The user stopped this turn. Mutually exclusive with `isError`: a stop arrives in
    *  the same shape as a failure, and the row reads neutrally rather than red. */
   stopped: boolean;
-  /** This turn failed recoverably and the bridge is re-sending it. Same treatment
-   *  as `stopped` — neutral row, no error body, no Retry — because the turn is
-   *  still running; the row is only the durable record that an attempt was lost. */
+  /** This turn failed recoverably and the bridge is re-sending it. Renders nothing:
+   *  the turn is still running, and the activity row says what it waits for. Kept
+   *  in the list because the attempt's cost and time are read from it. */
   recovering: boolean;
   /** Why the turn failed, kept only for failures so the row can say so — from the
    *  result text, or from `errors[]` when the SDK carried no `result` at all. */
@@ -370,6 +370,9 @@ export function buildTranscript(
    *  turn (resumed by session id) and emits a fresh init each time, so an undeduped
    *  row says "session started" once per turn. Only a model change is news. */
   let lastInitModel: string | null = null;
+  /** The CLI's own stand-in for a failed API call, while it is the newest message:
+   *  its text is the error the `result` right after it repeats. */
+  let syntheticError: { item: TranscriptItem; text: string } | null = null;
   /** Unresolved background tasks by task_id — a map, not a single slot like
    *  openCompact, because tasks can overlap. The value is the launching tool card
    *  whenever the task named one (the common case), and a standalone `TaskItem`
@@ -734,7 +737,7 @@ export function buildTranscript(
               streamingActive = false;
             }
             live = null;
-            const message = (msg as { message?: { content?: SdkContentBlock[] } }).message;
+            const message = (msg as { message?: { model?: string; content?: SdkContentBlock[] } }).message;
             let pending: AssistantBlock[] = [];
             let flushCount = 0;
             const flush = () => {
@@ -793,6 +796,11 @@ export function buildTranscript(
               }
             }
             flush();
+            const added = sink === main && message?.model === '<synthetic>' ? items.at(-1) : undefined;
+            syntheticError =
+              added?.kind === 'assistant' && added.key === `a${event.seq}`
+                ? { item: added, text: added.blocks.map((b) => b.text).join('\n').trim() }
+                : null;
             break;
           }
           case 'user': {
@@ -830,6 +838,17 @@ export function buildTranscript(
             };
             const isError = isFailedResult(r);
             const errorText = resultErrorText(r);
+            // The result keeps the record; the message would only say it twice, and
+            // read as a finished step of the turn.
+            if (
+              (isError || isRecoveringResult(r)) &&
+              syntheticError &&
+              syntheticError.item === items.at(-1) &&
+              syntheticError.text === errorText.trim()
+            ) {
+              items.pop();
+            }
+            syntheticError = null;
             const resultItem: ResultItem = {
               kind: 'result',
               key: `r${event.seq}`,
@@ -1157,8 +1176,10 @@ export function foldAgentTurns(items: TranscriptItem[]): TranscriptItem[] {
   const emitFolded = (turn: TranscriptItem[]) => {
     if (turn.length === 0) return;
     // A lone tool group still folds: the turn card's checklist is how a turn shows
-    // progress, and a live turn starts as exactly one group.
-    if (turn.length === 1 && turn[0].kind !== 'tool-group') out.push(turn[0]);
+    // progress, and a live turn starts as exactly one group. Attempts the bridge
+    // re-sent render nothing, so they don't make a turn worth a card either.
+    const shown = turn.filter((i) => !(i.kind === 'result' && i.recovering));
+    if (shown.length === 0 || (shown.length === 1 && shown[0].kind !== 'tool-group')) out.push(...turn);
     else out.push({ kind: 'agent-turn', key: `t${turn[0].key}`, items: turn });
   };
   const flush = () => {
@@ -1403,19 +1424,30 @@ export function turnToolStats(items: TranscriptItem[]): {
   /** Tool tally fallback, e.g. "8 actions · Read ×3, Edit ×2" — shown when neither is available. */
   summary: string | null;
   totals: { added: number; removed: number } | null;
-  result?: { durationMs?: number; costUsd?: number };
+  /** Summed over every attempt of a turn the bridge re-sent. `settled` is false
+   *  while only lost attempts have reported. */
+  result?: { durationMs?: number; costUsd?: number; settled: boolean };
 } {
   const tools = items
     .filter((i): i is ToolGroupItem => i.kind === 'tool-group')
     .flatMap((g) => g.tools);
-  const result = items.find((i): i is ResultItem => i.kind === 'result');
-  const narrative = result?.summary ?? null;
+  const results = items.filter((i): i is ResultItem => i.kind === 'result');
+  const sum = (values: (number | undefined)[]) =>
+    values.reduce((a, b) => (a === undefined ? b : a + (b ?? 0)), undefined);
+  const narrative = results.find((r) => r.summary)?.summary ?? null;
   return {
     narrative,
     narration: turnNarration(items),
     summary: tools.length > 0 ? groupSummary(tools) : null,
     totals: groupDiffTotals(tools),
-    result: result ? { durationMs: result.durationMs, costUsd: result.costUsd } : undefined,
+    result:
+      results.length > 0
+        ? {
+            durationMs: sum(results.map((r) => r.durationMs)),
+            costUsd: sum(results.map((r) => r.costUsd)),
+            settled: results.some((r) => !r.recovering),
+          }
+        : undefined,
   };
 }
 

@@ -82,6 +82,7 @@ import {
   providerSwitchBlock,
   providerSwitchNeedsFreshStart,
   resolveModelId,
+  isRecoveringResult,
   resultErrorText,
   resultUsage,
   rewindBlock,
@@ -443,12 +444,12 @@ type RecoveryKind = 'auth' | 'overloaded';
 
 /**
  * How many times one turn may be attempted per failure kind, the original attempt
- * included — so auth gets one silent re-drive and an overload two. Auth is a
- * credential problem that a single refresh either fixes or does not; an overload is
- * a transient the API asks us to wait out, so it earns a short ladder. Past the
- * budget the failure is performed for real, with today's banner.
+ * included — so each gets two silent re-drives. For auth only a rejection of the
+ * *current* token counts: one that was already replaced (another session's refresh
+ * rotated it) says nothing about the login, so it is re-sent for free. Past the
+ * budget the failure is performed for real, with its banner.
  */
-const TURN_ATTEMPTS: Record<RecoveryKind, number> = { auth: 2, overloaded: 3 };
+const TURN_ATTEMPTS: Record<RecoveryKind, number> = { auth: 3, overloaded: 3 };
 
 /** Backoff before re-sending an overloaded turn, indexed by attempt. */
 const OVERLOADED_BACKOFF_MS = [2_000, 8_000, 30_000];
@@ -1124,7 +1125,8 @@ export function lastTurnSettled(events: TranscriptEvent[]): boolean {
     if (event.kind !== 'sdk') continue;
     const data = event.data as (Record<string, unknown> & { type: string }) | undefined;
     if (!data) continue;
-    if (data.type === 'result') return true;
+    // A result the bridge was re-sending the turn after did not end it.
+    if (data.type === 'result') return !isRecoveringResult(data as { recovering?: unknown });
     if (provesMainThreadTurn(data)) return false;
   }
   return false;
@@ -1552,6 +1554,9 @@ interface LiveState {
     attempts: Record<RecoveryKind, number>;
     epoch: number;
     timer?: NodeJS.Timeout;
+    /** The new attempt has been sent, so the next worker event is its own and
+     *  ends `SessionMeta.recovering` — never a leftover of the query it replaced. */
+    resent?: boolean;
   };
   /** MCP connection states, last reported. `system:init` carries `name` and
    *  `status` only, so this is the cheap always-available signal; the richer read
@@ -1961,6 +1966,8 @@ export class SessionManager {
       // describes children of a process this one has no handle on; the worker's
       // `hello` repopulates it for the ones that really are still running.
       meta.backgroundTasks = undefined;
+      // The recovery died with the process that was driving it.
+      meta.recovering = undefined;
       // A steered message the previous process never saw acked may or may not
       // have reached the model. Held at the head of the queue, paused, so the
       // user decides — re-sending it blind could run it twice.
@@ -2153,6 +2160,7 @@ export class SessionManager {
     if (meta.workflow) this.adoptSyncedWorkflow(meta.workflow, cur?.workflow);
     // In-flight statuses were just reset, so no pause is owned by this instance.
     meta.pendingPermissionTool = undefined;
+    meta.recovering = undefined;
     // Same reasoning: only the instance actually consolidating is advancing.
     if (meta.workflow) meta.workflow.advancing = false;
     // A failure verdict belongs to the CLI conversation that produced it, on
@@ -2230,6 +2238,8 @@ export class SessionManager {
     meta.errorKind = errorKind;
     // The pending tool only means anything while paused for permission.
     if (status !== 'waiting-permission') meta.pendingPermissionTool = undefined;
+    // Only a running turn can be on its way back.
+    if (status !== 'running') meta.recovering = undefined;
     this.upsert(meta);
     // A settled status may release a queued prompt (e.g. workflow-done -> idle).
     if (!this.isBusy(meta)) this.maybeFlush(id);
@@ -3339,8 +3349,10 @@ export class SessionManager {
    * and its plain Retry, which is what every failure used to get.
    */
   private classifyFailure(sessionId: string, error: string) {
+    // Read first: dropping the query forgets the token it was spawned with.
+    const token = this.queryTokens.get(sessionId);
     this.dropFailedQuery(sessionId);
-    if (this.recoverAuthFailure(sessionId, error)) return;
+    if (this.recoverAuthFailure(sessionId, error, token)) return;
     const kind = classifyTurnFailure(error);
     if (!kind) return;
     const meta = this.sessions.get(sessionId);
@@ -3385,17 +3397,20 @@ export class SessionManager {
    * changes. Nothing is auto-resumed — Retry stays the user's call, and
    * dropFailedQuery has already made that one click enough.
    *
+   * `token` is what the failed query was spawned with, so one that was already
+   * replaced is not refreshed again.
+   *
    * Returns whether this failure was an auth failure at all, so classifyFailure
    * knows not to look further.
    */
-  private recoverAuthFailure(sessionId: string, error: string): boolean {
+  private recoverAuthFailure(sessionId: string, error: string, token?: string | null): boolean {
     if (!this.auth || !isAuthFailureMessage(error)) return false;
     // Claude-only by design. A codex failure that happens to carry a 401 says
     // nothing about the Claude token, and refreshing it would light up the Claude
     // Sign in buttons over a session that does not use it.
     const meta = this.sessions.get(sessionId);
     if (meta && isCodexSession(meta)) return false;
-    void this.auth.handleTokenRejected().then((rejection) => {
+    void this.auth.handleTokenRejected(token).then((rejection) => {
       const meta = this.sessions.get(sessionId);
       // The session moved on while we refreshed (new turn, flushed queue, retry,
       // workflow advance): the banner is no longer ours to rewrite.
@@ -3418,7 +3433,8 @@ export class SessionManager {
   // same turn fixes both, and the user clicking Retry is the only thing that made
   // it their problem. So the turn is not settled at all — the query is respawned
   // underneath a session that never leaves 'running', and the failed result stays
-  // in the transcript as a neutral one-liner (the `recovering` stamp).
+  // in the transcript log but is not shown (the `recovering` stamp). Meanwhile
+  // `SessionMeta.recovering` tells the client what the turn is waiting for.
   //
   // This is *not* the bulk-resume the turn-recovery rules forbid: recovery is
   // anchored to one in-flight turn on one session, never to a login event, so a
@@ -3459,6 +3475,8 @@ export class SessionManager {
     // for the reason recoverAuthFailure gives: the action it takes is a Claude
     // token refresh, which cannot be the recovery for a codex turn.
     if (this.auth && !isCodexSession(meta) && isAuthFailureMessage(text)) {
+      // An unknown token (after a bridge restart) counts as the current one.
+      if (this.auth.isSuperseded(this.queryTokens.get(sessionId))) return 'auth';
       return (spent?.auth ?? 0) < TURN_ATTEMPTS.auth - 1 ? 'auth' : null;
     }
     if (classifyTurnFailure(text) === 'overloaded') {
@@ -3480,15 +3498,19 @@ export class SessionManager {
     state.kind = kind;
     if (state.timer) clearTimeout(state.timer);
     state.timer = undefined;
+    state.resent = false;
     state.epoch++;
-    state.attempts[kind]++;
+    // Read before closeQuery below, which forgets it.
+    const token = this.queryTokens.get(sessionId);
+    if (kind !== 'auth' || !this.auth?.isSuperseded(token)) state.attempts[kind]++;
+    this.setRecovering(sessionId, kind);
     const ctx = { epoch: state.epoch, turnStartedAt: meta.turnStartedAt };
     // The child holds the token the API rejected (auth), or is dead weight that
     // would only be resumed into (overloaded). Either way the next push respawns.
     this.closeQuery(sessionId);
 
     if (kind === 'auth') {
-      void this.recoverAuthThenRepush(sessionId, ctx, resultText);
+      void this.recoverAuthThenRepush(sessionId, ctx, resultText, token);
       return;
     }
     const delay =
@@ -3502,12 +3524,13 @@ export class SessionManager {
     sessionId: string,
     ctx: { epoch: number; turnStartedAt?: number },
     resultText: string,
+    token: string | null | undefined,
   ) {
     const auth = this.auth;
     // recoveryKindFor only returns 'auth' with an AuthManager wired; defensive.
     if (!auth) return this.settleTurnFailed(sessionId, resultText);
 
-    const rejection = await this.refreshWithTimeout(auth);
+    const rejection = await this.refreshWithTimeout(auth, token);
     if (!this.recoveryStillOwns(sessionId, ctx)) return;
     if (rejection.outcome === 'refreshed') {
       this.repushTurnSilently(sessionId, ctx);
@@ -3525,7 +3548,7 @@ export class SessionManager {
       const state = this.live.get(sessionId)?.recovery;
       if (state) state.attempts.auth = Math.max(0, state.attempts.auth - 1);
     }
-    await this.holdForConnectivity(sessionId, ctx, rejection.error);
+    await this.holdForConnectivity(sessionId, ctx, rejection.error, token);
   }
 
   /**
@@ -3539,6 +3562,7 @@ export class SessionManager {
     sessionId: string,
     ctx: { epoch: number; turnStartedAt?: number },
     firstError: unknown,
+    token: string | null | undefined,
   ) {
     const auth = this.auth;
     if (!auth) return;
@@ -3547,11 +3571,13 @@ export class SessionManager {
     let lastError = firstError;
     while (Date.now() < deadline) {
       if (!this.recoveryStillOwns(sessionId, ctx)) return;
+      this.setRecovering(sessionId, isOfflineError(lastError) ? 'offline' : 'auth');
       await this.recoverySleep(sessionId, wait);
       if (!this.recoveryStillOwns(sessionId, ctx)) return;
-      const rejection = await this.refreshWithTimeout(auth);
+      const rejection = await this.refreshWithTimeout(auth, token);
       if (!this.recoveryStillOwns(sessionId, ctx)) return;
       if (rejection.outcome === 'refreshed') {
+        this.setRecovering(sessionId, 'auth'); // back online, re-sending
         this.repushTurnSilently(sessionId, ctx);
         return;
       }
@@ -3567,7 +3593,10 @@ export class SessionManager {
 
   /** One recovery refresh, bounded. A refresh that never answers reads as a
    *  transient failure, which is what the connectivity hold is for. */
-  private async refreshWithTimeout(auth: AuthManager): Promise<TokenRejection> {
+  private async refreshWithTimeout(
+    auth: AuthManager,
+    token: string | null | undefined,
+  ): Promise<TokenRejection> {
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<TokenRejection>((resolve) => {
       timer = setTimeout(
@@ -3577,7 +3606,7 @@ export class SessionManager {
       timer.unref?.();
     });
     try {
-      return await Promise.race([auth.handleTokenRejected(), timeout]);
+      return await Promise.race([auth.handleTokenRejected(token), timeout]);
     } catch (err) {
       return { outcome: 'refresh-failed', error: err };
     } finally {
@@ -3606,11 +3635,21 @@ export class SessionManager {
       );
       return;
     }
+    const state = this.live.get(sessionId)?.recovery;
+    if (state) state.resent = true;
     this.pushTurnSafely(meta, {
       type: 'user',
       message: { role: 'user', content: this.promptContent(last.text, last.attachments, false, planDesignPromptFor(meta), this.overlapSent.get(sessionId)) },
       parent_tool_use_id: null,
     });
+  }
+
+  /** Tell the client what the turn being re-driven is waiting for. */
+  private setRecovering(sessionId: string, reason: NonNullable<SessionMeta['recovering']>) {
+    const meta = this.sessions.get(sessionId);
+    if (!meta || meta.recovering === reason) return;
+    meta.recovering = reason;
+    this.upsert(meta);
   }
 
   /** Whether the recovery started under `ctx` is still the owner of this session's
@@ -3660,8 +3699,11 @@ export class SessionManager {
 
   /** Abandon any recovery in flight for this session. Anything that takes over the
    *  session's turn calls this; the epoch check does the rest for work already
-   *  awaiting. */
+   *  awaiting. Does not broadcast: every caller upserts the meta it goes on to
+   *  change. */
   private cancelRecovery(sessionId: string) {
+    const meta = this.sessions.get(sessionId);
+    if (meta) meta.recovering = undefined;
     const live = this.live.get(sessionId);
     if (!live?.recovery) return;
     if (live.recovery.timer) clearTimeout(live.recovery.timer);
@@ -7186,6 +7228,11 @@ export class SessionManager {
     let metaChanged = false;
     if (meta && claudeSessionId && meta.claudeSessionId !== claudeSessionId) {
       meta.claudeSessionId = claudeSessionId;
+      metaChanged = true;
+    }
+    // The re-sent turn is reporting: it is an ordinary running turn again.
+    if (meta?.recovering && this.live.get(sessionId)?.recovery?.resent) {
+      meta.recovering = undefined;
       metaChanged = true;
     }
     // A parked workflow step whose conversation keeps working: the `result` that

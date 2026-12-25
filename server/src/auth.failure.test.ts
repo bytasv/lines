@@ -204,6 +204,41 @@ test('a second rejection right after a refresh reuses it instead of rotating aga
   assert.equal(calls.count, 1);
 });
 
+test('a rejection of a replaced token asks for no request, however late it lands', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const calls = stubFetch(t, okToken);
+  const { manager, stored } = makeManager({ ...LIVE_AUTH });
+
+  // The current token is really refreshed.
+  assert.deepEqual(await manager.handleTokenRejected('old-access'), { outcome: 'refreshed' });
+  assert.equal(calls.count, 1);
+
+  // Well past the RECENT_REFRESH_MS memo, a slow session reports the old token.
+  t.mock.timers.tick(60_000);
+  assert.equal(manager.isSuperseded('old-access'), true);
+  assert.deepEqual(await manager.handleTokenRejected('old-access'), { outcome: 'refreshed' });
+  assert.equal(await manager.forceRefresh('old-access'), 'new-access');
+  assert.equal(calls.count, 1, 'the token everyone moved to is left alone');
+  assert.equal(stored()?.accessToken, 'new-access');
+
+  // The current one being refused is news again.
+  assert.equal(manager.isSuperseded('new-access'), false);
+  await manager.handleTokenRejected('new-access');
+  assert.equal(calls.count, 2);
+});
+
+test('an unknown token never counts as replaced, and signed out stays signed out', async (t) => {
+  const calls = stubFetch(t, okToken);
+  const { manager } = makeManager({ ...LIVE_AUTH });
+  assert.equal(manager.isSuperseded(undefined), false);
+  assert.equal(manager.isSuperseded(null), false);
+
+  const out = makeManager(null).manager;
+  assert.equal(out.isSuperseded('old-access'), false);
+  assert.deepEqual(await out.handleTokenRejected('old-access'), { outcome: 'signed-out' });
+  assert.equal(calls.count, 0);
+});
+
 test('handleTokenRejected keeps the session logged in on a 5xx', async (t) => {
   const calls = stubFetch(t, () => new Response('boom', { status: 500 }));
   const { manager, changes, stored } = makeManager({ ...LIVE_AUTH });

@@ -107,7 +107,8 @@ Every place spend is measured and shown, all fed by the same accumulate-on-`resu
 - `UsageSnapshot`, `UsageWindow`, `UsageCredits`, `ResetCreditOutcome` (`shared/types.ts`)
 - `planLabelFromProfile` (`server/src/usage.ts`) — pure mapping of the OAuth profile to a plan label
 - `OpenaiUsagePoller.consumeResetCredit` (`server/src/openaiUsage.ts`) — redeems an OpenAI reset credit
-- `UsageIndicator` — renders the chip, gated on `auth.loggedIn` for the owner and on a non-null snapshot for a machine guest
+- `UsageIndicator` — renders the chip, gated on `auth.loggedIn` for the owner and on a non-null snapshot for a machine guest; keeps the Claude chip while a session is stopped by a sign-out
+- `claudeConnection` (`web/src/lib/recoveryStatus.ts`) — the Claude connection status line for the popover, from the sessions' `recovering` stamps and sign-out state; shares its wording with the transcript status line via `recoveryText`
 - `guestUsage` (`server/src/userContext.ts`) — the allowlist that cuts a snapshot down to the windows, plan and limit flag for a machine guest
 - `windowElapsed` (`web/src/components/UsageIndicator.tsx`) — true when a window's reset time has passed
 - `ModelSpend` — `{ costUsd, tokens, turns }` for one model id
@@ -478,7 +479,14 @@ session-level `hasEstimatedSpend` reading.
   inline in the hover card because a portaled modal would dismiss it.
 - No login → no usage chip. Enforced both server-side (poller never fetches without a session,
   logout nulls the snapshot) and client-side (`UsageIndicator` gates on `auth.loggedIn`).
-  Logged in with no reading → an empty chip with an explanation, never hidden.
+  Logged in with no reading → an empty chip with an explanation, never hidden. One exception:
+  signed out while a session on this machine is stopped by the sign-out (`errorKind: 'auth'`),
+  the Claude chip stays, empty, with a Sign in button, so the user can see why work stopped.
+- The popover's connection status sits under the Claude title, shown only while something is going
+  on. It names one state, the first of signed out, offline, renewing the login, and overloaded, with
+  a count when several sessions are affected. It says whether the user can act (Sign in, check the
+  connection, or nothing to do). Only sessions on the primary machine's login count; a guest sees
+  none. It is dimmed text, never red, and no new message type carries it.
 - The client renders `usage: null` (or a snapshot with zero windows) while logged in as the empty
   state: an empty ring with a dash, and a hover card saying usage is not available yet, with spend
   and Disconnect still shown. The wire meaning of `usage: null` is unchanged. On a phone, the

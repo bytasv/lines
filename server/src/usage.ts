@@ -238,9 +238,10 @@ export class UsagePoller {
     try {
       let token = await this.auth.ensureFreshToken();
       let res = await this.hit(token);
-      // A 401 despite a fresh token means the token was revoked mid-life; refresh once and retry.
+      // A 401 despite a fresh token means the token was revoked mid-life; refresh once and
+      // retry. Naming the token keeps a poll that raced a refresh from rotating it again.
       if (res.status === 401) {
-        token = await this.auth.forceRefresh();
+        token = await this.auth.forceRefresh(token);
         res = await this.hit(token);
       }
       if (!res.ok) {

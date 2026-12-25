@@ -41,7 +41,8 @@ import type {
 import { useStore } from '../store';
 import { consumeOpenaiResetCredit, send } from '../ws';
 import { formatMinorCurrency, formatSpendUsd, formatTokens, usageColor } from '../lib/format';
-import { useIsGuest } from '../lib/can';
+import { useClaudeLoginNeeded, useIsGuest } from '../lib/can';
+import { claudeConnection, type ClaudeConnection } from '../lib/recoveryStatus';
 import { ProviderBadge } from './ProviderMark';
 import phone from './Phone.module.css';
 
@@ -474,6 +475,8 @@ interface PlanUsageChipProps {
   signOut?: { label: string; message: ClientMessage };
   /** Dimmed line under the heading, saying whose plan this is (machine guest). */
   subtitle?: string;
+  /** What is going on with the provider's connection; absent while all is well. */
+  status?: ClaudeConnection;
   /** The provider's own usage page, linked from the footer. */
   manageUrl?: { label: string; href: string };
   /** This provider's reset credits can be redeemed from the chip (OpenAI only). */
@@ -597,6 +600,28 @@ const UsageRing = forwardRef<
   );
 });
 
+/** The connection's state, and what the user can do about it. */
+function ConnectionStatus({ status }: { status: ClaudeConnection }) {
+  const openLoginModal = useStore((s) => s.openLoginModal);
+  return (
+    <Group justify="space-between" gap="xs" wrap="nowrap" role="status">
+      <div>
+        <Text size="xs" c="dimmed" fw={600}>
+          {status.text}
+        </Text>
+        <Text size="xs" c="dimmed">
+          {status.hint}
+        </Text>
+      </div>
+      {status.state === 'signed-out' && (
+        <Button size="compact-xs" style={{ flexShrink: 0 }} onClick={openLoginModal}>
+          Sign in
+        </Button>
+      )}
+    </Group>
+  );
+}
+
 /** A provider's plan windows, spend and account footer — the body of its chip. */
 function PlanUsageDetails({
   provider,
@@ -606,6 +631,7 @@ function PlanUsageDetails({
   accountLabel,
   signOut,
   subtitle,
+  status,
   manageUrl,
   canResetLimit,
   allTimeRows,
@@ -649,7 +675,8 @@ function PlanUsageDetails({
       {/* One generic line, not per-cause copy: the client cannot tell "first fetch
           pending" from "token rejected". The footer below stays — Disconnect and
           reconnect is the fix for a stale token. */}
-      {!usage && (
+      {status && <ConnectionStatus status={status} />}
+      {!usage && status?.state !== 'signed-out' && (
         <Text size="xs" c="dimmed">
           Usage not available yet. Lines checks every 5 minutes.
         </Text>
@@ -780,7 +807,9 @@ function rowsFor(spend: Record<string, ModelSpend>, provider: ModelProvider): [s
  * Each renders only what its provider actually reports. A chip with no reading
  * yet (first fetch pending, failed, or a rejected token) shows an empty ring and
  * says so, rather than vanishing. A logged-out provider still gets no chip: this
- * is not a "connect OpenAI" affordance — Settings → Account owns that.
+ * is not a "connect OpenAI" affordance — Settings → Account owns that. The one
+ * exception is Claude while a session here is stopped by the sign-out: the chip
+ * stays, empty, to say so and offer the sign-in.
  *
  * A machine guest sees the host's plan windows read only — their turns spend
  * them — with no spend, credits, account or Disconnect. They are never told the
@@ -809,13 +838,18 @@ export function UsageIndicator({
   // purpose: a hook placed after it would break hook order.
   const [period, setPeriod] = useState<Period>({ g: 'all', anchor: dayKey(Date.now()) });
   const isGuest = useIsGuest();
+  const loginNeeded = useClaudeLoginNeeded();
+  const sessionMachine = useStore((s) => s.sessionMachine);
+  const primaryDeviceId = useStore((s) => s.primaryDeviceId);
   const hostName = useStore((s) => s.access?.ownerProfile?.name);
 
   // Login alone decides the chip, independent of usage-message timing (no login
   // also covers API-key users). A missing or windowless snapshot renders empty.
   const claudeData = usage && usage.windows.length > 0 ? usage : null;
   const openaiData = openaiUsage && openaiUsage.windows.length > 0 ? openaiUsage : null;
-  const showClaude = isGuest ? claudeData !== null : Boolean(auth?.loggedIn);
+  const connection = claudeConnection({ sessions, sessionMachine, primaryDeviceId, isGuest, loginNeeded });
+  const signedOut = connection?.state === 'signed-out';
+  const showClaude = isGuest ? claudeData !== null : Boolean(auth?.loggedIn) || signedOut;
   const showOpenai = isGuest ? openaiData !== null : Boolean(openaiAuth?.loggedIn);
   if (!showClaude && !showOpenai) return null;
 
@@ -853,7 +887,8 @@ export function UsageIndicator({
       provider: 'anthropic',
       usage: claudeData,
       title: 'Claude plan usage',
-      accountLabel: auth?.account?.email ?? 'Connected to Claude',
+      status: connection ?? undefined,
+      accountLabel: signedOut ? undefined : (auth?.account?.email ?? 'Connected to Claude'),
       signOut: { label: 'Disconnect', message: { type: 'authLogout' } },
       manageUrl: { label: 'Manage usage', href: 'https://claude.ai/settings/usage' },
       allTimeRows: rowsFor(globalSpend, 'anthropic'),

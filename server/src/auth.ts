@@ -159,6 +159,15 @@ export class AuthManager {
     return this.auth !== null;
   }
 
+  /**
+   * Whether `token` has already been replaced: a rejection of it says nothing
+   * about the login we hold now, so it asks for a re-send, not a refresh. False
+   * when the token is unknown (null / undefined) or when logged out.
+   */
+  isSuperseded(token: string | null | undefined): boolean {
+    return !!token && this.auth !== null && this.auth.accessToken !== token;
+  }
+
   /** Build the authorize URL and stash the PKCE verifier + state for completion. */
   startLogin(): { authorizeUrl: string } {
     const verifier = base64url(randomBytes(32));
@@ -264,12 +273,17 @@ export class AuthManager {
    * Single-flight comes free from refresh(), so N sessions failing at once
    * cause one token request.
    *
+   * `rejected` is the token the API refused, when the caller knows it. One we have
+   * already replaced needs no request: refreshing again would replace the token
+   * the other sessions have just moved to, and reject them in turn.
+   *
    * Returns what happened so the caller can rewrite the failed turn's banner —
    * a silent recovery is otherwise invisible to the user staring at raw 401 text.
    */
-  async handleTokenRejected(): Promise<TokenRejection> {
+  async handleTokenRejected(rejected?: string | null): Promise<TokenRejection> {
     // Already logged out: that *is* the state the user has to fix.
     if (!this.isLoggedIn()) return { outcome: 'signed-out' };
+    if (this.isSuperseded(rejected)) return { outcome: 'refreshed' };
     // A refresh that just landed is the recovery this rejection is asking for:
     // the failing turn was spawned on the token it replaced.
     if (Date.now() - this.lastRefreshAt < RECENT_REFRESH_MS) return { outcome: 'refreshed' };
@@ -286,9 +300,11 @@ export class AuthManager {
     }
   }
 
-  /** Force a refresh regardless of expiry (used after a 401 from the usage endpoint). */
-  async forceRefresh(): Promise<string> {
+  /** Force a refresh regardless of expiry (used after a 401 from the usage endpoint).
+   *  When `rejected` has already been replaced, the current token is the answer. */
+  async forceRefresh(rejected?: string): Promise<string> {
     if (!this.auth) throw new AuthRequiredError();
+    if (this.isSuperseded(rejected)) return this.ensureFreshToken();
     return this.refresh();
   }
 

@@ -36,6 +36,7 @@ function harness() {
   fs.writeFileSync(path.join(root, 'sessions.json'), JSON.stringify([meta('s1')]));
   const store = createStore(root);
   const auth = {
+    isSuperseded: () => false,
     getAccessTokenSync: () => 'tok',
     ensureFreshToken: async () => 'tok',
     handleTokenRejected: async () => ({ outcome: 'refreshed' }),
@@ -191,6 +192,26 @@ test('a re-driven attempt starts its live figure from zero', async (t) => {
   h.sessions.handleWorkerEvent('s1', assistant('m2', B));
   t.mock.timers.tick(1_000);
   assert.equal(h.turnSpends().at(-1)!.spend?.costUsd, priced(B));
+});
+
+test('every attempt lost to a rejected token still counts toward spend', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = harness();
+  for (const total of [0.1, 0.2, 0.3]) {
+    h.sessions.handleWorkerEvent('s1', {
+      type: 'result',
+      subtype: 'error_during_execution',
+      is_error: true,
+      result: 'API Error: 401 OAuth access token has been revoked.',
+      session_id: `attempt-${total}`,
+      total_cost_usd: total,
+      usage: { input_tokens: 1_000, output_tokens: 100 },
+    });
+    await drain();
+  }
+  const settled = h.sessions.get('s1')!;
+  assert.equal(settled.status, 'error', 'two silent retries, then the failure');
+  assert.equal(settled.totalTokens, 3_300);
 });
 
 test('an unpriced model shows no live figure at all', (t) => {

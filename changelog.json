@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.99",
+      "date": "2026-12-25",
+      "items": [
+        {
+          "text": "When your Claude login expires mid-turn or Claude is overloaded, Lines now retries by itself and carries on: a quiet line says what it is waiting for, and you see an error only if that doesn't work (needs desktop app 0.2.100 or newer).",
+          "image": "web-0.1.99-silent-retry.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.98",
       "date": "2026-12-25",
       "items": [
