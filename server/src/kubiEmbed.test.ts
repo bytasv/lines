@@ -4,6 +4,7 @@ import { capsForPreset, type SharePreset } from '@lines/shared';
 import {
   KUBI_EMBED_PROTOCOL,
   designPaneAvailable,
+  designPreviewAvailable,
   MAX_PAGES,
   isFromKubi,
   kubiEmbedSrc,
@@ -11,8 +12,10 @@ import {
   kubiNewDocumentSrc,
   kubiOrigin,
   kubiProjectUrl,
+  parseKubiFrames,
   parseKubiMessage,
   parseKubiProjectUrl,
+  parseShownFrame,
   showsDesignToggle,
   themeTokensFrom,
   isKubiChromeShortcut,
@@ -179,6 +182,86 @@ describe('designPaneAvailable', () => {
       assert.equal(designPaneAvailable({ ...open, canManage: caps(preset) }), false, preset);
     }
     assert.equal(designPaneAvailable({ ...open, canManage: false }), false, 'read-only');
+  });
+});
+
+describe('designPreviewAvailable', () => {
+  const phone = { kubiOrigin: KUBI, isPhone: true, coarse: true, linked: true, owner: true };
+  test('offered on a phone, held either way up', () => {
+    assert.equal(designPreviewAvailable(phone), true);
+    // Turned, a phone is wider than the phone layout goes: only the finger gives it away.
+    assert.equal(designPreviewAvailable({ ...phone, isPhone: false }), true);
+    assert.equal(designPreviewAvailable({ ...phone, coarse: false }), true, 'a narrow window');
+  });
+  test('not on a desktop, to a guest, without a document or without Kubi', () => {
+    assert.equal(designPreviewAvailable({ ...phone, isPhone: false, coarse: false }), false);
+    assert.equal(designPreviewAvailable({ ...phone, owner: false }), false);
+    assert.equal(designPreviewAvailable({ ...phone, linked: false }), false);
+    assert.equal(designPreviewAvailable({ ...phone, kubiOrigin: null }), false);
+  });
+  test('the pane itself stays off phones', () => {
+    assert.equal(designPaneAvailable({ kubiOrigin: KUBI, isPhone: true, canManage: true }), false);
+  });
+});
+
+describe('taking pictures', () => {
+  test('ready says whether this Kubi can', () => {
+    const m = parseKubiMessage(ready({ features: ['preview', 'members'] }));
+    assert.deepEqual(m?.type === 'ready' && m.features, ['members', 'preview']);
+  });
+
+  test('the requests go out stamped like every other frame', () => {
+    assert.deepEqual(kubiFrame({ type: 'listFrames', requestId: 'r1', nodeIds: ['a'] }), {
+      protocol: KUBI_EMBED_PROTOCOL,
+      type: 'listFrames',
+      requestId: 'r1',
+      nodeIds: ['a'],
+    });
+    assert.deepEqual(kubiFrame({ type: 'showFrame', requestId: 'r2', nodeId: null, offset: 0 }), {
+      protocol: KUBI_EMBED_PROTOCOL,
+      type: 'showFrame',
+      requestId: 'r2',
+      nodeId: null,
+      offset: 0,
+    });
+  });
+
+  test('the frames listed keep what is well-formed', () => {
+    const listed = parseKubiFrames({
+      pageId: 'page-1',
+      pageName: 'Home',
+      total: 3,
+      frames: [
+        { id: 'fa', name: 'Option A', width: 390.4, height: 844, live: true, layers: ['fa', 7, 'deep'] },
+        { id: 'fb', name: '', width: null },
+        { id: 'bad\u0000id', name: 'x' },
+        null,
+      ],
+    });
+    assert.deepEqual(listed, {
+      pageId: 'page-1',
+      pageName: 'Home',
+      total: 3,
+      frames: [
+        { id: 'fa', name: 'Option A', width: 390, live: true, layers: ['fa', 'deep'] },
+        { id: 'fb', name: 'Frame', width: 0, live: false, layers: [] },
+      ],
+    });
+    assert.equal(parseKubiFrames({ pageId: 'page-1' }), null);
+    assert.equal(parseKubiFrames({ pageId: '../x', frames: [] }), null);
+    assert.equal(parseKubiFrames(undefined), null);
+  });
+
+  test('a shown frame needs a place and a size', () => {
+    assert.deepEqual(parseShownFrame({ nodeId: 'fa', x: 0, y: -900, width: 390, height: 2000, settled: true, failed: ['Composer', 3] }), {
+      x: 0,
+      width: 390,
+      height: 2000,
+      failed: ['Composer'],
+    });
+    for (const bad of [{ x: 0, width: 390 }, { x: -1, width: 390, height: 10 }, { x: 0, width: 0, height: 10 }, null]) {
+      assert.equal(parseShownFrame(bad), null, JSON.stringify(bad));
+    }
   });
 });
 

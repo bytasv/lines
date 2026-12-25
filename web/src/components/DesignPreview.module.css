@@ -1,0 +1,281 @@
+/* Pictures of a session's designs on a phone (DesignPreview.tsx): the list under a
+   reply, and one of them full screen. */
+
+/* --- in the chat --------------------------------------------------------- */
+
+.list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.row {
+  max-width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.thumb {
+  flex: none;
+  box-sizing: content-box;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--mantine-color-default-hover);
+}
+
+.thumb > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+
+.words {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.name {
+  overflow-wrap: anywhere;
+  font-size: var(--mantine-font-size-md);
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.about {
+  overflow-wrap: anywhere;
+  font-size: var(--mantine-font-size-sm);
+  line-height: 17px;
+  color: var(--mantine-color-dimmed);
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--mantine-font-size-sm);
+  line-height: 17px;
+  color: var(--mantine-color-dimmed);
+}
+
+.detail {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: var(--mantine-font-size-xs);
+}
+
+.again {
+  flex: none;
+  padding: 10px 0;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+  color: var(--mantine-color-text);
+}
+
+/* --- full screen --------------------------------------------------------- */
+
+/* The screen's own insets at the top and the bottom are the bar's and index.css's;
+   the ones at the sides are there on a phone that has been turned. Nothing here is
+   for the browser to scroll or zoom but the strip: a page left zoomed would hold up
+   the shell's own swipes. */
+.viewer {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+  overflow: hidden;
+  background: light-dark(var(--mantine-color-gray-1), var(--mantine-color-dark-9));
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.strip {
+  height: 100%;
+  display: flex;
+  overflow: auto hidden;
+  overscroll-behavior: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  touch-action: pan-x;
+}
+
+.strip::-webkit-scrollbar {
+  display: none;
+}
+
+/* A picture larger than its stage hangs over on every side alike: where it stands
+   is counted from the middle (lib/pictureZoom.ts). */
+.slide {
+  position: relative;
+  flex: 0 0 100%;
+  height: 100%;
+  display: grid;
+  place-content: center;
+  overflow: hidden;
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+  touch-action: pan-x;
+}
+
+.slide[data-zoomed] {
+  touch-action: none;
+}
+
+/* Bare: with a box of its own, WebKit would zoom a copy of it and not the picture. */
+.picture {
+  display: block;
+  max-width: none;
+}
+
+/* The small one in its place shows the top of a long page. */
+.picture[data-rough] {
+  object-fit: contain;
+  object-position: top;
+}
+
+.wait {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+}
+
+.nothing {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  text-wrap: balance;
+  font-size: var(--mantine-font-size-md);
+  color: var(--composer-muted);
+}
+
+.nothing > .status {
+  flex-direction: column;
+  font-size: inherit;
+  line-height: 20px;
+  color: inherit;
+}
+
+/* Over the picture, so that it neither moves nor changes size for it. */
+.over {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  z-index: 1;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  box-sizing: border-box;
+  padding: 8px 14px;
+  transform: translateX(-50%);
+  border-radius: 18px;
+  background: var(--composer-card);
+  box-shadow:
+    var(--phone-skin-edge),
+    0 2px 12px light-dark(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.5));
+}
+
+.over .again {
+  margin: -10px 0;
+}
+
+.foot {
+  flex: none;
+  padding: 10px 16px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.place {
+  margin: 0;
+  text-align: center;
+  text-wrap: balance;
+  font-size: var(--mantine-font-size-sm);
+  line-height: 17px;
+  font-variant-numeric: tabular-nums;
+  color: var(--composer-muted);
+}
+
+.warnings {
+  margin: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-align: center;
+  font-size: var(--mantine-font-size-xs);
+  line-height: 15px;
+  color: var(--composer-muted);
+}
+
+.dots {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.dot {
+  flex: 0 1 16px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dot[aria-current] {
+  flex: 0 0 30px;
+}
+
+.dot::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--composer-faint);
+}
+
+.dot[aria-current]::before {
+  width: 20px;
+  background: var(--phone-strong);
+}
+
+/* A design's name can be longer than the button has room for. */
+:is(.use, .useInBar) :global(.mantine-Button-label) {
+  display: block;
+  height: auto;
+  line-height: 1.4;
+  text-box: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.use {
+  flex: none;
+  max-width: 100%;
+}
+
+.useInBar {
+  flex: none;
+  max-width: 45%;
+  margin-inline: 6px;
+}

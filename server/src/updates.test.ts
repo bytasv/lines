@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ServerMessage, SessionMeta, SessionStatus } from '@lines/shared';
 import {
+  hasDesktopShell,
   reportActivity,
   reportRelayStatus,
+  requestKubiShot,
   resetActivityForTests,
   UpdateManager,
 } from './updates.ts';
@@ -334,4 +336,53 @@ test('activity reporting is inert without the desktop shell', () => {
     (process as { send?: unknown }).send = original;
     resetActivityForTests();
   }
+});
+
+const VIEW = { width: 1440, height: 900 };
+
+test('a photograph of the Design worker is asked of the shell, and each answer finds its own request', async () => {
+  // Kept open past the sends: the answers come later, as the shell's do.
+  const asked: { type: string; id: string }[] = [];
+  const [first, second, third] = withSend((calls) => {
+    assert.equal(hasDesktopShell(), true);
+    const waiting = [requestKubiShot({ view: VIEW }), requestKubiShot({ view: VIEW }), requestKubiShot({ view: VIEW })];
+    asked.push(...(calls as typeof asked));
+    return waiting;
+  });
+  assert.deepEqual(asked.map((c) => c.type), ['kubiShotWanted', 'kubiShotWanted', 'kubiShotWanted']);
+  const answer = (msg: object) => process.emit('message', { type: 'kubiShot', ...msg }, undefined);
+  answer({ id: 'nobody', ok: true });
+  answer({ id: asked[1].id, ok: true, png: Buffer.from('full').toString('base64'), thumb: Buffer.from('small').toString('base64') });
+  answer({ id: asked[0].id, ok: true });
+  answer({ id: asked[2].id, ok: false, error: 'The Design worker is not open.' });
+  assert.deepEqual(await first, { ok: true });
+  assert.deepEqual(await second, { ok: true, picture: { png: Buffer.from('full'), thumb: Buffer.from('small') } });
+  assert.deepEqual(await third, { ok: false, error: 'The Design worker is not open.' });
+});
+
+test('a shell that never answers does not hold the pictures up for ever', async () => {
+  const hold = setInterval(() => {}, 1000);
+  const shot = withSend(() => requestKubiShot({ view: VIEW }, 10));
+  assert.deepEqual(await shot, { ok: false, error: 'The desktop app did not answer in time.' });
+  clearInterval(hold);
+});
+
+test('without the desktop app there is nothing to photograph with', async () => {
+  const original = process.send;
+  (process as { send?: unknown }).send = undefined;
+  try {
+    assert.equal(hasDesktopShell(), false);
+    assert.equal((await requestKubiShot({ view: VIEW })).ok, false);
+  } finally {
+    (process as { send?: unknown }).send = original;
+  }
+  // Under Tilt a supervisor listens on the same channel, with no windows of its own.
+  withSend(() => {
+    process.env.LINES_DEV_SUPERVISED = '1';
+    try {
+      assert.equal(hasDesktopShell(), false);
+    } finally {
+      delete process.env.LINES_DEV_SUPERVISED;
+    }
+  });
 });

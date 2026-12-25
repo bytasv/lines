@@ -5852,13 +5852,15 @@
         "kubi-empty-canvas",
         "kubi-canvas-notes"
       ],
-      "purpose": "A Design pane beside a session's chat, framing a Kubi document: the session's agent draws, reads and changes designs built from the repo's live components (islands), with a staged preparing splash, panels toggle, and the runner connected by the bridge. Empty documents show Lines' own empty state; canvas notes collect comments on layers into one message.",
+      "purpose": "A Design pane beside a session's chat, framing a Kubi document: the session's agent draws, reads and changes designs built from the repo's live components (islands), with a staged preparing splash, panels toggle, and the runner connected by the bridge. A phone gets pictures of the designs instead of the pane. Empty documents show Lines' own empty state; canvas notes collect comments on layers into one message.",
       "entryPoints": [
         "web/src/components/SessionView.tsx",
         "web/src/components/KubiPane.tsx",
         "server/src/mcpWorkflowTools.ts",
         "server/src/kubiDesignRelay.ts",
-        "server/src/kubiRunner.ts"
+        "server/src/kubiRunner.ts",
+        "server/src/kubiPreview.ts",
+        "web/src/components/DesignPreview.tsx"
       ],
       "files": [
         "web/src/components/KubiPane.tsx",
@@ -5892,7 +5894,16 @@
         "web/src/components/KubiChoicePicture.tsx",
         "web/src/components/KubiChoice.module.css",
         "web/src/components/RailTab.tsx",
-        "web/src/lib/sidePanels.ts"
+        "web/src/lib/sidePanels.ts",
+        "server/src/kubiPreview.ts",
+        "desktop/src/kubiCamera.ts",
+        "web/src/components/DesignPreview.tsx",
+        "web/src/components/DesignPreview.module.css",
+        "web/src/lib/kubiPreview.ts",
+        "web/src/lib/pictureZoom.ts",
+        "web/src/lib/usePictureZoom.ts",
+        "web/src/lib/heldPictures.ts",
+        "web/src/lib/captureBytes.ts"
       ],
       "symbols": [
         "KubiDesignRelay",
@@ -5946,7 +5957,10 @@
         "server/src/kubiCover.test.ts",
         "server/src/kubiNotes.test.ts",
         "server/src/kubiRootVariables.test.ts",
-        "server/src/kubiChoice.test.ts"
+        "server/src/kubiChoice.test.ts",
+        "server/src/kubiPreview.test.ts",
+        "server/src/kubiCamera.test.ts",
+        "server/src/pictureZoom.test.ts"
       ],
       "businessRules": [
         "the pane exists only when the bridge enables Kubi and the web app knows Kubi's address; hidden on phones and where the session cannot be managed; a guest sees it only with Full access and then opens the owner's linked document without creating, linking, unlinking or running the owner's agent calls or runner",

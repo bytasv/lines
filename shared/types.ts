@@ -60,7 +60,14 @@ import type { WorkflowPackage, PackageAction, PackageRun, PackageFiles } from '.
  * `./e2ee.ts` imports nothing, so this cannot cycle.
  */
 import type { HandshakeAccept, HandshakeConfirm, HandshakeOffer } from './e2ee.ts';
-import type { KubiDesignRequest, KubiRunnerStatus, SessionDesignLink } from './kubiDesign.ts';
+import type {
+  KubiDesignRequest,
+  KubiPictures,
+  KubiPreviewProblem,
+  KubiPreviewShot,
+  KubiRunnerStatus,
+  SessionDesignLink,
+} from './kubiDesign.ts';
 
 /**
  * Workspace reads the browser makes over the WebSocket rather than plain HTTP.
@@ -186,6 +193,12 @@ export interface BridgeInfo {
   version: string;
   /** Contract version; compare against the client's own APP_PROTOCOL_VERSION. */
   appProtocol: number;
+  /**
+   * Whether this machine can take pictures of a session's designs for a phone
+   * (`kubiPreview`): only where the desktop app runs the bridge. Owner connections
+   * only; absent from a bridge older than this field, which cannot either.
+   */
+  designPreviews?: boolean;
 }
 
 export type ClaudeCliState = 'ok' | 'missing' | 'outdated';
@@ -2934,6 +2947,9 @@ export const MESSAGE_AUTHZ: Record<ClientMessage['type'], MessageAuthz> = {
   // Starts a process on the host that runs the owner's Kubi jobs: the owner's alone.
   kubiRunner: { needs: 'owner' },
   kubiDesignResult: { needs: 'owner' },
+  // Pictures of the owner's designs, taken in the owner's own desktop app.
+  kubiPreview: { needs: 'owner' },
+  kubiPreviewShot: { needs: 'owner' },
   // The sidebar's groups and manual order: part of the owner's settings, but the
   // one part a machine guest who may manage sessions shares and edits with them.
   saveSessionLayout: { needs: 'machine', cap: 'manageSessions' },
@@ -3201,6 +3217,24 @@ export type ClientMessage =
       ok: boolean;
       data?: unknown;
       error?: string;
+    }
+  /**
+   * A phone wants pictures of the session's designs (server/src/kubiPreview.ts):
+   * the frames holding `layers`, what the last design turn drew, or with `all`
+   * every frame of the page. Pictures already taken after `drawn`, the last design
+   * call in the transcript, are answered as they are, unless `refresh`. Answered
+   * by `kubiPreviewProgress` and `kubiPreviewResult`.
+   */
+  | { type: 'kubiPreview'; sessionId: string; drawn: string; layers: string[]; all?: boolean; refresh?: boolean }
+  /** The Design worker, running a relayed `preview`, needs its window sized and part of it photographed. */
+  | {
+      type: 'kubiPreviewShot';
+      sessionId: string;
+      requestId: string;
+      tabId: string;
+      /** Echoed in `kubiPreviewShotDone`, which the worker waits for. */
+      shotId: string;
+      shot: KubiPreviewShot;
     }
   /** Replace the machine's sidebar layout (see `SessionLayout`); each field present replaces that map. */
   | { type: 'saveSessionLayout'; layout: SessionLayout }
@@ -4994,6 +5028,8 @@ export type ServerMessage =
    * Owner-only (see mayReceive): a guest's tab would draw into their own Kubi.
    */
   | { type: 'kubiDesignRequest'; sessionId: string; request: KubiDesignRequest }
+  /** The same for a `preview`, which only the desktop app's hidden Design worker claims (web lib/kubiWorker.ts). */
+  | { type: 'kubiPreviewRequest'; sessionId: string; request: KubiDesignRequest }
   /**
    * Kubi's runner for a repo changed (or was asked after). Deliberately no
    * `sessionId`: one runner serves every session of its repo, and without one the
@@ -5005,6 +5041,25 @@ export type ServerMessage =
   | { type: 'kubiDesignClaimed'; sessionId: string; requestId: string; tabId: string }
   /** The agent stopped waiting (timed out, or the turn ended): drop the request if it has not started. */
   | { type: 'kubiDesignCancel'; sessionId: string; requestId: string }
+  /**
+   * Pictures of the session's designs are being taken (`kubiPreview`): the Design
+   * worker is on its way while `total` is 0, then `done` of `total` are finished.
+   * Owner-only, like every message about them (see mayReceive).
+   */
+  | { type: 'kubiPreviewProgress'; sessionId: string; done: number; total: number }
+  /**
+   * The pictures there are now, and why there are no newer ones (`problem`).
+   * `error` says more, for a problem that has no words of its own.
+   */
+  | {
+      type: 'kubiPreviewResult';
+      sessionId: string;
+      pictures: KubiPictures | null;
+      problem?: KubiPreviewProblem;
+      error?: string;
+    }
+  /** The shell sized or photographed the Design worker's window, or could not: the worker goes on. */
+  | { type: 'kubiPreviewShotDone'; sessionId: string; requestId: string; shotId: string; ok: boolean; error?: string }
   | {
       type: 'mcpAuthStarted';
       sessionId: string;

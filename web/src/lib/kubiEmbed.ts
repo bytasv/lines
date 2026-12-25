@@ -22,8 +22,8 @@ export type KubiSaveState = 'saving' | 'saved' | 'error';
 export type KubiShortcut = 'panels' | 'projects';
 export type KubiErrorCode = 'forbidden' | 'not-found' | 'load-failed';
 /** Protocol additions a Kubi announces in `ready.features`. */
-export type KubiFeature = 'members';
-const KUBI_FEATURES: readonly KubiFeature[] = ['members'];
+export type KubiFeature = 'members' | 'preview';
+const KUBI_FEATURES: readonly KubiFeature[] = ['members', 'preview'];
 
 /**
  * One email a `members` could not apply: `no-account` (no Kubi account with that verified email
@@ -183,6 +183,13 @@ export type LinesToKubi =
   | { type: 'setIslandProps'; requestId: string; nodeId: string; props?: Record<string, unknown>; story?: string }
   /** Approve the repo's kubi-connect device login as the signed-in user (the pane's Connect click). */
   | { type: 'approveRunner'; requestId: string; code: string }
+  /** The page's top-level frames, or only the ones `nodeIds` are in. Where `ready.features` has `preview`, as the next. */
+  | { type: 'listFrames'; requestId: string; nodeIds?: string[] }
+  /**
+   * Play one frame alone at its own size, to be photographed, with `offset` px of it above the window's
+   * top edge. `null` puts the editor back as it was. Answered once the frame has settled.
+   */
+  | { type: 'showFrame'; requestId: string; nodeId: string | null; offset: number }
   /**
    * Use the user's online runner for `repoRoot` in this document: link it, and
    * with `trust`, trust it in this browser (renders the repo's components live).
@@ -374,6 +381,49 @@ export function parseKubiMessage(data: unknown): KubiToLines | null {
   }
 }
 
+/** A top-level frame, as `listFrames` answers it. Its size is the canvas's; `showFrame` has the final one. */
+export interface KubiFrameInfo {
+  id: string;
+  name: string;
+  width: number;
+  /** Live components are on it. */
+  live: boolean;
+  /** Asked for `nodeIds`: the ones it holds. */
+  layers: string[];
+}
+
+/** What `listFrames` answered, or null when it is not that. */
+export function parseKubiFrames(data: unknown): { pageId: string; pageName: string; total: number; frames: KubiFrameInfo[] } | null {
+  const d = (data ?? {}) as Record<string, unknown>;
+  const pid = pageId(d.pageId);
+  if (!pid || !Array.isArray(d.frames)) return null;
+  const isId = (v: unknown): v is string => typeof v === 'string' && LAYER_ID.test(v);
+  const frames = d.frames.flatMap((raw): KubiFrameInfo[] => {
+    const f = (raw ?? {}) as Record<string, unknown>;
+    if (!isId(f.id)) return [];
+    const layers = Array.isArray(f.layers) ? f.layers.filter(isId) : [];
+    return [{ id: f.id, name: str(f.name, DESIGN_NAME_MAX) || 'Frame', width: dim(f.width) ?? 0, live: f.live === true, layers }];
+  });
+  const total = dim(d.total);
+  return { pageId: pid, pageName: str(d.pageName, DESIGN_NAME_MAX) || 'Page', total: Math.max(total ?? 0, frames.length), frames };
+}
+
+/** Where `showFrame` put the frame in Kubi's window, how big it is in full, and the live components it is missing. */
+export interface KubiShownFrame {
+  x: number;
+  width: number;
+  height: number;
+  failed: string[];
+}
+
+export function parseShownFrame(data: unknown): KubiShownFrame | null {
+  const d = (data ?? {}) as Record<string, unknown>;
+  const [x, width, height] = [dim(d.x), dim(d.width), dim(d.height)];
+  if (x === null || !width || !height || x < 0 || width < 0 || height < 0) return null;
+  const failed = Array.isArray(d.failed) ? d.failed.map((n) => str(n, DESIGN_NAME_MAX)).filter((n): n is string => !!n) : [];
+  return { x, width, height, failed };
+}
+
 /** An outbound frame, stamped with the protocol. */
 export function kubiFrame(msg: LinesToKubi): KubiFrame<LinesToKubi> {
   return { protocol: KUBI_EMBED_PROTOCOL, ...msg };
@@ -544,4 +594,21 @@ export function designPaneAvailable(gate: { kubiOrigin: string | null; isPhone: 
  */
 export function showsDesignToggle(session: Pick<SessionMeta, 'design' | 'permissionMode' | 'planDesign'>): boolean {
   return !!session.design || (session.permissionMode === 'plan' && !!session.planDesign);
+}
+
+/**
+ * Whether the session offers pictures of its designs, for a screen the pane does
+ * not work on: a phone, or anything else driven by a finger, which covers a phone
+ * turned on its side (wider than `isPhone` goes). Needs a linked document to take
+ * them of, and is the owner's alone. Whether the machine can take any is its own
+ * question (`BridgeInfo.designPreviews`).
+ */
+export function designPreviewAvailable(gate: {
+  kubiOrigin: string | null;
+  isPhone: boolean;
+  coarse: boolean;
+  linked: boolean;
+  owner: boolean;
+}): boolean {
+  return gate.kubiOrigin !== null && gate.linked && gate.owner && (gate.isPhone || gate.coarse);
 }

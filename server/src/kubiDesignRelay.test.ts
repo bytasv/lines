@@ -147,6 +147,23 @@ describe('KubiDesignRelay', () => {
   });
 });
 
+describe('a preview', () => {
+  test('goes out under a name of its own, so a tab that only knows the design calls leaves it alone', async () => {
+    const { relay: r, sent } = relay();
+    const call = r.request('s1', { op: 'preview', input: { layers: ['a'] } });
+    assert.deepEqual(sent.map((m) => m.type), ['kubiPreviewRequest']);
+    const id = sent[0].type === 'kubiPreviewRequest' ? sent[0].request.requestId : '';
+    assert.equal(r.runsPreview('s1', id, TAB_A), false, 'nobody has it yet');
+    assert.equal(r.claim('s1', id, TAB_A), true);
+    assert.equal(r.runsPreview('s1', id, TAB_A), true);
+    assert.equal(r.runsPreview('s1', id, TAB_B), false);
+    assert.equal(r.runsPreview('s2', id, TAB_A), false);
+    r.result('s1', id, TAB_A, true, { frames: [] }, undefined);
+    assert.deepEqual(await call, { ok: true, data: { frames: [] } });
+    assert.equal(r.runsPreview('s1', id, TAB_A), false, 'over');
+  });
+});
+
 describe('kubiDesignEnabled', () => {
   test('on unless LINES_KUBI_DESIGN=0', () => {
     assert.equal(kubiDesignEnabled({}), true);

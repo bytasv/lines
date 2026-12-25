@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.94",
+      "date": "2026-12-25",
+      "items": [
+        {
+          "text": "See your Kubi designs on your phone: pictures of them appear in the chat, and a tap opens them full screen to swipe, zoom and pick the one you want (needs desktop app 0.2.102 or newer).",
+          "image": "web-0.1.94-phone-designs.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.93",
       "date": "2026-12-24",
       "items": [

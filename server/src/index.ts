@@ -81,7 +81,15 @@ import {
   startSessionRefusal,
   targetsPrivateWorkflow,
 } from './guestWorkflows.ts';
-import { reportActivity, reportRelayStatus, requestKubiWorker, UpdateManager, type RelayLinkStatus } from './updates.ts';
+import {
+  hasDesktopShell,
+  reportActivity,
+  reportRelayStatus,
+  requestKubiShot,
+  requestKubiWorker,
+  UpdateManager,
+  type RelayLinkStatus,
+} from './updates.ts';
 import {
   codexToolManifest,
   createMcpDispatcher,
@@ -92,6 +100,7 @@ import {
 import { KubiDesignRelay, kubiDesignEnabled, type KubiRelayOp } from './kubiDesignRelay.ts';
 import { isCodexSession } from './sessions.ts';
 import { captureForAgent, kubiRepo, kubiWebOrigin } from './kubiCapture.ts';
+import { KubiPreviews } from './kubiPreview.ts';
 import { gitToplevel, KubiRunnerManager, kubiSetupMissingText, productionRunner, type KubiRunnerOptions } from './kubiRunner.ts';
 import { AGENT_AUTH_WAIT_MS, McpAuthPending, type McpAuthSettled } from './mcpAuth.ts';
 import { oauthClientsSettled, syncOAuthClient, type OAuthClientChange } from './mcpOAuthSecret.ts';
@@ -1336,7 +1345,11 @@ function buildHello(
 
   return {
     type: 'hello',
-    bridge: { version: BRIDGE_VERSION, appProtocol: APP_PROTOCOL_VERSION },
+    bridge: {
+      version: BRIDGE_VERSION,
+      appProtocol: APP_PROTOCOL_VERSION,
+      designPreviews: kubiDesignEnabled() && hasDesktopShell(),
+    },
     // Owner-only, like everything else below it: whoever this bridge stamps its
     // own writes as. The client prefers it over its Clerk id so a step it
     // publishes and the step the bridge stores agree on an owner.
@@ -1520,6 +1533,23 @@ function kubiRelayFor(ctx: UserContext): KubiDesignRelay {
     kubiRelays.set(ctx, relay);
   }
   return relay;
+}
+
+/** Each user's pictures of their designs, for a phone (kubiPreview.ts). Broadcast the same way. */
+const kubiPreviews = new WeakMap<UserContext, KubiPreviews>();
+function kubiPreviewsFor(ctx: UserContext): KubiPreviews {
+  let previews = kubiPreviews.get(ctx);
+  if (!previews) {
+    previews = new KubiPreviews({
+      broadcast: (msg) => ctx.broadcast(msg),
+      relay: kubiRelayFor(ctx),
+      wakeWorker: (sessionId) => hasDesktopShell() && requestKubiWorker(sessionId),
+      shoot: requestKubiShot,
+      projectOf: (sessionId) => ctx.sessions.get(sessionId)?.design?.projectId ?? null,
+    });
+    kubiPreviews.set(ctx, previews);
+  }
+  return previews;
 }
 
 /**
@@ -1946,6 +1976,7 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
     case 'deleteSession':
       workflows.cancelPackage(msg.sessionId);
       sessions.deleteSession(msg.sessionId);
+      kubiPreviews.get(ctx)?.forget(msg.sessionId);
       break;
     case 'prompt': {
       // A workflow-attached session consumes its first prompt as the task description.
@@ -2045,6 +2076,13 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
       break;
     case 'kubiDesignResult':
       kubiRelayFor(ctx).result(msg.sessionId, msg.requestId, msg.tabId, msg.ok, msg.data, msg.error);
+      break;
+    // Owner only (MESSAGE_AUTHZ), both: a phone's ask, and what the Design worker needs photographed for it.
+    case 'kubiPreview':
+      kubiPreviewsFor(ctx).request(msg.sessionId, msg);
+      break;
+    case 'kubiPreviewShot':
+      await kubiPreviewsFor(ctx).shot(msg);
       break;
     // Owner only (MESSAGE_AUTHZ): it starts a process that runs the owner's Kubi jobs.
     case 'kubiRunner':

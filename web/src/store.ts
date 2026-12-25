@@ -154,8 +154,10 @@ import {
   withoutOtherSessions,
   withSessionTab,
 } from './lib/sessionTabs';
-import { addKubiRequest, dropKubiRequest, kubiRequestClaimed } from './lib/kubiRequests';
+import { applyKubiPreviewProgress, applyKubiPreviewResult } from './lib/kubiPreview';
+import { addKubiRequest, dropKubiRequest, kubiRequestClaimed, kubiShotDone } from './lib/kubiRequests';
 import { applyKubiRunnerStatus } from './lib/kubiRunner';
+import { KUBI_WORKER } from './lib/kubiWorker';
 import { flipSidePanels, hiddenChat, type HidPanels } from './lib/sidePanels';
 
 const ACTIVE_PROJECT_KEY = 'lines.activeProject';
@@ -3561,10 +3563,12 @@ export const useStore = create<UiState>((set, get) => {
       case 'mcpStatuses':
         set((state) => ({ mcpStatus: { ...state.mcpStatus, ...msg.statuses } }));
         break;
-      // The session's agent drawing in its Kubi document (see lib/kubiRequests.ts):
-      // queued outside the store, since only the session's open Design pane reads it.
+      // The session's agent drawing in its Kubi document, or a phone wanting pictures of
+      // it (see lib/kubiRequests.ts): queued outside the store, since only the session's
+      // open Design pane reads it.
       case 'kubiDesignRequest':
-        addKubiRequest(msg.sessionId, msg.request);
+      case 'kubiPreviewRequest':
+        addKubiRequest(msg.sessionId, msg.request, KUBI_WORKER);
         break;
       case 'kubiDesignClaimed':
         kubiRequestClaimed(msg.requestId, msg.tabId);
@@ -3574,6 +3578,16 @@ export const useStore = create<UiState>((set, get) => {
         break;
       case 'kubiRunnerStatus':
         applyKubiRunnerStatus(msg.status, msg.forSession, msg.configured);
+        break;
+      // Pictures of the designs, for a phone (lib/kubiPreview.ts).
+      case 'kubiPreviewShotDone':
+        kubiShotDone(msg.shotId, msg.ok, msg.error);
+        break;
+      case 'kubiPreviewProgress':
+        applyKubiPreviewProgress(msg.sessionId, { done: msg.done, total: msg.total });
+        break;
+      case 'kubiPreviewResult':
+        applyKubiPreviewResult(msg.sessionId, msg);
         break;
       case 'mcpAuthStarted':
         set((state) => ({

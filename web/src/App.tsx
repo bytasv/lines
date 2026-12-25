@@ -7,6 +7,7 @@ import { sessionInFront, useStore } from './store';
 import { inProject } from './lib/machines';
 import { Sidebar } from './components/Sidebar';
 import { SessionView } from './components/SessionView';
+import { DesignViewer } from './components/DesignPreview';
 import { KubiHosts } from './components/KubiPane';
 import { MachineConnecting } from './components/MachineConnecting';
 import { MachineList } from './components/MachineList';
@@ -117,6 +118,7 @@ export function App() {
           AppShell parentage never mattered. The Cmd+P palette is here for the
           same reason — the shortcut works wherever you are. */}
       <FilePalette />
+      <DesignViewer />
       {/* A desktop update that arrived mid-session; one at boot shows on the splash (main.tsx). */}
       <DesktopUpdateWhatsNew />
       {previewOpen && (

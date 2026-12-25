@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Menu, UnstyledButton } from '@mantine/core';
 import { useClipboard } from '@mantine/hooks';
-import { IconCheck, IconCopy, IconDots, IconPencil, IconShare } from '@tabler/icons-react';
+import { IconCheck, IconCopy, IconDots, IconLayoutBoard, IconPencil, IconShare } from '@tabler/icons-react';
 import { findWorktree } from '@lines/shared';
 import { useCanOnSession } from '../lib/can';
 import { turnCostLabel } from '../lib/format';
+import { openDesigns } from '../lib/kubiPreview';
 import { openSessions } from '../lib/sessionTabs';
 import { SHARING_ENABLED } from '../lib/shares';
 import { useSessionTabLabels } from '../lib/useSessionTabLabels';
 import { useWaitingCount } from '../lib/useWaitingCount';
 import { sessionAhead, useStore } from '../store';
+import { useDesignsOffered } from './DesignPreview';
 import { InlineSessionName } from './InlineSessionName';
 import { PhoneBack, PhoneBar, PhoneIconButton, StatusMark } from './PhoneBar';
 import { PresenceStack } from './PresenceStack';
@@ -38,6 +40,7 @@ export function SessionBar() {
   // the ones behind the list, on the counter the ones that are open.
   const behind = useWaitingCount({ outside: openIds, except: id });
   const amongOpen = useWaitingCount({ among: openIds, except: id });
+  const designs = useDesignsOffered(id);
   const [renaming, setRenaming] = useState(false);
   useEffect(() => setRenaming(false), [id]);
   if (!id) return null;
@@ -62,6 +65,11 @@ export function SessionBar() {
       meta={meta.join(' · ')}
     >
       <PresenceStack sessionId={id} />
+      {designs && (
+        <PhoneIconButton label="Designs" onClick={() => openDesigns({ sessionId: id, all: true })}>
+          <IconLayoutBoard size={18} />
+        </PhoneIconButton>
+      )}
       <Counter n={open.length} waits={amongOpen > 0} onClick={() => setPhoneView('open')} />
       {session && <SessionActions sessionId={id} onRename={() => setRenaming(true)} />}
     </PhoneBar>

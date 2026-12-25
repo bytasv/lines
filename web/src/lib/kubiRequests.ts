@@ -7,6 +7,10 @@
  * tab who won, so only one tab ever draws a given design. Requests nobody claims
  * are cancelled by the bridge after its claim clock (20 s); a stale entry is also
  * dropped here after a while in case that cancel never arrived.
+ *
+ * A `preview` (pictures of the designs, for a phone) comes the same way, but only
+ * into the queue of the desktop app's hidden Design worker. Any other window would
+ * open its Design pane for it, in front of the user, and take the worker's work.
  */
 import { useSyncExternalStore } from 'react';
 import type { KubiDesignRequest } from '@lines/shared';
@@ -40,8 +44,9 @@ function prune(now = Date.now()): void {
   for (const [id, q] of queue) if (!q.granted && now - q.receivedAt > STALE_MS) queue.delete(id);
 }
 
-/** A request from the bridge (`kubiDesignRequest`). */
-export function addKubiRequest(sessionId: string, request: KubiDesignRequest): void {
+/** A request from the bridge (`kubiDesignRequest`, `kubiPreviewRequest`). `worker`: this window is the Design worker. */
+export function addKubiRequest(sessionId: string, request: KubiDesignRequest, worker: boolean): void {
+  if (request.op === 'preview' && !worker) return;
   prune();
   if (queue.has(request.requestId)) return;
   queue.set(request.requestId, { sessionId, request, receivedAt: Date.now(), claimed: false, granted: false });
@@ -82,6 +87,28 @@ function forSession(sessionId: string): QueuedKubiRequest[] {
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+/** What the desktop shell was asked to photograph and has not answered yet, by id (`kubiPreviewShot`). */
+const shots = new Map<string, (outcome: { ok: boolean; error?: string }) => void>();
+
+/** Resolves once the shell is done with this shot, so the page can move on; rejects when it failed, or never says. */
+export function kubiShotAnswered(shotId: string, ms: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => kubiShotDone(shotId, false, 'The desktop app did not take the picture in time.'), ms);
+    shots.set(shotId, ({ ok, error }) => {
+      clearTimeout(timer);
+      if (ok) resolve();
+      else reject(new Error(error || 'The desktop app could not take the picture.'));
+    });
+  });
+}
+
+/** The bridge passed on the shell's answer (`kubiPreviewShotDone`). */
+export function kubiShotDone(shotId: string, ok: boolean, error?: string): void {
+  const settle = shots.get(shotId);
+  shots.delete(shotId);
+  settle?.({ ok, error });
 }
 
 let sessionIds: string[] = [];

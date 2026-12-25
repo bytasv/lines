@@ -246,6 +246,11 @@ describe('Kubi design relay', () => {
     },
     { type: 'kubiDesignClaimed', sessionId: 's1', requestId: 'r1', tabId: 'tab-aaaaaaaa' },
     { type: 'kubiDesignCancel', sessionId: 's1', requestId: 'r1' },
+    // Pictures of those designs, for the owner's phone: how far they are, and what they are.
+    { type: 'kubiPreviewRequest', sessionId: 's1', request: { requestId: 'r2', op: 'preview', input: { layers: ['a'] } } },
+    { type: 'kubiPreviewProgress', sessionId: 's1', done: 0, total: 2 },
+    { type: 'kubiPreviewResult', sessionId: 's1', pictures: null, problem: 'signedOut' },
+    { type: 'kubiPreviewShotDone', sessionId: 's1', requestId: 'r2', shotId: 'shot-1', ok: true },
   ];
   const guests: SocketAccess[] = [
     { scope: 'machine', caps: capsForPreset('full', 'machine') },

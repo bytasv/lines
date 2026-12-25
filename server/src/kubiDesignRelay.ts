@@ -50,6 +50,7 @@ export type KubiRelayOp = KubiDesignRequest extends infer R ? (R extends { reque
 
 interface Pending {
   sessionId: string;
+  op: KubiDesignRequest['op'];
   /** The tab the claim went to; null until one claims. */
   tabId: string | null;
   /** The one way out: clears the clock, forgets the request, resolves the call. */
@@ -96,8 +97,11 @@ export class KubiDesignRelay {
       const noPane = () => finish({ ok: false, error: NO_PANE_ERROR }, true);
       const timer = setTimeout(noPane, this.clocks.claimMs);
       timer.unref?.();
-      const offer = () => this.broadcast({ type: 'kubiDesignRequest', sessionId, request });
-      const entry: Pending = { sessionId, tabId: null, finish, timer, waiting: [] };
+      // Under a name of its own: only the Design worker takes a `preview`, and a tab from before there was
+      // one, still open somewhere, would open its Design pane for it.
+      const offer = () =>
+        this.broadcast({ type: call.op === 'preview' ? 'kubiPreviewRequest' : 'kubiDesignRequest', sessionId, request });
+      const entry: Pending = { sessionId, op: request.op, tabId: null, finish, timer, waiting: [] };
       const nudge = setTimeout(() => {
         if (entry.tabId !== null || !this.pending.has(requestId) || !this.onUnclaimed?.(sessionId)) return;
         clearTimeout(entry.timer);
@@ -151,6 +155,15 @@ export class KubiDesignRelay {
     if (!p || p.sessionId !== sessionId || p.tabId === null || p.tabId !== tabId) return false;
     p.finish(ok === true ? { ok: true, data } : { ok: false, error: kubiErrorText(error) }, false);
     return true;
+  }
+
+  /**
+   * Whether this tab is running `requestId` right now and it is a `preview`: the
+   * one request whose tab may have the desktop shell photograph its window.
+   */
+  runsPreview(sessionId: string, requestId: string, tabId: unknown): boolean {
+    const p = this.pending.get(requestId);
+    return !!p && p.op === 'preview' && p.sessionId === sessionId && p.tabId !== null && p.tabId === tabId;
   }
 
   /** Requests still waiting; for tests. */

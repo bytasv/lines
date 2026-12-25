@@ -79,6 +79,9 @@ describe('MESSAGE_AUTHZ', () => {
     // The Kubi design relay runs in the owner's browser against the owner's Kubi.
     assert.ok(ownerOnly.includes('kubiDesignClaim'));
     assert.ok(ownerOnly.includes('kubiDesignResult'));
+    // Pictures of the owner's designs, and the shots of the owner's own window they are made of.
+    assert.ok(ownerOnly.includes('kubiPreview'));
+    assert.ok(ownerOnly.includes('kubiPreviewShot'));
     // Starting kubi-connect runs a process that takes the owner's Kubi jobs.
     assert.ok(ownerOnly.includes('kubiRunner'));
     // MCP connections run third-party code inside every session on the machine,
@@ -349,7 +352,7 @@ describe('the Design pane for a Full-access guest', () => {
   test('a Full guest still cannot claim or answer a design call, or touch the runner', () => {
     for (const scope of ['machine', 'session'] as const) {
       const full = guest('full', { scope, sessionIds: ['s1'] });
-      for (const type of ['kubiDesignClaim', 'kubiDesignResult', 'kubiRunner'] as const) {
+      for (const type of ['kubiDesignClaim', 'kubiDesignResult', 'kubiRunner', 'kubiPreview', 'kubiPreviewShot'] as const) {
         assert.equal(authorizeMessage(msg(type), full).ok, false, `${type} for a ${scope} Full guest`);
       }
     }

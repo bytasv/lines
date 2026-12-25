@@ -64,6 +64,12 @@ import type { UserContext } from './userContext.ts';
 import { editingAny, sessionLink } from './parallelSessions.ts';
 import * as commands from './workflowCommands.ts';
 
+/** A design's caption. Read off the call by the phone (web lib/kubiPreview.ts), which shows it beside the picture. */
+const ABOUT: JsonSchemaNode = {
+  type: 'string',
+  description: 'What sets this design apart, in one short line, e.g. "Message beside a big picture". Shown beside its picture on the user\'s phone.',
+};
+
 /** Server name, so the model sees these as `mcp__lines__*`. */
 export const LINES_MCP_SERVER = 'lines';
 
@@ -415,6 +421,7 @@ const KUBI_TOOLS: McpToolSpec[] = [
             required: ['name', 'html'],
             properties: {
               name: { type: 'string' },
+              about: ABOUT,
               html: { type: 'string' },
               css: { type: 'string', description: 'CSS for this frame only, after the shared css.' },
               width: { type: 'integer' },
@@ -423,6 +430,7 @@ const KUBI_TOOLS: McpToolSpec[] = [
           },
         },
         name: { type: 'string', description: 'The design\'s layer name, e.g. "Onboarding — proposal". With `frames`, leave out.' },
+        about: ABOUT,
         html: { type: 'string', description: `One root element and everything inside it. At most ${KUBI_HTML_MAX} characters.` },
         css: { type: 'string', description: `Plain CSS for the HTML. At most ${KUBI_CSS_MAX} characters.` },
         width: {
@@ -651,7 +659,7 @@ const kubiInstruction = (w: KubiEngineWording): string =>
   'its siblings have no definition, write .kubi/components/<Name>.kubi.tsx like the existing ones (read two or three first; one per component; touch only ' +
   `.kubi/** while designing; ${w.write}: no require, Node modules, process, network or eval), ` +
   'then list_components with wait: true. (3) mcp__lines__render_design: HTML around islands, one labelled frame per state or ' +
-  'alternative, in ONE call. Never redraw an existing part by hand, never capture a page unless the user explicitly asks. Keep frames ' +
+  'alternative, each with `about`, in ONE call. Never redraw an existing part by hand, never capture a page unless the user explicitly asks. Keep frames ' +
   `lean: the app around the part (transcript, composer, sidebar) goes in as islands, only what is new is hand-written. ${w.drawing} ` +
   '(4) To change a design, never touch code: ' +
   'mcp__lines__copy_island, then edit the copy with render_design; the island stays as the current look. Read a design the user may ' +

@@ -35,6 +35,13 @@ the web build has `VITE_KUBI_URL`, production included.
 - **Pane state.** Open or closed is remembered per session in this browser.
 - **Designing from a phone.** The desktop app runs the Design pane in a hidden window when no window
   the user sees has it open, so the agent designs on the Mac while the user drives it from a phone.
+- **Pictures of designs on a phone.** A phone has no Design pane, so it shows pictures instead. After a
+  turn that drew designs, the turn's reply gets a list of small pictures, each with the design's name and
+  the line the agent gave it. A tap opens the designs full screen, where the phone can swipe between them,
+  pinch, pan and double-tap. "Use <name>" sends that design to the chat. The Designs button in the session's
+  bar opens every design on the page. The pictures are taken on the Mac: the hidden Design worker plays each
+  frame alone in Kubi and the desktop app photographs it. They are kept on the bridge for an hour and are the
+  owner's alone.
 - **Switching sessions keeps working.** Leaving a session (another session, a file tab) does not
   stop the pane: the agent's design calls keep running in it, and coming back shows the same canvas
   without a reload.
@@ -47,6 +54,9 @@ the web build has `VITE_KUBI_URL`, production included.
   [workflow-mcp-tools](workflow-mcp-tools.md)).
 - Bridge relay: `server/src/kubiDesignRelay.ts`, enabled by `kubiDesignEnabled()`.
 - Runner: `server/src/kubiRunner.ts`, started from `kubiRunnerAction` in `server/src/index.ts`.
+- Phone pictures: `web/src/components/DesignPreview.tsx` (list under the reply, full-screen viewer,
+  `useDesignsOffered`), `server/src/kubiPreview.ts` (one run at a time per session, held pictures), and
+  the `kubiPreview` message (`web/src/lib/kubiPreview.ts` reads the turn's design calls).
 
 ## Important files
 
@@ -76,6 +86,12 @@ the web build has `VITE_KUBI_URL`, production included.
 - `web/src/lib/tabOutline.ts` — the outline path that joins the card's picture to Kubi's button
   when Kubi is picked.
 - `server/src/kubiDesignRelay.ts` — request, claim and result flow between the bridge and the pane.
+- `server/src/kubiPreview.ts` — the phone's pictures: runs, the shell's shots, what is held and when it expires.
+- `desktop/src/kubiCamera.ts` — photographs the hidden Design worker for a shot: size, parts, colour profile.
+- `web/src/components/DesignPreview.tsx`, `DesignPreview.module.css` — the phone list and full-screen viewer.
+- `web/src/lib/kubiPreview.ts` — which design calls a turn made, the status wording and the viewer's state.
+- `web/src/lib/pictureZoom.ts`, `web/src/lib/usePictureZoom.ts` — pinch, pan, double-tap and glide of a picture.
+- `web/src/lib/heldPictures.ts` — loads and keeps the pictures the viewer shows.
 - `server/src/kubiGuard.ts` — the no-file-changes check; `.kubi/**` reported as design files.
 - `server/src/kubiCapture.ts` — headless and in-tab capture plumbing.
 - `server/src/sessions.ts`, `server/src/kubiWriteSafety.ts` — safe `.kubi/**` design writes pass with no card.
@@ -120,6 +136,7 @@ Kubi's dev stack on the machine, it comes from the Kubi checkout and talks to th
   `kubiGuard.test.ts`, `kubiCapture.test.ts`, `kubiRunner.test.ts`, `kubiSelection.test.ts`,
   `kubiPrep.test.ts`, `sessions.design.test.ts`, `sessions.kubiScaffold.test.ts`.
 - `server/src/kubiCover.test.ts`, `server/src/kubiNotes.test.ts`, `server/src/kubiRootVariables.test.ts`.
+- Phone pictures: `server/src/kubiPreview.test.ts`, `kubiCamera.test.ts`, `pictureZoom.test.ts`.
 - Kubi's embed and drawn-size tests live in the Kubi repo under `apps/web/utils/embed/` and `apps/web/utils/agentChat/`.
 
 ## Business rules
@@ -128,7 +145,9 @@ Kubi's dev stack on the machine, it comes from the Kubi checkout and talks to th
   Design mode is on (Plan mode with "Design" on). An agent's design call still opens the pane by
   itself. To link an existing document to a session with no design yet, turn Design mode on first.
 - The pane exists only when the bridge enables Kubi and the web app knows Kubi's address. It is
-  hidden on phones and wherever the session cannot be managed. A guest sees it only with Full
+  hidden on phones, which get pictures of the designs instead, and wherever the session cannot be
+  managed. Pictures are the owner's alone, need a linked document, and need the desktop app on the Mac
+  that runs the bridge (`BridgeInfo.designPreviews`). Without the desktop app a phone says so. A guest sees it only with Full
   access; the guest's pane opens the owner's linked document and never creates, links or unlinks
   it, and runs none of the owner's agent calls or runner. Without a link, or when Kubi refuses
   the guest, it says to ask the owner to open Design once.

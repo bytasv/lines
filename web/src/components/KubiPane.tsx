@@ -60,14 +60,21 @@ import {
   narrowRenderResult,
   type KubiDesignTarget,
   type KubiGuardResult,
+  type KubiPreviewFrame,
+  type KubiPreviewInput,
+  type KubiPreviewResult,
+  type KubiPreviewShot,
   type KubiRenderInput,
   type KubiRunnerStatus,
-  type MediaChunkBody,
   type SessionMeta,
   isSessionInterruptible,
+  KUBI_PREVIEW_HEIGHT_MAX,
+  KUBI_PREVIEW_VIEW,
+  KUBI_PREVIEW_WIDTH_MAX,
   KUBI_STILL_CONNECTING,
 } from '@lines/shared';
 import { readAppTokens } from '../lib/appTokens';
+import { readCapture } from '../lib/captureBytes';
 import { mintKubiToken } from '../lib/clerk';
 import { MOD } from '../lib/platform';
 import {
@@ -78,8 +85,10 @@ import {
   kubiNewDocumentSrc,
   kubiOrigin,
   kubiProjectUrl,
+  parseKubiFrames,
   parseKubiMessage,
   parseKubiProjectUrl,
+  parseShownFrame,
   readKubiChromePref,
   themeTokensFrom,
   writeKubiChromePref,
@@ -93,11 +102,13 @@ import {
 } from '../lib/kubiEmbed';
 import {
   dropKubiRequest,
+  kubiShotAnswered,
   markKubiClaimed,
   TAB_ID,
   useKubiRequests,
   useKubiRequestSessionIds,
 } from '../lib/kubiRequests';
+import { framesToTake } from '../lib/kubiPreview';
 import { KUBI_WORKER, KUBI_WORKER_CLAIM_DELAY_MS } from '../lib/kubiWorker';
 import {
   dismissKubiSelection,
@@ -202,7 +213,12 @@ const REPLY_TIMEOUT_MS = 30_000;
 const RENDER_TIMEOUT_MS = 120_000;
 /** A capture import uploads fonts and images into the project, so it gets longer. */
 const IMPORT_TIMEOUT_MS = 180_000;
-const CAPTURE_CHUNK_BYTES = 1024 * 1024;
+/** One `showFrame`: Kubi gives a frame 20 s to settle (FRAME_SETTLE_MS there), then answers as it is. */
+const SHOW_FRAME_TIMEOUT_MS = 30_000;
+/** One photograph: the bridge gives the shell 15 s (KUBI_SHOT_MS). */
+const SHOT_TIMEOUT_MS = 20_000;
+/** How long pictures wait for the repo's live components to connect; then they are taken without. */
+const PICTURES_CONNECT_MS = 60_000;
 /**
  * What one list_components call keeps back from its relay budget for the
  * catalogue after waiting for the live components to connect. The wait itself
@@ -214,34 +230,13 @@ const LIVE_CONNECT_MARGIN_MS = 15_000;
 const RELAY_BUDGET_MS = 225_000;
 
 /**
- * The capture the bridge holds for this request, read in 1 MB chunks the way
- * media is (so live traffic interleaves), then parsed: Kubi's CLI output, of
+ * The capture the bridge holds for this request, parsed: Kubi's CLI output, of
  * which the import needs the snapshot and the font files.
  */
 async function fetchCapture(
   captureId: string,
 ): Promise<{ snapshot: unknown; fonts?: Record<string, string>; images?: Record<string, string> }> {
-  const chunks: Uint8Array[] = [];
-  let offset = 0;
-  let size = 0;
-  do {
-    const { status, body } = await fileRequest('kubiCapture', { rel: captureId, offset, length: CAPTURE_CHUNK_BYTES });
-    if (status !== 200) {
-      throw new Error(status === 400 ? 'The bridge cannot hand over captures yet: restart it.' : `The capture could not be read (${status}).`);
-    }
-    const chunk = body as MediaChunkBody;
-    const bytes = Uint8Array.from(atob(chunk.data), (c) => c.charCodeAt(0));
-    if (!bytes.length && offset < chunk.size) break;
-    chunks.push(bytes);
-    offset += bytes.length;
-    size = chunk.size;
-  } while (offset < size);
-  const all = new Uint8Array(offset);
-  let at = 0;
-  for (const c of chunks) {
-    all.set(c, at);
-    at += c.length;
-  }
+  const all = await readCapture(captureId);
   const parsed = JSON.parse(new TextDecoder().decode(all)) as { snapshot?: unknown; fonts?: unknown; images?: unknown };
   if (!parsed || typeof parsed !== 'object' || !parsed.snapshot) throw new Error('The capture holds no snapshot.');
   // Kubi checks both maps itself; these are only passed through.
@@ -301,6 +296,8 @@ export interface KubiDesign {
   creating: boolean;
   /** What a relayed agent call is doing right now, for the header. */
   activity: string | null;
+  /** The desktop shell is photographing this pane for a phone: nothing may lie over the frame. */
+  picturing: boolean;
   /** Why the last manual create failed, for the empty pane. */
   createError: string | null;
   /** The user unlinked the document: the empty pane offers to link or create one. */
@@ -408,6 +405,7 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
   const [guard, setGuard] = useState<GuardView | null>(null);
   const [creating, setCreating] = useState(false);
   const [activity, setActivity] = useState<string | null>(null);
+  const [picturing, setPicturing] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [editorRunner, setEditorRunner] = useState<EditorRunnerView | null>(null);
   const [liveComponents, setLiveComponents] = useState<{ hash: string; count: number; failed: number } | null>(null);
@@ -440,6 +438,7 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     needsProject: false,
     problem: null as KubiDesign['problem'],
     projectName: session.design?.name ?? null,
+    features: [] as KubiFeature[],
   });
   const linked = useRef(projectId);
   linked.current = projectId;
@@ -652,6 +651,7 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
             needsProject: false,
             problem: null,
             projectName: msg.projectName,
+            features: msg.features ?? [],
           };
           setReady(true);
           setProblem(null);
@@ -1136,6 +1136,135 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     [ensureProject, ask, cwd],
   );
 
+  /**
+   * Pictures of the page's designs for a phone. Only the desktop app's hidden
+   * Design worker is ever asked (lib/kubiWorker.ts): Kubi plays the frames one at a
+   * time, and for each this says where it is on the page and waits until the shell
+   * has photographed it, so nothing moves meanwhile.
+   */
+  const runPreview = useCallback(
+    async (requestId: string, { layers = [], all = false, have = [] }: KubiPreviewInput): Promise<KubiPreviewResult> => {
+      const started = Date.now();
+      if (!linked.current) return { problem: 'noDocument' };
+      setActivity('Taking pictures of the designs…');
+      setPicturing(true);
+      /** Have the shell size this window, and photograph part of it. */
+      const shoot = (shot: KubiPreviewShot) => {
+        const shotId = newRequestId();
+        const answered = kubiShotAnswered(shotId, SHOT_TIMEOUT_MS);
+        send({ type: 'kubiPreviewShot', sessionId, requestId, tabId: TAB_ID, shotId, shot });
+        return answered;
+      };
+      const list = async (nodeIds?: string[]) => {
+        const reply = await ask({ type: 'listFrames', requestId: newRequestId(), ...(nodeIds ? { nodeIds } : {}) }, REPLY_TIMEOUT_MS);
+        const listed = reply.ok ? parseKubiFrames(reply.data) : null;
+        if (!listed) throw new Error(reply.error || 'Kubi could not list the designs.');
+        return listed;
+      };
+      let playing = false;
+      try {
+        // Signed out, failed or out of date when it was last used: nobody sees this window to reload it.
+        const { problem, ready, features } = frameState.current;
+        if (problem || (ready && !features.includes('preview'))) {
+          frameState.current = { ...frameState.current, ready: false, loadedProjectId: null, problem: null };
+          setFrameKey((k) => k + 1);
+        }
+        const { projectId: id } = await ensureProject(defaultDocumentName(cwd, session.name)).catch((err: unknown) => {
+          if (closed.current || frameState.current.problem) throw err;
+          // Its own words are for the agent, and at length.
+          throw new Error('Kubi did not open the document.');
+        });
+        // An older Kubi would not even answer.
+        playing = frameState.current.features.includes('preview');
+        if (!playing) return { problem: 'oldKubi' };
+        const asked = layers.length ? await list(layers) : null;
+        const page = all || !asked ? await list() : asked;
+        const held = new Map(asked?.frames.map((f) => [f.id, f.layers]));
+        // Kubi lists only so many of a page's frames: the ones asked for may be past them.
+        const past = asked && asked !== page ? asked.frames.filter((f) => !page.frames.some((p) => p.id === f.id)) : [];
+        const listed = framesToTake([...page.frames, ...past], held);
+        const wanted = listed.filter((f) => !have.includes(f.id));
+        const warnings: string[] = [];
+
+        // Live components come from the repo's kubi-connect, which may only be starting.
+        if (wanted.some((f) => f.live) && !liveConnected()) {
+          await waitFor(() => runnerRef.current !== null, 5_000, '').catch(() => undefined);
+          const root = runnerRef.current?.root;
+          if (root && isKubiConfigured(root)) {
+            await waitFor(() => liveConnected() || liveBlocked() !== null, PICTURES_CONNECT_MS, '').catch(() => undefined);
+          }
+          if (!liveConnected()) warnings.push('The live components were not connected, so the pictures may be missing some.');
+        }
+
+        const frames: KubiPreviewFrame[] = [];
+        for (const frame of listed) {
+          const about = { id: frame.id, name: frame.name, width: Math.max(1, frame.width), height: 1, layers: held.get(frame.id) ?? [], failed: [] };
+          const index = wanted.indexOf(frame);
+          if (index < 0) {
+            frames.push(about);
+            continue;
+          }
+          try {
+            if (closed.current) throw new Error(PANE_CLOSED);
+            if (Date.now() - started > RELAY_BUDGET_MS - SHOW_FRAME_TIMEOUT_MS) throw new Error('There was no time left for it.');
+            // Never narrower than a desktop window, however narrow the design: live components would switch to
+            // their phone layout, which is not what Kubi shows.
+            const view = {
+              width: Math.min(Math.max(KUBI_PREVIEW_VIEW.width, frame.width), KUBI_PREVIEW_WIDTH_MAX),
+              height: KUBI_PREVIEW_VIEW.height,
+            };
+            // To the px: a zoomed window rounds.
+            const fits = () => Math.abs(window.innerWidth - view.width) <= 1 && Math.abs(window.innerHeight - view.height) <= 1;
+            if (!fits()) {
+              await shoot({ view });
+              for (let i = 0; i < 40 && !fits(); i++) await new Promise((r) => setTimeout(r, 50));
+            }
+            // A design taller than the page comes in parts, each moved up into view.
+            for (let top = 0; ; ) {
+              const reply = await ask({ type: 'showFrame', requestId: newRequestId(), nodeId: frame.id, offset: top }, SHOW_FRAME_TIMEOUT_MS);
+              const shown = reply.ok ? parseShownFrame(reply.data) : null;
+              const box = frameRef.current?.getBoundingClientRect();
+              if (!shown || !box) throw new Error(reply.error || 'Kubi could not play it.');
+              const [x, y] = [Math.round(box.left) + shown.x, Math.round(box.top)];
+              const width = Math.min(shown.width, view.width - x);
+              const height = Math.min(shown.height, KUBI_PREVIEW_HEIGHT_MAX);
+              const part = Math.min(Math.round(box.height), height - top);
+              await shoot({
+                view,
+                take: { frame: { id: frame.id, name: frame.name, width, height }, index, total: wanted.length, top, rect: { x, y, width, height: part } },
+              });
+              top += part;
+              if (top < height) continue;
+              frames.push({ ...about, width, height, failed: shown.failed });
+              break;
+            }
+          } catch (err) {
+            if (closed.current || frameState.current.problem) throw err;
+            frames.push({ ...about, error: err instanceof Error ? err.message : String(err) });
+          }
+        }
+        return {
+          projectId: id,
+          documentName: documentName(),
+          pageId: page.pageId,
+          pageName: page.pageName,
+          frames,
+          more: page.total - listed.length,
+          warnings,
+        };
+      } catch (err) {
+        if (frameState.current.problem === 'signedOut') return { problem: 'signedOut' };
+        throw err;
+      } finally {
+        // The canvas back, for the agent's next call.
+        if (playing) await ask({ type: 'showFrame', requestId: newRequestId(), nodeId: null, offset: 0 }, REPLY_TIMEOUT_MS).catch(() => undefined);
+        setPicturing(false);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ensureProject, ask, cwd, sessionId],
+  );
+
   // Relayed agent calls: claim each once, then run the granted ones in order.
   const requests = useKubiRequests(sessionId);
   const running = useRef(false);
@@ -1147,7 +1276,8 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     let recheck: number | null = null;
     for (const q of requests) {
       if (q.claimed) continue;
-      const wait = KUBI_WORKER ? q.receivedAt + KUBI_WORKER_CLAIM_DELAY_MS - Date.now() : 0;
+      // Nobody but the worker takes pictures, so there is nobody to leave those for.
+      const wait = KUBI_WORKER && q.request.op !== 'preview' ? q.receivedAt + KUBI_WORKER_CLAIM_DELAY_MS - Date.now() : 0;
       if (wait > 0) {
         recheck = recheck === null ? wait : Math.min(recheck, wait);
         continue;
@@ -1180,6 +1310,8 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
                       ? await runSetIslandProps(request)
               : request.op === 'delete'
                 ? await runDelete(request.nodeIds)
+                : request.op === 'preview'
+                  ? await runPreview(request.requestId, request.input)
                 : await runRead({ nodeIds: request.nodeIds, code: request.code, depth: request.depth, query: request.query });
         send({ type: 'kubiDesignResult', sessionId, requestId: request.requestId, tabId: TAB_ID, ok: true, data });
       } catch (err) {
@@ -1198,7 +1330,7 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
       }
     })();
     return cleanup;
-  }, [requests, sessionId, runRender, runRead, runCapture, runCaptureLines, runDelete, runComponents, runCopyIsland, runSetIslandProps, claimTick, isGuest]);
+  }, [requests, sessionId, runRender, runRead, runCapture, runCaptureLines, runDelete, runComponents, runCopyIsland, runSetIslandProps, runPreview, claimTick, isGuest]);
 
   /**
    * Lines connects the repo's live components by itself — no click, no browser
@@ -1375,6 +1507,7 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     ready,
     creating,
     activity,
+    picturing,
     createError,
     unlinked,
     editorRunner,
@@ -1948,7 +2081,7 @@ export function KubiFrame({ design }: { design: KubiDesign }) {
   return (
     <div className={classes.pane}>
       {/* The splash says the same while it is up. */}
-      {!wanted && <LiveStatusBanner design={design} />}
+      {!wanted && !design.picturing && <LiveStatusBanner design={design} />}
       {design.src ? (
         <div className={classes.stage}>
           <iframe
@@ -1969,9 +2102,9 @@ export function KubiFrame({ design }: { design: KubiDesign }) {
               <GuestPane design={design} />
             </div>
           ) : (
-            splash
+            !design.picturing && splash
           )}
-          {!guestBlocked && cover === 'empty' && <EmptyCanvas onOpenBlank={() => setBlankOpened(true)} />}
+          {!guestBlocked && !design.picturing && cover === 'empty' && <EmptyCanvas onOpenBlank={() => setBlankOpened(true)} />}
         </div>
       ) : guestBlocked ? (
         <GuestPane design={design} />
@@ -2189,7 +2322,7 @@ export function KubiWorker() {
   }, [ids, origin, slot]);
   return (
     <>
-      <div ref={setSlot} data-testid="kubi-worker" style={{ position: 'fixed', inset: 0 }} />
+      <div ref={setSlot} className={classes.worker} data-testid="kubi-worker" />
       <KubiHosts />
     </>
   );
@@ -2287,6 +2420,7 @@ function KubiHostFrame({
     <div
       data-testid="kubi-host"
       data-session-id={sessionId}
+      data-picturing={design.picturing || undefined}
       // Hidden, it stays laid out and in the viewport (behind the app, see-through), so the
       // browser keeps running it at full speed: an off-screen or display:none frame is throttled.
       aria-hidden={!visible}

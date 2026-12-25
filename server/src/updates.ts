@@ -10,7 +10,8 @@
  * into a closed channel throws synchronously and would take the bridge down with
  * a shell that went away first.
  */
-import { blocksRestart, type ServerMessage, type SessionMeta, type UpdateStatus } from '@lines/shared';
+import { randomUUID } from 'node:crypto';
+import { blocksRestart, type KubiPreviewShot, type ServerMessage, type SessionMeta, type UpdateStatus } from '@lines/shared';
 
 /** Messages exchanged with the desktop shell over the Node IPC channel. */
 type ToShell =
@@ -18,8 +19,11 @@ type ToShell =
   | { type: 'updateCheckRequest' }
   | { type: 'relayStatus'; status: RelayLinkStatus }
   | { type: 'activity'; busy: boolean }
-  | { type: 'kubiWorkerWanted'; sessionId: string };
-type FromShell = { type: 'updateStatus'; status: UpdateStatus };
+  | { type: 'kubiWorkerWanted'; sessionId: string }
+  | { type: 'kubiShotWanted'; id: string; shot: KubiPreviewShot };
+type FromShell =
+  | { type: 'updateStatus'; status: UpdateStatus }
+  | { type: 'kubiShot'; id: string; ok: boolean; png?: string; thumb?: string; error?: string };
 
 /**
  * Whether the outbound relay link is up, as the shell's tray reports it.
@@ -57,6 +61,50 @@ export function requestKubiWorker(sessionId: string): boolean {
   if (!process.connected || !process.send) return false;
   process.send({ type: 'kubiWorkerWanted', sessionId } satisfies ToShell, () => {});
   return true;
+}
+
+/** Whether the desktop shell runs this bridge. Under Tilt a parent process is listening too, but it has no windows. */
+export function hasDesktopShell(): boolean {
+  return !!process.connected && typeof process.send === 'function' && process.env.LINES_DEV_SUPERVISED !== '1';
+}
+
+/** How long the shell gets to size and photograph the Design worker once. */
+export const KUBI_SHOT_MS = 15_000;
+
+/** `picture` comes with the last part of a design, as PNGs: in full, and small for a list. */
+export type KubiShotOutcome = { ok: true; picture?: { png: Buffer; thumb: Buffer } } | { ok: false; error: string };
+
+/** Shots the shell has been asked for, by id. */
+const shots = new Map<string, (outcome: KubiShotOutcome) => void>();
+
+function onKubiShot(msg: FromShell): void {
+  if (msg?.type !== 'kubiShot') return;
+  const settle = shots.get(msg.id);
+  if (!settle) return;
+  if (!msg.ok) settle({ ok: false, error: msg.error || 'The Design worker could not be photographed.' });
+  else if (!msg.png || !msg.thumb) settle({ ok: true });
+  else settle({ ok: true, picture: { png: Buffer.from(msg.png, 'base64'), thumb: Buffer.from(msg.thumb, 'base64') } });
+}
+
+/**
+ * Have the desktop shell size its hidden Design worker and photograph part of it
+ * (desktop/src/kubiCamera.ts), for the designs a phone shows (kubiPreview.ts).
+ */
+export function requestKubiShot(shot: KubiPreviewShot, timeoutMs: number = KUBI_SHOT_MS): Promise<KubiShotOutcome> {
+  if (!hasDesktopShell()) return Promise.resolve({ ok: false, error: 'The Lines desktop app is not running this bridge.' });
+  if (!process.listeners('message').includes(onKubiShot as NodeJS.MessageListener)) process.on('message', onKubiShot);
+  const id = randomUUID();
+  return new Promise((resolve) => {
+    const settle = (outcome: KubiShotOutcome) => {
+      clearTimeout(timer);
+      shots.delete(id);
+      resolve(outcome);
+    };
+    const timer = setTimeout(() => settle({ ok: false, error: 'The desktop app did not answer in time.' }), timeoutMs);
+    timer.unref?.();
+    shots.set(id, settle);
+    process.send?.({ type: 'kubiShotWanted', id, shot } satisfies ToShell, () => {});
+  });
 }
 
 /**

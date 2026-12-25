@@ -1,5 +1,6 @@
 import {
   createContext,
+  Fragment,
   memo,
   useCallback,
   useContext,
@@ -100,10 +101,12 @@ import { ToolGroup } from './ToolGroup';
 import { PermissionPrompt } from './PermissionPrompt';
 import { ActivityRow } from './ActivityRow';
 import { ConfirmModal } from './ConfirmModal';
+import { DesignList } from './DesignPreview';
 import { TurnChecklist } from './TurnChecklist';
 import { Reveal } from './Reveal';
 import { useChangeKey } from '../lib/useChangeKey';
 import { spokenView } from '../lib/speechSelector';
+import { latestDesignTurn, noteDesignTurn } from '../lib/kubiPreview';
 import { taskCarries, turnSteps, type TaskState } from '../lib/turnSteps';
 
 /**
@@ -1478,9 +1481,12 @@ export function Transcript({
   events,
   stepCount,
   renderWorkflowQuestion,
+  designs = false,
 }: {
   sessionId: string;
   events: TranscriptEvent[];
+  /** Show pictures of what the last turn that designed anything drew, under its reply (a phone). */
+  designs?: boolean;
   /** Show a pending workflow choice using the main conversation before turns are folded. */
   renderWorkflowQuestion?: (items: TranscriptItem[]) => ReactNode;
   /** Workflow step count — segments the scroll progress bar per step. */
@@ -1699,6 +1705,12 @@ export function Transcript({
     for (let i = 0; i <= highest; i++) set.add(i);
     return set;
   }, [items]);
+  const designTurn = useMemo(() => (designs ? latestDesignTurn(items) : null), [designs, items]);
+  // Still at it, it may draw more: its pictures wait until it ends, or waits for the user.
+  const drawing = status === 'running' && designTurn?.under === items.at(-1)?.key;
+  useEffect(() => {
+    if (designs && !drawing) noteDesignTurn(sessionId, designTurn);
+  }, [designs, drawing, sessionId, designTurn]);
   const isPhone = useIsPhone();
   // The first row on screen and where it sat, refreshed on every scroll and
   // commit. Rows that appear above it, from a window growth or a backfill page,
@@ -2152,20 +2164,25 @@ export function Transcript({
               layout, while giving a search jump something to find by key. */}
           <TappedMessage.Provider value={tapped}>
           {visibleItems.map((item) => (
-            <div key={item.key} data-item-key={item.key} style={{ display: 'contents' }}>
-              <Item
-                item={item}
-                sessionId={sessionId}
-                onImage={setLightbox}
-                renderNested={renderNested}
-                retryKey={retryKey}
-                activeGroupKey={activeGroupKey}
-                activeTurnKey={activeTurnKey}
-                liveCompactKey={liveCompactKey}
-                taskCarry={item.kind === 'agent-turn' ? taskCarry.get(item.key) : undefined}
-                atTail={item.kind === 'agent-turn' && item.key === activeTurnKey && item === items.at(-1)}
-              />
-            </div>
+            <Fragment key={item.key}>
+              <div data-item-key={item.key} style={{ display: 'contents' }}>
+                <Item
+                  item={item}
+                  sessionId={sessionId}
+                  onImage={setLightbox}
+                  renderNested={renderNested}
+                  retryKey={retryKey}
+                  activeGroupKey={activeGroupKey}
+                  activeTurnKey={activeTurnKey}
+                  liveCompactKey={liveCompactKey}
+                  taskCarry={item.kind === 'agent-turn' ? taskCarry.get(item.key) : undefined}
+                  atTail={item.kind === 'agent-turn' && item.key === activeTurnKey && item === items.at(-1)}
+                />
+              </div>
+              {designTurn && !drawing && item.key === designTurn.under && (
+                <DesignList sessionId={sessionId} turn={designTurn} />
+              )}
+            </Fragment>
           ))}
           </TappedMessage.Provider>
           {renderWorkflowQuestion?.(built)}

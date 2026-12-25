@@ -726,7 +726,8 @@ export type KubiDesignRequest =
   | { requestId: string; op: 'captureLines'; input: KubiLinesCapture }
   | { requestId: string; op: 'components'; names?: string[]; wait?: { names?: string[]; afterHash?: string; timeoutMs?: number } }
   | { requestId: string; op: 'copyIsland'; nodeId: string; name: string; target?: KubiDesignTarget }
-  | { requestId: string; op: 'setIslandProps'; nodeId: string; props?: Record<string, unknown>; story?: string };
+  | { requestId: string; op: 'setIslandProps'; nodeId: string; props?: Record<string, unknown>; story?: string }
+  | { requestId: string; op: 'preview'; input: KubiPreviewInput };
 
 /** The Kubi design tools by their full names (server/src/mcpWorkflowTools.ts). */
 export const RENDER_DESIGN_TOOL = 'mcp__lines__render_design';
@@ -951,3 +952,209 @@ export function narrowIslandPropsResult(data: unknown): { nodeId: string; warnin
 export const LIST_COMPONENTS_TOOL = 'mcp__lines__list_components';
 export const COPY_ISLAND_TOOL = 'mcp__lines__copy_island';
 export const SET_ISLAND_PROPS_TOOL = 'mcp__lines__set_island_props';
+
+// ---------------------------------------------------------------------------
+// Pictures of the designs, for a phone
+// ---------------------------------------------------------------------------
+//
+// A phone has no Design pane: Kubi's editor does not handle touch, and live
+// components load only on the machine that serves them. It is shown pictures
+// instead, taken on that machine with the real components in them. The bridge
+// relays one more op, `preview`, which only the desktop app's hidden Design worker
+// serves (web lib/kubiWorker.ts). Kubi plays each top-level frame alone there, the
+// worker says where on its page the frame is (`kubiPreviewShot`), and the desktop
+// shell photographs that part of the window (server/src/kubiPreview.ts).
+
+/** The most frames one run photographs. */
+export const KUBI_PREVIEW_FRAMES_MAX = 20;
+/**
+ * The page the worker lays designs out in, CSS px, whatever size a design has: live
+ * components go by it (their media queries, their `vh`), and this is a desktop
+ * window, as in Kubi. Only a frame wider than it gets a wider page.
+ */
+export const KUBI_PREVIEW_VIEW = { width: 1440, height: 900 };
+/** The widest page, and so the widest picture. */
+export const KUBI_PREVIEW_WIDTH_MAX = 4096;
+/** A frame taller than this is photographed down to here. */
+export const KUBI_PREVIEW_HEIGHT_MAX = 20_000;
+/** Most layers one request asks the frames of. */
+export const KUBI_PREVIEW_LAYERS_MAX = 100;
+/** Longest `about` shown beside a design's picture. */
+export const KUBI_ABOUT_MAX = 120;
+
+/** What a `preview` request asks the worker for. */
+export interface KubiPreviewInput {
+  /** What the turn drew: the frames these layers are in are photographed, and say which they hold. */
+  layers?: string[];
+  /** Every frame of the page, not only the ones `layers` are in. */
+  all?: boolean;
+  /** Frames the bridge has a current picture of: listed, not photographed again. */
+  have?: string[];
+}
+
+/** What the worker asks of the desktop shell: a page of this size, and a photograph of part of it. */
+export interface KubiPreviewShot {
+  /** The size the worker's page has to be, CSS px. */
+  view: { width: number; height: number };
+  /** Absent: only size the page. */
+  take?: {
+    frame: { id: string; name: string; width: number; height: number };
+    /** Which frame of how many, from 0. */
+    index: number;
+    total: number;
+    /** How far down the frame this part starts. A frame taller than the page comes in several, top first. */
+    top: number;
+    /** Where the part is on the page, CSS px. */
+    rect: { x: number; y: number; width: number; height: number };
+  };
+}
+
+/** One frame in the worker's answer. */
+export interface KubiPreviewFrame {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  /** The layers asked for that it holds. */
+  layers: string[];
+  /** Live components its picture is missing. */
+  failed: string[];
+  /** Why there is no picture of it. */
+  error?: string;
+}
+
+/** Why there are no pictures at all. */
+export type KubiPreviewProblem = 'noShell' | 'signedOut' | 'noDocument' | 'oldKubi' | 'failed';
+const PREVIEW_PROBLEMS = new Set<unknown>(['noShell', 'signedOut', 'noDocument', 'oldKubi', 'failed'] satisfies KubiPreviewProblem[]);
+
+/** The worker's answer to a `preview` request: the frames, in canvas order, or why there are none. */
+export type KubiPreviewResult =
+  | {
+      projectId: string;
+      documentName: string;
+      pageId: string;
+      pageName: string;
+      frames: KubiPreviewFrame[];
+      /** Frames past {@link KUBI_PREVIEW_FRAMES_MAX}, not photographed. */
+      more: number;
+      warnings: string[];
+    }
+  | { problem: KubiPreviewProblem };
+
+/** A picture the bridge holds. Its bytes are read in chunks by id (fileRequest kind `kubiCapture`). */
+export interface KubiPicture {
+  frameId: string;
+  name: string;
+  /** The frame's size, CSS px. */
+  width: number;
+  height: number;
+  captureId: string;
+  /** The same picture, small, for a list. */
+  thumbId: string;
+  /** The layers a phone asked about that this frame holds. */
+  layers: string[];
+  /** The design call it was taken after (`kubiPreview.drawn`): a later one makes it old. */
+  drawn: string;
+  takenAt: number;
+  failed: string[];
+}
+
+/** The pictures the bridge holds of a session's designs. */
+export interface KubiPictures {
+  documentName: string;
+  pageId: string;
+  pageName: string;
+  /** In canvas order. */
+  pictures: KubiPicture[];
+  /** The design call the last run was after. */
+  drawn: string;
+  /** That run covered the whole page. */
+  all: boolean;
+  more: number;
+  warnings: string[];
+}
+
+function px(v: unknown, min: number, max: number): number | null {
+  return typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : null;
+}
+
+/** Layer ids from an untrusted hop: the well-formed ones, once each. */
+export function previewLayers(v: unknown): string[] {
+  return Array.isArray(v) ? [...new Set(v.map(layerId).filter((id): id is string => !!id))].slice(0, KUBI_PREVIEW_LAYERS_MAX) : [];
+}
+
+/** A shot the worker asks for, or null when it is not one: every part on the page, no part past its frame. */
+export function narrowPreviewShot(data: unknown): KubiPreviewShot | null {
+  if (!data || typeof data !== 'object') return null;
+  const { view: v, take: t } = data as { view?: Record<string, unknown> | null; take?: Record<string, unknown> | null };
+  const width = px(v?.width, 320, KUBI_PREVIEW_WIDTH_MAX);
+  const height = px(v?.height, 200, KUBI_PREVIEW_WIDTH_MAX);
+  if (!width || !height) return null;
+  const view = { width, height };
+  if (t === undefined) return { view };
+  if (!t || typeof t !== 'object') return null;
+  const f = t.frame as Record<string, unknown> | null;
+  const r = t.rect as Record<string, unknown> | null;
+  const frame = {
+    id: layerId(f?.id),
+    name: oneLine(f?.name, DESIGN_NAME_MAX),
+    width: px(f?.width, 1, KUBI_PREVIEW_WIDTH_MAX),
+    height: px(f?.height, 1, KUBI_PREVIEW_HEIGHT_MAX),
+  };
+  const rect = { x: px(r?.x, 0, width), y: px(r?.y, 0, height), width: px(r?.width, 1, width), height: px(r?.height, 1, height) };
+  const total = px(t.total, 1, KUBI_PREVIEW_FRAMES_MAX);
+  const index = px(t.index, 0, KUBI_PREVIEW_FRAMES_MAX - 1);
+  const top = px(t.top, 0, KUBI_PREVIEW_HEIGHT_MAX);
+  if (!frame.id || !frame.width || !frame.height || total === null || index === null || index >= total || top === null) return null;
+  if (rect.x === null || rect.y === null || !rect.width || !rect.height) return null;
+  if (rect.x + rect.width > width || rect.y + rect.height > height || top + rect.height > frame.height) return null;
+  return {
+    view,
+    take: {
+      frame: { id: frame.id, name: frame.name || 'Frame', width: frame.width, height: frame.height },
+      index,
+      total,
+      top,
+      rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+    },
+  };
+}
+
+/** The worker's answer from an untrusted hop, or null when it is not one. */
+export function narrowPreviewResult(data: unknown): KubiPreviewResult | null {
+  if (!data || typeof data !== 'object') return null;
+  const d = data as Record<string, unknown>;
+  if (d.problem !== undefined) {
+    return PREVIEW_PROBLEMS.has(d.problem) ? { problem: d.problem as KubiPreviewProblem } : null;
+  }
+  const pageId = layerId(d.pageId);
+  if (!isDesignProjectId(d.projectId) || !pageId || !Array.isArray(d.frames)) return null;
+  const frames = d.frames.slice(0, KUBI_PREVIEW_FRAMES_MAX).flatMap((raw): KubiPreviewFrame[] => {
+    const f = raw as Record<string, unknown> | null;
+    const id = f ? layerId(f.id) : null;
+    const width = px(f?.width, 1, 100_000);
+    const height = px(f?.height, 1, 100_000);
+    if (!f || !id || !width || !height) return [];
+    const error = f.error === undefined ? null : text(f.error, 500);
+    return [
+      {
+        id,
+        name: oneLine(f.name, DESIGN_NAME_MAX) || 'Frame',
+        width,
+        height,
+        layers: previewLayers(f.layers),
+        failed: names(f.failed),
+        ...(error ? { error } : {}),
+      },
+    ];
+  });
+  return {
+    projectId: d.projectId,
+    documentName: oneLine(d.documentName, DESIGN_NAME_MAX) || 'Untitled',
+    pageId,
+    pageName: oneLine(d.pageName, DESIGN_NAME_MAX) || 'Page',
+    frames,
+    more: count(d.more) ?? 0,
+    warnings: Array.isArray(d.warnings) ? d.warnings.map((w) => text(w, 300)).filter((w): w is string => !!w).slice(0, 10) : [],
+  };
+}

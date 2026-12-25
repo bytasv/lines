@@ -533,3 +533,19 @@
     stroke-dashoffset: 0;
   }
 }
+
+/* The desktop app's hidden Design worker (KubiWorker): the panes alone, over its whole window. */
+.worker {
+  position: fixed;
+  inset: 0;
+}
+
+/* No session card around them there, whose rounded corners a picture would lose. */
+.worker ~ :global([data-testid='kubi-host']) {
+  border-radius: 0 !important;
+}
+
+/* The one being photographed stands before the other sessions'. */
+.worker ~ :global([data-testid='kubi-host'][data-picturing]) {
+  z-index: 2 !important;
+}

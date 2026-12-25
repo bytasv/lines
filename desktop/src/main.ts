@@ -39,8 +39,9 @@ import {
 } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import QRCode from 'qrcode';
-import type { UpdateStatus } from '@lines/shared';
+import type { KubiPreviewShot, UpdateStatus } from '@lines/shared';
 import { deepLinkFromArgv, joinDeepLinkTarget } from './joinDeepLink.ts';
+import { KubiCamera } from './kubiCamera.ts';
 
 /**
  * Device identity and CLI discovery live in the server workspace, shared with
@@ -791,6 +792,8 @@ function wireBridgeIpc() {
       applyActivity(msg.busy === true);
     } else if (msg?.type === 'kubiWorkerWanted') {
       ensureKubiWorker();
+    } else if (msg?.type === 'kubiShotWanted') {
+      void answerKubiShot(String(msg.id), msg.shot as KubiPreviewShot);
     }
   });
   // The bridge's UpdateManager is created fresh on every (re)spawn, so re-send
@@ -826,6 +829,8 @@ function ensureKubiWorker() {
     backgroundColor: '#1a1b1e',
     skipTaskbar: true,
     paintWhenInitiallyHidden: true,
+    // Sized to a design while it is photographed (kubiCamera.ts), which may be wider than this screen.
+    enableLargerThanScreen: true,
     webPreferences: { nodeIntegration: false, contextIsolation: true, backgroundThrottling: false },
   });
   kubiWorker = w;
@@ -849,6 +854,26 @@ function closeKubiWorker() {
   shellLog('[kubi-worker] closing the idle Design worker');
   kubiWorker.destroy();
   kubiWorker = null;
+}
+
+/** Photographs the Design worker for a phone, and only ever that window (kubiCamera.ts). */
+const kubiCamera = new KubiCamera(
+  () => (kubiWorker && !kubiWorker.isDestroyed() ? kubiWorker : null),
+  (bitmap, size) => nativeImage.createFromBitmap(bitmap, size),
+);
+
+async function answerKubiShot(id: string, shot: KubiPreviewShot) {
+  let answer: { ok: true; png?: string; thumb?: string } | { ok: false; error: string };
+  try {
+    const picture = await kubiCamera.take(shot);
+    answer = picture
+      ? { ok: true, png: picture.png.toString('base64'), thumb: picture.thumb.toString('base64') }
+      : { ok: true };
+  } catch (err) {
+    answer = { ok: false, error: err instanceof Error ? err.message : String(err) };
+    shellLog(`[kubi-worker] could not photograph a design: ${answer.error}`);
+  }
+  if (bridge?.connected) bridge.send({ type: 'kubiShot', id, ...answer }, () => {});
 }
 
 /**

@@ -9,6 +9,9 @@ import { captureAllows } from '../../web/src/lib/captureAllow.ts';
 import {
   captureForAgent,
   classifyCaptureUrl,
+  dropCapture,
+  hasCapture,
+  holdCapture,
   kubiRepo,
   linesDevWebPort,
   readCaptureChunk,
@@ -338,6 +341,41 @@ process.exit(2);`,
     assert.ok('input' in tall && tall.input.height === 1600);
     assert.ok('error' in checkCaptureInput({ url: 'lines://session', name: 'x', height: 100 }));
     assert.ok('error' in checkCaptureInput({ url: 'lines://session', name: 'x', height: 700.5 }));
+  });
+});
+
+describe('a picture held beside the captures', () => {
+  const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(1_500_000, 7)]);
+
+  test('is read in chunks as what it is, by the owner alone, and is gone once dropped', async () => {
+    const id = holdCapture(PNG, 'image/png');
+    const parts: Buffer[] = [];
+    for (let offset = 0; offset < PNG.length; ) {
+      const { status, body } = readCaptureChunk(id, offset, 1024 * 1024);
+      assert.equal(status, 200);
+      assert.equal(body!.mediaType, 'image/png');
+      assert.equal(body!.size, PNG.length);
+      parts.push(Buffer.from(body!.data, 'base64'));
+      offset += parts.at(-1)!.length;
+    }
+    assert.equal(parts.length, 2);
+    assert.ok(Buffer.concat(parts).equals(PNG));
+
+    const params = { rel: id, offset: 0, length: 10 };
+    const guest: SocketAccess = { scope: 'machine', caps: capsForPreset('full', 'machine') };
+    assert.equal((await handleFileRequest({} as UserContext, 'kubiCapture', params, guest)).status, 403);
+    assert.equal((await handleFileRequest({} as UserContext, 'kubiCapture', params, OWNER_ACCESS)).status, 200);
+
+    assert.equal(hasCapture(id), true);
+    dropCapture(id);
+    assert.equal(hasCapture(id), false);
+    assert.equal(readCaptureChunk(id, 0, 10).status, 404);
+  });
+
+  test('a capture is still JSON', async () => {
+    const r = await run('ok');
+    assert.ok(r.ok);
+    assert.equal(readCaptureChunk(r.id, 0, 10).body!.mediaType, 'application/json');
   });
 });
 

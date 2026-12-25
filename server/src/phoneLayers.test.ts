@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 import type { SessionMeta, SessionStatus } from '@lines/shared';
 import {
@@ -27,6 +28,18 @@ const left = (level: Level, position: number): number => {
   const { percent, px } = layerOffset(level, position);
   return Math.round((percent / 100) * WIDTH + px);
 };
+
+describe('the designs full screen, over the layers', () => {
+  test('leave the page unzoomed under them: no layer swipes on a zoomed one', () => {
+    // useLayerSwipe takes a drag on a zoomed page for a look around it, and the browser would zoom the
+    // page wherever it is given a pinch. The viewer does its own (pictureZoom.ts).
+    const css = readFileSync(new URL('../../web/src/components/DesignPreview.module.css', import.meta.url), 'utf8');
+    const viewer = css.match(/\n\.viewer \{[^}]*\}/)?.[0] ?? '';
+    assert.match(viewer, /touch-action: none;/);
+    const others = [...css.matchAll(/touch-action:([^;]+);/g)].map((m) => m[1].trim());
+    assert.ok(others.length > 1 && others.every((v) => v === 'none' || v === 'pan-x'), others.join());
+  });
+});
 
 describe('views and layers', () => {
   test('the open sessions stand in for the session', () => {

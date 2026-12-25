@@ -178,8 +178,17 @@ export function mayReceive(
   if (access.scope === 'owner') return true;
   // The agent's Kubi design calls run in the owner's browser, signed in to the
   // owner's Kubi: a guest's tab would draw into the guest's own account instead,
-  // and the HTML is the owner's design work. Never sent to a guest at all.
-  if (msg.type === 'kubiDesignRequest' || msg.type === 'kubiDesignClaimed' || msg.type === 'kubiDesignCancel') {
+  // and the HTML is the owner's design work. Never sent to a guest at all, and
+  // neither is anything about the pictures taken of those designs.
+  if (
+    msg.type === 'kubiDesignRequest' ||
+    msg.type === 'kubiDesignClaimed' ||
+    msg.type === 'kubiDesignCancel' ||
+    msg.type === 'kubiPreviewRequest' ||
+    msg.type === 'kubiPreviewProgress' ||
+    msg.type === 'kubiPreviewResult' ||
+    msg.type === 'kubiPreviewShotDone'
+  ) {
     return false;
   }
   if (sessionId) {

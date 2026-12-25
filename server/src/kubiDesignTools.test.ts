@@ -307,7 +307,7 @@ describe('where the tools are offered', () => {
     // Shared text with codex: an edit meant for one engine must not move the other.
     // Changing Claude's text on purpose means updating this hash.
     const text = linesToolManifest({ kubi: true }).instructions ?? '';
-    assert.equal(createHash('sha256').update(text).digest('hex'), 'bba6db102902ce9c2f77934f8bdf9fcfda3e0890446922875191f17d1dfcb070');
+    assert.equal(createHash('sha256').update(text).digest('hex'), '654a24578be3efeb41e7da5c10de096be48c0d69491de9050c3decc6fe9d9aa5');
   });
 
   test('only in the Kubi manifest, with the instruction that points at them', () => {
@@ -634,6 +634,23 @@ describe('render_design with frames', () => {
     assert.equal(second.input.width, 390);
     assert.match(textOf(r), /2 frames/);
     assert.match(textOf(r), /frame 2: root #root-2/);
+  });
+
+  test('each design may say what it is about, for its picture on a phone, and the agent is asked to', async () => {
+    const m = linesToolManifest({ kubi: true });
+    const props = m.tools.find((t) => t.name === 'render_design')?.inputSchema.properties;
+    assert.equal(props?.about?.type, 'string');
+    assert.equal(props?.frames?.items?.properties?.about?.type, 'string');
+    assert.deepEqual(props?.frames?.items?.required, ['name', 'html'], 'never required');
+    assert.match(m.instructions ?? '', /each with `about`/);
+    assert.match(CODEX_KUBI_INSTRUCTION, /each with `about`/);
+
+    // It is the phone's: Kubi draws the design without it.
+    const calls: KubiRelayOp[] = [];
+    const s: McpToolSession = { sessionId: 's1', authorize: async () => ({ error: 'unused' }), kubiDesign: async (c) => (calls.push(c), { ok: true, data: renderData() }) };
+    const r = await createMcpDispatcher({} as UserContext, s, { allowWrites: true })('render_design', { frames: [{ name: 'A', about: 'One message', html: '<div/>' }] });
+    assert.equal(r.isError, undefined);
+    assert.equal('about' in (calls[0] as { input: object }).input, false);
   });
 
   test('a bad frame is refused before anything is drawn', async () => {

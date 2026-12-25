@@ -4,6 +4,7 @@ import {
   IconAlertTriangle,
   IconGitBranch,
   IconLogin,
+  IconPhoto,
   IconPlayerPlay,
   IconShare,
   IconPlayerSkipForward,
@@ -32,8 +33,10 @@ import pickerStyles from './NewSessionPicker.module.css';
 import { showsNewSessionView } from '../lib/recentWorkflows';
 import { SettingsModal } from './SettingsModal';
 import { ShareSessionModal } from './ShareModal';
+import { useDesignsOffered } from './DesignPreview';
 import { DesignToggle, KubiSplit, useKubiOrigin } from './KubiPane';
 import { designPaneAvailable, showsDesignToggle } from '../lib/kubiEmbed';
+import { openDesigns } from '../lib/kubiPreview';
 import { useKubiRequests } from '../lib/kubiRequests';
 import { MachineDot } from './MachineDot';
 import { PresenceStack } from './PresenceStack';
@@ -238,6 +241,8 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
   // canRename already folds in read-only sessions, and is the `manageSessions`
   // cap a guest has only with Full access: theirs is the owner's document.
   const designAvailable = !!session && designPaneAvailable({ kubiOrigin: kubi, isPhone, canManage: canRename });
+  // Pictures of the designs, where the pane is no use (DesignPreview): a phone, held either way up.
+  const designs = useDesignsOffered(sessionId);
   // The agent asked to draw or read here: the pane opens itself, and its hook
   // claims the request (lib/kubiRequests.ts). Without the pane nothing claims it,
   // and the bridge tells the agent so.
@@ -452,6 +457,7 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
       <Transcript
         sessionId={sessionId}
         events={events ?? []}
+        designs={designs}
         stepCount={workflow?.steps.length}
         renderWorkflowQuestion={choosingConcept ? (items) => (
           <StudioConceptQuestion
@@ -537,6 +543,20 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
               <Text size="xs" c="dimmed" className="lines-header-detail">
                 {turnCost}
               </Text>
+            )}
+            {/* A phone's own bar has this button (SessionBar): this is for that phone turned on its
+                side. Not with the same icon, which is the pane's here. */}
+            {designs && (
+              <ActionIcon
+                variant="subtle"
+                color="gray"
+                c="dimmed"
+                size="sm"
+                aria-label="Designs"
+                onClick={() => openDesigns({ sessionId, all: true })}
+              >
+                <IconPhoto size={14} />
+              </ActionIcon>
             )}
             {designAvailable && showsDesignToggle(session) && <DesignToggle open={false} onClick={() => setDesignOpen(true)} />}
             {shareButton}

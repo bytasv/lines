@@ -12,7 +12,8 @@
  * The result can be megabytes, so it never rides the relay broadcast: it waits
  * here in a temp file, the relay carries only its id, and the one tab that
  * claimed the request reads it in 1 MB chunks (fileRequest kind `kubiCapture`),
- * the way media previews are read, so live traffic interleaves.
+ * the way media previews are read, so live traffic interleaves. Pictures of the
+ * designs for a phone wait here and are read the same way (kubiPreview.ts).
  *
  * Only pages on this machine: `http(s)://localhost`, `127.0.0.1` or `[::1]`, and
  * `lines://session` (this session's page in Lines' dev app). Nothing here can be
@@ -120,10 +121,33 @@ interface StoredCapture {
   file: string;
   dir: string;
   size: number;
+  mediaType: string;
   timer: ReturnType<typeof setTimeout>;
 }
 
 const stored = new Map<string, StoredCapture>();
+
+/** Hold a file this module made, under a new id, until it is dropped or `ttlMs` is over. */
+function store(capture: Omit<StoredCapture, 'timer'>, ttlMs: number): string {
+  const id = randomUUID();
+  const timer = setTimeout(() => dropCapture(id), ttlMs);
+  timer.unref?.();
+  stored.set(id, { ...capture, timer });
+  return id;
+}
+
+/** Hold bytes made elsewhere (a design's picture) the same way: on disk, readable by this user alone. */
+export function holdCapture(data: Buffer, mediaType: string, ttlMs: number = CAPTURE_TTL_MS): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lines-kubi-picture-'));
+  const file = path.join(dir, 'picture');
+  fs.writeFileSync(file, data, { mode: 0o600 });
+  return store({ file, dir, size: data.length, mediaType }, ttlMs);
+}
+
+/** Whether a capture is still held. */
+export function hasCapture(id: string): boolean {
+  return stored.has(id);
+}
 
 /** Forget a capture and delete its file. */
 export function dropCapture(id: string): void {
@@ -157,7 +181,7 @@ export function readCaptureChunk(id: unknown, offset: unknown, length: unknown):
   }
   return {
     status: 200,
-    body: { data: buf.subarray(0, read).toString('base64'), mediaType: 'application/json', size: c.size },
+    body: { data: buf.subarray(0, read).toString('base64'), mediaType: c.mediaType, size: c.size },
   };
 }
 
@@ -258,10 +282,7 @@ export function runKubiCapture(opts: {
         );
         return;
       }
-      const id = randomUUID();
-      const t = setTimeout(() => dropCapture(id), CAPTURE_TTL_MS);
-      t.unref?.();
-      stored.set(id, { file: out, dir, size, timer: t });
+      const id = store({ file: out, dir, size, mediaType: 'application/json' }, CAPTURE_TTL_MS);
       const warnings = Array.isArray(result.warnings)
         ? result.warnings.filter((w): w is string => typeof w === 'string').map((w) => w.slice(0, 300)).slice(0, 20)
         : [];
