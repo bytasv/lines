@@ -161,6 +161,7 @@ export function GroupNamePopover({
   onSubmit,
   initial = '',
   submitLabel,
+  position = 'bottom-end',
   children,
 }: {
   opened: boolean;
@@ -168,6 +169,7 @@ export function GroupNamePopover({
   onSubmit: (name: string) => void;
   initial?: string;
   submitLabel: string;
+  position?: 'bottom-start' | 'bottom-end';
   children: ReactNode;
 }) {
   const [name, setName] = useState(initial);
@@ -181,7 +183,7 @@ export function GroupNamePopover({
     onClose();
   };
   return (
-    <Popover opened={opened} onChange={(o) => !o && onClose()} position="bottom-end" withArrow trapFocus withinPortal>
+    <Popover opened={opened} onChange={(o) => !o && onClose()} position={position} withArrow trapFocus withinPortal>
       <Popover.Target>{children}</Popover.Target>
       <Popover.Dropdown onClick={(e) => e.stopPropagation()}>
         <Group gap={6} wrap="nowrap">

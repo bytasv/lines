@@ -1531,6 +1531,11 @@ interface UiState {
   /** Bumped by the tab strip's "+"; the sidebar answers with a new session. */
   newSessionRequest: number;
   /**
+   * The last session completed or archived (`finish`), or deleted (`leave`), from its
+   * tab's menu; the sidebar picks what to show next. A new object per request.
+   */
+  sessionExitRequest: { sessionId: string; kind: 'finish' | 'leave' } | null;
+  /**
    * What a phone shows in front (lib/phoneLayers.ts). Null until the phone shell
    * first mounts, kept while the phone is turned sideways, and ignored on a desktop.
    */
@@ -1626,6 +1631,8 @@ interface UiState {
   setSessionTabsSync: (on: boolean) => void;
   /** Ask the sidebar for a new session in the active project (the tab strip's "+"). */
   requestNewSession: () => void;
+  /** Ask the sidebar to move on from a session just finished or deleted (the tab menu). */
+  requestSessionExit: (sessionId: string, kind: 'finish' | 'leave') => void;
   /**
    * Land on a session from a notification click: its machine, then its project
    * tab, then the session itself. `selectSession` alone left the UI on another
@@ -2322,6 +2329,7 @@ export const useStore = create<UiState>((set, get) => {
   fileTabJump: null,
   sessionTabsSync: loadSessionTabsSync(),
   newSessionRequest: 0,
+  sessionExitRequest: null,
   phoneView: null,
   phoneLetGo: null,
   phoneOpening: null,
@@ -2626,6 +2634,7 @@ export const useStore = create<UiState>((set, get) => {
     if (on && !get().access) pushSettings();
   },
   requestNewSession: () => set((state) => ({ newSessionRequest: state.newSessionRequest + 1 })),
+  requestSessionExit: (sessionId, kind) => set({ sessionExitRequest: { sessionId, kind } }),
   openSessionFromAlert: (id) => {
     const state = get();
     const target = alertTarget({

@@ -21,8 +21,6 @@ import {
 } from '@mantine/core';
 import {
   IconAppWindow,
-  IconArchive,
-  IconArchiveOff,
   IconArrowsSort,
   IconBook,
   IconChevronDown,
@@ -38,7 +36,6 @@ import {
   IconEdit,
   IconPalette,
   IconFolderPlus,
-  IconFolderSymlink,
   IconPencil,
   IconGitBranch,
   IconLink,
@@ -81,13 +78,14 @@ import {
   sessionStatusWords,
   withLiveSpend,
 } from '../lib/format';
-import { useCan, useCanOnSession, useIsGuest, useSessionMachine } from '../lib/can';
+import { useCan, useIsGuest, useSessionMachine } from '../lib/can';
 import { ProjectAppearancePopover, ProjectChip } from './ProjectAppearance';
 import { searchSessions } from '../lib/files';
 import { sessionsOnMachine, uncoveredSharedSessions } from '../lib/machines';
 import { useIsPhone } from '../lib/layout';
 import { MOD, newSessionHotkey, overlayOpen } from '../lib/platform';
 import { ConfirmModal } from './ConfirmModal';
+import { useSessionMenu } from './SessionMenu';
 import { SingleRunModal } from './workflow/SingleRunModal';
 import { useLaunchableWorkflows } from '../lib/useLaunchableWorkflows';
 import { useCreateSession, useNewSessionChoice, useSetPendingWorkflow, type CreateSessionOptions } from '../lib/useCreateSession';
@@ -254,19 +252,6 @@ const SessionRow = memo(function SessionRow({
   // Settled total plus the in-flight turn's live estimate, while one runs.
   const liveSpend = useStore((s) => s.turnSpend[session.id]);
   const cost = withLiveSpend(session.totalCostUsd, liveSpend, hasEstimatedSpend(session.costByModel));
-  // Archive/complete and delete need Full access on a shared machine: a guest
-  // without them never gets the controls, rather than ones that answer with an error.
-  // A dev bridge's read-only session (the installed app runs it) takes no actions either.
-  const mayManage = useCanOnSession(session.id, 'manageSessions');
-  const mayDelete = useCanOnSession(session.id, 'deleteSessions');
-  const canManage = mayManage && !session.readOnly;
-  const canDelete = mayDelete && !session.readOnly;
-  // A read-only row's menu still lists the actions, greyed out under a line
-  // saying why: hiding them made the session look like it had none, not like it
-  // was locked. A guest's missing permissions still hide them, as above.
-  const locked = !!session.readOnly;
-  const showManage = canManage || (locked && mayManage);
-  const showDelete = canDelete || (locked && mayDelete);
   const identify = useIdentityResolver();
   // Whose machine this session runs on. A left accent in a colour reserved for
   // "somebody else's machine", plus their avatar — so a shared session is never
@@ -290,69 +275,26 @@ const SessionRow = memo(function SessionRow({
     if (!el || el.offsetParent === null) return;
     el.scrollIntoView({ block: 'nearest' });
   }, [selected]);
-  // A delete that has been sent but not echoed back. No optimistic removal: the
-  // `sessionDeleted` echo stays the only thing that takes a row off the list, so a
-  // delete that never lands leaves the row visible rather than silently "working".
-  const [deleting, setDeleting] = useState(false);
-  const setActionError = useStore((s) => s.setActionError);
   // A worktree session runs in a checkout of its own on its own branch, which the
   // row otherwise gives no sign of — the cwd isn't shown here.
   const projects = useStore((s) => s.projects);
   const worktree = findWorktree(projects, session.cwd)?.worktree;
-  const deleteSession = (opts: { confirmFirst: boolean }) => {
-    if (opts.confirmFirst) {
-      // The app's own modal, not the native `confirm()`: a blocking dialog is
-      // hostile on a phone, and this one already exists for every other
-      // destructive action.
-      setConfirmingDelete(true);
-      return;
-    }
-    setActionError(null);
-    if (send({ type: 'deleteSession', sessionId: session.id })) {
-      setDeleting(true);
-      onLeave?.(session.id);
-    }
-  };
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
-  // A session with no real prompt yet is safe to delete outright; others archive first.
-  const isNew = session.nameAuto === true;
   const isPhone = useIsPhone();
   // Ran its workflow to the end but not manually completed — and never allowed to
   // mask a session that still needs the user.
   const finished = !session.completed && !status.actionable && isWorkflowFinished(session);
-  // Same gating as archive: an archived row shows only under Archived, so it has
-  // no group to move between until it is unarchived.
-  const canGroup = canManage && !session.archived && !!groupKey;
-  const showGroup = showManage && !session.archived && !!groupKey;
-  const createGroup = useStore((s) => s.createGroup);
-  const [namingGroup, setNamingGroup] = useState(false);
   // Title swapped in place for an input (double-click on desktop, "Rename" in the
   // phone menu). Same gate as archive: Full access, not a read-only row.
   const [renaming, setRenaming] = useState(false);
-  const moveToGroup = (groupId: string | null) => {
-    setActionError(null);
-    send({ type: 'setSessionGroup', sessionId: session.id, groupId });
-  };
-  const inGroup = !!groups?.some((g) => g.id === session.groupId);
-  const groupItems = (
-    <>
-      {inGroup && (
-        <Menu.Item onClick={() => moveToGroup(null)}>Active</Menu.Item>
-      )}
-      {groups
-        ?.filter((g) => g.id !== session.groupId)
-        .map((g) => (
-          <Menu.Item key={g.id} onClick={() => moveToGroup(g.id)}>
-            {g.name}
-          </Menu.Item>
-        ))}
-      {(inGroup || !!groups?.length) && <Menu.Divider />}
-      <Menu.Item leftSection={<IconFolderPlus size={14} />} onClick={() => setNamingGroup(true)}>
-        New group…
-      </Menu.Item>
-    </>
-  );
-
+  const { actions, items, confirmDialog, groupNaming } = useSessionMenu({
+    session,
+    groups,
+    groupKey,
+    renameHint: isPhone ? undefined : 'Double-click',
+    onRename: () => setRenaming(true),
+    onLeave,
+    onFinish,
+  });
   const openSessionTab = useStore((s) => s.openSessionTab);
   const showSession = useStore((s) => s.showSession);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -364,7 +306,7 @@ const SessionRow = memo(function SessionRow({
     finished,
     actorName: turnActor && !turnActor.self ? turnActor.name : null,
   });
-  const canMenu = !renaming && (showManage || showDelete || !isPhone);
+  const canMenu = !renaming && (actions.showManage || actions.showDelete || !isPhone);
   // The model's own label, as the composer's picker shows it.
   const modelName = useStore((s) => s.models.find((m) => m.id === session.model)?.label) ?? session.model;
 
@@ -480,7 +422,7 @@ const SessionRow = memo(function SessionRow({
                   ref={check}
                   onMouseEnter={(e) => check(e.currentTarget)}
                   onDoubleClick={
-                    canManage && !isPhone
+                    actions.showManage && !actions.disabled && !isPhone
                       ? (e) => {
                           stop(e);
                           setRenaming(true);
@@ -508,12 +450,7 @@ const SessionRow = memo(function SessionRow({
             </div>
           )}
       </Box>
-        <GroupNamePopover
-          opened={namingGroup}
-          onClose={() => setNamingGroup(false)}
-          submitLabel="Create"
-          onSubmit={(name) => groupKey && moveToGroup(createGroup(groupKey, name))}
-        >
+        <GroupNamePopover {...groupNaming}>
           <Box className="lines-row-kebab" onClick={stop}>
             {/* Hidden while renaming, so a stray click beside the input cannot archive. */}
             {canMenu && (
@@ -545,131 +482,13 @@ const SessionRow = memo(function SessionRow({
                       Open in new tab
                     </Menu.Item>
                   )}
-                  {locked && (showManage || showDelete) && (
-                    <>
-                      {!isPhone && <Menu.Divider />}
-                      <Menu.Label>
-                        <Group gap={6} wrap="nowrap">
-                          <IconLock size={12} style={{ flex: '0 0 auto' }} />
-                          Read-only: runs in the installed Lines app
-                        </Group>
-                      </Menu.Label>
-                    </>
-                  )}
-                  {showManage && (
-                    <Menu.Item
-                      disabled={locked}
-                      leftSection={<IconPencil size={15} />}
-                      rightSection={
-                        isPhone ? undefined : (
-                          <Text size="xs" c="dimmed">
-                            Double-click
-                          </Text>
-                        )
-                      }
-                      onClick={() => setRenaming(true)}
-                    >
-                      Rename
-                    </Menu.Item>
-                  )}
-                  {canGroup ? (
-                    <Menu.Sub>
-                      <Menu.Sub.Target>
-                        <Menu.Sub.Item leftSection={<IconFolderSymlink size={15} />}>Move to group</Menu.Sub.Item>
-                      </Menu.Sub.Target>
-                      <Menu.Sub.Dropdown onClick={stop}>{groupItems}</Menu.Sub.Dropdown>
-                    </Menu.Sub>
-                  ) : (
-                    // Locked: the same row, greyed, with no submenu to open.
-                    showGroup && (
-                      <Menu.Item disabled leftSection={<IconFolderSymlink size={15} />}>
-                        Move to group
-                      </Menu.Item>
-                    )
-                  )}
-                  {(showManage || showDelete) && <Menu.Divider />}
-                  {session.archived ? (
-                    <>
-                      {showManage && (
-                        <Menu.Item
-                          disabled={locked}
-                          leftSection={<IconArchiveOff size={15} />}
-                          onClick={() =>
-                            send({
-                              type: 'unarchiveSession',
-                              sessionId: session.id,
-                            })
-                          }
-                        >
-                          Unarchive
-                        </Menu.Item>
-                      )}
-                      {showDelete && (
-                        <Menu.Item
-                          color="red"
-                          disabled={locked || deleting}
-                          leftSection={<IconTrash size={15} />}
-                          onClick={() => deleteSession({ confirmFirst: true })}
-                        >
-                          Delete…
-                        </Menu.Item>
-                      )}
-                    </>
-                  ) : isNew ? (
-                    showDelete && (
-                      // No confirm: a session with no real prompt yet has nothing to lose.
-                      <Menu.Item
-                        color="red"
-                        disabled={locked || deleting}
-                        leftSection={<IconTrash size={15} />}
-                        onClick={() => deleteSession({ confirmFirst: false })}
-                      >
-                        Delete
-                      </Menu.Item>
-                    )
-                  ) : (
-                    showManage && (
-                      <>
-                        <Menu.Item
-                          disabled={locked}
-                          leftSection={<IconCircleCheck size={15} />}
-                          onClick={() => {
-                            send({ type: 'completeSession', sessionId: session.id });
-                            onFinish?.(session.id);
-                          }}
-                        >
-                          Mark completed
-                        </Menu.Item>
-                        <Menu.Item
-                          disabled={locked}
-                          leftSection={<IconArchive size={15} />}
-                          onClick={() => {
-                            send({ type: 'archiveSession', sessionId: session.id });
-                            onFinish?.(session.id);
-                          }}
-                        >
-                          Archive
-                        </Menu.Item>
-                      </>
-                    )
-                  )}
+                  {items}
                 </Menu.Dropdown>
               </Menu>
             )}
             {/* In here for the `stop` above: its clicks bubble to the row through
                 React's tree, and confirming a delete opened the session first. */}
-            <ConfirmModal
-              opened={confirmingDelete}
-              title="Delete session"
-              message={`Delete session “${session.name}”? Its transcript goes with it.`}
-              confirmLabel="Delete"
-              confirmColor="red"
-              onCancel={() => setConfirmingDelete(false)}
-              onConfirm={() => {
-                setConfirmingDelete(false);
-                deleteSession({ confirmFirst: false });
-              }}
-            />
+            {confirmDialog}
           </Box>
         </GroupNamePopover>
     </UnstyledButton>
@@ -1723,6 +1542,16 @@ export function Sidebar({
     if (canCreate && activeProject && !worktreePending) openNewSession();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [newSessionRequest]);
+  // A session completed, archived or deleted from its tab's menu lands the same
+  // way as from its row.
+  const sessionExitRequest = useStore((s) => s.sessionExitRequest);
+  const lastSessionExitRequest = useRef(sessionExitRequest);
+  useEffect(() => {
+    if (!sessionExitRequest || sessionExitRequest === lastSessionExitRequest.current) return;
+    lastSessionExitRequest.current = sessionExitRequest;
+    if (sessionExitRequest.kind === 'finish') finishSession(sessionExitRequest.sessionId);
+    else leaveSession(sessionExitRequest.sessionId);
+  }, [sessionExitRequest, finishSession, leaveSession]);
   // Mirrors the header's pencil: a bare new session. Not on a phone (no keyboard
   // to speak of), and not while a modal or menu owns the keys.
   const hotkey = newSessionHotkey();

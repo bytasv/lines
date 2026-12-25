@@ -948,6 +948,17 @@
   font-style: italic;
 }
 
+/* The name's inline editor (InlineSessionName, size xs): the name's own 11.5px on
+   its 13px line, so swapping one for the other moves nothing. Unclipped, for the
+   underline below the line box. */
+.lines-tab-rename {
+  --mantine-font-size-xs: 11.5px;
+  --mantine-line-height-xs: calc(13 / 11.5);
+  display: flex;
+  overflow: visible;
+  user-select: text;
+}
+
 .lines-tab-meta {
   font-size: 10px;
   color: var(--mantine-color-dimmed);

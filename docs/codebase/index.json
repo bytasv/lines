@@ -1345,7 +1345,8 @@
         "session-list-sorting",
         "session-groups",
         "project-session-prefs",
-        "manual-session-rename"
+        "manual-session-rename",
+        "session-tab-menu"
       ],
       "entryPoints": [
         "web/src/components/Composer.tsx",
@@ -1367,6 +1368,8 @@
         "web/src/lib/connectionStarters.ts"
       ],
       "files": [
+        "web/src/components/SessionMenu.tsx",
+        "web/src/lib/sessionActions.ts",
         "web/src/components/PillSwitch.tsx",
         "web/src/components/QueuedMessages.tsx",
         "web/src/store.ts",
@@ -1512,7 +1515,11 @@
         "nthTab",
         "stepSessionTab",
         "activateNthSessionTab",
-        "overlayOpen"
+        "overlayOpen",
+        "sessionActions",
+        "useSessionMenu",
+        "requestSessionExit",
+        "sessionExitRequest"
       ],
       "tests": [
         "server/src/statusMeta.test.ts",
@@ -1524,6 +1531,7 @@
         "server/src/messageAuthz.test.ts",
         "server/src/sessions.rename.test.ts",
         "server/src/sessionTabs.test.ts",
+        "server/src/sessionActions.test.ts",
         "server/src/sidePanels.test.ts"
       ],
       "businessRules": [
@@ -1579,7 +1587,8 @@
         "on desktop, ⌘1–⌘8 activate the tab at that position and ⌘9 always the last tab (browser convention), even when there are more than nine tabs; a position with no tab does nothing",
         "tab keyboard navigation (⌘⇧[ / ⌘⇧] and ⌘1–⌘9) does nothing on a phone, with no tabs, while the file preview overlay is open, or while any Mantine overlay (modal, menu, popover, hover card) is on screen; the default is prevented only when a tab was activated, so an unhandled press still reaches the browser",
         "⌘1–⌘9 are registered only in the desktop window: in a browser tab those keys belong to the browser's own tabs; ⌘⇧[ / ⌘⇧] are registered in both",
-        "completing (Mark completed), archiving (row menu, or dragging a row into Archived) closes the session's tab through closeSessionTab, so the view lands on the previously visible tab; the new-session fallback runs only when the session was selected and no tab is left, or it had no tab; an active file tab stays in front; delete is unchanged; the close syncs to other devices only from the device that acted, a completion or archive arriving from elsewhere closes no tab",
+        "completing (Mark completed), archiving (row menu, tab menu, or dragging a row into Archived) closes the session's tab through closeSessionTab, so the view lands on the previously visible tab; the new-session fallback runs only when the session was selected and no tab is left, or it had no tab; an active file tab stays in front; delete is unchanged; the close syncs to other devices only from the device that acted, a completion or archive arriving from elsewhere closes no tab",
+        "a session tab's right-click menu lists the same actions as the sidebar row (Rename, Move to group, Mark completed, Archive, Unarchive, Delete) plus Close tab, and never activates the tab; the menu's gating comes from sessionActions (lib/sessionActions.ts), which both the row and the tab use; a finish or delete from the tab reaches the sidebar through sessionExitRequest (requestSessionExit), not requestNewSession, so the deleted session cannot be reopened; a machine that is offline greys the actions out, and a session the tab cannot resolve offers only Close tab; Move to group is offered only for a session on this machine in a known project",
         "The selected session's sidebar row scrolls into view (nearest edge) when it becomes selected or mounts selected; collapsed groups are not expanded to show it, and paginated archived rows are not paged in",
         "the side panels (projects, and the chat beside an open Design pane) hide and show through one store state (sidePanels.ts): ⌘\\ hides whichever are open and, with none open, brings back what it hid, or everything when it hid nothing; a hidden chat (per session, in memory) makes sessionInFront false, so its alerts fire and a finished turn stays done until the chat is shown"
       ],

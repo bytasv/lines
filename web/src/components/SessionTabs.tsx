@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react';
-import { ActionIcon, Box, CloseButton, Loader, Stack, Text, Tooltip } from '@mantine/core';
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { ActionIcon, Box, CloseButton, Loader, Menu, Stack, Text, Tooltip } from '@mantine/core';
 import { DragDropContext, Draggable, Droppable, type DropResult } from '@hello-pangea/dnd';
-import { IconFile, IconPlus } from '@tabler/icons-react';
+import { IconFile, IconPlus, IconX } from '@tabler/icons-react';
 import type { SessionMeta } from '@lines/shared';
-import { useStore } from '../store';
+import { groupKeyOf, sidebarLayout, useStore } from '../store';
 import {
   formatAgo,
   formatDuration,
@@ -12,9 +12,13 @@ import {
   sessionRowMeta,
   sessionStatusDetail,
 } from '../lib/format';
+import { inProject } from '../lib/machines';
 import { fileTabId, tabFile } from '../lib/sessionTabs';
 import { newSessionHotkey } from '../lib/platform';
 import { useSessionTabLabels } from '../lib/useSessionTabLabels';
+import { InlineSessionName } from './InlineSessionName';
+import { GroupNamePopover } from './SessionGroupSection';
+import { useSessionMenu } from './SessionMenu';
 
 function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -38,6 +42,105 @@ function timing(session: SessionMeta, actionable: boolean, now = Date.now()): st
   return isDate ? ago : ago === 'now' ? 'just now' : `${ago} ago`;
 }
 
+/** Where a tab was right-clicked. */
+interface MenuPoint {
+  x: number;
+  y: number;
+}
+
+/** What the menu, and the group name field after it, are anchored to. */
+function anchorAt({ x, y }: MenuPoint): CSSProperties {
+  return { position: 'fixed', left: x, top: y, width: 0, height: 0, pointerEvents: 'none' };
+}
+
+/** A tab's right-click menu, at the cursor. `children` are the session's own actions. */
+function TabMenuAt({
+  at,
+  opened,
+  onDismiss,
+  onCloseTab,
+  children,
+}: {
+  at: MenuPoint;
+  opened: boolean;
+  onDismiss: () => void;
+  onCloseTab: () => void;
+  children?: ReactNode;
+}) {
+  return (
+    // No focus return: it would blur (so commit) the name input "Rename" opens.
+    <Menu
+      opened={opened}
+      onChange={(o) => {
+        if (!o) onDismiss();
+      }}
+      position="bottom-start"
+      offset={2}
+      returnFocus={false}
+      withinPortal
+      width={230}
+    >
+      <Menu.Target>
+        <div style={anchorAt(at)} />
+      </Menu.Target>
+      <Menu.Dropdown>
+        <Menu.Item leftSection={<IconX size={15} />} onClick={onCloseTab}>
+          Close tab
+        </Menu.Item>
+        {children}
+      </Menu.Dropdown>
+    </Menu>
+  );
+}
+
+/**
+ * The menu of a tab whose session is known: the same actions as its sidebar row.
+ * Stays mounted once the menu closes, for the delete confirmation and the group name.
+ */
+function SessionTabMenu({
+  session,
+  unreachable,
+  onRename,
+  ...menu
+}: {
+  session: SessionMeta;
+  unreachable: boolean;
+  onRename: () => void;
+  at: MenuPoint;
+  opened: boolean;
+  onDismiss: () => void;
+  onCloseTab: () => void;
+}) {
+  const requestSessionExit = useStore((s) => s.requestSessionExit);
+  // Groups belong to a project of the machine on screen (and its owner: a session
+  // share has none), so another machine's session has nowhere to move here.
+  const groupKey = useStore((s) => {
+    if (s.access && s.access.scope !== 'machine') return null;
+    if ((s.sessionMachine[session.id] ?? s.primaryDeviceId) !== s.primaryDeviceId) return null;
+    const project = s.projects.find((p) => inProject(session, s.projectKeys, p));
+    return project ? groupKeyOf(s.projectKeys, project.path) : null;
+  });
+  const groups = useStore((s) => (groupKey ? sidebarLayout(s).sessionGroups[groupKey] : undefined));
+  const { items, confirmDialog, groupNaming } = useSessionMenu({
+    session,
+    groups,
+    groupKey,
+    unreachable,
+    onRename,
+    onLeave: (id) => requestSessionExit(id, 'leave'),
+    onFinish: (id) => requestSessionExit(id, 'finish'),
+  });
+  return (
+    <>
+      <TabMenuAt {...menu}>{items}</TabMenuAt>
+      <GroupNamePopover {...groupNaming} position="bottom-start">
+        <div style={anchorAt(menu.at)} />
+      </GroupNamePopover>
+      {confirmDialog}
+    </>
+  );
+}
+
 /**
  * One tab per session the user chose to keep open, from any project on any
  * machine — the desktop shell's header. The active tab is the selected session
@@ -50,6 +153,9 @@ function timing(session: SessionMeta, actionable: boolean, now = Date.now()): st
  *
  * New tabs (the "+", a sidebar pick, ⌘-click) always open at the end; dragging
  * a tab sideways reorders the strip, and the order syncs like the tabs do.
+ *
+ * Right-clicking a session's tab opens that session's actions, without
+ * activating the tab.
  */
 
 /** How long the pointer rests on a tab before its card opens. */
@@ -90,6 +196,13 @@ export function SessionTabs() {
     },
     [],
   );
+
+  // The tab last right-clicked. Kept once its menu closes (`menuOpen`), for what
+  // the menu opened: the delete confirmation, the group name.
+  const [menu, setMenu] = useState<({ id: string } & MenuPoint) | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuTab = menu ? tabs.find((t) => t.id === menu.id) : undefined;
+  const [renaming, setRenaming] = useState<string | null>(null);
 
   const hotkey = newSessionHotkey();
   // The active tab: the file tab showing, else the selected session's.
@@ -218,8 +331,17 @@ export function SessionTabs() {
                 onClick={() => activateSessionTab(tab.id)}
                 onDoubleClick={() => pinSessionTab(tab.id)}
                 onAuxClick={onAux}
+                onContextMenu={(e) => {
+                  // The name input keeps the text field's own menu.
+                  if (file || renaming === tab.id) return;
+                  // Also what keeps the desktop app's native menu away.
+                  e.preventDefault();
+                  closeCard();
+                  setMenu({ id: tab.id, x: e.clientX, y: e.clientY });
+                  setMenuOpen(true);
+                }}
                 onMouseEnter={() => {
-                  if (!dragging) openCardSoon(tab.id);
+                  if (!dragging && !menuOpen && renaming !== tab.id) openCardSoon(tab.id);
                 }}
                 onMouseLeave={closeCard}
                 onMouseDown={(e) => {
@@ -229,7 +351,7 @@ export function SessionTabs() {
                 }}
               >
                 <Tooltip
-                  opened={cardFor === tab.id && !dragging}
+                  opened={cardFor === tab.id && !dragging && !menuOpen && renaming !== tab.id}
                   withArrow
                   arrowPosition="center"
                   multiline
@@ -302,7 +424,19 @@ export function SessionTabs() {
                   </Box>
                 </Tooltip>
                 <Box className="lines-tab-text">
-                  <span className="lines-tab-name">{name}</span>
+                  {session && renaming === tab.id ? (
+                    <span className="lines-tab-name lines-tab-rename">
+                      <InlineSessionName
+                        sessionId={session.id}
+                        name={session.name}
+                        fw={500}
+                        size="xs"
+                        onDone={() => setRenaming(null)}
+                      />
+                    </span>
+                  ) : (
+                    <span className="lines-tab-name">{name}</span>
+                  )}
                   {meta && <span className="lines-tab-meta">{meta}</span>}
                 </Box>
                 <CloseButton
@@ -339,6 +473,28 @@ export function SessionTabs() {
           <IconPlus size={15} />
         </ActionIcon>
       </Tooltip>
+      {menu &&
+        menuTab &&
+        (() => {
+          const session = sessions[menuTab.id];
+          const props = {
+            at: menu,
+            opened: menuOpen,
+            onDismiss: () => setMenuOpen(false),
+            onCloseTab: () => closeSessionTab(menuTab.id),
+          };
+          return session ? (
+            <SessionTabMenu
+              key={menuTab.id}
+              session={session}
+              unreachable={offlineOf(menuTab)}
+              onRename={() => setRenaming(menuTab.id)}
+              {...props}
+            />
+          ) : (
+            <TabMenuAt key={menuTab.id} {...props} />
+          );
+        })()}
       {/* Plan usage and cloud sync live in the machine rail (MachineRail). */}
     </Box>
   );

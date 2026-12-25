@@ -427,7 +427,7 @@ user dismiss by clicking it) instead of the delete looking like it silently did 
 A session's title can be set by the user as well as by the auto-namer. On desktop, double-clicking
 the title in the sidebar row or the session header swaps it for `InlineSessionName`, a bare input
 with the title's own font and line box, so nothing shifts. On a phone, the row's overflow menu and
-the session bar's ⋯ menu both have a "Rename" item that opens the same input. Enter or
+the session bar's ⋯ menu both have a "Rename" item that opens the same input. On desktop a session tab's right-click menu has one too, and its input takes the tab's own type size. Enter or
 blur sends `renameSession`; Escape cancels. The input keeps the typed text until the
 `sessionUpsert` echo updates the name, with no optimistic store write.
 
@@ -487,7 +487,9 @@ passes them to the page.
 On the desktop app, ⌘N and ⌘T both open a new session in the active project, the same as the
 New session button. In a browser tab ⌘⇧O does that instead, because browsers reserve ⌘N and ⌘T.
 
-Completing a session (row menu "Mark completed"), archiving it (row menu "Archive", or dragging its row into Archived) closes its tab, the same as a manual close: the view lands on the previously visible tab, and only when none is left, or the session had none open while selected, does it fall back to the new-session view. An active file tab stays in front. Delete is unchanged. This is a UI action only: a completion or archive that arrives from another device or the server closes no tab locally.
+Right-clicking a session's tab opens a menu at the cursor with that session's actions: Rename, Move to group, Mark completed, Archive or Unarchive, and Delete, the same set as its sidebar row, plus Close tab. The tab is not activated. Rename swaps the tab's name for the same inline input. Move to group is offered only for a session on this machine in a known project. On an offline machine the actions are greyed out; a session the tab cannot resolve offers only Close tab. The menu's rules are in `lib/sessionActions.ts`, shared with the row's ⋮ menu. A finish or delete from the tab hands off to the sidebar through a session-exit request, not the new-session request, so the session cannot be reopened.
+
+Completing a session (row menu or tab menu "Mark completed"), archiving it (row or tab menu "Archive", or dragging its row into Archived) closes its tab, the same as a manual close: the view lands on the previously visible tab, and only when none is left, or the session had none open while selected, does it fall back to the new-session view. An active file tab stays in front. Delete is unchanged. This is a UI action only: a completion or archive that arrives from another device or the server closes no tab locally.
 
 A tab whose machine is offline stays open and says so in the card; it is never closed for being
 unreachable. Tabs shrink evenly down to a minimum width, then the strip scrolls sideways (a

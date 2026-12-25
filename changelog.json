@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.95",
+      "date": "2026-12-25",
+      "items": [
+        {
+          "text": "Right-click a session's tab to rename it, move it to a group, mark it completed, archive it or close the tab, without opening the sidebar.",
+          "image": "web-0.1.95-tab-menu.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.94",
       "date": "2026-12-25",
       "items": [
