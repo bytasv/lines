@@ -534,7 +534,7 @@
   }
 }
 
-/* The one control over a full-screen Preview: faint until it is wanted. */
+/* Over a full-screen Preview until Kubi's toolbar can be used. Late, so a quick start never flashes it. */
 .exitPreview {
   position: absolute;
   top: 12px;
@@ -549,13 +549,13 @@
   background: var(--mantine-color-default);
   color: var(--mantine-color-text);
   font-size: var(--mantine-font-size-xs);
-  opacity: 0.45;
-  transition: opacity 120ms ease;
+  animation: exit-preview-in 160ms ease 700ms backwards;
 }
 
-.exitPreview:hover,
-.exitPreview:focus-visible {
-  opacity: 1;
+@keyframes exit-preview-in {
+  from {
+    opacity: 0;
+  }
 }
 
 /* The desktop app's hidden Design worker (KubiWorker): the panes alone, over its whole window. */

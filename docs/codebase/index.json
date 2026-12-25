@@ -6000,7 +6000,7 @@
         "The agent's Kubi instructions stay under 4,096 characters, with the opening rule in the first 2,048.",
         "alternatives keep the app's palette and typeface unless the user asks for a new visual identity; only the GPT wording tells the agent to read the theme and screenshots first, Claude's text is unchanged",
         "the Kubi frame sends a `shortcut` message (panels or projects; any other name is dropped) for Lines' ⌘\\ and ⌘B pressed in the canvas; the pane acts on it only while visible, and the chat can be hidden beside the pane without reloading the frame",
-        "Preview covers the whole display and hides all Lines chrome, leaving only the design and a faint Exit preview control; leaving it (control, Esc, browser leaving full screen, alert click, session switch) restores the shell as it was, and no panel preference is touched; ⌘B and ⌘\\ do nothing while previewing; questions and permission cards are covered, alerts still fire"
+        "Preview covers the whole display and hides all Lines chrome, leaving only the design and Kubi's floating toolbar, which has the exit; Lines' own Exit preview button shows only while Kubi is still entering Preview or a Lines cover lies over the frame; leaving it (either exit, Esc, browser leaving full screen, alert click, session switch) restores the shell as it was, and no panel preference is touched; ⌘B and ⌘\\ do nothing while previewing; questions and permission cards are covered, alerts still fire"
       ],
       "architecturalRules": [
         "Kubi is a separate app inside an iframe; Lines talks to it only over postMessage with the exact Kubi origin, and the frame is sandboxed without top-level navigation",

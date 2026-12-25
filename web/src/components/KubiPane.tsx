@@ -2143,6 +2143,7 @@ export function KubiFrame({ design, previewing = false }: { design: KubiDesign; 
             !design.picturing && splash
           )}
           {!guestBlocked && !design.picturing && cover === 'empty' && <EmptyCanvas onOpenBlank={() => setBlankOpened(true)} />}
+          {previewing && (design.mode !== 'preview' || guestBlocked || cover !== 'none') && <ExitPreview />}
         </div>
       ) : guestBlocked ? (
         <GuestPane design={design} />
@@ -2286,7 +2287,10 @@ function useFullPreview(sessionId: string, design: KubiDesign | undefined): void
   }, [covered, blocked, leave]);
 }
 
-/** Preview's one control, over the design's top right corner. */
+/**
+ * The way out while Kubi's own toolbar, which has one, is not there to use: Kubi is
+ * still entering Preview, or a cover of Lines' lies over its frame.
+ */
 function ExitPreview() {
   return (
     <UnstyledButton
@@ -2578,7 +2582,6 @@ function KubiHostFrame({
       }}
     >
       <KubiFrame design={design} previewing={previewing} />
-      {previewing && <ExitPreview />}
     </div>
   );
 }
