@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActionIcon, Alert, Badge, Box, Button, Group, Loader, Stack, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, Badge, Button, Group, Loader, Stack, Text, Tooltip } from '@mantine/core';
 import {
   IconAlertTriangle,
   IconGitBranch,
@@ -31,6 +31,7 @@ import { StudioConceptQuestion } from './workflow/WorkflowChoices';
 import { NewSessionPicker } from './NewSessionPicker';
 import pickerStyles from './NewSessionPicker.module.css';
 import { showsNewSessionView } from '../lib/recentWorkflows';
+import { SessionNotice } from './SessionNotice';
 import { SettingsModal } from './SettingsModal';
 import { ShareSessionModal } from './ShareModal';
 import { useDesignsOffered } from './DesignPreview';
@@ -347,8 +348,9 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
         Deliberately not one of the global banners — those keep their own
         "exactly one at a time" precedence for the primary machine. */}
     {(access || remote.isRemote) && (
-      <Box py={6} bg="var(--mantine-color-default-hover)">
-        <Group gap="xs" wrap="nowrap" className="lines-transcript-column">
+      <SessionNotice
+        tone="neutral"
+        icon={
           <MachineDot
             health={linkedMachineHealth({
               bridgeAttached: health.bridgeAttached,
@@ -356,11 +358,14 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
               storage: health.storage,
             })}
           />
-          <Text size="xs" c="dimmed">
+        }
+      >
+        <Group gap="xs">
+          <span>
             Running on{' '}
             {hostMachineName ??
               `${remote.ownerProfile?.name ?? access?.ownerProfile?.name ?? access?.ownerProfile?.email ?? 'another person'}’s machine`}
-          </Text>
+          </span>
           {access && (
             <Badge size="xs" variant="light" color="gray">
               {presetOfCaps(access.caps, access.scope)
@@ -369,7 +374,7 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
             </Badge>
           )}
         </Group>
-      </Box>
+      </SessionNotice>
     )}
     {(showPicker || (workflow && session.workflow)) && (
       <div className={`lines-session-steps ${showPicker ? pickerStyles.stepperSlot : ''}`}>
@@ -379,25 +384,16 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
       </div>
     )}
     {session.status === 'error' && session.errorMessage && (
-      <Alert color="red" icon={<IconAlertTriangle size={16} />} className="lines-transcript-column" my="sm" py={6}>
-        <Group gap="sm" wrap="nowrap" justify="space-between">
-          <Text size="xs">{session.errorMessage}</Text>
-          <Group gap={6} wrap="nowrap" style={{ flexShrink: 0 }}>
-            {needsSignIn && (
-              <Button
-                size="compact-xs"
-                color="red"
-                leftSection={<IconLogin size={12} />}
-                onClick={openLoginModal}
-              >
-                Sign in
-              </Button>
-            )}
+      <SessionNotice
+        tone="error"
+        icon={<IconAlertTriangle size={14} />}
+        actions={
+          <>
             {skipStep !== null && (
               <Button
                 size="compact-xs"
-                variant="light"
-                color="red"
+                variant="subtle"
+                color="gray"
                 leftSection={<IconPlayerSkipForward size={12} />}
                 // ws.ts silently drops non-prompt messages on a closed socket.
                 disabled={!connected}
@@ -409,33 +405,35 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
             <Button
               size="compact-xs"
               variant="light"
-              color="red"
+              color="gray"
               leftSection={<IconRefresh size={12} />}
               onClick={() => send({ type: 'retryTurn', sessionId })}
             >
               Retry
             </Button>
-          </Group>
-        </Group>
-      </Alert>
+            {needsSignIn && (
+              <Button size="compact-xs" leftSection={<IconLogin size={12} />} onClick={openLoginModal}>
+                Sign in
+              </Button>
+            )}
+          </>
+        }
+      >
+        {session.errorMessage}
+      </SessionNotice>
     )}
     {session.interruptedAt && !isSessionActive(session.status) && session.status !== 'error' && (
-      <Alert color="yellow" icon={<IconPlayerPlay size={16} />} m="md" py={6}>
-        <Group gap="sm" wrap="nowrap" justify="space-between">
-          <Text size="xs">
-            This session was interrupted mid-task when the app closed. The agent can pick up where it left off.
-          </Text>
-          <Button
-            size="compact-xs"
-            variant="light"
-            color="yellow"
-            style={{ flexShrink: 0 }}
-            onClick={() => send({ type: 'continueTurn', sessionId })}
-          >
+      <SessionNotice
+        tone="attention"
+        icon={<IconPlayerPlay size={14} />}
+        actions={
+          <Button size="compact-xs" onClick={() => send({ type: 'continueTurn', sessionId })}>
             Continue
           </Button>
-        </Group>
-      </Alert>
+        }
+      >
+        Interrupted when the app closed. The agent can pick up where it left off.
+      </SessionNotice>
     )}
     {/* Only while there is nothing cached to show: a reconnect reload keeps
         the transcript on screen. Without this gate an unloaded session claimed

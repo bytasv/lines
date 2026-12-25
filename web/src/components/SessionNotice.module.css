@@ -1,0 +1,85 @@
+/*
+ * Notices above the transcript. The same card as the queued messages below it
+ * (QueuedMessages.module.css), on the composer's tokens.
+ */
+
+.slot {
+  flex-shrink: 0;
+  margin-block: 8px;
+}
+
+.card {
+  /* Lined up with the composer card: see `.wrap` in Composer.module.css. */
+  margin-inline: -2px;
+  padding: 6px 7px;
+  border-radius: 10px;
+  background: var(--composer-card);
+  box-shadow:
+    inset 0 0 2px 1px var(--composer-card-inset),
+    inset 0 1px 0 var(--composer-card-top);
+  color: var(--composer-text);
+  container-type: inline-size;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 6px 10px;
+  min-height: 28px;
+  padding-inline: 6px;
+}
+
+.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* The first text line's height, so it stays beside it when the text wraps. */
+  align-self: flex-start;
+  width: 14px;
+  height: 16px;
+  margin-top: 6px;
+  flex-shrink: 0;
+  color: var(--composer-muted);
+}
+
+.icon[data-tone='attention'] {
+  color: light-dark(var(--mantine-color-yellow-8), var(--mantine-color-yellow-5));
+}
+
+.icon[data-tone='error'] {
+  color: var(--mantine-color-red-text);
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  padding-block: 6px;
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-shrink: 0;
+  gap: 6px;
+}
+
+@container (max-width: 560px) {
+  .row:has(.actions) {
+    flex-wrap: wrap;
+    padding-bottom: 4px;
+  }
+
+  /* Icon and text keep the first line; the buttons take the next. */
+  .row:has(.actions) .text {
+    flex-basis: calc(100% - 24px);
+  }
+
+  .actions {
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+  }
+}

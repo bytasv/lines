@@ -96,6 +96,8 @@ transiently (offline at wake, 5xx) was never retried, so the token rotted until 
 - `server/src/userRegistry.ts` (`UserRegistry.onWorkerLost`)
 - `web/src/components/SessionView.tsx` (Continue banner, sends `continueTurn`; Sign in and
   Skip step buttons in the session-level error alert)
+- `web/src/components/SessionNotice.tsx` (the card both are drawn in; keeps them within the
+  transcript's column)
 - `web/src/components/WorkerBanner.tsx` (global "worker not responding" / protocol-mismatch
   strip)
 - `web/src/components/SessionsSection.tsx` (Sessions pane, "Recovery" group)

@@ -27,6 +27,7 @@ Lines is monochrome. These rules hold for app UI, the landing page and every des
 - Hue is only for status and attention: blue running, green done, yellow needs you, red error or delete.
 - Use the app's typeface (`fontFamily` in `web/src/theme.ts`, a system sans) and its monospace for code. No serif or display fonts.
 - Keep text compact, on the theme's font sizes, spacing and radius.
+- Nothing shown in a session is wider than its transcript (`lines-transcript-column` in `web/src/index.css`). A banner about the session is a `SessionNotice`.
 - Provider and Kubi brand colours appear only on their own marks.
 - Content inside a sample product shown in a mockup may have its own colours; the frame around it may not.
 
