@@ -21,19 +21,6 @@
   width: min(440px, 100% - 48px);
 }
 
-.docButton {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  padding: 2px 6px;
-  border-radius: var(--mantine-radius-sm);
-}
-
-.docButton:hover {
-  background: var(--mantine-color-default-hover);
-}
-
 /* The conversation's edge (PanelEdge; its line and handles are .lines-panel-edge
    in index.css). Above the Kubi frame, which KubiHosts draws over the pane from
    outside the card, so the pill and the folded tab can reach over its border. */
@@ -66,6 +53,7 @@
 .controls {
   display: flex;
   align-items: center;
+  gap: 10px;
   flex-shrink: 0;
   box-sizing: border-box;
   height: 44px;
@@ -81,8 +69,126 @@
   border-top: 1px solid var(--mantine-color-default-border);
 }
 
+/* It starts where the canvas under it does, so the switch stands on the canvas's left line. */
 .column[data-beside-chat] .controls {
-  padding-left: 2px;
+  margin-left: calc(var(--lines-card-gap) / -2);
+  padding-left: 0;
+}
+
+.switch {
+  display: flex;
+  flex-shrink: 0;
+}
+
+/* Only what the user would act on, or is waiting for. */
+.says {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-dimmed);
+}
+
+.says[data-kind='unsaved'] {
+  color: light-dark(var(--mantine-color-red-7), var(--mantine-color-red-4));
+}
+
+.saysText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Preview and the menu. The dots, not their button's box, end on the card's margin. */
+.controlsEnd {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 2px;
+  margin-left: auto;
+  margin-right: -8px;
+}
+
+/* ── The menu, over the composer's menu styles ── */
+
+/* A long page name ends in an ellipsis instead of pushing out of the menu. */
+.menuItemRow {
+  min-width: 0;
+}
+
+.menuMark {
+  position: relative;
+  display: flex;
+}
+
+/* The step list's dot (WorkflowLine): something in the menu needs a look. */
+.menuMark[data-alert]::after {
+  content: '';
+  position: absolute;
+  top: -2px;
+  right: -3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--mantine-color-red-6);
+}
+
+.menuHint {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.menuHint[data-tone='yellow'] {
+  color: light-dark(var(--mantine-color-yellow-8), var(--mantine-color-yellow-4));
+}
+
+.menuHint[data-tone='red'],
+.more [data-tone='red'] {
+  color: light-dark(var(--mantine-color-red-7), var(--mantine-color-red-4));
+}
+
+.fold {
+  transition: rotate 160ms ease;
+}
+
+.fold[data-open] {
+  rotate: 90deg;
+}
+
+/* The live components' details, unfolded under their row. */
+.more {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 7px 7px;
+  font-size: 10.5px;
+  line-height: 15px;
+  overflow-wrap: anywhere;
+  color: var(--composer-muted);
+}
+
+.moreActions {
+  display: flex;
+  gap: 12px;
+}
+
+.moreActions:empty {
+  display: none;
+}
+
+.moreActions button {
+  font-size: inherit;
+  line-height: inherit;
+  font-weight: 500;
+  color: var(--composer-menu-text);
+}
+
+.moreActions button:hover {
+  text-decoration: underline;
 }
 
 /* The left border lies under the edge's line, in the middle of the gap. */
@@ -517,6 +623,10 @@
   .splashArt *,
   .splashStep[data-state='now'] .splashDot {
     animation: none !important;
+  }
+
+  .fold {
+    transition: none;
   }
 
   .splashArt[data-stage='render'] .artBlocks rect,

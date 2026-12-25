@@ -252,7 +252,7 @@ function StepRows({
 }
 
 /** The composer's menu motion (Composer.tsx), from above instead of below. */
-const DROP_MOTION = {
+export const DROP_MOTION = {
   transition: {
     in: { opacity: 1, transform: 'translateY(0)' },
     out: { opacity: 0, transform: 'translateY(-6px)' },

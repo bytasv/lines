@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { ActionIcon, Text } from '@mantine/core';
+import { ActionIcon, Group, Text } from '@mantine/core';
 import { IconShare } from '@tabler/icons-react';
 import { Composer } from '../../web/src/components/Composer';
 import { KubiSplit } from '../../web/src/components/KubiPane';
@@ -12,8 +12,8 @@ import { DesignCanvas, useFixtureDesign } from '../designPane';
 import { CONVERSATION_EVENTS, SESSION_IDLE } from '../fixtures';
 
 // The session card with its Design pane open: the chat under its title, the edge,
-// and Kubi's controls over the canvas. SessionView passes in its own header parts
-// and the conversation; Kubi's frame is drawn over the pane by KubiHosts, so a
+// its switch and Kubi's controls over the canvas. SessionView passes in its own title
+// row and the conversation; Kubi's frame is drawn over the pane by KubiHosts, so a
 // picture of a document stands in for it here.
 
 /** Args, not parameters: a canvas instance gets args only (see askState.tsx). */
@@ -53,15 +53,15 @@ function DesignCard({ chatHidden, paneWidth = 1192, paneHeight = 738 }: Args) {
       <KubiSplit
         session={session}
         origin="https://kubi.design"
-        headerLeft={
-          <Text fw={600} size="sm" truncate style={{ minWidth: 0 }}>
-            {SESSION_IDLE.name}
-          </Text>
-        }
-        headerActions={
-          <ActionIcon variant="subtle" color="gray" c="dimmed" size="sm" aria-label="Share this session">
-            <IconShare size={14} />
-          </ActionIcon>
+        title={
+          <Group className="lines-transcript-column lines-session-title" justify="space-between" wrap="nowrap">
+            <Text fw={600} size="sm" truncate style={{ flex: 1, minWidth: 0 }}>
+              {SESSION_IDLE.name}
+            </Text>
+            <ActionIcon variant="subtle" color="gray" c="dimmed" size="sm" mr={-4} aria-label="Share this session">
+              <IconShare size={14} />
+            </ActionIcon>
+          </Group>
         }
         conversation={
           <>

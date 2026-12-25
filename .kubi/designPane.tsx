@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import type { KubiRunnerStatus } from '@lines/shared';
 import type { KubiDesign } from '../web/src/components/KubiPane';
 import type { KubiMode } from '../web/src/lib/kubiEmbed';
 import { applyKubiRunnerStatus } from '../web/src/lib/kubiRunner';
@@ -13,16 +14,27 @@ const PAGES = [
 ];
 const nothing = () => {};
 
-/** A linked, saved document with live components on. Its page, mode and panels switch in Preview. */
-export function useFixtureDesign(sessionId: string): KubiDesign {
+const RUNNING: Partial<KubiRunnerStatus> = { state: 'running', log: [], components: 72 };
+
+/**
+ * A linked, saved document with live components on. Its page, mode and panels switch in Preview.
+ * `over` is what a story changes in it, `runner` how the repo's live components are doing.
+ */
+export function useFixtureDesign(
+  sessionId: string,
+  over?: Partial<KubiDesign>,
+  runner: Partial<KubiRunnerStatus> = RUNNING,
+): KubiDesign {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [pageId, setPageId] = useState(PAGES[0].id);
   const [mode, setMode] = useState<KubiMode>('design');
   const [chromeVisible, setChromeVisible] = useState(false);
   useLayoutEffect(() => {
-    applyKubiRunnerStatus({ root: REPO, state: 'running', log: [], components: 72 }, sessionId, true);
-  }, [sessionId]);
-  return useMemo<KubiDesign>(
+    // One runner per repo, so a story with its own state needs its own repo.
+    const root = runner === RUNNING ? REPO : `${REPO}-${sessionId}`;
+    applyKubiRunnerStatus({ root, state: 'off', log: [], ...runner }, sessionId, true);
+  }, [sessionId, runner]);
+  const design = useMemo<KubiDesign>(
     () => ({
       sessionId,
       origin: 'https://kubi.design',
@@ -39,8 +51,10 @@ export function useFixtureDesign(sessionId: string): KubiDesign {
       guest: null,
       guard: { state: 'clean', files: [] },
       ready: true,
+      features: [],
       creating: false,
       activity: null,
+      picturing: false,
       createError: null,
       unlinked: false,
       editorRunner: { linked: true, online: true, serving: true, trusted: true, components: 72 },
@@ -65,6 +79,7 @@ export function useFixtureDesign(sessionId: string): KubiDesign {
     }),
     [sessionId, pageId, mode, chromeVisible],
   );
+  return over ? { ...design, ...over } : design;
 }
 
 const line: CSSProperties = { margin: 0, fontFamily: 'inherit' };

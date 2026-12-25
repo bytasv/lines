@@ -1,14 +1,15 @@
 /**
  * The session's Design pane: one Kubi document in an iframe beside the
- * conversation, its document controls in the session header (layout "A · Right
- * split"). Lines is the host — Kubi shows only its canvas and editing controls,
- * in Lines' colours, and speaks `kubi-embed/1` (lib/kubiEmbed.ts) to report its
- * document, page, mode and save state.
+ * conversation, under one quiet row: the Design switch, a line only when there is
+ * something to say, Preview, and a ⋮ menu with everything else. Lines is the host —
+ * Kubi shows only its canvas and editing controls, in Lines' colours, and speaks
+ * `kubi-embed/1` (lib/kubiEmbed.ts) to report its document, page, mode and save
+ * state.
  *
- * The badge beside the save state is the spike's proof that designing writes no
- * application files: the bridge's read-only `kubiGuard` check of the session's
- * folder against a baseline taken when the pane opened. Anything it cannot tell
- * shows as "Can't check", never as clean.
+ * The menu's "App files" is the proof that designing writes no application files:
+ * the bridge's read-only `kubiGuard` check of the session's folder against a
+ * baseline taken when the pane opened. Anything it cannot tell shows as "can't
+ * check", never as clean (lib/kubiHeader.ts).
  *
  * Dev-only: the pane exists only when `VITE_KUBI_URL` names a Kubi origin other
  * than Lines' own, and only on `localhost`-to-`localhost` does Kubi's sign-in
@@ -23,11 +24,9 @@ import {
   CloseButton,
   Code,
   Loader,
-  Popover,
   ScrollArea,
   Group,
   Menu,
-  SegmentedControl,
   Stack,
   Text,
   TextInput,
@@ -37,18 +36,15 @@ import {
 } from '@mantine/core';
 import {
   IconAlertTriangle,
-  IconChevronDown,
-  IconCode,
+  IconCheck,
+  IconChevronRight,
+  IconDotsVertical,
   IconPlayerPlay,
-  IconPlayerStop,
-  IconPlugConnected,
   IconExternalLink,
   IconLayoutBoard,
-  IconLayoutSidebar,
   IconLink,
   IconPlus,
   IconRefresh,
-  IconUnlink,
 } from '@tabler/icons-react';
 import {
   isDesignProjectId,
@@ -65,7 +61,6 @@ import {
   type KubiPreviewResult,
   type KubiPreviewShot,
   type KubiRenderInput,
-  type KubiRunnerStatus,
   type SessionMeta,
   isSessionInterruptible,
   KUBI_PREVIEW_HEIGHT_MAX,
@@ -119,6 +114,7 @@ import {
   setKubiLayerFocus,
   setKubiSelection,
   useKubiSelection,
+  type KubiSelection,
 } from '../lib/kubiSelection';
 import { kubiNoteLabel, removeKubiNote, useKubiNotes } from '../lib/kubiNotes';
 import { isKubiConfigured, useKubiRunner } from '../lib/kubiRunner';
@@ -133,6 +129,7 @@ import {
 } from '../lib/kubiHosts';
 import { kubiDesignedAt, kubiPrep, markKubiDesigned, NOT_PREPARING, type KubiPrep } from '../lib/kubiPrep';
 import { kubiCover } from '../lib/kubiCover';
+import { filesReading, liveInUse, liveReading, rowLine, type GuardView, type LiveReading } from '../lib/kubiHeader';
 import { buildTranscript } from '../lib/transcript';
 import { useStore } from '../store';
 import { buildExpandedPrompt } from '../lib/mentions';
@@ -144,8 +141,10 @@ import { openRetryDelay } from '../lib/kubiOpenRetry';
 import { useIsGuestOnSession, useSessionMachine } from '../lib/can';
 import { listShares, SHARES_CHANGED_EVENT, SHARING_ENABLED } from '../lib/shares';
 import { fullGuestEmails, membersAfter, membersDiff, readSentMembers, writeSentMembers } from '../lib/kubiMembers';
+import composer from './Composer.module.css';
 import classes from './KubiPane.module.css';
 import { PanelEdge } from './PanelEdge';
+import { DROP_MOTION } from './WorkflowLine';
 
 /** How long closing waits for Kubi to confirm its last save. */
 const FLUSH_TIMEOUT_MS = 5000;
@@ -200,10 +199,8 @@ export function useKubiOrigin(): string | null {
   return origin;
 }
 
-type GuardView = KubiGuardResult | { state: 'checking'; files: [] };
-
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
-/** Kubi's show/hide-panels shortcut, as the header's tooltip names it. */
+/** Kubi's show/hide-panels shortcut, as the header's menu names it. */
 const CHROME_SHORTCUT = IS_MAC ? '⌘.' : 'Ctrl+.';
 
 /** How long a linked document may take to open before a relayed call gives up. */
@@ -1106,7 +1103,7 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
   /** Why the live components cannot connect now, or null while they still may. */
   const liveBlocked = useCallback((): string | null => {
     const r = runnerRef.current;
-    if (r?.state === 'failed') return `kubi-connect stopped for ${r.root}: ${r.message ?? 'its log is under the Live badge in the Design pane'}.`;
+    if (r?.state === 'failed') return `kubi-connect stopped for ${r.root}: ${r.message ?? 'its log is in the Design pane’s ⋮ menu, under Live components'}.`;
     if (connectErrorRef.current) return connectErrorRef.current;
     const e = editorRunnerRef.current;
     // A retry is still coming: keep waiting rather than report the failure it may heal.
@@ -1600,36 +1597,49 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
   };
 }
 
-const SAVE_LABEL: Record<KubiSaveState, string> = { saving: 'Saving…', saved: 'Saved', error: 'Not saved' };
-
-function GuardBadge({ guard }: { guard: GuardView | null }) {
-  if (!guard) return null;
-  if (guard.state === 'checking') {
-    return (
-      <Badge size="sm" variant="light" color="gray">
-        Checking files…
-      </Badge>
-    );
-  }
-  const design = guard.designFiles?.length
-    ? `\n\nKubi definitions changed (design scaffolding, not the app):\n${guard.designFiles.join('\n')}`
-    : '';
-  const view =
-    guard.state === 'clean'
-      ? { color: 'green', label: 'No file changes', tip: `The application files are unchanged since Design opened.${design}` }
-      : guard.state === 'changed'
-        ? {
-            color: 'yellow',
-            label: 'Files changed',
-            tip: `Changed since Design opened:\n${guard.files.join('\n')}${design}`,
-          }
-        : { color: 'gray', label: "Can't check", tip: `Could not check the application files${guard.reason ? `: ${guard.reason}` : '.'}` };
+/** The pane's row after the Design switch: silent while all is well (lib/kubiHeader.ts). */
+export function KubiHeaderControls({ design }: { design: KubiDesign }) {
+  const line = rowLine(design);
   return (
-    <Tooltip label={view.tip} multiline maw={360} withArrow style={{ whiteSpace: 'pre-line' }}>
-      <Badge size="sm" variant="light" color={view.color} data-testid="kubi-guard">
-        {view.label}
-      </Badge>
-    </Tooltip>
+    <>
+      {line && (
+        <span className={classes.says} data-kind={line.kind} data-testid="kubi-row-line">
+          {line.kind === 'activity' && <Loader size={10} color="gray" style={{ flexShrink: 0 }} />}
+          <span className={classes.saysText} title={line.text}>
+            {line.text}
+          </span>
+          {line.kind === 'signedOut' && (
+            <Tooltip label="Reload after signing in to Kubi" withArrow>
+              <ActionIcon variant="subtle" color="gray" c="dimmed" size="sm" aria-label="Reload Kubi" onClick={design.reload}>
+                <IconRefresh size={13} />
+              </ActionIcon>
+            </Tooltip>
+          )}
+        </span>
+      )}
+      <div className={classes.controlsEnd}>
+        <Button
+          size="compact-xs"
+          variant="subtle"
+          color="gray"
+          c={design.ready ? 'var(--mantine-color-text)' : undefined}
+          leftSection={<IconPlayerPlay size={12} />}
+          disabled={!design.ready}
+          onClick={() => {
+            // Covered at once, as the mode switch did: Kubi says it is in Preview only once the
+            // design is drawn. It ignores the ask on an empty page, so that one waits for its answer.
+            if (!design.empty) {
+              useStore.getState().setPreviewSession(design.sessionId);
+              requestFullScreen();
+            }
+            design.post({ type: 'setMode', mode: 'preview' });
+          }}
+        >
+          Preview
+        </Button>
+        <DesignMenu design={design} />
+      </div>
+    </>
   );
 }
 
@@ -1661,135 +1671,147 @@ function leaveFullScreen(): void {
   }, settle);
 }
 
-/** The header half that belongs to the pane: document, page, mode, save state, proof, open in Kubi. */
-export function KubiHeaderControls({ design }: { design: KubiDesign }) {
-  const page = design.pages.find((p) => p.id === design.pageId);
-  const fullUrl = design.projectId ? kubiProjectUrl(design.origin, design.projectId) : null;
+/** Why the live components are not connected: Lines' own failure, or the editor's. */
+function connectErrorOf(design: KubiDesign): string | null {
+  const editor = design.editorRunner;
+  return design.connectError ?? (editor?.error && !(editor.linked && editor.trusted) ? editor.error : null);
+}
+
+/** A row's text and what stands at its end, as the step settings menu draws them (WorkflowLine). */
+function MenuRow({ label, hint, tone }: { label: string; hint?: React.ReactNode; tone?: 'yellow' | 'red' }) {
   return (
-    <Group gap="xs" wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
-      <IconLayoutBoard size={15} style={{ flexShrink: 0 }} aria-label="Kubi" />
-      {design.projectId ? (
-        <Menu position="bottom-start" withinPortal>
-          <Menu.Target>
-            <UnstyledButton className={classes.docButton} aria-label="Document and page">
-              <Text size="sm" fw={600} truncate style={{ minWidth: 0 }}>
+    <div className={composer.menuRow}>
+      <Text span truncate className={composer.menuItemLabel} style={{ display: 'block', flexShrink: 1, minWidth: 0 }}>
+        {label}
+      </Text>
+      {hint && (
+        <span className={`${composer.menuItemHint} ${classes.menuHint}`} data-tone={tone}>
+          {hint}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Everything about the document that is not Preview: its panels, its pages, its live components, the files check. */
+function DesignMenu({ design }: { design: KubiDesign }) {
+  const [opened, setOpened] = useState(false);
+  const runner = useKubiRunner(design.sessionId);
+  const selection = useKubiSelection(design.sessionId)?.selection ?? null;
+  const live = design.guest
+    ? null
+    : liveReading({
+        runner,
+        editor: design.editorRunner,
+        live: design.liveComponents,
+        connectError: connectErrorOf(design),
+      });
+  const files = filesReading(design.guard);
+  // A click on the canvas lands in Kubi's frame, where no click-outside hears it: the window loses the focus instead.
+  useEffect(() => {
+    if (!opened) return;
+    const close = () => setOpened(false);
+    window.addEventListener('blur', close);
+    return () => window.removeEventListener('blur', close);
+  }, [opened]);
+  return (
+    <Menu
+      opened={opened}
+      onChange={setOpened}
+      position="bottom-end"
+      offset={6}
+      width={264}
+      // The canvas keeps the focus the click gave it.
+      returnFocus={false}
+      transitionProps={DROP_MOTION}
+      classNames={{
+        dropdown: `${composer.palette} ${composer.menu}`,
+        label: composer.menuLabel,
+        item: composer.menuItem,
+        itemLabel: classes.menuItemRow,
+      }}
+    >
+      <Menu.Target>
+        <ActionIcon
+          variant="subtle"
+          color="gray"
+          c="dimmed"
+          size="sm"
+          aria-label={live?.alert ? `Design options. Live components: ${live.hint}` : 'Design options'}
+          data-testid="kubi-menu"
+          // The button's rounded corner would cut the dot.
+          style={{ overflow: 'visible' }}
+        >
+          <span className={classes.menuMark} data-alert={live?.alert || undefined}>
+            <IconDotsVertical size={14} />
+          </span>
+        </ActionIcon>
+      </Menu.Target>
+      <Menu.Dropdown>
+        <Menu.Label>Canvas</Menu.Label>
+        <Menu.Item disabled={!design.ready} onClick={design.toggleChrome} data-testid="kubi-chrome-toggle">
+          <MenuRow label={design.chromeVisible ? 'Hide Kubi’s panels' : 'Show Kubi’s panels'} hint={CHROME_SHORTCUT} />
+        </Menu.Item>
+        <Menu.Item
+          disabled={!selection}
+          onClick={() => selection && syncToCode(design.sessionId, selection)}
+          data-testid="kubi-sync"
+        >
+          <MenuRow label="Sync selection to code" hint={!selection && 'nothing selected'} />
+        </Menu.Item>
+        {design.projectId && (
+          <>
+            <Menu.Label>
+              <Text span inherit truncate display="block">
                 {design.projectName ?? 'Untitled'}
               </Text>
-              {page && (
-                <Text size="sm" c="dimmed" truncate style={{ minWidth: 0 }}>
-                  / {page.name}
-                </Text>
-              )}
-              <IconChevronDown size={12} style={{ flexShrink: 0 }} />
-            </UnstyledButton>
-          </Menu.Target>
-          <Menu.Dropdown>
-            {design.pages.length > 0 && <Menu.Label>Pages</Menu.Label>}
+            </Menu.Label>
+            <Menu.Item
+              component="a"
+              href={kubiProjectUrl(design.origin, design.projectId) ?? undefined}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <MenuRow label="Open in Kubi" hint={<IconExternalLink size={12} />} />
+            </Menu.Item>
+            {!design.guest && (
+              <Menu.Item onClick={design.unlink}>
+                <MenuRow label="Link another document" />
+              </Menu.Item>
+            )}
+          </>
+        )}
+        {design.pages.length > 1 && (
+          <>
+            <Menu.Label>Pages</Menu.Label>
             {design.pages.map((p) => (
               <Menu.Item
                 key={p.id}
-                fw={p.id === design.pageId ? 600 : undefined}
+                aria-current={p.id === design.pageId ? 'page' : undefined}
                 onClick={() => design.post({ type: 'selectPage', pageId: p.id })}
               >
-                {p.name}
+                <MenuRow label={p.name} hint={p.id === design.pageId && <IconCheck size={12} />} />
               </Menu.Item>
             ))}
-            {design.pages.length > 0 && !design.guest && <Menu.Divider />}
-            {!design.guest && (
-              <Menu.Item leftSection={<IconUnlink size={14} />} onClick={design.unlink}>
-                Link another document
-              </Menu.Item>
-            )}
-          </Menu.Dropdown>
-        </Menu>
-      ) : (
-        <Text size="sm" c="dimmed">
-          {design.creating ? 'Creating document…' : 'No document linked'}
-        </Text>
-      )}
-      {design.ready && (
-        <SegmentedControl
-          size="xs"
-          value={design.mode}
-          onChange={(v) => {
-            // Covered at once: Kubi says it is in Preview only once the design is drawn, which can
-            // take seconds. It ignores the ask on an empty page, so that one waits for its answer.
-            if (v === 'preview' && !design.empty) {
-              useStore.getState().setPreviewSession(design.sessionId);
-              requestFullScreen();
-            }
-            design.post({ type: 'setMode', mode: v as KubiMode });
-          }}
-          data={[
-            { value: 'design', label: 'Design' },
-            { value: 'preview', label: 'Preview' },
-          ]}
-          style={{ flexShrink: 0 }}
-        />
-      )}
-      {design.ready && design.mode === 'design' && (
-        <Tooltip label={`${design.chromeVisible ? 'Hide' : 'Show'} Kubi's panels (${CHROME_SHORTCUT})`} withArrow>
-          <ActionIcon
-            variant={design.chromeVisible ? 'light' : 'subtle'}
-            color={design.chromeVisible ? undefined : 'gray'}
-            size="sm"
-            aria-label="Kubi's panels"
-            aria-pressed={!!design.chromeVisible}
-            onClick={design.toggleChrome}
-            style={{ flexShrink: 0 }}
-            data-testid="kubi-chrome-toggle"
-          >
-            <IconLayoutSidebar size={14} />
-          </ActionIcon>
+          </>
+        )}
+        <Menu.Label>Status</Menu.Label>
+        {live && <LiveComponents design={design} reading={live} />}
+        <Tooltip
+          label={files.tip}
+          multiline
+          maw={360}
+          withArrow
+          position="left"
+          events={{ hover: true, focus: true, touch: true }}
+          style={{ whiteSpace: 'pre-line' }}
+        >
+          <Menu.Item closeMenuOnClick={false} data-testid="kubi-guard">
+            <MenuRow label="App files" hint={files.hint} />
+          </Menu.Item>
         </Tooltip>
-      )}
-      {design.problem === 'signedOut' ? (
-        <Group gap={4} wrap="nowrap" style={{ flexShrink: 0 }}>
-          <Text size="xs" c="dimmed">
-            Signed out of Kubi
-          </Text>
-          <Tooltip label="Reload after signing in to Kubi" withArrow>
-            <ActionIcon variant="subtle" color="gray" size="sm" aria-label="Reload Kubi" onClick={design.reload}>
-              <IconRefresh size={13} />
-            </ActionIcon>
-          </Tooltip>
-        </Group>
-      ) : design.activity ? (
-        <Text size="xs" c="dimmed" truncate style={{ minWidth: 0 }} data-testid="kubi-activity">
-          {design.activity}
-        </Text>
-      ) : (
-        design.saveState && (
-          <Text
-            size="xs"
-            c={design.saveState === 'error' ? 'red' : 'dimmed'}
-            style={{ flexShrink: 0 }}
-            data-testid="kubi-save-state"
-          >
-            {SAVE_LABEL[design.saveState]}
-          </Text>
-        )
-      )}
-      <GuardBadge guard={design.guard} />
-      {!design.guest && <LiveComponentsControl design={design} />}
-      <BuildInCode sessionId={design.sessionId} />
-      {fullUrl && (
-        <Tooltip label="Open in Kubi" withArrow>
-          <ActionIcon
-            component="a"
-            href={fullUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            variant="subtle"
-            color="gray"
-            size="sm"
-            aria-label="Open in Kubi"
-          >
-            <IconExternalLink size={14} />
-          </ActionIcon>
-        </Tooltip>
-      )}
-    </Group>
+      </Menu.Dropdown>
+    </Menu>
   );
 }
 
@@ -2264,7 +2286,10 @@ export function DesignEdge({
   );
 }
 
-/** The pressed Design toggle. Pressing it closes the pane once Kubi confirms its save. */
+/**
+ * The Design switch: it ends the chat's title row while the pane is closed, and heads the
+ * pane's row while it is open. Pressing it then closes the pane once Kubi confirms its save.
+ */
 export function DesignToggle({ open, closing, onClick }: { open: boolean; closing?: boolean; onClick: () => void }) {
   return (
     <Button
@@ -2377,20 +2402,19 @@ function ExitPreview() {
 
 /**
  * The open pane's whole session card: the conversation under its title | edge |
- * the pane, Kubi's controls over the canvas.
+ * the pane, its switch and Kubi's controls over the canvas.
  */
 export function KubiSplit({
   session,
   origin,
-  headerLeft,
-  headerActions,
+  title,
   conversation,
   onClose,
 }: {
   session: SessionMeta;
   origin: string;
-  headerLeft: React.ReactNode;
-  headerActions: React.ReactNode;
+  /** The chat's title row, the one it has with the pane closed. Goes with the chat when that is hidden. */
+  title: React.ReactNode;
   conversation: React.ReactNode;
   onClose: () => void;
 }) {
@@ -2445,9 +2469,7 @@ export function KubiSplit({
       {chatShown && (
         <>
           <Stack gap={0} h="100%" style={{ width, flexShrink: 0, minWidth: 0 }}>
-            <Group gap="xs" wrap="nowrap" className="lines-transcript-column lines-session-title">
-              {headerLeft}
-            </Group>
+            {title}
             {conversation}
           </Stack>
           <DesignEdge
@@ -2460,18 +2482,15 @@ export function KubiSplit({
       )}
       <div key="pane" className={classes.column} data-beside-chat={chatShown || undefined}>
         <div className={classes.controls}>
-          {design ? <KubiHeaderControls design={design} /> : <div style={{ flex: 1 }} />}
-          <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }} ml="xs">
-            <Tooltip
-              label={closeAnyway ? 'Kubi did not confirm the save. Click to close anyway.' : 'Close Design'}
-              withArrow
-            >
-              <span>
-                <DesignToggle open closing={closing} onClick={() => void close()} />
-              </span>
-            </Tooltip>
-            {headerActions}
-          </Group>
+          <Tooltip
+            label={closeAnyway ? 'Kubi did not confirm the save. Click to close anyway.' : 'Close Design'}
+            withArrow
+          >
+            <span className={classes.switch}>
+              <DesignToggle open closing={closing} onClick={() => void close()} />
+            </span>
+          </Tooltip>
+          {design && <KubiHeaderControls design={design} />}
         </div>
         {/* Mounted through every toggle: a new slot would re-attach the editor. */}
         <div className={classes.sheet}>
@@ -2750,200 +2769,113 @@ export function KubiNoteChips({ sessionId }: { sessionId: string }) {
 }
 
 /**
- * "Sync to code": the one way a Kubi design reaches the repo. Asks the session's
+ * "Sync selection to code": the one way a Kubi design reaches the repo. Asks the session's
  * agent to implement the selected design (a copy the user and agent changed in
  * Kubi) in the components it came from, wait for the islands to rebuild, then
  * redraw the copy as the island in the same story/props, so the canvas shows the
  * code as it now is. An ordinary prompt with the selection attached (the same
  * mention the composer chip sends).
  */
-function BuildInCode({ sessionId }: { sessionId: string }) {
-  const view = useKubiSelection(sessionId);
-  const selection = view?.selection ?? null;
-  const build = () => {
-    if (!selection) return;
-    const mention = kubiSelectionMention(selection);
-    const text =
-      'Sync the selected Kubi design to code: read it with its generated code, implement it in the components it came from the way this codebase builds UI, wait for the islands to rebuild, then redraw it from the island in the same story and props.';
-    send({
-      type: 'prompt',
-      sessionId,
-      text: buildExpandedPrompt(text, [mention]),
-      mentions: [{ kind: mention.kind, id: mention.id, label: mention.label, detail: mention.detail }],
-    });
-  };
-  return (
-    <Tooltip
-      label={selection ? 'Implement the selected design in the code, then redraw it from the islands' : 'Select a design on the canvas first'}
-      withArrow
-    >
-      <span>
-        <Button
-          size="compact-xs"
-          variant="subtle"
-          leftSection={<IconCode size={13} />}
-          disabled={!selection}
-          onClick={build}
-          data-testid="kubi-sync"
-        >
-          Sync to code
-        </Button>
-      </span>
-    </Tooltip>
-  );
+function syncToCode(sessionId: string, selection: KubiSelection): void {
+  const mention = kubiSelectionMention(selection);
+  const text =
+    'Sync the selected Kubi design to code: read it with its generated code, implement it in the components it came from the way this codebase builds UI, wait for the islands to rebuild, then redraw it from the island in the same story and props.';
+  send({
+    type: 'prompt',
+    sessionId,
+    text: buildExpandedPrompt(text, [mention]),
+    mentions: [{ kind: mention.kind, id: mention.id, label: mention.label, detail: mention.detail }],
+  });
 }
 
-const RUNNER_LABEL: Record<KubiRunnerStatus['state'], { label: string; color: string }> = {
-  off: { label: 'Live: off', color: 'gray' },
-  starting: { label: 'Live: starting', color: 'blue' },
-  login: { label: 'Live: approve in Kubi', color: 'yellow' },
-  running: { label: 'Live', color: 'green' },
-  offline: { label: 'Live: offline', color: 'yellow' },
-  stopped: { label: 'Live: off', color: 'gray' },
-  failed: { label: 'Live: failed', color: 'red' },
-};
-
 /**
- * Kubi's runner for the session's repo, from the header: start it, approve it in
- * Kubi the first time, then use it in this document (link + trust, which renders
- * the repo's components live on the canvas). The bridge runs the process
+ * Kubi's runner for the session's repo, in the menu: its state, and unfolded in
+ * place, how it is doing, start, stop, retry and its log. Lines approves it in
+ * Kubi and links it to the document by itself. The bridge runs the process
  * (server/src/kubiRunner.ts); the editor says whether this document uses it.
  */
-function LiveComponentsControl({ design }: { design: KubiDesign }) {
-  const runner = useKubiRunner(design.sessionId);
+function LiveComponents({ design, reading }: { design: KubiDesign; reading: LiveReading }) {
+  const status = useKubiRunner(design.sessionId);
+  // Mounted as the menu opens, so what needs a look is unfolded by then.
+  const [open, setOpen] = useState(reading.alert);
+  useEffect(() => {
+    if (reading.alert) setOpen(true);
+  }, [reading.alert]);
   const [showLog, setShowLog] = useState(false);
-  const status = runner ?? null;
   const state = status?.state ?? 'off';
+  const up = state === 'running' || state === 'offline';
   const editor = design.editorRunner;
-  const inUse = !!editor && editor.linked && editor.trusted && editor.serving;
-  const count = design.liveComponents?.count ?? editor?.components ?? 0;
-  const meta =
-    state === 'running' && inUse
-      ? { label: `Live · ${count}${design.liveComponents?.failed ? ` · ${design.liveComponents.failed} failed` : ''}`, color: design.liveComponents?.failed ? 'yellow' : 'green' }
-      : RUNNER_LABEL[state];
+  const connectError = connectErrorOf(design);
   const act = (action: 'start' | 'stop') => send({ type: 'kubiRunner', sessionId: design.sessionId, action, web: design.origin });
   const agents = status?.agents ? Object.entries(status.agents) : [];
   return (
-    <Popover position="bottom-end" width={380} withArrow shadow="md" withinPortal>
-      <Popover.Target>
-        <Badge
-          size="sm"
-          variant="light"
-          color={meta.color}
-          style={{ cursor: 'pointer', flexShrink: 0, textTransform: 'none' }}
-          leftSection={state === 'starting' ? <Loader size={9} /> : <IconPlugConnected size={11} />}
-          data-testid="kubi-live"
-        >
-          {meta.label}
-        </Badge>
-      </Popover.Target>
-      <Popover.Dropdown>
-        <Stack gap="xs">
-          <Text size="sm" fw={600}>
-            Live components
-          </Text>
-          <Text size="xs" c="dimmed">
-            Kubi&apos;s runner (kubi-connect) for {status?.root ?? 'this repo'}: it renders the repo&apos;s own components live
-            in this document, and runs the Sync to code jobs you start in Kubi.
-          </Text>
-          {(state === 'off' || state === 'stopped' || state === 'failed') && (
+    <>
+      <Menu.Item closeMenuOnClick={false} aria-expanded={open} onClick={() => setOpen((v) => !v)} data-testid="kubi-live">
+        <MenuRow
+          label="Live components"
+          tone={reading.tone}
+          hint={
             <>
-              {status?.message && (
-                <Text size="xs" c={state === 'failed' ? 'red' : 'dimmed'}>
-                  {status.message}
-                </Text>
-              )}
-              <Button size="xs" leftSection={<IconPlayerPlay size={13} />} onClick={() => act('start')}>
-                {state === 'failed' ? 'Start again' : 'Start kubi-connect'}
-              </Button>
+              {reading.hint}
+              <IconChevronRight size={11} className={classes.fold} data-open={open || undefined} />
             </>
-          )}
-          {state === 'starting' && (
-            <Group gap="xs">
-              <Loader size="xs" />
-              <Text size="xs">Starting… the first start builds the runner, which takes a while.</Text>
-            </Group>
-          )}
+          }
+        />
+      </Menu.Item>
+      {open && (
+        <div className={classes.more} data-testid="kubi-live-details">
+          {!up && status?.message && <span data-tone={state === 'failed' ? 'red' : undefined}>{status.message}</span>}
+          {state === 'starting' && <span>Starting… the first start builds the runner, which takes a while.</span>}
           {state === 'login' && (
-            <Group gap="xs" wrap="nowrap">
-              <Loader size="xs" />
-              <Text size="xs">
-                {design.ready
-                  ? 'Lines is approving this machine in Kubi for you…'
-                  : 'Lines approves this machine in Kubi once the document opens.'}
-              </Text>
-            </Group>
+            <span>
+              {design.ready
+                ? 'Lines is approving this machine in Kubi for you…'
+                : 'Lines approves this machine in Kubi once the document opens.'}
+            </span>
           )}
-          {design.connectError && (
-            <Group gap="xs" wrap="nowrap">
-              <Text size="xs" c="red" style={{ flex: 1 }}>
-                {design.connectError}
-              </Text>
-              <Button size="compact-xs" variant="light" onClick={design.retryConnect}>
-                Retry
-              </Button>
-            </Group>
+          {up && (
+            <span>
+              {state === 'offline' ? status?.message : `Running${status?.runnerName ? ` as “${status.runnerName}”` : ''}.`}{' '}
+              {status?.components !== undefined &&
+                `${status.components} component${status.components === 1 ? '' : 's'} built${status.failed ? `, ${status.failed} failed` : ''}.`}
+            </span>
           )}
-          {(state === 'running' || state === 'offline') && (
-            <>
-              <Text size="xs">
-                {state === 'offline' ? status?.message : `Running${status?.runnerName ? ` as “${status.runnerName}”` : ''}.`}{' '}
-                {status?.components !== undefined &&
-                  `${status.components} component${status.components === 1 ? '' : 's'} built${status.failed ? `, ${status.failed} failed` : ''}.`}
-              </Text>
-              {status?.previewError && (
-                <Text size="xs" c="red">
-                  Preview build failed: {status.previewError}
-                </Text>
-              )}
-              {agents.length > 0 && (
-                <Text size="xs" c="dimmed">
-                  Agents: {agents.map(([id, s]) => `${id} ${s}`).join(', ')}
-                </Text>
-              )}
-              {editor?.error && (
-                <Text size="xs" c="red">
-                  {editor.error}
-                </Text>
-              )}
-              {inUse ? (
-                <Text size="xs" c="green">
-                  Live in this document: {editor!.components} component{editor!.components === 1 ? '' : 's'}.
-                </Text>
-              ) : (
-                <Group gap="xs" wrap="nowrap">
-                  <Loader size="xs" />
-                  <Text size="xs">
-                    {design.ready ? 'Linking it to this document…' : 'Lines links it to this document once the document opens.'}
-                  </Text>
-                </Group>
-              )}
-              <Text size="xs" c="dimmed">
-                Lines links the runner to the document and trusts it in this browser by itself: Kubi then runs the repo&apos;s
-                component code on the canvas.
-              </Text>
-              <Button size="xs" variant="subtle" color="gray" leftSection={<IconPlayerStop size={13} />} onClick={() => act('stop')}>
-                Stop kubi-connect
-              </Button>
-            </>
-          )}
-          {!!status?.log.length && (
-            <>
-              <Anchor size="xs" component="button" onClick={() => setShowLog((v) => !v)}>
+          {up && status?.previewError && <span data-tone="red">Preview build failed: {status.previewError}</span>}
+          {up && agents.length > 0 && <span>Agents: {agents.map(([id, s]) => `${id} ${s}`).join(', ')}</span>}
+          {connectError && <span data-tone="red">{connectError}</span>}
+          {up && editor?.error && editor.error !== connectError && <span data-tone="red">{editor.error}</span>}
+          {up &&
+            (liveInUse(editor) ? (
+              <span>
+                Live in this document: {editor!.components} component{editor!.components === 1 ? '' : 's'}.
+              </span>
+            ) : (
+              !connectError && (
+                <span>{design.ready ? 'Linking it to this document…' : 'Lines links it to this document once the document opens.'}</span>
+              )
+            ))}
+          <span className={classes.moreActions}>
+            {(state === 'off' || state === 'stopped' || state === 'failed') && (
+              <UnstyledButton onClick={() => act('start')}>{state === 'failed' ? 'Start again' : 'Start'}</UnstyledButton>
+            )}
+            {connectError && <UnstyledButton onClick={design.retryConnect}>Retry</UnstyledButton>}
+            {up && <UnstyledButton onClick={() => act('stop')}>Stop</UnstyledButton>}
+            {!!status?.log.length && (
+              <UnstyledButton aria-expanded={showLog} onClick={() => setShowLog((v) => !v)}>
                 {showLog ? 'Hide log' : 'Show log'}
-              </Anchor>
-              {showLog && (
-                <ScrollArea h={160} type="auto">
-                  <Code block style={{ fontSize: 11, whiteSpace: 'pre-wrap' }}>
-                    {status.log.join('\n')}
-                  </Code>
-                </ScrollArea>
-              )}
-            </>
+              </UnstyledButton>
+            )}
+          </span>
+          {showLog && !!status?.log.length && (
+            <ScrollArea.Autosize mah={160} type="auto">
+              <Code block style={{ fontSize: 10.5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                {status.log.join('\n')}
+              </Code>
+            </ScrollArea.Autosize>
           )}
-        </Stack>
-      </Popover.Dropdown>
-    </Popover>
+        </div>
+      )}
+    </>
   );
 }
 

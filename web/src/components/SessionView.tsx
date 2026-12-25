@@ -292,7 +292,7 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
   const hostDeviceId = remote.deviceId ?? primaryDeviceId;
   const hostMachineName = devices?.find((d) => d.id === hostDeviceId)?.name ?? null;
 
-  const headerLeft = (
+  const titleLeft = (
     <>
       {renaming ? (
         <InlineSessionName
@@ -323,23 +323,61 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
   // Owner only: sharing somebody else's session is not a grant anyone holds, and
   // there is no storage to record a grant in a local install.
   const canShare = !access && SHARING_ENABLED;
-  const shareButton = (
-    <>
-      {canShare && (
-        <Tooltip label="Share this session" withArrow>
+  const closedToggle = !paneOpen && designAvailable && showsDesignToggle(session);
+  // One row, the pane open or closed. One line at any width: the name side shrinks and
+  // ellipsizes, the trailing actions never wrap under it. It shares the transcript's
+  // column; the right margin puts the last word or icon, not its button's box, on its edge.
+  const titleRow = (
+    <Group
+      className="lines-transcript-column lines-session-title"
+      justify="space-between"
+      wrap="nowrap"
+      data-testid="session-header"
+    >
+      <Group gap="xs" wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
+        {titleLeft}
+      </Group>
+      <Group gap="xs" wrap="nowrap" mr={closedToggle ? -7 : canShare ? -4 : undefined} style={{ flexShrink: 0 }}>
+        <PresenceStack sessionId={sessionId} />
+        {/* Not beside the pane, where the row is narrow; the composer still shows the session
+            cost. A workflow has its figures in the step row. */}
+        {!paneOpen && turnCost && !(workflow && session.workflow) && (
+          <Text size="xs" c="dimmed" className="lines-header-detail">
+            {turnCost}
+          </Text>
+        )}
+        {/* A phone's own bar has this button (SessionBar): this is for that phone turned on its
+            side. Not with the same icon, which is the pane's here. */}
+        {!paneOpen && designs && (
           <ActionIcon
             variant="subtle"
             color="gray"
             c="dimmed"
             size="sm"
-            aria-label="Share this session"
-            onClick={() => setSharing(true)}
+            aria-label="Designs"
+            onClick={() => openDesigns({ sessionId, all: true })}
           >
-            <IconShare size={14} />
+            <IconPhoto size={14} />
           </ActionIcon>
-        </Tooltip>
-      )}
-    </>
+        )}
+        {canShare && (
+          <Tooltip label="Share this session" withArrow>
+            <ActionIcon
+              variant="subtle"
+              color="gray"
+              c="dimmed"
+              size="sm"
+              aria-label="Share this session"
+              onClick={() => setSharing(true)}
+            >
+              <IconShare size={14} />
+            </ActionIcon>
+          </Tooltip>
+        )}
+        {/* Last, where the pane will start. Open, the switch heads the pane's own row (KubiSplit). */}
+        {closedToggle && <DesignToggle open={false} onClick={() => setDesignOpen(true)} />}
+      </Group>
+    </Group>
   );
   const conversation = (
     <>
@@ -499,14 +537,7 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
           key={sessionId}
           session={session}
           origin={kubi}
-          headerLeft={headerLeft}
-          // No "last turn $" here: the row is the pane's; the composer still shows the session cost.
-          headerActions={
-            <>
-              <PresenceStack sessionId={sessionId} />
-              {shareButton}
-            </>
-          }
+          title={titleRow}
           conversation={conversation}
           onClose={() => setDesignOpen(false)}
         />
@@ -521,46 +552,7 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
     // Design pane's capture of the real UI: a selector to capture, and the layer
     // names Kubi gives the parts.
     <Stack gap={0} h="100%" data-testid="session-view">
-      {/* One line at any width: the name side shrinks and ellipsizes, the
-          trailing actions never wrap under it. It shares the transcript's column;
-          the -4px margin puts the Share icon, not its button box, on its edge. */}
-      {!isPhone && (
-        <Group
-          className="lines-transcript-column lines-session-title"
-          justify="space-between"
-          wrap="nowrap"
-          data-testid="session-header"
-        >
-          <Group gap="xs" wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
-            {headerLeft}
-          </Group>
-          <Group gap="xs" wrap="nowrap" mr={canShare ? -4 : undefined} style={{ flexShrink: 0 }}>
-            <PresenceStack sessionId={sessionId} />
-            {/* A workflow has its figures in the step row. */}
-            {turnCost && !(workflow && session.workflow) && (
-              <Text size="xs" c="dimmed" className="lines-header-detail">
-                {turnCost}
-              </Text>
-            )}
-            {/* A phone's own bar has this button (SessionBar): this is for that phone turned on its
-                side. Not with the same icon, which is the pane's here. */}
-            {designs && (
-              <ActionIcon
-                variant="subtle"
-                color="gray"
-                c="dimmed"
-                size="sm"
-                aria-label="Designs"
-                onClick={() => openDesigns({ sessionId, all: true })}
-              >
-                <IconPhoto size={14} />
-              </ActionIcon>
-            )}
-            {designAvailable && showsDesignToggle(session) && <DesignToggle open={false} onClick={() => setDesignOpen(true)} />}
-            {shareButton}
-          </Group>
-        </Group>
-      )}
+      {!isPhone && titleRow}
       {conversation}
       {shareModal}
       {connectionsModal}

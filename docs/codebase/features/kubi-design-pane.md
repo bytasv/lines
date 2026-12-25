@@ -22,17 +22,26 @@ the web build has `VITE_KUBI_URL`, production included.
   Lines' own empty state instead of Kubi's empty page.
 - **Canvas notes.** Select a layer, type a note and pin it. Notes collect across layers and go out
   as one message with Send.
-- **Layout.** The chat keeps its title row and sits beside the pane, which has its own controls row
-  above the canvas. The canvas has a thin top and left edge with a rounded corner; the chat's edge
-  is the line between the two columns. Opening Design does not move the chat's header.
-- **Panels.** Kubi's side panels start hidden. The pane header toggles them, and Cmd/Ctrl+`.`
-  works from Lines too. The choice is remembered per browser.
+- **Layout.** The chat's title row is the same whether the pane is open or closed: the title, then
+  presence and Share, and the Design switch last while the pane is closed. Open, the switch heads the
+  pane's own row instead, which holds one short line only when something needs the user (the agent
+  drawing, a failed save, signed out), then Preview and the ⋮ menu. Opening Design does not move the
+  chat's header. The canvas has a thin top and left edge with a rounded corner; the chat's edge is the
+  line between the two columns.
+- **Panels.** Kubi's side panels start hidden. The ⋮ menu toggles them, and Cmd/Ctrl+`.` works from
+  Lines too. The choice is remembered per browser.
+- **The ⋮ menu.** Holds everything the row does not: show or hide Kubi's panels, Sync selection to code
+  (the one code change, asked of the agent), Open in Kubi, Link another document, the pages (only with
+  more than one), the repo's live components (status, start, stop, retry, log; unfolded on its own when
+  it needs a look) and App files, the no-file-changes check. A failed runner or a connect that cannot
+  recover puts a red dot on ⋮.
 - **Hiding the chat.** The conversation beside the pane hides by its edge or from the rail's tab. The
   canvas keeps its place and the Kubi frame is not reloaded. While hidden, the chat's tab shows the
   session's status and the session still alerts as unseen. Lines' own ⌘\ and ⌘B work while the
   focus is in the canvas: Kubi posts a `shortcut` message (`panels` or `projects`) and the pane acts
-  on it only while visible.
-- **Full-screen Preview.** Kubi's Preview mode covers the whole display, with the browser's full
+  on it only while visible. Share and presence sit in the chat's title row, so they hide with it; the
+  Design switch stays at the head of the pane.
+- **Full-screen Preview.** The row's one Preview button turns on Kubi's Preview mode, which covers the whole display, with the browser's full
   screen where the browser allows it, and hides all of Lines' chrome: tabs, rail, projects panel,
   chat and the pane's own bar. The controls are Kubi's floating toolbar: page, frame, width, size (fill,
   zoom to fit, or actual size with free scrolling) and exit. Lines shows its own "Exit preview" button only
@@ -68,7 +77,7 @@ the web build has `VITE_KUBI_URL`, production included.
 
 ## Important files
 
-- `web/src/components/KubiPane.tsx` — pane hook (`useKubiDesign`), header controls, live status
+- `web/src/components/KubiPane.tsx` — pane hook (`useKubiDesign`), the header row and its ⋮ menu (`DesignMenu`), live status
   banner, splash (`KubiSplash`), frame and empty pane, and the app-level hosts (`KubiHosts`) that
   run each session's editor over the pane's slot.
 - `web/src/lib/kubiWorker.ts` — the desktop app's hidden Design worker window: its flag and claim delay.
@@ -85,6 +94,7 @@ the web build has `VITE_KUBI_URL`, production included.
 - `web/src/lib/kubiRunner.ts` — runner status per repo root.
 - `web/src/lib/kubiSelection.ts` — canvas selection attached to the next message.
 - `web/src/lib/kubiCover.ts` — which cover sits over the frame: splash, Lines' empty state, or none.
+- `web/src/lib/kubiHeader.ts` — the header's readings: the row's one line, the no-file-changes check's wording, and the live components' hint, tone and alert.
 - `web/src/lib/kubiNotes.ts` — canvas notes per session: pinned, shown as chips, folded into one message on send.
 - `web/src/lib/linesCapture.ts` — in-tab capture of Lines pages for `capture_ui`.
 - `shared/kubiDesign.ts` — relay request/result shapes, input and result narrowers, tool names, and the
@@ -145,12 +155,13 @@ Kubi's dev stack on the machine, it comes from the Kubi checkout and talks to th
   `kubiGuard.test.ts`, `kubiCapture.test.ts`, `kubiRunner.test.ts`, `kubiSelection.test.ts`,
   `kubiPrep.test.ts`, `sessions.design.test.ts`, `sessions.kubiScaffold.test.ts`.
 - `server/src/kubiOpenRetry.test.ts`, `server/src/kubiCover.test.ts`, `server/src/kubiNotes.test.ts`, `server/src/kubiRootVariables.test.ts`.
+- Header readings: `server/src/kubiHeader.test.ts`.
 - Phone pictures: `server/src/kubiPreview.test.ts`, `kubiCamera.test.ts`, `pictureZoom.test.ts`.
 - Kubi's embed and drawn-size tests live in the Kubi repo under `apps/web/utils/embed/` and `apps/web/utils/agentChat/`.
 
 ## Business rules
 
-- The Design button in the session header shows only when the session has a linked document or
+- The Design switch in the session's title row shows only when the session has a linked document or
   Design mode is on (Plan mode with "Design" on). An agent's design call still opens the pane by
   itself. To link an existing document to a session with no design yet, turn Design mode on first.
 - The pane exists only when the bridge enables Kubi and the web app knows Kubi's address. It is

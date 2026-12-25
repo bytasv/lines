@@ -5864,7 +5864,7 @@
         "kubi-empty-canvas",
         "kubi-canvas-notes"
       ],
-      "purpose": "A Design pane beside a session's chat, framing a Kubi document: the session's agent draws, reads and changes designs built from the repo's live components (islands), with a staged preparing splash, panels toggle, and the runner connected by the bridge. A phone gets pictures of the designs instead of the pane. Empty documents show Lines' own empty state; canvas notes collect comments on layers into one message.",
+      "purpose": "A Design pane beside a session's chat, framing a Kubi document: the session's agent draws, reads and changes designs built from the repo's live components (islands), with a staged preparing splash, a ⋮ menu for panels, pages, Sync to code and live components, and the runner connected by the bridge. A phone gets pictures of the designs instead of the pane. Empty documents show Lines' own empty state; canvas notes collect comments on layers into one message.",
       "entryPoints": [
         "web/src/components/SessionView.tsx",
         "web/src/components/KubiPane.tsx",
@@ -5900,6 +5900,7 @@
         "server/src/userContext.ts",
         "web/src/lib/clerk.ts",
         "web/src/lib/kubiCover.ts",
+        "web/src/lib/kubiHeader.ts",
         "web/src/lib/kubiNotes.ts",
         ".kubi/rootVariables.ts",
         "web/src/lib/kubiChoice.ts",
@@ -5957,7 +5958,11 @@
         "KubiChoicePicture",
         "kubiChoice",
         "spokenKubi",
-        "picksKubiDesign"
+        "picksKubiDesign",
+        "DesignMenu",
+        "rowLine",
+        "filesReading",
+        "liveReading"
       ],
       "tests": [
         "server/src/kubiDesignRelay.test.ts",
@@ -5980,7 +5985,8 @@
         "server/src/kubiPreview.test.ts",
         "server/src/kubiCamera.test.ts",
         "server/src/pictureZoom.test.ts",
-        "server/src/fullPreview.test.ts"
+        "server/src/fullPreview.test.ts",
+        "server/src/kubiHeader.test.ts"
       ],
       "businessRules": [
         "the pane exists only when the bridge enables Kubi and the web app knows Kubi's address; hidden on phones and where the session cannot be managed; a guest sees it only with Full access and then opens the owner's linked document without creating, linking, unlinking or running the owner's agent calls or runner",
@@ -6007,7 +6013,9 @@
         "The agent's Kubi instructions stay under 4,096 characters, with the opening rule in the first 2,048.",
         "alternatives keep the app's palette and typeface unless the user asks for a new visual identity; only the GPT wording tells the agent to read the theme and screenshots first, Claude's text is unchanged",
         "the Kubi frame sends a `shortcut` message (panels or projects; any other name is dropped) for Lines' ⌘\\ and ⌘B pressed in the canvas; the pane acts on it only while visible, and the chat can be hidden beside the pane without reloading the frame",
-        "Preview covers the whole display and hides all Lines chrome, leaving only the design and Kubi's floating toolbar, which has the exit; Lines' own Exit preview button shows only while Kubi is still entering Preview or a Lines cover lies over the frame; leaving it (either exit, Esc, browser leaving full screen, alert click, session switch) restores the shell as it was, and no panel preference is touched; ⌘B and ⌘\\ do nothing while previewing; questions and permission cards are covered, alerts still fire"
+        "Preview covers the whole display and hides all Lines chrome, leaving only the design and Kubi's floating toolbar, which has the exit; Lines' own Exit preview button shows only while Kubi is still entering Preview or a Lines cover lies over the frame; leaving it (either exit, Esc, browser leaving full screen, alert click, session switch) restores the shell as it was, and no panel preference is touched; ⌘B and ⌘\\ do nothing while previewing; questions and permission cards are covered, alerts still fire",
+        "the header row says only what needs the user (signed out, the agent drawing, a failed save) and nothing while all is well; the ⋮ menu holds the panels, Sync to code, pages, live components and the no-file-changes check, and an unknown or failed files check reads as can't check, never as no changes",
+        "a runner that failed, or a connect that cannot recover, puts an alert dot on ⋮ and unfolds the live components there; start, stop and retry for the runner are only in that menu"
       ],
       "architecturalRules": [
         "Kubi is a separate app inside an iframe; Lines talks to it only over postMessage with the exact Kubi origin, and the frame is sandboxed without top-level navigation",
