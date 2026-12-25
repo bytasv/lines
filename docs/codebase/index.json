@@ -1781,6 +1781,7 @@
         "Focus keeps every version's frame mounted and stacked, so switching versions never reloads a page or changes the card's height",
         "a pending permission and a failed or stopped result never hide inside a turn checklist step; they render between rows and a failed result keeps its Retry action",
         "a checklist step's open state is sticky per session and every step starts closed, including the live one",
+        "a checklist row's label keeps its space: the action tally shortens and then hides as the row narrows, judged by the row's own width (not the window's), while diff totals, cost and duration are never cut off",
         "a checklist turn has no header line: its cost and duration sit on the last row, and the AI turn summary shows above the rows once the turn ends",
         "a task list is a presentation source only: no event is added, and old transcripts with task calls reflow on reload",
         "an MCP tool name is never shown raw: it reads as provider and tool (Linear · Create issue) with the provider's logo; the raw mcp__<server>__<tool> name is only the tooltip",

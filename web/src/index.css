@@ -1541,6 +1541,26 @@
   height: 16px;
 }
 
+/* The row measures itself: the chat can be narrow in a wide window. */
+.tx-step-fit {
+  container-type: inline-size;
+}
+
+/* Gives way before the label does, down to its count. */
+.tx-step-tally {
+  flex: 0 1000 auto;
+  min-width: 72px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+@container (max-width: 480px) {
+  .tx-step-tally {
+    display: none;
+  }
+}
+
 /* Layered, so a crossfade has both icons in the slot at once (see IconSlot). */
 .tx-step-icon {
   position: absolute;

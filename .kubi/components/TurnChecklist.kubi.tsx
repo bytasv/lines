@@ -1,3 +1,4 @@
+import { Text } from '@mantine/core';
 import { TurnChecklist } from '../../web/src/components/TurnChecklist';
 import type { ToolBlock } from '../../web/src/lib/transcript';
 import type { TurnEntry, TurnStep } from '../../web/src/lib/turnSteps';
@@ -31,6 +32,19 @@ const MCP_ENTRIES: TurnEntry[] = [
   step('s7', 'Linear · Create issue', 'active', 'linear'),
 ];
 
+const calls = (n: number, name: string, input: Record<string, unknown> = {}): ToolBlock[] =>
+  Array.from({ length: n }, (_, i) => tool(`${name}-${i}`, name, input));
+/** Every kind of figure at once: a long label, a long mixed tally, diff totals, and cost and time. */
+const LONG_TALLY_ENTRIES: TurnEntry[] = [
+  step('l1', 'Rework the step row so its label keeps its space and the tally gives way first', 'done', undefined, [
+    ...calls(6, 'Bash', { command: 'npm run typecheck' }),
+    ...calls(7, 'Read', { file_path: 'web/src/index.css' }),
+    ...calls(2, 'mcp__lines__list_steps'),
+    ...calls(2, 'Write', { file_path: 'notes.md', content: 'one\ntwo' }),
+    ...calls(3, 'Edit', { file_path: 'web/src/index.css', old_string: 'a\nb', new_string: 'a\nc\nd' }),
+  ]),
+];
+
 export default {
   component: TurnChecklist,
   title: 'Transcript/TurnChecklist',
@@ -50,4 +64,15 @@ export const McpSteps = {};
 /** The last row as it settles: the badge's spinner crossfades to the check. */
 export const McpStepDone = {
   args: { entries: MCP_ENTRIES.map((e) => (e.kind === 'step' && e.key === 's7' ? { ...e, status: 'done' } : e)) },
+};
+/** The label keeps its space in a narrow chat: the tally shortens, then hides. */
+export const LongTally = {
+  args: {
+    entries: LONG_TALLY_ENTRIES,
+    meta: (
+      <Text size="xs" c="dimmed">
+        $1.84 · 6m 12s
+      </Text>
+    ),
+  },
 };

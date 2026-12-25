@@ -3,7 +3,7 @@ import { Box, Collapse, Group, Stack, Text } from '@mantine/core';
 import { IconCheck, IconExclamationMark, type Icon } from '@tabler/icons-react';
 import { activityOnScreen, type ActivityHandoff } from '../lib/activityHandoff';
 import { MAIN_AGENT_META } from '../lib/agents';
-import { groupDiffTotals, groupTally, type TranscriptItem } from '../lib/transcript';
+import { groupDiffTotals, groupSummary, groupTally, type TranscriptItem } from '../lib/transcript';
 import type { TurnEntry, TurnStep } from '../lib/turnSteps';
 import { useChangeKey } from '../lib/useChangeKey';
 import { useStore } from '../store';
@@ -217,11 +217,13 @@ const StepRow = memo(function StepRow({
     setOverride(!expanded);
   };
   // Diffs every edit in the step; `step.tools` only changes when the turn does.
-  const { tally, totals } = useMemo(
+  const { tally, tallyTitle, totals } = useMemo(
     () => ({
       // One call is already named by the label; a tally would only repeat it.
       // MCP calls merge per provider (`Linear ×2`), each with its logo.
       tally: step.tools.length > 1 ? groupTally(step.tools) : null,
+      // The row may cut the tally short; hovering it reads the whole of it.
+      tallyTitle: groupSummary(step.tools),
       totals: groupDiffTotals(step.tools),
     }),
     [step.tools],
@@ -239,7 +241,7 @@ const StepRow = memo(function StepRow({
   return (
     <Reveal on={enter}>
       <Group
-        className={empty ? 'tx-row tx-step tx-static' : 'tx-row tx-step'}
+        className={empty ? 'tx-row tx-step tx-step-fit tx-static' : 'tx-row tx-step tx-step-fit'}
         gap="xs"
         wrap="nowrap"
         justify="space-between"
@@ -258,7 +260,8 @@ const StepRow = memo(function StepRow({
               },
             })}
       >
-        <Group gap="xs" wrap="nowrap" style={{ minWidth: 0, flex: 1 }}>
+        {/* Starts at its text's width and is never narrower than the icon. */}
+        <Group gap="xs" wrap="nowrap" style={{ minWidth: 16, flex: '1 1 auto' }}>
           {/* Conversation mode reading this step's line: the live speaker over its icon. */}
           <ReadingSlot reading={reading}>
             {step.mcpServer ? (
@@ -278,37 +281,40 @@ const StepRow = memo(function StepRow({
             />
           </Text>
         </Group>
-        <Group gap={6} wrap="nowrap" style={{ flexShrink: 0 }}>
-          {tally && (
-            <Text size="xs" c="dimmed" visibleFrom="xs" component="div">
-              <Group gap={4} wrap="nowrap" align="center">
-                {step.tools.length} actions ·
-                {tally.map((part, i) => (
-                  <Group key={part.server ?? part.label} gap={3} wrap="nowrap" align="center">
-                    {part.server && <McpLogo server={part.server} size={11} />}
-                    {part.label} ×{part.count}
-                    {i < tally.length - 1 ? ',' : ''}
-                  </Group>
-                ))}
-              </Group>
-            </Text>
-          )}
-          {totals && (
-            <Text size="xs" ff="monospace">
-              <Text span c="teal">
-                +{totals.added}
-              </Text>{' '}
-              <Text span c="red">
-                −{totals.removed}
+        {/* Inline content, not nested groups: an ellipsis needs a single line of text. */}
+        {tally && (
+          <Text size="xs" c="dimmed" component="div" className="tx-step-tally" title={tallyTitle}>
+            {step.tools.length} actions ·{' '}
+            {tally.map((part, i) => (
+              <Fragment key={part.server ?? part.label}>
+                {part.server && (
+                  <McpLogo server={part.server} size={11} style={{ verticalAlign: -1.5, marginRight: 3 }} />
+                )}
+                {part.label} ×{part.count}
+                {i < tally.length - 1 ? ', ' : ''}
+              </Fragment>
+            ))}
+          </Text>
+        )}
+        {(totals || meta != null) && (
+          <Group gap={6} wrap="nowrap" style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
+            {totals && (
+              <Text size="xs" ff="monospace">
+                <Text span c="teal">
+                  +{totals.added}
+                </Text>{' '}
+                <Text span c="red">
+                  −{totals.removed}
+                </Text>
               </Text>
-            </Text>
-          )}
-          {meta != null && (
-            <Box key={metaKey} className={metaKey > 0 ? 'tx-fade' : undefined}>
-              {meta}
-            </Box>
-          )}
-        </Group>
+            )}
+            {meta != null && (
+              <Box key={metaKey} className={metaKey > 0 ? 'tx-fade' : undefined}>
+                {meta}
+              </Box>
+            )}
+          </Group>
+        )}
       </Group>
       {/* Only an open step renders its detail: a finished turn is mostly closed rows. */}
       <Collapse expanded={expanded && !empty} transitionDuration={150}>

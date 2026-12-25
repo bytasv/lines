@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.97",
+      "date": "2026-12-25",
+      "items": [
+        {
+          "text": "In a narrow chat, each step's description stays readable instead of being covered by its list of actions.",
+          "image": "web-0.1.97-readable-steps.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.96",
       "date": "2026-12-25",
       "items": [

@@ -351,6 +351,9 @@ come from `groupTally` (the logo form of `groupSummary`) and `groupDiffTotals`, 
 and duration move to the last row. An MCP step labelled by its tool, not narration, carries its
 server as `mcpServer` so its logo leads the label.
 
+A row's label keeps its space: in a narrow chat the tally shortens with an ellipsis, then hides, and
+the figures are never cut off. The row's own width decides this, not the window's.
+
 Passthrough items (a pending permission, a failed, stopped or recovering result, an interjection, live
 streaming text) render between rows and never inside a step. A successful result gets no entry. A
 step's open state is sticky per session in a module-scope map, and steps start closed.
