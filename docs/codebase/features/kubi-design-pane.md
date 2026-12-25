@@ -88,6 +88,9 @@ the web build has `VITE_KUBI_URL`, production included.
 - `web/src/components/KubiPane.module.css` — splash art by stage, panel and banner styles.
 - `web/src/lib/kubiEmbed.ts` — `kubi-embed/1` message types, parsing, frame URL builders, the
   panels preference and the Cmd/Ctrl+`.` check.
+- `web/src/components/UnseenMark.tsx` — the violet dot on an icon (Design button, phone Designs button).
+- `server/src/sessions.ts` (`changeUnseenDesigns`, `markDesignsSeen`) — the session's list of designs
+  not yet seen; `server/src/kubiDesignRelay.ts` (`unseenChange`) — which calls add or remove layers.
 - `web/src/lib/kubiPrep.ts` — whether the agent is preparing a design this turn and at which stage;
   per-document "already designed" memory.
 - `web/src/lib/kubiRequests.ts` — relayed agent calls waiting for a pane to claim them.
@@ -156,6 +159,8 @@ Kubi's dev stack on the machine, it comes from the Kubi checkout and talks to th
   `kubiPrep.test.ts`, `sessions.design.test.ts`, `sessions.kubiScaffold.test.ts`.
 - `server/src/kubiOpenRetry.test.ts`, `server/src/kubiCover.test.ts`, `server/src/kubiNotes.test.ts`, `server/src/kubiRootVariables.test.ts`.
 - Header readings: `server/src/kubiHeader.test.ts`.
+- Designs not seen yet: `server/src/sessions.unseenDesigns.test.ts`, and the `unseenChange` cases in
+  `kubiDesignTools.test.ts`; `designsSeen` is covered in `messageAuthz.test.ts` and `broadcastScope.test.ts`.
 - Phone pictures: `server/src/kubiPreview.test.ts`, `kubiCamera.test.ts`, `pictureZoom.test.ts`.
 - Kubi's embed and drawn-size tests live in the Kubi repo under `apps/web/utils/embed/` and `apps/web/utils/agentChat/`.
 
@@ -252,6 +257,21 @@ Kubi's dev stack on the machine, it comes from the Kubi checkout and talks to th
   trades it for Kubi's own session: the Kubi account with the same verified email, created the first
   time. No cookies, so it works cross-site in every browser; the user never signs in to Kubi.
   Without Clerk (local single-user), the pane answers with no token and Kubi uses its own session.
+
+### Designs not seen yet
+
+- Each layer the agent draws, captures, copies or changes goes onto the session's `unseenDesigns`
+  (this machine's own list; a synced row never changes it). A delete or a replace takes its layers off.
+- The list is capped at the newest 50. It is written without bumping `updatedAt`: looking at a design
+  is not session activity.
+- Kubi decides what was seen: a frame that was on screen for the dwell time, with the pane visible and
+  this window focused. Lines sends the list to Kubi and acts on the `designsSeen` answer. An older Kubi
+  without this feature gets everything marked seen while the pane is visible.
+- Until everything is seen, the session reads as `design ready` (violet, steady, not actionable). It
+  lights the project tab and the Design button, and says "N not seen yet". Running, needing an answer,
+  error and background work still win.
+- A new document, or an unlinked one, clears the list. A rename keeps it.
+- Guests never receive the list, and their `designsSeen` is refused.
 
 ## Architectural rules
 

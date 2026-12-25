@@ -78,6 +78,9 @@ browser's edge swipe does not walk back through every session opened.
 - One 48px bar per level, plus the safe area (`PhoneBar`). The session's bar (`SessionBar`) has
   back, a status mark with the name, "project · machine" (and the branch of a work tree), who else
   is here, the counter, and ⋯ (cost, Rename, Share, Copy path).
+- The Designs button in the session's bar carries the violet dot while the session has designs the
+  user has not seen yet, and says how many in its label. It clears once they were seen in the full-screen
+  viewer; a thumbnail in the chat does not count.
 - Sessions rows are 48px. Words take a colour only when a session waits on the user or failed.
   The ⋯ stays visible on a phone and the time moves into the second line.
 - Rows cannot be dragged on a phone. A finger resting on a row would lift it, and a slow swipe

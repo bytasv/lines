@@ -629,6 +629,10 @@ and "auto-select needs `pendingCreate`" is the recommended follow-up.
   permission (yellow) > interrupted (yellow) > error (red) — pulsing, unseen only; then running
   and background work (steady blue, no seen semantics); then done and step finished (steady
   green, unseen only, `lastActivityAt` within the last 24h).
+- `design ready` (violet, steady, unseen only) sits after background work and before step finished:
+  a session with designs its user has not seen yet, idle, done or parked. Running, needs-answer,
+  permission, interrupted, error and background work win over it. Violet also means "plan ready", which
+  pulses; `design ready` never pulses. See [kubi-design-pane](kubi-design-pane.md).
 - `idle` never shows a dot. A clean workflow park ("step finished") shows the recent-finish green
   dot like `done`. See [workflow-step-lifecycle](workflow-step-lifecycle.md).
 - A finished workflow never surfaces on a project tab: it is not actionable, so it never reaches

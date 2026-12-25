@@ -1335,7 +1335,7 @@
       "id": "session-and-project-ui",
       "name": "Session and project UI",
       "doc": "features/session-and-project-ui.md",
-      "purpose": "The shell around a session: persisted unsent drafts, the new-session picker's connection starters (a click fills the composer, never sends), focus on a new session, which session a project switch opens (preferring the project's remembered last-selected session before falling back to latest-created), the project tab's status dot (pulsing for actionable states, steady for live work and recent unseen finishes), the tool-aware waiting-permission badge, and per-project sidebar prefs (sort, new-session choice, worktree toggle, Sessions/Files view), and manual session rename (double-click or phone menu), per-project session groups (user-made sections that park sessions, with collapse, reorder, mute and a manual sort order).",
+      "purpose": "The shell around a session: persisted unsent drafts, the new-session picker's connection starters (a click fills the composer, never sends), focus on a new session, which session a project switch opens (preferring the project's remembered last-selected session before falling back to latest-created), the project tab's status dot (pulsing for actionable states, steady for live work and recent unseen finishes), the tool-aware waiting-permission badge, and per-project sidebar prefs (sort, new-session choice, worktree toggle, Sessions/Files view), and manual session rename (double-click or phone menu), per-project session groups (user-made sections that park sessions, with collapse, reorder, mute and a manual sort order). A violet \"design ready\" state for designs not seen yet.",
       "covers": [
         "composer-draft-persistence",
         "composer-focus-new-session",
@@ -5864,7 +5864,7 @@
         "kubi-empty-canvas",
         "kubi-canvas-notes"
       ],
-      "purpose": "A Design pane beside a session's chat, framing a Kubi document: the session's agent draws, reads and changes designs built from the repo's live components (islands), with a staged preparing splash, a ⋮ menu for panels, pages, Sync to code and live components, and the runner connected by the bridge. A phone gets pictures of the designs instead of the pane. Empty documents show Lines' own empty state; canvas notes collect comments on layers into one message.",
+      "purpose": "A Design pane beside a session's chat, framing a Kubi document: the session's agent draws, reads and changes designs built from the repo's live components (islands), with a staged preparing splash, a ⋮ menu for panels, pages, Sync to code and live components, and the runner connected by the bridge. A phone gets pictures of the designs instead of the pane. Empty documents show Lines' own empty state; canvas notes collect comments on layers into one message. Designs the user has not seen yet mark the session (a violet dot on the Design button and in the lists).",
       "entryPoints": [
         "web/src/components/SessionView.tsx",
         "web/src/components/KubiPane.tsx",
@@ -5918,7 +5918,8 @@
         "web/src/lib/usePictureZoom.ts",
         "web/src/lib/heldPictures.ts",
         "web/src/lib/captureBytes.ts",
-        "web/src/lib/fullPreview.ts"
+        "web/src/lib/fullPreview.ts",
+        "web/src/components/UnseenMark.tsx"
       ],
       "symbols": [
         "KubiDesignRelay",
@@ -5986,7 +5987,8 @@
         "server/src/kubiCamera.test.ts",
         "server/src/pictureZoom.test.ts",
         "server/src/fullPreview.test.ts",
-        "server/src/kubiHeader.test.ts"
+        "server/src/kubiHeader.test.ts",
+        "server/src/sessions.unseenDesigns.test.ts"
       ],
       "businessRules": [
         "the pane exists only when the bridge enables Kubi and the web app knows Kubi's address; hidden on phones and where the session cannot be managed; a guest sees it only with Full access and then opens the owner's linked document without creating, linking, unlinking or running the owner's agent calls or runner",
