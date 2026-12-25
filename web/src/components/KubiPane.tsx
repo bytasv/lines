@@ -94,6 +94,7 @@ import {
   themeTokensFrom,
   writeKubiChromePref,
   type KubiErrorCode,
+  type KubiErrorReason,
   type KubiFeature,
   type KubiMode,
   type KubiPage,
@@ -139,6 +140,7 @@ import { fileRequest, send } from '../ws';
 import { CAPTURE_MODE } from '../lib/captureMode';
 import { captureLinesPage } from '../lib/linesCapture';
 import { connectRetryDelay } from '../lib/kubiConnectRetry';
+import { openRetryDelay } from '../lib/kubiOpenRetry';
 import { useIsGuestOnSession, useSessionMachine } from '../lib/can';
 import { listShares, SHARES_CHANGED_EVENT, SHARING_ENABLED } from '../lib/shares';
 import { fullGuestEmails, membersAfter, membersDiff, readSentMembers, writeSentMembers } from '../lib/kubiMembers';
@@ -438,6 +440,8 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     loadedProjectId: null as string | null,
     needsProject: false,
     problem: null as KubiDesign['problem'],
+    /** Why, when Kubi says so with an `error`; read only beside `problem`. */
+    reason: null as KubiErrorReason | null,
     projectName: session.design?.name ?? null,
     features: [] as KubiFeature[],
   });
@@ -449,6 +453,11 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
   const closed = useRef(false);
   const notify = useCallback(() => {
     for (const w of [...waiters.current]) w();
+  }, []);
+  /** Load the frame again, forgetting at once what the old one said, so a wait right after sees only the new one. */
+  const reopenFrame = useCallback(() => {
+    frameState.current = { ...frameState.current, ready: false, loadedProjectId: null, problem: null };
+    setFrameKey((k) => k + 1);
   }, []);
 
   // The live-components state, readable from the waits below (runComponents);
@@ -497,6 +506,11 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     return () => setKubiLayerFocus(sessionId, null);
   }, [sessionId, post]);
 
+  /** The frame's problem with Kubi's reason, for an error or the log: `load-failed: timeout`. */
+  const frameProblem = () => {
+    const { problem, reason } = frameState.current;
+    return problem !== 'signedOut' && reason ? `${problem}: ${reason}` : problem;
+  };
   /** Resolve once `done()` holds; reject on timeout, on a signed-out Kubi, or when the pane closes. */
   const waitFor = useCallback(
     (done: () => boolean, ms: number, timeoutMessage: string): Promise<void> =>
@@ -506,7 +520,7 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
           let error: string | null = null;
           if (closed.current) error = PANE_CLOSED;
           else if (frameState.current.problem === 'signedOut') error = SIGNED_OUT;
-          else if (frameState.current.problem) error = `Kubi could not open the document (${frameState.current.problem}).`;
+          else if (frameState.current.problem) error = `Kubi could not open the document (${frameProblem()}).`;
           else if (!done()) return;
           waiters.current.delete(check);
           clearTimeout(timer);
@@ -762,8 +776,10 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
           setProblem('signedOut');
           break;
         case 'error':
-          frameState.current = { ...frameState.current, problem: msg.code };
+          frameState.current = { ...frameState.current, problem: msg.code, reason: msg.reason ?? null };
           setProblem(msg.code);
+          // The desktop app keeps this in its log, the hidden Design worker's too.
+          console.warn(`[kubi] could not open the document (${frameProblem()})`);
           break;
       }
       notify();
@@ -830,38 +846,92 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
       f.ready ? `ready on ${f.loadedProjectId ?? 'no document'}` : 'Kubi not ready',
     ];
     if (f.needsProject) parts.push('Kubi asked for a document');
-    if (f.problem) parts.push(`problem: ${f.problem}`);
+    if (f.problem) parts.push(`problem: ${frameProblem()}`);
     parts.push(`sign-in: ${authTrail.current}`);
     return parts.join(', ');
   };
+  const documentOpen = () => frameState.current.ready && frameState.current.loadedProjectId !== null;
+  /**
+   * Wait for the linked document to open, loading the frame again when that can help: after a failed load
+   * (`load-failed`, on the delays of lib/kubiOpenRetry.ts), and once when Kubi said nothing for a minute.
+   * Nobody sees the hidden Design worker's pane to press Reload. A reload starts only while a whole
+   * wait still fits in the call's time.
+   */
+  const openLinked = useCallback(
+    async (target: string): Promise<void> => {
+      const started = Date.now();
+      const fits = (delay: number) => Date.now() - started + delay + OPEN_TIMEOUT_MS <= RELAY_BUDGET_MS;
+      // No frame at all (the link came back after a reconnect dropped it): load the document.
+      const load = () => {
+        if (!srcRef.current) setSrc(kubiEmbedSrc(origin, target, parent, schemeRef.current, chromePref.current));
+      };
+      load();
+      // Left by an earlier load, which this call did not wait for: start from a fresh frame.
+      if (frameState.current.problem === 'load-failed') reopenFrame();
+      let retries = 0;
+      /** Where the frame was when a minute passed and it was reloaded. */
+      let before: string | null = null;
+      for (;;) {
+        try {
+          await waitFor(documentOpen, OPEN_TIMEOUT_MS, OPEN_TIMEOUT_TEXT);
+          return;
+        } catch (err) {
+          // Closed, or unlinked meanwhile: nothing to load again.
+          if (closed.current || !linked.current) throw err;
+          if (err instanceof Error && err.message === OPEN_TIMEOUT_TEXT) {
+            if (before !== null) {
+              throw new Error(
+                `Kubi did not open the linked document, even after Lines reloaded the Design pane (before: ${before}; ` +
+                  `after: ${describeFrame()}). Tell the user what the Design pane shows.`,
+              );
+            }
+            if (!fits(0)) throw err;
+            // Once more on a fresh frame: one that lost its document or its sign-in (after a long time
+            // in the background, a deploy, a dropped connection) comes back on a reload.
+            before = describeFrame();
+            load();
+            reopenFrame();
+            continue;
+          }
+          const delay = openRetryDelay(frameState.current.problem, retries);
+          if (delay === null || !fits(delay)) throw err;
+          retries++;
+          // Kubi tries again by itself too: stop waiting as soon as the failure is no longer the frame's state.
+          const failed = () => !closed.current && frameState.current.problem === 'load-failed';
+          await new Promise<void>((resolve) => {
+            const done = () => {
+              waiters.current.delete(check);
+              clearTimeout(timer);
+              resolve();
+            };
+            const check = () => {
+              if (!failed()) done();
+            };
+            const timer = setTimeout(done, delay);
+            waiters.current.add(check);
+          });
+          if (failed()) reopenFrame();
+        }
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [origin, parent, waitFor, reopenFrame],
+  );
+  /** The wait for the linked document under way, which every caller shares. */
+  const opening = useRef<Promise<void> | null>(null);
   // A creation under way, which every caller shares: the pane's own (on open) and the agent's first call.
   const creation = useRef<Promise<{ projectId: string; created: boolean }> | null>(null);
   const ensureProject = useCallback(
     async (name: string): Promise<{ projectId: string; created: boolean }> => {
-      const open = () => frameState.current.ready && frameState.current.loadedProjectId !== null;
-      if (open()) return { projectId: frameState.current.loadedProjectId!, created: false };
+      if (documentOpen()) return { projectId: frameState.current.loadedProjectId!, created: false };
       if (linked.current) {
-        const target = linked.current;
-        // No frame at all (the link came back after a reconnect dropped it): load the document.
-        if (!srcRef.current) setSrc(kubiEmbedSrc(origin, target, parent, schemeRef.current, chromePref.current));
+        // One recovery for every caller, so two calls do not reload each other's frame.
+        const opened = opening.current ?? openLinked(linked.current);
+        opening.current = opened;
         try {
-          await waitFor(open, OPEN_TIMEOUT_MS, OPEN_TIMEOUT_TEXT);
-        } catch (err) {
-          if (!(err instanceof Error) || err.message !== OPEN_TIMEOUT_TEXT) throw err;
-          // Once more on a fresh frame: one that lost its document or its sign-in (after a long time
-          // in the background, a deploy, a dropped connection) comes back on a reload.
-          const before = describeFrame();
-          if (!srcRef.current) setSrc(kubiEmbedSrc(origin, target, parent, schemeRef.current, chromePref.current));
-          setFrameKey((k) => k + 1);
-          try {
-            await waitFor(open, OPEN_TIMEOUT_MS, OPEN_TIMEOUT_TEXT);
-          } catch (again) {
-            if (!(again instanceof Error) || again.message !== OPEN_TIMEOUT_TEXT) throw again;
-            throw new Error(
-              `Kubi did not open the linked document, even after Lines reloaded the Design pane (before: ${before}; ` +
-                `after: ${describeFrame()}). Tell the user what the Design pane shows.`,
-            );
-          }
+          await opened;
+        } finally {
+          if (opening.current === opened) opening.current = null;
         }
         return { projectId: frameState.current.loadedProjectId!, created: false };
       }
@@ -900,7 +970,7 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
         if (creation.current === made) creation.current = null;
       }
     },
-    [origin, parent, waitFor, ask],
+    [origin, parent, waitFor, ask, openLinked],
   );
 
   const documentName = () => frameState.current.projectName ?? session.design?.name ?? 'Untitled';
@@ -1168,8 +1238,7 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
         // Signed out, failed or out of date when it was last used: nobody sees this window to reload it.
         const { problem, ready, features } = frameState.current;
         if (problem || (ready && !features.includes('preview'))) {
-          frameState.current = { ...frameState.current, ready: false, loadedProjectId: null, problem: null };
-          setFrameKey((k) => k + 1);
+          reopenFrame();
         }
         const { projectId: id } = await ensureProject(defaultDocumentName(cwd, session.name)).catch((err: unknown) => {
           if (closed.current || frameState.current.problem) throw err;
@@ -1264,7 +1333,7 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [ensureProject, ask, cwd, sessionId],
+    [ensureProject, ask, cwd, sessionId, reopenFrame],
   );
 
   // Relayed agent calls: claim each once, then run the granted ones in order.

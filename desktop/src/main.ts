@@ -841,6 +841,10 @@ function ensureKubiWorker() {
     shellLog(`[kubi-worker] renderer gone reason=${details.reason}`);
     if (!w.isDestroyed()) w.destroy();
   });
+  // Why Kubi failed here is seen nowhere else. Only its lines: the rest repeats the main window's.
+  w.webContents.on('console-message', (_event, level, message) => {
+    if (level >= 2 && message.startsWith('[kubi]')) shellLog(`[kubi-worker] ${message.slice(0, 2000)}`);
+  });
   attachNavigationGuards(w, 'aux');
   const base = appUrlForOwnWindow();
   const url = `${base}${base.includes('#') ? '&' : '#'}kubiWorker=1`;

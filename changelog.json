@@ -1,6 +1,13 @@
 {
   "web": [
     {
+      "version": "0.1.98",
+      "date": "2026-12-25",
+      "items": [
+        "Designing in Kubi recovers by itself when a document fails to load. Before, one failed load made every later design request in that session fail until you reloaded the Design pane."
+      ]
+    },
+    {
       "version": "0.1.97",
       "date": "2026-12-25",
       "items": [

@@ -21,6 +21,9 @@ export type KubiMode = 'design' | 'preview';
 export type KubiSaveState = 'saving' | 'saved' | 'error';
 export type KubiShortcut = 'panels' | 'projects';
 export type KubiErrorCode = 'forbidden' | 'not-found' | 'load-failed';
+/** Why a document did not load, as `error.reason` says it: no answer in time, no connection, or the API's status. */
+export type KubiErrorReason = 'timeout' | 'network' | `http-${number}`;
+const KUBI_ERROR_REASON = /^(?:timeout|network|http-[1-5]\d\d)$/;
 /** Protocol additions a Kubi announces in `ready.features`. */
 export type KubiFeature = 'members' | 'preview';
 const KUBI_FEATURES: readonly KubiFeature[] = ['members', 'preview'];
@@ -75,7 +78,8 @@ export type KubiToLines =
   | { type: 'projectName'; projectName: string }
   | { type: 'saveState'; state: KubiSaveState; savedAt?: number }
   | { type: 'signedOut' }
-  | { type: 'error'; code: KubiErrorCode }
+  /** The document did not open. `reason` is absent from an older Kubi, and when it is not one Lines knows. */
+  | { type: 'error'; code: KubiErrorCode; reason?: KubiErrorReason }
   /** Kubi sits at `/projects/new` in embed mode, signed in, waiting for `createProject`. */
   | { type: 'needsProject' }
   /** Kubi wants a sign-in token (`auth`): at the start, and when its embed session needs renewing. */
@@ -374,7 +378,11 @@ export function parseKubiMessage(data: unknown): KubiToLines | null {
     }
     case 'error':
       return m.code === 'forbidden' || m.code === 'not-found' || m.code === 'load-failed'
-        ? { type: 'error', code: m.code }
+        ? {
+            type: 'error',
+            code: m.code,
+            ...(typeof m.reason === 'string' && KUBI_ERROR_REASON.test(m.reason) ? { reason: m.reason as KubiErrorReason } : {}),
+          }
         : null;
     default:
       return null;

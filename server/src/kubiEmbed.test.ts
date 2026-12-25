@@ -63,6 +63,16 @@ describe('parseKubiMessage', () => {
     assert.deepEqual(parseKubiMessage(frame({ type: 'error', code: 'forbidden' })), { type: 'error', code: 'forbidden' });
   });
 
+  test('an error carries its reason only when it is one of the known forms', () => {
+    for (const reason of ['timeout', 'network', 'http-401', 'http-500']) {
+      assert.deepEqual(parseKubiMessage(frame({ type: 'error', code: 'load-failed', reason })), { type: 'error', code: 'load-failed', reason });
+    }
+    // The error itself still counts: an older Kubi sends no reason, and a malformed one is dropped alone.
+    for (const reason of [undefined, null, 500, '', 'http-', 'http-99', 'http-5000', 'timeout\n', 'https://kubi.example/projects/1']) {
+      assert.deepEqual(parseKubiMessage(frame({ type: 'error', code: 'load-failed', reason })), { type: 'error', code: 'load-failed' }, String(reason));
+    }
+  });
+
   test('a shortcut is one of the two Lines has, or nothing', () => {
     assert.deepEqual(parseKubiMessage(frame({ type: 'shortcut', name: 'panels' })), { type: 'shortcut', name: 'panels' });
     assert.deepEqual(parseKubiMessage(frame({ type: 'shortcut', name: 'projects' })), { type: 'shortcut', name: 'projects' });
