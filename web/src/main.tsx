@@ -367,7 +367,8 @@ function AppWhenReady() {
   const splash = useSplashState();
   // Decided once, at lift, against the first `hello`'s bridge version. In a ref
   // so StrictMode's second run of the effect below reuses the answer. Never for
-  // a guest: the host's desktop app is not theirs.
+  // a guest: the host's desktop app is not theirs. Nor in the hidden Design worker, where
+  // nobody could close it: it would stand before every design photographed for a phone.
   const news = useRef<{ notes: WhatsNewNotes; bridgeVersion: string | null } | null | undefined>(undefined);
   const releaseHold = useRef<(() => void) | null>(null);
   const [card, setCard] = useState<WhatsNewNotes | null>(null);
@@ -380,7 +381,7 @@ function AppWhenReady() {
     if (news.current === undefined) {
       const { access, bridge } = useStore.getState();
       const bridgeVersion = bridge?.version ?? null;
-      const notes = access ? null : pendingWhatsNew(bridgeVersion);
+      const notes = access || KUBI_WORKER ? null : pendingWhatsNew(bridgeVersion);
       news.current = notes && { notes, bridgeVersion };
     }
     const release = news.current ? holdApp() : null;
