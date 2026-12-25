@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.96",
+      "date": "2026-12-25",
+      "items": [
+        {
+          "text": "Preview a Kubi design in full screen: switch the Design pane to Preview and only the design stays on screen; press Esc to get everything back as it was.",
+          "image": "web-0.1.96-full-screen-preview.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.95",
       "date": "2026-12-25",
       "items": [

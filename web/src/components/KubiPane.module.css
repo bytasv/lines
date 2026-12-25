@@ -534,6 +534,30 @@
   }
 }
 
+/* The one control over a full-screen Preview: faint until it is wanted. */
+.exitPreview {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-color-default);
+  color: var(--mantine-color-text);
+  font-size: var(--mantine-font-size-xs);
+  opacity: 0.45;
+  transition: opacity 120ms ease;
+}
+
+.exitPreview:hover,
+.exitPreview:focus-visible {
+  opacity: 1;
+}
+
 /* The desktop app's hidden Design worker (KubiWorker): the panes alone, over its whole window. */
 .worker {
   position: fixed;

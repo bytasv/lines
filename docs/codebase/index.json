@@ -5912,10 +5912,14 @@
         "web/src/lib/pictureZoom.ts",
         "web/src/lib/usePictureZoom.ts",
         "web/src/lib/heldPictures.ts",
-        "web/src/lib/captureBytes.ts"
+        "web/src/lib/captureBytes.ts",
+        "web/src/lib/fullPreview.ts"
       ],
       "symbols": [
         "KubiDesignRelay",
+        "useFullPreview",
+        "isPreviewing",
+        "chatCovered",
         "kubiDesignEnabled",
         "KubiRunnerManager",
         "web/src/lib/tabOutline.ts",
@@ -5969,7 +5973,8 @@
         "server/src/kubiChoice.test.ts",
         "server/src/kubiPreview.test.ts",
         "server/src/kubiCamera.test.ts",
-        "server/src/pictureZoom.test.ts"
+        "server/src/pictureZoom.test.ts",
+        "server/src/fullPreview.test.ts"
       ],
       "businessRules": [
         "the pane exists only when the bridge enables Kubi and the web app knows Kubi's address; hidden on phones and where the session cannot be managed; a guest sees it only with Full access and then opens the owner's linked document without creating, linking, unlinking or running the owner's agent calls or runner",
@@ -5994,13 +5999,15 @@
         "On the opening card a click only selects the follow-up answer; Enter or Start designing sends it. Other question cards still send on click.",
         "The agent's Kubi instructions stay under 4,096 characters, with the opening rule in the first 2,048.",
         "alternatives keep the app's palette and typeface unless the user asks for a new visual identity; only the GPT wording tells the agent to read the theme and screenshots first, Claude's text is unchanged",
-        "the Kubi frame sends a `shortcut` message (panels or projects; any other name is dropped) for Lines' ⌘\\ and ⌘B pressed in the canvas; the pane acts on it only while visible, and the chat can be hidden beside the pane without reloading the frame"
+        "the Kubi frame sends a `shortcut` message (panels or projects; any other name is dropped) for Lines' ⌘\\ and ⌘B pressed in the canvas; the pane acts on it only while visible, and the chat can be hidden beside the pane without reloading the frame",
+        "Preview covers the whole display and hides all Lines chrome, leaving only the design and a faint Exit preview control; leaving it (control, Esc, browser leaving full screen, alert click, session switch) restores the shell as it was, and no panel preference is touched; ⌘B and ⌘\\ do nothing while previewing; questions and permission cards are covered, alerts still fire"
       ],
       "architecturalRules": [
         "Kubi is a separate app inside an iframe; Lines talks to it only over postMessage with the exact Kubi origin, and the frame is sandboxed without top-level navigation",
         "the bridge owns the runner process; the web app asks the bridge and never starts one",
         "relay messages carry the session id and are withheld from guests",
         "the empty state is a cover over the mounted frame, decided by one pure helper (kubiCover); the frame is never unmounted or moved to show or hide it",
+        "full-screen Preview only changes the frame's fixed box (inset to the window, z-index above the app, under Mantine modals); the Lines shell is hidden with visibility under data-previewing in AppShell, never unmounted or resized, so no panel state needs restoring",
         "islands draw with the app's dark page variables: .kubi/rootVariables.ts carries them onto the island wrapper, and a test keeps them in step with web/src/index.css; without them the 920px transcript column and shell surfaces do not draw in Kubi (dev-only)"
       ],
       "relatedDecisions": [

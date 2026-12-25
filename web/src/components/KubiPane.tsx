@@ -76,7 +76,8 @@ import {
 import { readAppTokens } from '../lib/appTokens';
 import { readCapture } from '../lib/captureBytes';
 import { mintKubiToken } from '../lib/clerk';
-import { MOD } from '../lib/platform';
+import { isPreviewing } from '../lib/fullPreview';
+import { MOD, overlayOpen } from '../lib/platform';
 import {
   isFromKubi,
   isKubiChromeShortcut,
@@ -738,7 +739,8 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
           break;
         case 'shortcut': {
           if (!visibleRef.current) break;
-          const { toggleSidePanels, setProjectsHidden, projectsHidden } = useStore.getState();
+          const { toggleSidePanels, setProjectsHidden, projectsHidden, previewSession } = useStore.getState();
+          if (previewSession) break; // the panels are under the Preview
           if (msg.name === 'panels') toggleSidePanels();
           else setProjectsHidden(!projectsHidden);
           break;
@@ -1562,6 +1564,14 @@ function GuardBadge({ guard }: { guard: GuardView | null }) {
   );
 }
 
+/**
+ * Real full screen for Preview, which only a click may ask for. The whole page,
+ * not the pane: modals are portalled to the body. Refused, Preview fills the window.
+ */
+function requestFullScreen(): void {
+  document.documentElement.requestFullscreen?.()?.catch(() => undefined);
+}
+
 /** The header half that belongs to the pane: document, page, mode, save state, proof, open in Kubi. */
 export function KubiHeaderControls({ design }: { design: KubiDesign }) {
   const page = design.pages.find((p) => p.id === design.pageId);
@@ -1612,7 +1622,10 @@ export function KubiHeaderControls({ design }: { design: KubiDesign }) {
         <SegmentedControl
           size="xs"
           value={design.mode}
-          onChange={(v) => design.post({ type: 'setMode', mode: v as KubiMode })}
+          onChange={(v) => {
+            if (v === 'preview') requestFullScreen();
+            design.post({ type: 'setMode', mode: v as KubiMode });
+          }}
           data={[
             { value: 'design', label: 'Design' },
             { value: 'preview', label: 'Preview' },
@@ -2058,7 +2071,7 @@ function EmptyCanvas({ onOpenBlank }: { onOpenBlank: () => void }) {
 }
 
 /** The pane body: the Kubi frame under its splash, or the empty pane after an unlink or a failed create. */
-export function KubiFrame({ design }: { design: KubiDesign }) {
+export function KubiFrame({ design, previewing = false }: { design: KubiDesign; previewing?: boolean }) {
   const prep = useKubiPrep(design.sessionId);
   const [lifted, setLifted] = useState(false);
   useEffect(() => setLifted(false), [design.src, design.frameKey, prep.startedAt]);
@@ -2081,7 +2094,7 @@ export function KubiFrame({ design }: { design: KubiDesign }) {
   return (
     <div className={classes.pane}>
       {/* The splash says the same while it is up. */}
-      {!wanted && !design.picturing && <LiveStatusBanner design={design} />}
+      {!wanted && !design.picturing && !previewing && <LiveStatusBanner design={design} />}
       {design.src ? (
         <div className={classes.stage}>
           <iframe
@@ -2175,6 +2188,68 @@ export function DesignToggle({ open, closing, onClick }: { open: boolean; closin
 }
 
 /**
+ * Full-screen Preview for the pane on screen, while its document is in Preview.
+ * There is one way out, whoever asks (the button, Esc, the browser leaving full
+ * screen, an alert, the pane going away): `previewSession` is cleared, which
+ * shows the shell again at once and puts Kubi back in Design. The shell itself is
+ * never changed, so there is nothing to restore.
+ */
+function useFullPreview(sessionId: string, design: KubiDesign | undefined): void {
+  const previewing = !!design && isPreviewing(design);
+  const designRef = useRef(design);
+  designRef.current = design;
+  useLayoutEffect(() => {
+    if (!previewing) return;
+    const { setPreviewSession } = useStore.getState();
+    const leave = () => {
+      if (useStore.getState().previewSession === sessionId) setPreviewSession(null);
+    };
+    setPreviewSession(sessionId);
+    const unsubscribe = useStore.subscribe((now, before) => {
+      if (before.previewSession !== sessionId || now.previewSession === sessionId) return;
+      // Kubi's own Esc has already left Preview.
+      if (designRef.current?.mode === 'preview') designRef.current.post({ type: 'setMode', mode: 'design' });
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
+    });
+    // The browser takes Esc for itself in full screen: this is how it is heard.
+    const onFullscreen = () => {
+      if (!document.fullscreenElement) leave();
+    };
+    // Esc with the focus outside the frame. Capture, and claimed: the hidden shell
+    // has its own uses for the key (a running dictation would be discarded).
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || overlayOpen()) return;
+      e.preventDefault();
+      leave();
+    };
+    document.addEventListener('fullscreenchange', onFullscreen);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      leave();
+      unsubscribe();
+      document.removeEventListener('fullscreenchange', onFullscreen);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [previewing, sessionId]);
+}
+
+/** Preview's one control, over the design's top right corner. */
+function ExitPreview() {
+  return (
+    <UnstyledButton
+      className={classes.exitPreview}
+      onClick={() => useStore.getState().setPreviewSession(null)}
+      data-testid="kubi-exit-preview"
+    >
+      Exit preview
+      <Text span inherit c="dimmed">
+        Esc
+      </Text>
+    </UnstyledButton>
+  );
+}
+
+/**
  * The open pane's whole session card: the conversation under its title | edge |
  * the pane, Kubi's controls over the canvas.
  */
@@ -2201,6 +2276,7 @@ export function KubiSplit({
     return () => attachKubiSlot(sessionId, origin, null);
   }, [sessionId, origin, slot]);
   const design = useKubiHostDesign(sessionId) as KubiDesign | undefined;
+  useFullPreview(sessionId, design);
   const [width, setWidth] = useState(CONVERSATION_DEFAULT_PX);
   // Per session, and it outlives a switch away and back; closing the pane forgets it.
   const chatShown = !useStore((s) => s.chatHidden[sessionId]);
@@ -2414,7 +2490,9 @@ function KubiHostFrame({
       window.removeEventListener('transitionend', measure, true);
     };
   }, [slot]);
-  const place = rect ?? { top: 0, left: 0, width: window.innerWidth, height: window.innerHeight };
+  // Full-screen Preview: the same box over the whole window, never another one (a moved frame reloads).
+  const previewing = useStore((s) => s.previewSession === sessionId) && visible;
+  const place = previewing ? { top: 0, left: 0, width: '100%', height: '100%' } : rect ?? { top: 0, left: 0, width: window.innerWidth, height: window.innerHeight };
 
   return (
     <div
@@ -2435,15 +2513,19 @@ function KubiHostFrame({
         flexDirection: 'column',
         // Fixed over the session card, which cannot clip it: the card's own corner (index.css),
         // and, beside the chat, the inside of the canvas's (`.sheet`).
-        borderBottomRightRadius: 12,
-        borderTopLeftRadius: besideChat ? 11 : undefined,
+        borderBottomRightRadius: previewing ? 0 : 12,
+        borderTopLeftRadius: besideChat && !previewing ? 11 : undefined,
         overflow: 'hidden',
-        zIndex: visible ? 1 : -1,
+        // Previewing: over the app's own layers, under Mantine's modals (200).
+        zIndex: previewing ? 150 : visible ? 1 : -1,
+        // Stays visible under the hidden shell (index.css): the host's own visibility.
+        visibility: 'visible',
         opacity: visible ? 1 : 0,
         pointerEvents: visible ? undefined : 'none',
       }}
     >
-      <KubiFrame design={design} />
+      <KubiFrame design={design} previewing={previewing} />
+      {previewing && <ExitPreview />}
     </div>
   );
 }

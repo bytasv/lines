@@ -259,6 +259,12 @@
   overscroll-behavior: none;
 }
 
+/* Under a full-screen Preview: hidden but still laid out, so nothing in it moves
+   or takes focus. The Kubi host inside makes itself visible again (KubiPane). */
+[data-previewing] {
+  visibility: hidden;
+}
+
 .lines-shell-panel {
   position: relative;
   flex: 1;

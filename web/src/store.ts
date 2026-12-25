@@ -158,7 +158,8 @@ import { applyKubiPreviewProgress, applyKubiPreviewResult } from './lib/kubiPrev
 import { addKubiRequest, dropKubiRequest, kubiRequestClaimed, kubiShotDone } from './lib/kubiRequests';
 import { applyKubiRunnerStatus } from './lib/kubiRunner';
 import { KUBI_WORKER } from './lib/kubiWorker';
-import { flipSidePanels, hiddenChat, type HidPanels } from './lib/sidePanels';
+import { chatCovered } from './lib/fullPreview';
+import { flipSidePanels, type HidPanels } from './lib/sidePanels';
 
 const ACTIVE_PROJECT_KEY = 'lines.activeProject';
 const NEW_SESSION_DEFAULTS_KEY = 'lines.newSessionDefaults';
@@ -1457,6 +1458,8 @@ interface UiState {
   projectsHidden: boolean;
   /** The session whose Design pane is on screen (KubiSplit, while mounted). */
   designSession: string | null;
+  /** The session whose design covers the display (lib/fullPreview.ts); clearing it leaves Preview. In memory. */
+  previewSession: string | null;
   /** Sessions whose chat is hidden beside their Design pane. In memory: forgotten when the pane closes. */
   chatHidden: Record<string, true>;
   /** What ⌘\ hid last, until something is shown by hand. */
@@ -1650,6 +1653,7 @@ interface UiState {
   /** Desktop: hide or show the projects panel. */
   setProjectsHidden: (hidden: boolean) => void;
   setDesignSession: (id: string | null) => void;
+  setPreviewSession: (id: string | null) => void;
   /** Hide or show a session's chat beside its Design pane. */
   setChatHidden: (id: string, hidden: boolean) => void;
   /** ⌘\: hide whichever side panels are open, or bring them back. */
@@ -1854,10 +1858,12 @@ export function sessionAhead(
 /**
  * Whether the user is looking at the selected session, rather than having it
  * selected: on a phone it can sit under the list, or aside from it, and on a
- * desktop its chat can be hidden beside the Design pane.
+ * desktop its chat can be hidden beside the Design pane, or under its Preview.
  */
-export function sessionInFront(state: Pick<UiState, 'phoneView' | 'designSession' | 'chatHidden'>): boolean {
-  if (hiddenChat(state)) return false;
+export function sessionInFront(
+  state: Pick<UiState, 'phoneView' | 'designSession' | 'chatHidden' | 'previewSession'>,
+): boolean {
+  if (chatCovered(state)) return false;
   return state.phoneView === null || state.phoneView === 'session' || !isPhoneNow();
 }
 
@@ -2286,6 +2292,7 @@ export const useStore = create<UiState>((set, get) => {
   sidebarMode: loadSidebarMode(),
   projectsHidden: localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true',
   designSession: null,
+  previewSession: null,
   chatHidden: {},
   panelsHid: null,
   sidebarSearch: null,
@@ -2666,6 +2673,9 @@ export const useStore = create<UiState>((set, get) => {
     set({ projectsHidden: hidden, ...(hidden ? {} : { panelsHid: null }) });
   },
   setDesignSession: (id) => set({ designSession: id }),
+  setPreviewSession: (id) => {
+    if (get().previewSession !== id) set({ previewSession: id });
+  },
   setChatHidden: (id, hidden) => {
     const { chatHidden } = get();
     if (!!chatHidden[id] === hidden) return;
@@ -2688,6 +2698,7 @@ export const useStore = create<UiState>((set, get) => {
   },
   showSession: (id) => {
     const state = get();
+    state.setPreviewSession(null);
     state.setChatHidden(id, false);
     if (state.phoneView === null) {
       state.openSessionFromAlert(id);

@@ -32,6 +32,12 @@ the web build has `VITE_KUBI_URL`, production included.
   session's status and the session still alerts as unseen. Lines' own ⌘\ and ⌘B work while the
   focus is in the canvas: Kubi posts a `shortcut` message (`panels` or `projects`) and the pane acts
   on it only while visible.
+- **Full-screen Preview.** Kubi's Preview mode covers the whole display, with the browser's full
+  screen where the browser allows it, and hides all of Lines' chrome: tabs, rail, projects panel,
+  chat and the pane's own bar. Only the design and a small "Exit preview" control stay, faint
+  until hovered or focused. Leaving Preview (the control, Esc, the browser leaving full screen, an
+  alert click, or switching session) brings everything back as it was, panel state included.
+  Questions and permission cards are covered while previewing; alerts still fire.
 - **Pane state.** Open or closed is remembered per session in this browser.
 - **Designing from a phone.** The desktop app runs the Design pane in a hidden window when no window
   the user sees has it open, so the agent designs on the Mac while the user drives it from a phone.

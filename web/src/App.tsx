@@ -182,6 +182,8 @@ function Shell() {
   const projectsHidden = useStore((s) => s.projectsHidden);
   const setProjectsHidden = useStore((s) => s.setProjectsHidden);
   const toggleSidePanels = useStore((s) => s.toggleSidePanels);
+  // A design covers the display (KubiPane): the shell is laid out as ever, but not seen (index.css).
+  const previewing = useStore((s) => s.previewSession !== null);
 
   const resizeSidebar = useCallback((w: number) => setSidebarWidth(clampSidebar(w)), []);
   const keepSidebarWidth = useCallback(() => {
@@ -211,13 +213,14 @@ function Shell() {
   // beside an open Design pane together. Desktop only — on a phone it
   // is a layer of its own — and only with something to show.
   // Not ignored in text fields: like ⌘F, it has to work from the composer.
+  // Nothing under a full-screen Preview, where the change would go unseen.
   const canToggleSidebar = !isPhone && hasWorkspace;
   useHotkeys(
     [
-      ['mod+B', () => canToggleSidebar && setProjectsHidden(!projectsHidden), { preventDefault: canToggleSidebar }],
+      ['mod+B', () => canToggleSidebar && !previewing && setProjectsHidden(!projectsHidden), { preventDefault: canToggleSidebar }],
       [
         'mod+Backslash',
-        () => canToggleSidebar && toggleSidePanels(),
+        () => canToggleSidebar && !previewing && toggleSidePanels(),
         { preventDefault: canToggleSidebar, usePhysicalKeys: true },
       ],
     ],
@@ -379,6 +382,7 @@ function Shell() {
       }
       withBorder={false}
       padding={0}
+      data-previewing={previewing || undefined}
     >
       {!isPhone && (
         <AppShell.Header className="lines-safe-top lines-shell-header">
