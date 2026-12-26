@@ -188,84 +188,84 @@
         }
       ]
     },
-  {
-    "version": "0.1.81",
-    "date": "2026-12-22",
-    "items": [
-      {
-        "text": "Connections that need their own OAuth app now work: add the client ID (and secret, if there is one) in Settings → Connections, then authorize.",
-        "image": "web-0.1.81-oauth-client-id.png"
-      }
-    ]
-  },
-  {
-    "version": "0.1.80",
-    "date": "2026-12-22",
-    "items": [
-      {
-        "text": "Opening a file right after a Lines update no longer blanks the app: the page reloads itself once, and if a file still can't load, only its view shows an error.",
-        "image": "web-0.1.80-file-open-no-blank.png"
-      }
-    ]
-  },
-  {
-    "version": "0.1.79",
-    "date": "2026-12-22",
-    "items": [
-      {
-        "text": "In the desktop app, ⌘T now opens a new session, just like ⌘N.",
-        "image": "web-0.1.79-cmd-t-new-session.png"
-      }
-    ]
-  },
-  {
-    "version": "0.1.77",
-    "date": "2026-12-22",
-    "items": [
-      {
-        "text": "While you design in Kubi, Plan mode is now a plain conversation without question or plan cards; press Settle plan when you want the plan written.",
-        "image": "web-0.1.77-design-mode.png"
-      },
-      {
-        "text": "The Design pane no longer opens on a blank page with an empty frame: it says nothing is designed yet, and your first design lands on a clean canvas.",
-        "image": "web-0.1.77-design-empty-canvas.png"
-      },
-      {
-        "text": "Pin notes on several layers in the Design pane with Add note, then send them all to the agent as one message.",
-        "image": "web-0.1.77-canvas-notes.png"
-      }
-    ]
-  },
-  {
-    "version": "0.1.76",
-    "date": "2026-12-22",
-    "items": [
-      {
-        "text": "Opus 5.6 and Sonnet 5.6 replace Opus 5.5 and Sonnet 5.5 in the model list; steps and sessions still set to 5.5 keep working on 5.6.",
-        "image": "web-0.1.76-opus-sonnet-5-6.png"
-      }
-    ]
-  },
-  {
-    "version": "0.1.75",
-    "date": "2026-12-21",
-    "items": [
-      {
-        "text": "People you share a machine or session with at Full access now get the Design pane too, and edit your Kubi document live alongside you.",
-        "image": "web-0.1.75-guest-design.png"
-      }
-    ]
-  },
-  {
-    "version": "0.1.74",
-    "date": "2026-12-21",
-    "items": [
-      {
-        "text": "The Design pane reconnects by itself after a brief Kubi hiccup, so the agent keeps designing instead of stopping until you press Retry.",
-        "image": "web-0.1.74-kubi-reconnect.png"
-      }
-    ]
-  },
+    {
+      "version": "0.1.81",
+      "date": "2026-12-22",
+      "items": [
+        {
+          "text": "Connections that need their own OAuth app now work: add the client ID (and secret, if there is one) in Settings → Connections, then authorize.",
+          "image": "web-0.1.81-oauth-client-id.png"
+        }
+      ]
+    },
+    {
+      "version": "0.1.80",
+      "date": "2026-12-22",
+      "items": [
+        {
+          "text": "Opening a file right after a Lines update no longer blanks the app: the page reloads itself once, and if a file still can't load, only its view shows an error.",
+          "image": "web-0.1.80-file-open-no-blank.png"
+        }
+      ]
+    },
+    {
+      "version": "0.1.79",
+      "date": "2026-12-22",
+      "items": [
+        {
+          "text": "In the desktop app, ⌘T now opens a new session, just like ⌘N.",
+          "image": "web-0.1.79-cmd-t-new-session.png"
+        }
+      ]
+    },
+    {
+      "version": "0.1.77",
+      "date": "2026-12-22",
+      "items": [
+        {
+          "text": "While you design in Kubi, Plan mode is now a plain conversation without question or plan cards; press Settle plan when you want the plan written.",
+          "image": "web-0.1.77-design-mode.png"
+        },
+        {
+          "text": "The Design pane no longer opens on a blank page with an empty frame: it says nothing is designed yet, and your first design lands on a clean canvas.",
+          "image": "web-0.1.77-design-empty-canvas.png"
+        },
+        {
+          "text": "Pin notes on several layers in the Design pane with Add note, then send them all to the agent as one message.",
+          "image": "web-0.1.77-canvas-notes.png"
+        }
+      ]
+    },
+    {
+      "version": "0.1.76",
+      "date": "2026-12-22",
+      "items": [
+        {
+          "text": "Opus 5.6 and Sonnet 5.6 replace Opus 5.5 and Sonnet 5.5 in the model list; steps and sessions still set to 5.5 keep working on 5.6.",
+          "image": "web-0.1.76-opus-sonnet-5-6.png"
+        }
+      ]
+    },
+    {
+      "version": "0.1.75",
+      "date": "2026-12-21",
+      "items": [
+        {
+          "text": "People you share a machine or session with at Full access now get the Design pane too, and edit your Kubi document live alongside you.",
+          "image": "web-0.1.75-guest-design.png"
+        }
+      ]
+    },
+    {
+      "version": "0.1.74",
+      "date": "2026-12-21",
+      "items": [
+        {
+          "text": "The Design pane reconnects by itself after a brief Kubi hiccup, so the agent keeps designing instead of stopping until you press Retry.",
+          "image": "web-0.1.74-kubi-reconnect.png"
+        }
+      ]
+    },
     {
       "version": "0.1.73",
       "date": "2026-12-21",
@@ -284,7 +284,7 @@
       "version": "0.1.72",
       "date": "2026-12-21",
       "items": [
-        "Permission cards now say in one line why they are asking, with the code behind a \u201cShow change\u201d toggle, and designing in Kubi asks far less often. Design alternatives are drawn in one go, so they land much sooner."
+        "Permission cards now say in one line why they are asking, with the code behind a “Show change” toggle, and designing in Kubi asks far less often. Design alternatives are drawn in one go, so they land much sooner."
       ]
     },
     {
@@ -883,6 +883,20 @@
   ],
   "desktop": [
     {
+      "version": "0.2.106",
+      "date": "2026-12-26",
+      "items": [
+        {
+          "text": "GPT no longer stops to ask each time it changes an existing Kubi design file; deleting or moving one still asks.",
+          "image": "desktop-next-gpt-design-edits.png"
+        },
+        {
+          "text": "Switching a chat between Claude and GPT now hands over your latest messages word for word, so the new model works from what you wrote, not just a summary.",
+          "image": "desktop-next-switch-keeps-messages.png"
+        }
+      ]
+    },
+    {
       "version": "0.2.101",
       "date": "2026-12-24",
       "items": [
@@ -1096,14 +1110,5 @@
       ]
     }
   ],
-  "desktopPending": [
-    {
-      "text": "GPT no longer stops to ask each time it changes an existing Kubi design file; deleting or moving one still asks.",
-      "image": "desktop-next-gpt-design-edits.png"
-    },
-    {
-      "text": "Switching a chat between Claude and GPT now hands over your latest messages word for word, so the new model works from what you wrote, not just a summary.",
-      "image": "desktop-next-switch-keeps-messages.png"
-    }
-  ]
+  "desktopPending": []
 }
