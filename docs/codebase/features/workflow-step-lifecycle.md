@@ -791,8 +791,9 @@ installed icon, no new package). No other new dependencies.
 - A clean park (`waiting-approval`, no `stepFailure`) presents like `done`: green, non-pulsing,
   labelled "step finished", `actionable: false` — so it never pulses the project tab, shows only a
   steady green tab dot while recent and unseen, and is not in the machine "needs you" count, and its badge shows only on hover/phone. Status sort puts it
-  above done, below anything that needs the user. The title/dock badge (`countAttention`) still
-  counts it, like done. The stored status stays `waiting-approval`; approval lives on the
+  above done, below anything that needs the user. The title/dock badge does not count it, but the
+  browser icon shows it as the green finished dot (`inboxCount`, `web/src/lib/inbox.ts`), and the inbox
+  lists it under Finished until seen. The stored status stays `waiting-approval`; approval lives on the
   header's words and Approve button. A failed park keeps the red, actionable `error`.
 - `WorkflowState.iteratedStep` is set by `iterateStep` when it re-runs a clean park (free-text
   iterate, a queued/held follow-up drained into the step). It is not set by a Retry of a failed

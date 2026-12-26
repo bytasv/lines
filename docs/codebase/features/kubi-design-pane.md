@@ -41,12 +41,11 @@ the web build has `VITE_KUBI_URL`, production included.
   focus is in the canvas: Kubi posts a `shortcut` message (`panels` or `projects`) and the pane acts
   on it only while visible. Share and presence sit in the chat's title row, so they hide with it; the
   Design switch stays at the head of the pane.
-- **Full-screen Preview.** The row's one Preview button turns on Kubi's Preview mode, which covers the whole display, with the browser's full
+- **Full-screen Preview.** The row's one Preview button turns on Kubi's Preview mode, which covers the
+  whole display, with the browser's full
   screen where the browser allows it, and hides all of Lines' chrome: tabs, rail, projects panel,
-  chat and the pane's own bar. The controls are Kubi's floating toolbar: page, frame, width, size (fill,
-  zoom to fit, or actual size with free scrolling) and exit. Lines shows its own "Exit preview" button only
-  while that toolbar cannot be used: Kubi is still entering Preview, or a Lines cover lies over it. It covers the display as soon as Preview is pressed, before Kubi has drawn
-  the design. On an empty page, which Kubi does not preview, nothing happens. Leaving Preview (the control, Esc, the browser leaving full screen, an
+  chat and the pane's own bar. Only the design and a small "Exit preview" control stay, faint
+  until hovered or focused. Leaving Preview (the control, Esc, the browser leaving full screen, an
   alert click, or switching session) brings everything back as it was, panel state included.
   Questions and permission cards are covered while previewing; alerts still fire.
 - **Pane state.** Open or closed is remembered per session in this browser.
@@ -84,7 +83,6 @@ the web build has `VITE_KUBI_URL`, production included.
 - `desktop/src/main.ts` — `ensureKubiWorker` opens that window on `kubiWorkerWanted`, closes it idle.
 - `web/src/lib/kubiHosts.ts` — which sessions keep a live editor, where each is shown, and the
   design state each publishes for the pane header.
-- `web/src/lib/kubiOpenRetry.ts` — which failures to open a document are retried, and when.
 - `web/src/components/KubiPane.module.css` — splash art by stage, panel and banner styles.
 - `web/src/lib/kubiEmbed.ts` — `kubi-embed/1` message types, parsing, frame URL builders, the
   panels preference and the Cmd/Ctrl+`.` check.
@@ -157,7 +155,7 @@ Kubi's dev stack on the machine, it comes from the Kubi checkout and talks to th
 - `server/src/kubiDesignRelay.test.ts`, `kubiDesignTools.test.ts`, `kubiEmbed.test.ts`,
   `kubiGuard.test.ts`, `kubiCapture.test.ts`, `kubiRunner.test.ts`, `kubiSelection.test.ts`,
   `kubiPrep.test.ts`, `sessions.design.test.ts`, `sessions.kubiScaffold.test.ts`.
-- `server/src/kubiOpenRetry.test.ts`, `server/src/kubiCover.test.ts`, `server/src/kubiNotes.test.ts`, `server/src/kubiRootVariables.test.ts`.
+- `server/src/kubiCover.test.ts`, `server/src/kubiNotes.test.ts`, `server/src/kubiRootVariables.test.ts`.
 - Header readings: `server/src/kubiHeader.test.ts`.
 - Designs not seen yet: `server/src/sessions.unseenDesigns.test.ts`, and the `unseenChange` cases in
   `kubiDesignTools.test.ts`; `designsSeen` is covered in `messageAuthz.test.ts` and `broadcastScope.test.ts`.
@@ -211,14 +209,6 @@ Kubi's dev stack on the machine, it comes from the Kubi checkout and talks to th
 - When the agent needs the linked document and the frame does not open it within a minute, the pane
   reloads the frame once and waits again; a second failure names where the frame stopped (page,
   Kubi's handshake, sign-in).
-- When Kubi says the linked document did not load (`load-failed`), the pane reloads the frame after 2 s and
-  again after 8 s (`web/src/lib/kubiOpenRetry.ts`), or carries on without a reload if Kubi recovers first;
-  then the call fails with Kubi's reason. The next call starts on a fresh frame. Signed out, no access and
-  a missing document fail at once. Calls share one recovery, and a reload starts only while another
-  minute's wait fits the relay's 4 minutes. A document being created is never retried.
-- Kubi's `error` may carry a `reason` (`timeout`, `network`, `http-<status>`; anything else is dropped). It
-  is in the agent's error and in a `[kubi]` console warning, which `desktop.log` keeps for the main window
-  and for the hidden Design worker (`[kubi-worker]`).
 - `render_design` takes several designs in one call as `frames` (at most `KUBI_FRAMES_MAX`, 8), with
   the CSS they share written once; the bridge draws them one after another with no agent round trip
   in between. The agent is told to keep frames lean (the app around the new part as islands) and to

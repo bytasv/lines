@@ -1,16 +1,13 @@
 /**
- * The phone shell's three layers, worked out as numbers: where each one stands,
- * what a swipe does to them, and how many sessions wait on the user out of sight.
- * `useLayerSwipe` draws what is worked out here.
+ * The phone shell's three layers, worked out as numbers: where each one stands, and
+ * what a swipe does to them. `useLayerSwipe` draws what is worked out here.
  *
  * Pure on purpose, like `pointer.ts`: no DOM and no store, so the server's
  * node:test runner can exercise it.
  */
-import { isSessionMuted, type SessionGroup, type SessionMeta } from '@lines/shared';
-import { sessionRowMeta } from './format.ts';
 
-/** What a phone shows in front. The open sessions stand in for the session layer. */
-export type PhoneView = 'machines' | 'sessions' | 'session' | 'open';
+/** What a phone shows in front, under the inbox while that is open. */
+export type PhoneView = 'machines' | 'sessions' | 'session';
 
 /** A layer, bottom to top: the machines, one machine's sessions, the session. */
 export type Level = 0 | 1 | 2;
@@ -82,6 +79,18 @@ export function layerShade(level: Level, position: number): number {
 /** How far a layer has been moved aside: 0 in front, or under another; 1 all the way. */
 export function layerAside(level: Level, position: number): number {
   return Math.max(0, Math.min(1, level - position));
+}
+
+/**
+ * From a bar's back arrow to the middle of the edge its layer leaves in sight. A bar
+ * keeps its first 48px for the logo, which does not go along: the arrow, 10px on from
+ * there, has all but left the edge by then.
+ */
+const TURN_PX = 48 + 10 - SESSION_EDGE / 2;
+
+/** How far to the left a bar's back arrow has slid, into the logo's empty corner, as its layer goes aside. */
+export function turnShift(aside: number): number {
+  return -TURN_PX * aside;
 }
 
 /** Movement before a press counts as a swipe. */
@@ -176,38 +185,4 @@ export function settleSwipe({
   const turned = speed * dx < 0 && Math.abs(speed) > TURNED;
   const back = turned || Math.abs(reach) < ENOUGH ? 0 : Math.sign(reach);
   return Math.max(0, Math.min(max, from - back));
-}
-
-/**
- * How many sessions wait on the user, for a badge that stands in for them.
- * Counted through `sessionRowMeta`, so it agrees with the rows it points at.
- * Archived and muted sessions do not count, nor do those on a machine somebody
- * else shared: theirs to answer, as on the machine rail.
- */
-export function waitingCount({
-  sessions,
-  groups,
-  isShared,
-  among,
-  outside,
-  except,
-}: {
-  sessions: Record<string, SessionMeta>;
-  groups?: readonly SessionGroup[];
-  isShared?: (sessionId: string) => boolean;
-  /** Only these. */
-  among?: readonly string[];
-  /** All but these. */
-  outside?: readonly string[];
-  /** Not this one: it is on screen. */
-  except?: string | null;
-}): number {
-  let n = 0;
-  for (const session of Object.values(sessions)) {
-    const { id } = session;
-    if (id === except || (among && !among.includes(id)) || outside?.includes(id)) continue;
-    if (session.archived || isSessionMuted(session, groups) || isShared?.(id)) continue;
-    if (sessionRowMeta(session).actionable) n++;
-  }
-  return n;
 }

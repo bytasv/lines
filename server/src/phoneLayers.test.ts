@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
-import type { SessionMeta, SessionStatus } from '@lines/shared';
 import {
   dragPosition,
   isSwipe,
@@ -14,13 +13,13 @@ import {
   swipeSpeed,
   swipeTravel,
   trackMove,
+  turnShift,
   viewOf,
-  waitingCount,
   type Level,
   type Move,
 } from '../../web/src/lib/phoneLayers.ts';
 
-/** The phone shell's layers: where they stand, what a swipe does, and what the badges count. */
+/** The phone shell's layers: where they stand, and what a swipe does. */
 
 const WIDTH = 390;
 /** A layer's left edge in px on a 390px phone. */
@@ -42,8 +41,8 @@ describe('the designs full screen, over the layers', () => {
 });
 
 describe('views and layers', () => {
-  test('the open sessions stand in for the session', () => {
-    assert.deepEqual((['machines', 'sessions', 'session', 'open'] as const).map(levelOf), [0, 1, 2, 2]);
+  test('a view names its layer', () => {
+    assert.deepEqual((['machines', 'sessions', 'session'] as const).map(levelOf), [0, 1, 2]);
   });
 
   test('a level names its view, and anything past the ends the nearest one', () => {
@@ -92,6 +91,13 @@ describe('where the layers stand', () => {
   test('aside runs from in front to fully moved over', () => {
     assert.deepEqual([2, 1.5, 1, 0].map((p) => layerAside(2, p)), [0, 0.5, 1, 1]);
     assert.equal(layerAside(0, 0), 0);
+  });
+
+  test('a back arrow ends in the middle of the 56px edge its layer leaves in sight', () => {
+    // In front it stands right of the logo's 48px corner, 20px wide.
+    const middle = (aside: number) => 48 + 10 + turnShift(aside);
+    assert.equal(middle(0), 58);
+    assert.equal(middle(1), 28);
   });
 });
 
@@ -167,31 +173,5 @@ describe('a swipe', () => {
     assert.equal(settle(0, 300, 1), 0);
     assert.equal(settle(2, -300, -1), 2);
     assert.equal(settle(1, -300, -1, 1), 1);
-  });
-});
-
-describe('waitingCount', () => {
-  const session = (id: string, status: SessionStatus, over: Partial<SessionMeta> = {}) =>
-    ({ id, name: id, status, createdAt: 1, ...over }) as SessionMeta;
-  const all = (...list: SessionMeta[]) => Object.fromEntries(list.map((s) => [s.id, s]));
-  const waits = (id: string, over?: Partial<SessionMeta>) => session(id, 'waiting-permission', over);
-
-  test('counts what needs the user, as the rows show it', () => {
-    const sessions = all(waits('ask'), session('failed', 'error'), session('busy', 'running'), session('idle', 'idle'));
-    assert.equal(waitingCount({ sessions }), 2);
-  });
-
-  test('leaves out archived, muted and shared sessions', () => {
-    const sessions = all(waits('a'), waits('archived', { archived: true }), waits('muted', { groupId: 'g' }), waits('theirs'));
-    const groups = [{ id: 'g', name: 'Parked', muted: true as const }];
-    assert.equal(waitingCount({ sessions, groups, isShared: (id) => id === 'theirs' }), 1);
-  });
-
-  test('the back badge leaves out the open ones; the counter asks about the others that are open', () => {
-    const sessions = all(waits('front'), waits('open'), waits('list'));
-    const open = ['front', 'open'];
-    assert.equal(waitingCount({ sessions, outside: open }), 1);
-    assert.equal(waitingCount({ sessions, among: open, except: 'front' }), 1);
-    assert.equal(waitingCount({ sessions, among: ['front'], except: 'front' }), 0);
   });
 });

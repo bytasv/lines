@@ -134,6 +134,7 @@ function scopeContainer(el: unknown, scheme: Scheme) {
 export default {
   mocks: {
     '@clerk/clerk-react': './mocks/clerk',
+    '../web/src/components/BrandMark': './mocks/brandMark',
     '../web/src/components/MonacoDiffModal': './mocks/monacoDiffModal',
     '../web/src/ws': './mocks/ws',
     '../web/src/store': './mocks/store',

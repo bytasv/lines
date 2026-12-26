@@ -493,14 +493,34 @@
    the icon shows there, the hover's box too. */
 .lines-rail-tab-icon .status-dot {
   position: absolute;
-  top: 0;
+  bottom: 0;
   right: -1px;
   width: 7px;
   height: 7px;
 }
 
 .lines-rail-tab-icon:has(.status-dot) svg {
-  mask-image: radial-gradient(circle at 17.5px 3.5px, transparent 5.2px, #000 5.8px);
+  mask-image: radial-gradient(circle at 17.5px 16.5px, transparent 5.2px, #000 5.8px);
+}
+
+/* The same for an icon that says designs wait to be looked at (UnseenMark.tsx), on its
+   top corner, whatever the icon's size. */
+.lines-unseen-mark {
+  position: relative;
+  display: inline-flex;
+}
+
+.lines-unseen-mark .status-dot {
+  position: absolute;
+  top: 3%;
+  left: 90%;
+  width: 7px;
+  height: 7px;
+  transform: translate(-50%, -50%);
+}
+
+.lines-unseen-mark:has(.status-dot) svg {
+  mask-image: radial-gradient(circle at 90% 3%, transparent 5.2px, #000 5.8px);
 }
 
 /* While the tab reaches over the card (`data-rail-tab`: the projects panel is
@@ -644,16 +664,12 @@
   opacity: 0.5;
 }
 
-/* The machine list scrolls. Its top padding (cancelled by the margin, so the
-   layout stays put) leaves room inside the scroll box for the first machine's
-   badge, which sits 6px above its button. */
+/* The machine list scrolls. */
 .lines-rail-machines {
   flex: 0 1 auto;
   min-height: 56px;
   overflow-y: auto;
   overflow-x: hidden;
-  padding-top: 8px;
-  margin-top: -8px;
   padding-bottom: 2px;
 }
 
@@ -668,11 +684,12 @@
   background: color-mix(in srgb, var(--chip-color) 28%, transparent);
 }
 
-/* One badge slot per machine, top-right: amber with a count when sessions there
-   need you, red "!" when the machine itself needs attention. */
+/* One badge slot per machine, lower right as on every icon in the rail: amber with a
+   count when sessions there need you, red "!" when the machine itself needs attention.
+   It ends above the machine's name, 4px under the button. */
 .lines-rail-badge {
   position: absolute;
-  top: -6px;
+  bottom: -3px;
   right: -7px;
   min-width: 18px;
   height: 18px;
@@ -732,6 +749,11 @@
 .lines-rail .lines-rail-sync-alert {
   left: 25px;
   top: 26px;
+}
+
+/* The settings dot, cut out of the gear it stands on. */
+.lines-rail .mantine-Indicator-indicator {
+  box-shadow: 0 0 0 2px var(--lines-rail);
 }
 
 .lines-rail-name {

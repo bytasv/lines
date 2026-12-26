@@ -7,7 +7,7 @@ import { groupKeyOf, sidebarLayout, useStore } from '../store';
 import {
   formatAgo,
   formatDuration,
-  isWorkflowFinished,
+  readsWorkflowFinished,
   sessionActivityAt,
   sessionRowMeta,
   sessionStatusDetail,
@@ -26,7 +26,7 @@ function capitalize(text: string): string {
 
 /** What a status tooltip adds under the label: the tool waited on, the error, the step. */
 function statusDetail(session: SessionMeta): string | null {
-  return sessionStatusDetail(session, { finished: !session.completed && isWorkflowFinished(session) });
+  return sessionStatusDetail(session, { finished: readsWorkflowFinished(session) });
 }
 
 /**

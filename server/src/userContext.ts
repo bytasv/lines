@@ -239,6 +239,13 @@ export function guestUsage(snapshot: UsageSnapshot | null): UsageSnapshot | null
   return { windows, fetchedAt, plan, limitReached };
 }
 
+/** A session as a guest gets it: without what only the owner's own view keeps up to date. */
+export function guestSession(session: SessionMeta): SessionMeta {
+  if (!session.unseenDesigns) return session;
+  const { unseenDesigns: _unseen, ...rest } = session;
+  return rest;
+}
+
 /**
  * The version of a broadcast a guest socket gets instead, or undefined when it is
  * sent to guests unchanged.
@@ -252,6 +259,7 @@ export function guestPayloadFor(msg: ServerMessage): ServerMessage | undefined {
   if (msg.type === 'sessionUpsert' && privateWorkflowRun(msg.session)) {
     return { type: 'sessionDeleted', sessionId: msg.session.id };
   }
+  if (msg.type === 'sessionUpsert' && msg.session.unseenDesigns) return { ...msg, session: guestSession(msg.session) };
   if (msg.type === 'usage' || msg.type === 'openaiUsage') return { ...msg, usage: guestUsage(msg.usage) };
   // Never undefined for `settings`: the caller would send the whole blob instead.
   if (msg.type === 'settings') return { type: 'sessionLayout', layout: guestSessionLayout(msg.settings) };

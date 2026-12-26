@@ -1299,6 +1299,9 @@ export interface WorkflowState {
    *  once `stepIndex` moves on it no longer matches. Not set by a Retry of a
    *  failed turn, nor by a background-task reopen. */
   iteratedStep?: number;
+  /** The user has looked at the step parked now (`ackSession`), so it is no longer
+   *  news. Cleared when a park starts, not when the same one is put back. */
+  parkSeen?: true;
   /** Per-run model/effort overrides, indexed by step position (`null` = none).
    *  Chosen at launch or edited mid-run for still-pending steps; applied by
    *  runStep over the step's own values. Never written back to the stored step. */
@@ -1685,6 +1688,13 @@ export interface SessionMeta {
    * client's own config.
    */
   design?: SessionDesignLink;
+  /**
+   * Layers of that document the agent drew or changed that the user has not had on
+   * screen yet, oldest first, at most {@link UNSEEN_DESIGNS_MAX}; absent when none.
+   * Kubi says what was seen (`designsSeen`). This machine's own list: a synced row
+   * never changes it, and guests are not sent it (their view does not clear it).
+   */
+  unseenDesigns?: string[];
 }
 
 /** Which vendor's agent runs a model. Absent on a `ModelOption` means 'anthropic'. */
@@ -3003,6 +3013,8 @@ export const MESSAGE_AUTHZ: Record<ClientMessage['type'], MessageAuthz> = {
   // Starts a process on the host that runs the owner's Kubi jobs: the owner's alone.
   kubiRunner: { needs: 'owner' },
   kubiDesignResult: { needs: 'owner' },
+  // What the owner has seen: a guest looking at the same document changes nothing.
+  designsSeen: { needs: 'owner' },
   // Pictures of the owner's designs, taken in the owner's own desktop app.
   kubiPreview: { needs: 'owner' },
   kubiPreviewShot: { needs: 'owner' },
@@ -3259,6 +3271,8 @@ export type ClientMessage =
   | { type: 'setSessionGroup'; sessionId: string; groupId: string | null }
   /** Link the session's design pane to a Kubi document, or unlink it (null). */
   | { type: 'setSessionDesign'; sessionId: string; design: SessionDesignLink | null }
+  /** These of the session's `unseenDesigns` were on screen, or are gone from the document. */
+  | { type: 'designsSeen'; sessionId: string; nodeIds: string[] }
   /** Start, stop or ask after Kubi's runner (kubi-connect) for the session's repo. */
   /** `web`: the Kubi origin the pane shows, so the bridge starts the runner that Kubi can see. */
   | { type: 'kubiRunner'; sessionId: string; action: 'start' | 'stop' | 'status' | 'ensure'; web?: string }
@@ -4107,11 +4121,17 @@ export interface UserUiSettings {
   /** Turn dictation in any language into English text. Absent = off. */
   voiceTranslate?: boolean;
   /**
-   * Open session tabs, in strip order. Written only by a device whose "Sync open
-   * tabs across devices" switch is on; absent means this blob says nothing about
-   * tabs and every device keeps its own list (`lines.sessionTabs`).
+   * Open session tabs, in strip order, the same on every device of the user's.
+   * Written only by a device whose "Sync open tabs across devices" switch is on;
+   * absent means this blob says nothing about tabs yet.
    */
   sessionTabs?: SessionTabRef[];
+  /**
+   * When each closed tab was closed (ms epoch), by tab id: without it a device that
+   * still has the tab would bring it back. Goes with `sessionTabs`; kept for 30
+   * days, and the 300 newest.
+   */
+  closedTabs?: Record<string, number>;
   /** ms epoch of the last change — last-write-wins key. */
   updatedAt?: number;
 }
@@ -4141,6 +4161,12 @@ export interface SessionTabRef {
    * double-click, drag, or a prompt sent in it).
    */
   preview?: true;
+  /**
+   * When the user last opened or moved it (ms epoch). Of two devices' lists the
+   * later act on a tab counts, its close included (`UserUiSettings.closedTabs`).
+   * Absent on a tab from before this field, and on a preview.
+   */
+  at?: number;
 }
 
 /**

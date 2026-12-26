@@ -79,6 +79,8 @@ describe('MESSAGE_AUTHZ', () => {
     // The Kubi design relay runs in the owner's browser against the owner's Kubi.
     assert.ok(ownerOnly.includes('kubiDesignClaim'));
     assert.ok(ownerOnly.includes('kubiDesignResult'));
+    // What the owner has seen of them is the owner's to say.
+    assert.ok(ownerOnly.includes('designsSeen'));
     // Pictures of the owner's designs, and the shots of the owner's own window they are made of.
     assert.ok(ownerOnly.includes('kubiPreview'));
     assert.ok(ownerOnly.includes('kubiPreviewShot'));
@@ -352,7 +354,7 @@ describe('the Design pane for a Full-access guest', () => {
   test('a Full guest still cannot claim or answer a design call, or touch the runner', () => {
     for (const scope of ['machine', 'session'] as const) {
       const full = guest('full', { scope, sessionIds: ['s1'] });
-      for (const type of ['kubiDesignClaim', 'kubiDesignResult', 'kubiRunner', 'kubiPreview', 'kubiPreviewShot'] as const) {
+      for (const type of ['kubiDesignClaim', 'kubiDesignResult', 'kubiRunner', 'kubiPreview', 'kubiPreviewShot', 'designsSeen'] as const) {
         assert.equal(authorizeMessage(msg(type), full).ok, false, `${type} for a ${scope} Full guest`);
       }
     }

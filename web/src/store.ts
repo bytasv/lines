@@ -66,6 +66,8 @@ import {
   worktreePaths,
 } from '@lines/shared';
 import { canConnectMachine, connectMachine, releaseMachine, send, sendToMachine, switchDevice } from './ws';
+import { inboxCount, inboxEntries, type InboxEntry } from './lib/inbox';
+import { onPageFocus, pageFocused } from './lib/pageFocus';
 import { clearRefusalFor, refusalFor, setRefusalFor, type ConnectRefusals } from './lib/connectRefusal';
 import {
   clearSent,
@@ -106,7 +108,6 @@ import type { ConversationPhase } from './lib/conversationMachine';
 import type { ChecklistMode } from './lib/speechSelector';
 import type { ConversationAsk } from './lib/conversationAsk';
 import {
-  countAttention,
   countRunning,
   loadAlertSound,
   loadAlertsEnabled,
@@ -122,7 +123,7 @@ import { setBridgeOwnerId } from './lib/clerk';
 import { ensurePushSubscription, removePushSubscription } from './lib/push';
 import { mergeTranscriptPage } from './lib/transcriptPage';
 import { rememberDeviceId } from './lib/storage';
-import { isPhoneNow } from './lib/layout';
+import { isPhoneDevice, isPhoneNow } from './lib/layout';
 import { viewOf, type Level, type PhoneView } from './lib/phoneLayers';
 import { updateFavicon } from './lib/favicon';
 import {
@@ -135,24 +136,33 @@ import {
 import type { MentionValue } from './lib/mentions';
 import {
   closeAlone,
+  joinedTabs,
+  loadClosedTabs,
   loadSessionTabs,
   loadSessionTabsSync,
-  mergeSessionTabs,
+  loadTabsJoined,
   keptSessionTabs,
+  mergeTabs,
+  normalizeClosedTabs,
   normalizeSessionTabs,
   noteVisibleTab,
   nthTab,
   pinSessionTab,
   sameSessionTabs,
+  saveClosedTabs,
   saveSessionTabs,
   saveSessionTabsSync,
+  saveTabsJoined,
   fileTabId,
+  stampTabs,
   steppedTab,
   tabAfterClose,
   tabFile,
-  withLocalPreview,
+  tabsHaveNews,
   withoutOtherSessions,
   withSessionTab,
+  type ClosedTabs,
+  type TabsState,
 } from './lib/sessionTabs';
 import { applyKubiPreviewProgress, applyKubiPreviewResult } from './lib/kubiPreview';
 import { addKubiRequest, dropKubiRequest, kubiRequestClaimed, kubiShotDone } from './lib/kubiRequests';
@@ -867,16 +877,19 @@ export function sidebarLayout(state: {
 }
 
 /**
- * Every group this browser knows of — its own and each shared machine's owner's —
- * for the mute check. Group ids are UUIDs, so one flat list resolves any session.
+ * Every group this browser knows of — the machine on screen's, each shared machine's
+ * owner's and, given `machines`, those of the user's other machines — for the mute
+ * check. Group ids are UUIDs, so one flat list resolves any session.
  */
 export function knownSessionGroups(state: {
   sessionGroups: Record<string, SessionGroup[]>;
   guestLayouts: Record<string, SessionLayout>;
+  machines?: Record<string, MachineSlice>;
 }): SessionGroup[] {
   return [
     ...allSessionGroups(state),
     ...Object.values(state.guestLayouts).flatMap((layout) => allSessionGroups(layout)),
+    ...Object.values(state.machines ?? {}).flatMap(({ settings }) => allSessionGroups(settings)),
   ];
 }
 
@@ -1547,6 +1560,11 @@ interface UiState {
    */
   sessionExitRequest: { sessionId: string; kind: 'finish' | 'leave' } | null;
   /**
+   * The inbox is open: on a desktop beside the logo, on a phone over everything. There
+   * it lies on top of `phoneView`, which stays what it was and is gone back to.
+   */
+  inboxOpen: boolean;
+  /**
    * What a phone shows in front (lib/phoneLayers.ts). Null until the phone shell
    * first mounts, kept while the phone is turned sideways, and ignored on a desktop.
    */
@@ -1637,6 +1655,8 @@ interface UiState {
   stepSessionTab: (delta: 1 | -1) => boolean;
   /** Activate the `n`th tab, 9 being the last (⌘1–⌘9). False when there is none. */
   activateNthSessionTab: (n: number) => boolean;
+  /** Open a tab again at `at` in the strip, where it was: taking back what closed it. */
+  reopenSessionTab: (tab: SessionTabRef, at: number) => void;
   /** Refresh the labels a tab keeps for when its machine is unreachable. */
   noteSessionTabLabels: (id: string, labels: Omit<SessionTabRef, 'id'>) => void;
   setSessionTabsSync: (on: boolean) => void;
@@ -1655,7 +1675,8 @@ interface UiState {
    * apart from it because closing a tab opens the next one that way too, and
    * closing or archiving a session must not jump into another. A session whose
    * machine has no link connects to it first (see `openMachine`). A chat hidden
-   * beside its Design pane comes back: what the click is about is in it.
+   * beside its Design pane, or under a full-screen Preview, comes back: what the
+   * click is about is in it. An open inbox closes.
    */
   showSession: (id: string) => void;
   /** Desktop: hide or show the projects panel. */
@@ -1666,7 +1687,8 @@ interface UiState {
   setChatHidden: (id: string, hidden: boolean) => void;
   /** ⌘\: hide whichever side panels are open, or bring them back. */
   toggleSidePanels: () => void;
-  /** Phone: bring a view to the front. */
+  setInboxOpen: (open: boolean) => void;
+  /** Phone: bring a view to the front. Under an open inbox, which stays. */
   setPhoneView: (view: PhoneView) => void;
   /** Phone: bring a layer to the front; the session's opens the one it was left on. */
   showLayer: (level: Level) => void;
@@ -1866,14 +1888,46 @@ export function sessionAhead(
 
 /**
  * Whether the user is looking at the selected session, rather than having it
- * selected: on a phone it can sit under the list, or aside from it, and on a
- * desktop its chat can be hidden beside the Design pane, or under its Preview.
+ * selected: on a phone it can sit under the list or the inbox, or aside from it, and
+ * on a desktop its chat can be hidden beside the Design pane, or under its Preview.
  */
 export function sessionInFront(
-  state: Pick<UiState, 'phoneView' | 'designSession' | 'chatHidden' | 'previewSession'>,
+  state: Pick<UiState, 'phoneView' | 'inboxOpen' | 'designSession' | 'chatHidden' | 'previewSession'>,
 ): boolean {
   if (chatCovered(state)) return false;
-  return state.phoneView === null || state.phoneView === 'session' || !isPhoneNow();
+  return state.phoneView === null || !isPhoneNow() || (state.phoneView === 'session' && !state.inboxOpen);
+}
+
+/**
+ * The session somebody is looking at right now: in front, in a window with the focus,
+ * and neither a file's tab nor the documentation over it. It has its own card up, or
+ * its end in sight, so nothing else has to point at it.
+ */
+export function sessionOnScreen(
+  state: Pick<UiState, 'selectedSessionId' | 'activeFileTab'> & Parameters<typeof sessionInFront>[0],
+): string | null {
+  if (!pageFocused() || !sessionInFront(state) || window.location.pathname.startsWith('/docs')) return null;
+  return state.activeFileTab && !isPhoneNow() ? null : state.selectedSessionId;
+}
+
+/** What the inbox lists, from what this browser holds: see lib/inbox.ts. */
+export function inboxOf(
+  state: Pick<UiState, 'sessions' | 'sessionMachine' | 'machines' | 'primaryDeviceId' | 'sessionGroups' | 'guestLayouts'>,
+): InboxEntry[] {
+  const { sessions, sessionMachine, machines } = state;
+  const primary = state.primaryDeviceId ?? '';
+  const machineOf = (id: string) => sessionMachine[id] ?? primary;
+  return inboxEntries({
+    sessions,
+    groups: knownSessionGroups(state),
+    isShared: (id) => !!machines[machineOf(id)]?.view.access,
+    // The machine on screen is listed through a dropped link, as the sidebar lists it.
+    isAway: (id) => {
+      if (machineOf(id) === primary) return false;
+      const slice = machines[machineOf(id)];
+      return slice?.connectionStatus !== 'connected' || slice.machineOffline;
+    },
+  });
 }
 
 /** The id of the tab on screen: the active file tab, else the selected session. */
@@ -1916,21 +1970,49 @@ function resolveFileLink(
 }
 
 export const useStore = create<UiState>((set, get) => {
-  // --- Session tabs: sync bookkeeping -----------------------------------------
-  /** When this device last changed its tab list: an older synced list must not undo it. */
-  let tabsChangedAt = 0;
-  /** The last tab list a device with sync on saved, kept so switching sync on can merge it. */
-  let lastRemoteTabs: SessionTabRef[] | null = null;
-  /** Whether a synced tab list has arrived since this page loaded. */
-  let tabsRemoteSeen = false;
-  let tabsPushTimer: ReturnType<typeof setTimeout> | null = null;
+  // --- Settings: one blob per machine -----------------------------------------
+  /** By device id, the time on a save the machine has not answered yet. */
+  const savesInFlight: Record<string, number> = {};
+
+  /** Hold a machine's settings blob: what is applied while it is on screen, and saves build on. */
+  const holdSettings = (deviceId: string, settings: UserUiSettings) =>
+    set((state) => {
+      const slice = state.machines[deviceId];
+      return slice ? { machines: { ...state.machines, [deviceId]: { ...slice, settings } } } : {};
+    });
+
+  /**
+   * Save a blob to one machine. Dated later than the one it holds, whatever this
+   * device's clock says: the bridge drops an older one without a word.
+   */
+  const saveSettings = (
+    deviceId: string,
+    settings: UserUiSettings,
+    deliver: (msg: ClientMessage) => boolean,
+  ): boolean => {
+    const slice = get().machines[deviceId];
+    const updatedAt = Math.max(Date.now(), (slice?.settings?.updatedAt ?? 0) + 1);
+    const blob = { ...settings, updatedAt };
+    if (!deliver({ type: 'saveSettings', settings: blob })) return false;
+    // Held at once, so a save right after this one builds on it and not on the last answer.
+    // Not on somebody else's machine: that one refuses it, and its settings are its owner's.
+    if (slice && !slice.view.access) {
+      savesInFlight[deviceId] = updatedAt;
+      holdSettings(deviceId, blob);
+    }
+    return true;
+  };
 
   /** Mirror the current UI settings to the bridge (and through it, the storage server). */
   const pushSettings = () => {
     const s = get();
-    send({
-      type: 'saveSettings',
-      settings: {
+    const deviceId = s.primaryDeviceId ?? '';
+    saveSettings(
+      deviceId,
+      {
+        // The blob is saved whole: what this build knows nothing of goes back as it came,
+        // and so do the shared tabs on a device that keeps its own.
+        ...s.machines[deviceId]?.settings,
         newSessionDefaults: s.newSessionDefaults,
         sidebarMode: s.sidebarMode,
         compactionLevel: s.compactionLevel,
@@ -1954,41 +2036,98 @@ export const useStore = create<UiState>((set, get) => {
         sessionGroups: s.sessionGroups,
         sessionOrder: s.sessionOrder,
         sessionPrefs: s.sessionPrefs,
-        // A device that opted in saves its own tabs. One that did not passes on
-        // the list it last received untouched: the blob is saved whole, and
-        // leaving the key out would wipe the synced list for everyone.
-        ...(s.sessionTabsSync
-          ? { sessionTabs: keptSessionTabs(s.sessionTabs) }
-          : lastRemoteTabs
-            ? { sessionTabs: lastRemoteTabs }
-            : {}),
-        updatedAt: Date.now(),
+        ...(sharesTabs() ? tabFields() : {}),
       },
-    });
+      send,
+    );
   };
 
-  // --- Session tabs ---------------------------------------------------------
-  /**
-   * Store and persist a new tab list. With sync on the settings blob follows a
-   * moment later: tabs change in bursts (a ⌘-click run, closing a few), and the
-   * blob is saved whole, so one push per burst rather than one per click.
-   */
-  const commitTabs = (next: SessionTabRef[]) => {
-    const prev = get().sessionTabs;
-    if (sameSessionTabs(next, prev)) return;
-    saveSessionTabs(next);
-    set({ sessionTabs: next });
-    // The preview tab never syncs: a change that only moves it (every plain
-    // click) leaves the synced list as it was, so nothing goes up.
-    if (sameSessionTabs(keptSessionTabs(next), keptSessionTabs(prev))) return;
-    tabsChangedAt = Date.now();
-    if (!get().sessionTabsSync || get().access) return;
-    if (tabsPushTimer) clearTimeout(tabsPushTimer);
-    tabsPushTimer = setTimeout(() => {
-      tabsPushTimer = null;
-      pushSettings();
-    }, 1200);
+  // --- Session tabs: one list on every device ---------------------------------
+  /** Tabs change in bursts (a ⌘-click run, closing a few): one save per burst. */
+  const TABS_PUSH_MS = 1200;
+  let closedTabs: ClosedTabs = loadClosedTabs();
+  /** This device has joined the shared list once; until then a phone's old tabs are its own. */
+  let tabsJoined = loadTabsJoined();
+  let tabsPushTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** The hidden Design worker is a window of this browser too, with no tabs of its own to speak for. */
+  const syncsTabs = () => get().sessionTabsSync && !get().access && !KUBI_WORKER;
+  /** Whether this device's list goes into the blob. A phone waits for one to join. */
+  const sharesTabs = () => syncsTabs() && (tabsJoined || !isPhoneDevice());
+  const tabFields = () => ({ sessionTabs: keptSessionTabs(get().sessionTabs), closedTabs });
+  const tabsIn = (blob: UserUiSettings | null | undefined): TabsState => ({
+    tabs: normalizeSessionTabs(blob?.sessionTabs),
+    closed: normalizeClosedTabs(blob?.closedTabs, Date.now()),
+  });
+
+  const keepTabs = (tabs: SessionTabRef[], closed: ClosedTabs) => {
+    closedTabs = closed;
+    if (!KUBI_WORKER) {
+      saveSessionTabs(tabs);
+      saveClosedTabs(closed);
+    }
+    set({ sessionTabs: tabs });
   };
+
+  /**
+   * Send the list to the machine on screen, when that says something new: its blob as
+   * it is, with only the tabs replaced. Past `send`, which would tell the user of a
+   * failure: nobody pressed anything, and nothing is lost. The machine's next `hello`
+   * is joined with this list, and finds what it lacks.
+   */
+  const pushTabs = () => {
+    if (tabsPushTimer) clearTimeout(tabsPushTimer);
+    tabsPushTimer = null;
+    const deviceId = get().primaryDeviceId ?? '';
+    const slice = get().machines[deviceId];
+    if (!sharesTabs() || !slice?.bootstrapped || slice.connectionStatus !== 'connected' || slice.machineOffline) return;
+    if (!tabsHaveNews({ tabs: get().sessionTabs, closed: closedTabs }, tabsIn(slice.settings))) return;
+    saveSettings(deviceId, { ...slice.settings, ...tabFields() }, (msg) => sendToMachine(deviceId, msg));
+  };
+  const pushTabsSoon = () => {
+    if (!sharesTabs()) return;
+    if (tabsPushTimer) clearTimeout(tabsPushTimer);
+    tabsPushTimer = setTimeout(pushTabs, TABS_PUSH_MS);
+  };
+
+  /** Store and persist what this device's user made of the tabs, `moved` being the one dragged. */
+  const commitTabs = (next: SessionTabRef[], moved?: string) => {
+    const before = { tabs: get().sessionTabs, closed: closedTabs };
+    if (sameSessionTabs(next, before.tabs)) return;
+    const { tabs, closed } = stampTabs(before, next, Date.now(), moved);
+    // A device that keeps its own list closes nothing for the others either.
+    keepTabs(tabs, get().sessionTabsSync ? closed : {});
+    // Not for the preview, which moves with every plain click, nor for a new name.
+    if (tabsHaveNews({ tabs, closed }, before)) pushTabsSoon();
+  };
+
+  /** Join the list the machine on screen keeps with this device's own (see `mergeTabs`). */
+  const joinTabs = (blob: UserUiSettings | null | undefined) => {
+    if (!syncsTabs()) return;
+    const { sessions, selectedSessionId: selected, activeFileTab: file } = get();
+    let ours = get().sessionTabs;
+    if (!tabsJoined) {
+      if (isPhoneDevice()) {
+        if (!blob?.sessionTabs) return;
+        ours = joinedTabs(ours, selected);
+      }
+      tabsJoined = true;
+      saveTabsJoined();
+    }
+    const { tabs, closed, push } = mergeTabs({ tabs: ours, closed: closedTabs }, tabsIn(blob), {
+      now: Date.now(),
+      onScreen: file && !isPhoneNow() ? fileTabId(file) : selected,
+      archivedAt: (id) => (sessions[id]?.archived ? sessions[id].archivedAt : undefined),
+    });
+    const had = get().sessionTabs;
+    keepTabs(sameSessionTabs(tabs, had) && tabs.every((t, i) => t.at === had[i].at) ? had : tabs, closed);
+    // Closed elsewhere behind a file: gone from the card too, as when it is closed here.
+    if (file && selected && had.some((t) => t.id === selected) && !tabs.some((t) => t.id === selected)) {
+      set({ selectedSessionId: null });
+    }
+    if (push) pushTabsSoon();
+  };
+  const rejoinTabs = () => joinTabs(get().machines[get().primaryDeviceId ?? '']?.settings);
 
   // --- Transcript event coalescing ------------------------------------------
   // Live events arrive one socket frame at a time, and every `set()` here costs a
@@ -2079,7 +2218,7 @@ export const useStore = create<UiState>((set, get) => {
     });
   }
 
-  /** Apply settings from the server (hello or another tab/instance) without re-sending. */
+  /** Apply the settings of the machine on screen (its hello, another device's save, a switch to it) without re-sending. */
   const applySettings = (s: UserUiSettings) => {
     set((state) => ({
       newSessionDefaults: s.newSessionDefaults ?? state.newSessionDefaults,
@@ -2134,30 +2273,7 @@ export const useStore = create<UiState>((set, get) => {
     if (s.sessionGroups) localStorage.setItem(SESSION_GROUPS_KEY, JSON.stringify(s.sessionGroups));
     if (s.sessionOrder) localStorage.setItem(SESSION_ORDER_KEY, JSON.stringify(s.sessionOrder));
     if (s.sessionPrefs) localStorage.setItem(SESSION_PREFS_KEY, JSON.stringify(s.sessionPrefs));
-    // Tabs only follow the blob while this device has sync on, and never back
-    // over a change made here after the blob was written.
-    if (s.sessionTabs) {
-      const remote = keptSessionTabs(normalizeSessionTabs(s.sessionTabs));
-      lastRemoteTabs = remote;
-      if (get().sessionTabsSync) {
-        if (!tabsRemoteSeen) {
-          // The first synced list since this page loaded: whatever opened here
-          // before it arrived (the URL's session) joins it rather than either
-          // side being dropped, and the union goes back up.
-          tabsRemoteSeen = true;
-          // The local preview stays this device's own, at the end.
-          const local = get().sessionTabs;
-          commitTabs(withLocalPreview(mergeSessionTabs(remote, keptSessionTabs(local)), local));
-        } else if (
-          (s.updatedAt ?? 0) >= tabsChangedAt &&
-          !sameSessionTabs(remote, keptSessionTabs(get().sessionTabs))
-        ) {
-          const next = withLocalPreview(remote, get().sessionTabs);
-          saveSessionTabs(next);
-          set({ sessionTabs: next });
-        }
-      }
-    }
+    joinTabs(s);
   };
 
   /** Replace one project's group list, cache it, and push the settings blob. */
@@ -2350,6 +2466,7 @@ export const useStore = create<UiState>((set, get) => {
   sessionTabsSync: loadSessionTabsSync(),
   newSessionRequest: 0,
   sessionExitRequest: null,
+  inboxOpen: false,
   phoneView: null,
   phoneLetGo: null,
   phoneOpening: null,
@@ -2365,14 +2482,16 @@ export const useStore = create<UiState>((set, get) => {
         ...(isPrimary(state, id) ? { connectionStatus: status } : {}),
       };
     }),
-  setPrimaryMachine: (deviceId) =>
+  setPrimaryMachine: (deviceId) => {
+    // Already the machine in front of the user: nothing to re-derive, and
+    // re-deriving anyway would be destructive. The device list refreshes on
+    // its own schedule and re-runs the gate's effect with the same machine,
+    // and this now projects a whole `view` — so a no-op here is what keeps a
+    // refresh from reverting the globals to that machine's last `hello`.
+    if (get().primaryDeviceId === deviceId) return;
+    // A tab just closed is news for the machine being left.
+    if (tabsPushTimer) pushTabs();
     set((state) => {
-      // Already the machine in front of the user: nothing to re-derive, and
-      // re-deriving anyway would be destructive. The device list refreshes on
-      // its own schedule and re-runs the gate's effect with the same machine,
-      // and this now projects a whole `view` — so a no-op here is what keeps a
-      // refresh from reverting the globals to that machine's last `hello`.
-      if (state.primaryDeviceId === deviceId) return {};
       const slice = state.machines[deviceId] ?? emptyMachine(deviceId);
       const selected = state.selectedSessionId;
       const hosted = selected !== null && (state.sessionMachine[selected] ?? deviceId) === deviceId;
@@ -2414,7 +2533,11 @@ export const useStore = create<UiState>((set, get) => {
         // as skew would flash the pill on every machine switch.
         protocolSkew: slice.bootstrapped && slice.bridge?.appProtocol !== APP_PROTOCOL_VERSION,
       };
-    }),
+    });
+    // Its settings, which waited in its slice while another machine was on screen.
+    const { settings } = get().machines[deviceId];
+    if (settings) applySettings(settings);
+  },
   setMachineOffline: (offline, deviceId) =>
     set((state) => {
       const id = deviceId ?? state.primaryDeviceId ?? '';
@@ -2536,7 +2659,7 @@ export const useStore = create<UiState>((set, get) => {
     const [moved] = next.splice(from, 1);
     next.splice(to, 0, moved);
     // Dragging a tab is choosing to keep it.
-    commitTabs(pinSessionTab(next, moved.id));
+    commitTabs(pinSessionTab(next, moved.id), moved.id);
   },
   activateSessionTab: (id) => {
     const state = get();
@@ -2630,6 +2753,13 @@ export const useStore = create<UiState>((set, get) => {
     state.activateSessionTab(id);
     return true;
   },
+  reopenSessionTab: (tab, at) => {
+    const tabs = get().sessionTabs;
+    if (tabs.some((t) => t.id === tab.id)) return;
+    // The strip has room for one preview, and it went to another session meanwhile.
+    if (tab.preview && tabs.some((t) => t.preview)) return;
+    commitTabs([...tabs.slice(0, at), tab, ...tabs.slice(at)]);
+  },
   noteSessionTabLabels: (id, labels) => {
     const tabs = get().sessionTabs;
     const at = tabs.findIndex((t) => t.id === id);
@@ -2640,18 +2770,12 @@ export const useStore = create<UiState>((set, get) => {
   },
   setSessionTabsSync: (on) => {
     saveSessionTabsSync(on);
-    if (on && lastRemoteTabs) {
-      // Switching on merges rather than overwrites: tabs another device already
-      // synced join the end of this one's strip.
-      const merged = mergeSessionTabs(get().sessionTabs, lastRemoteTabs);
-      tabsRemoteSeen = true;
-      saveSessionTabs(merged);
-      set({ sessionTabsSync: on, sessionTabs: merged });
-    } else {
-      set({ sessionTabsSync: on });
-    }
-    tabsChangedAt = Date.now();
-    if (on && !get().access) pushSettings();
+    set({ sessionTabsSync: on });
+    // Switching on joins the two lists. What was closed here meanwhile was closed
+    // for this device alone, so none of it closes anywhere else.
+    closedTabs = {};
+    saveClosedTabs({});
+    rejoinTabs();
   },
   requestNewSession: () => set((state) => ({ newSessionRequest: state.newSessionRequest + 1 })),
   requestSessionExit: (sessionId, kind) => set({ sessionExitRequest: { sessionId, kind } }),
@@ -2714,6 +2838,7 @@ export const useStore = create<UiState>((set, get) => {
     state.setPreviewSession(null);
     state.setChatHidden(id, false);
     if (state.phoneView === null) {
+      set({ inboxOpen: false });
       state.openSessionFromAlert(id);
       return;
     }
@@ -2723,12 +2848,17 @@ export const useStore = create<UiState>((set, get) => {
       return;
     }
     state.openSessionFromAlert(id);
-    get().setPhoneView('session');
+    get().cancelOpening();
+    // One update: a layer that comes forward as the inbox goes is put in place, not slid there.
+    set({ phoneView: 'session', inboxOpen: false });
+  },
+  setInboxOpen: (open) => {
+    if (get().inboxOpen !== open) set({ inboxOpen: open });
   },
   setPhoneView: (view) => {
     if (get().phoneView !== view) set({ phoneView: view });
     // Back to the session: the machine being opened is no longer wanted.
-    if (view === 'session' || view === 'open') get().cancelOpening();
+    if (view === 'session') get().cancelOpening();
   },
   showLayer: (level) => {
     const ahead = sessionAhead(get());
@@ -2739,7 +2869,7 @@ export const useStore = create<UiState>((set, get) => {
   openMachine: (deviceId, sessionId) => {
     const since = get().phoneOpening?.deviceId === deviceId ? get().phoneOpening!.since : Date.now();
     get().cancelOpening();
-    get().setPhoneView('sessions');
+    set({ phoneView: 'sessions', inboxOpen: false });
     if (isPrimary(get(), deviceId)) return;
     if (isLive(get(), deviceId)) {
       rememberDeviceId(deviceId);
@@ -3366,6 +3496,7 @@ export const useStore = create<UiState>((set, get) => {
             encrypted: msg.encrypted ?? false,
             // Guest links too: the bridge scopes a guest's pushes to their grant.
             push: msg.pushAvailable === true,
+            settings: msg.settings ?? null,
             view,
           };
           return {
@@ -3524,7 +3655,11 @@ export const useStore = create<UiState>((set, get) => {
         // and adopting somebody else's machine id here would stamp this user's
         // own library with it.
         if (!msg.access) setBridgeOwnerId(msg.userId ?? null);
-        if (msg.settings) applySettings(msg.settings);
+        // What the machine holds is in its slice by now, whatever was on its way to it.
+        delete savesInFlight[from];
+        if (fromPrimary && msg.settings) applySettings(msg.settings);
+        // No settings there yet, or another machine's sessions: the tabs still go by both.
+        else rejoinTabs();
         // Somebody else's machine: its owner's sidebar layout, kept per machine.
         // A session share sends none, and its list stays flat.
         if (msg.access) {
@@ -3539,9 +3674,19 @@ export const useStore = create<UiState>((set, get) => {
         if (get().alertsEnabled && get().machines[from]?.push) void registerPushWith([from]);
         break;
       }
-      case 'settings':
-        applySettings(msg.settings);
+      case 'settings': {
+        // The answer to a save this device has followed with another: older than what
+        // is held, so it only says what other devices did to the tabs.
+        const overtaken = (msg.settings.updatedAt ?? 0) < (savesInFlight[from] ?? 0);
+        if (!overtaken) {
+          delete savesInFlight[from];
+          holdSettings(from, msg.settings);
+        }
+        if (!fromPrimary) break;
+        if (overtaken) joinTabs(msg.settings);
+        else applySettings(msg.settings);
         break;
+      }
       case 'sessionLayout':
         set((state) => ({ guestLayouts: { ...state.guestLayouts, [from]: msg.layout } }));
         break;
@@ -3757,8 +3902,12 @@ export const useStore = create<UiState>((set, get) => {
             // In the same update: its composer takes the focus as it mounts, and a
             // layer that is not in front cannot hold any.
             phoneView: claim && state.phoneView ? 'session' : state.phoneView,
+            inboxOpen: claim ? false : state.inboxOpen,
           };
         });
+        // Completed or archived on another device, or taken back there: its tab goes, or
+        // comes, here too. The blob with the tabs says nothing of it.
+        if (prev && !!prev.archived !== !!msg.session.archived) rejoinTabs();
         // Creating a session is a deliberate open: its tab is kept, so it never
         // overwrites the preview tab (say, another machine's session just viewed).
         // The selection effect's later preview open leaves an open tab as is.
@@ -3880,6 +4029,7 @@ export const useStore = create<UiState>((set, get) => {
         set((state) => ({
           selectedSessionId: msg.sessionId,
           phoneView: state.phoneView ? 'session' : state.phoneView,
+          inboxOpen: false,
         }));
         break;
       case 'event': {
@@ -4118,14 +4268,10 @@ export const useStore = create<UiState>((set, get) => {
     // The row in the open sessions that led to this machine. Gone from it since:
     // its list is where that ends.
     if (opening?.sessionId && get().sessions[opening.sessionId]) {
-      if (get().phoneView === 'sessions') get().showSession(opening.sessionId);
+      if (get().phoneView === 'sessions' && !get().inboxOpen) get().showSession(opening.sessionId);
       // Gone on to look at something else meanwhile: ready behind it, not in front.
       else get().openSessionFromAlert(opening.sessionId);
     }
-    // Keep the app/dock badge and favicon in sync with session state.
-    const sessions = get().sessions;
-    setBadge(countAttention(sessions));
-    updateFavicon({ attention: countAttention(sessions), running: countRunning(sessions) > 0 });
   },
   };
 });
@@ -4186,3 +4332,33 @@ useStore.subscribe((state, prev) => {
     writeLastSession(project.path, id);
   }
 });
+
+/** Everything `inboxOf` and `sessionOnScreen` read off the store, and what runs. */
+const MARKED_BY = [
+  'sessions',
+  'sessionMachine',
+  'machines',
+  'primaryDeviceId',
+  'sessionGroups',
+  'guestLayouts',
+  'selectedSessionId',
+  'activeFileTab',
+  'phoneView',
+  'inboxOpen',
+  'designSession',
+  'previewSession',
+  'chatHidden',
+] as const satisfies readonly (keyof UiState)[];
+
+/** The browser tab's icon and title, and the app's badge: the same count as the logo's. */
+function showMarks(): void {
+  const state = useStore.getState();
+  const count = inboxCount(inboxOf(state), sessionOnScreen(state));
+  setBadge(count.waiting);
+  updateFavicon({ ...count, running: countRunning(state.sessions) > 0 });
+}
+useStore.subscribe((state, prev) => {
+  if (MARKED_BY.some((key) => state[key] !== prev[key])) showMarks();
+});
+// A session on screen counts from the moment nobody looks at it any more.
+if (typeof window !== 'undefined') onPageFocus(showMarks);

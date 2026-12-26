@@ -212,6 +212,13 @@ test('the park marker is broadcast after the truncation', async () => {
   assert.equal(h.store.loadTranscript('s1').at(-1)!.seq, 5);
 });
 
+test('a rewind parks a step nobody has seen yet, whatever was seen of the park before', async () => {
+  const h = harness({ parkSeen: true });
+  await h.sessions.rewindSession('s1', 5);
+  assert.equal(h.s1().status, 'waiting-approval');
+  assert.equal(h.s1().workflow!.parkSeen, undefined);
+});
+
 test('a rewind on a session with no workflow leaves it idle', async () => {
   const h = harness();
   delete h.s1().workflow;

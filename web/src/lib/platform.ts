@@ -21,6 +21,12 @@ export function newSessionHotkey(): { keys: string[]; label: string } {
     : { keys: ['mod+shift+O'], label: `${MOD}⇧O` };
 }
 
+const DIALOGS = '.mantine-Modal-content, .mantine-Drawer-content';
+const POPUPS = '.mantine-Menu-dropdown, .mantine-Popover-dropdown, .mantine-Combobox-dropdown';
+
+const rendered = (selector: string, except?: Element | null) =>
+  [...document.querySelectorAll(selector)].some((el) => el !== except && el.getClientRects().length > 0);
+
 /**
  * Is a Mantine overlay that owns Esc on screen right now? Matched by Mantine's
  * own classes, and only when actually rendered: a bare `[role="dialog"]` query
@@ -28,9 +34,18 @@ export function newSessionHotkey(): { keys: string[]; label: string } {
  * widgets), so the global Esc never fired at all.
  */
 export function overlayOpen(): boolean {
-  const open = document.querySelectorAll(
-    '.mantine-Modal-content, .mantine-Drawer-content, .mantine-Menu-dropdown, ' +
-      '.mantine-Popover-dropdown, .mantine-Combobox-dropdown, .mantine-HoverCard-dropdown',
-  );
-  return [...open].some((el) => el.getClientRects().length > 0);
+  return rendered(`${DIALOGS}, ${POPUPS}, .mantine-HoverCard-dropdown`);
+}
+
+/** Is a dialog up, over the whole window? */
+export function dialogOpen(): boolean {
+  return rendered(DIALOGS);
+}
+
+/**
+ * Is anything open over `popover`, for a press or Esc to deal with first? Not a hover
+ * card: the pointer brings one up wherever it rests, and takes it along.
+ */
+export function coveredByOverlay(popover: Element | null): boolean {
+  return rendered(`${DIALOGS}, ${POPUPS}`, popover);
 }

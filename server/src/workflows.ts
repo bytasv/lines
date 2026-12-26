@@ -630,6 +630,7 @@ export class WorkflowEngine {
     wf.stepStatuses = wf.stepStatuses.map((_, i) =>
       i < stepIndex! ? 'done' : i === stepIndex ? 'waiting-approval' : 'pending',
     );
+    wf.parkSeen = undefined; // a new park, whatever was seen of the one before
     // Outputs published by a step that no longer counts as finished would still be
     // substituted into a later `{outputs.<name>}`, silently handing on work that
     // was rewound away.
@@ -2569,6 +2570,9 @@ export class WorkflowEngine {
       this.sessions.persistMeta(sessionId);
     } else {
       meta.workflow.stepFailure = undefined;
+      // Here and not in setStatus, which also puts the same park back (a compaction
+      // over it, a restart): that one has been seen or not already.
+      meta.workflow.parkSeen = undefined;
       this.sessions.setStatus(sessionId, 'waiting-approval');
     }
     this.marker(sessionId, {
@@ -3037,7 +3041,7 @@ export class WorkflowEngine {
 
     // Cleared without its own broadcast: both branches below broadcast next with no
     // await in between (runStep's setStatus('running') / its error branch, or the
-    // final setStatus('idle')), so the clear rides that message and the button never
+    // final setStatus), so the clear rides that message and the button never
     // flickers back to live. An await inserted between here and those calls reopens
     // that window.
     meta.workflow.advancing = false;
@@ -3053,7 +3057,9 @@ export class WorkflowEngine {
       this.sessions.persistMeta(sessionId);
       this.runStepSafely(sessionId, undefined, true);
     } else {
-      this.sessions.setStatus(sessionId, 'idle');
+      // Still 'done' from its last turn: it ended by itself and nobody has looked yet,
+      // so it stays finished news. Approved or stopped, the user was there.
+      this.sessions.setStatus(sessionId, meta.status === 'done' ? 'done' : 'idle');
       this.marker(sessionId, {
         stepIndex: i,
         stepName: this.stepName(wf.steps[i]),

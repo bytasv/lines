@@ -53,6 +53,17 @@ export function useIsGuestOnSession(sessionId: string): boolean {
 }
 
 /**
+ * Whose machine hosts this session, or null when it is the user's own: the name a card
+ * waits for when this viewer may not answer it.
+ */
+export function useSessionOwner(sessionId: string): ShareProfile | null {
+  return useStore((s) => {
+    const slice = s.machines[s.sessionMachine[sessionId] ?? s.primaryDeviceId ?? ''];
+    return (slice ? slice.view.access : s.access)?.ownerProfile ?? null;
+  });
+}
+
+/**
  * Whether this session is one the connection may act on at all. A machine-scope
  * guest sees every session; a session-scoped one sees exactly their list.
  */

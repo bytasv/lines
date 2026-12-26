@@ -378,6 +378,73 @@ test('bypass mode still parks an always-ask tool on a card', async () => {
   assert.equal(h.s1().status, 'waiting-permission');
 });
 
+// ---------------------------------------------------------------------------
+// Two cards open at once (parallel calls, or a subagent's beside the main agent's):
+// the session waits until the last one is answered.
+// ---------------------------------------------------------------------------
+
+/** A session stopped on a command and, after it, a question. */
+async function twoCards() {
+  const h = harness();
+  void h.sessions.handleWorkerRpc(canUseTool('r1', 'Bash'));
+  void h.sessions.handleWorkerRpc(
+    canUseToolWith('r2', 'AskUserQuestion', { questions: [{ question: 'Which?', header: 'Pick', options: [] }] }),
+  );
+  await settle();
+  assert.equal(h.s1().status, 'waiting-permission');
+  assert.equal(h.s1().pendingPermissionTool, 'AskUserQuestion', 'the newest one');
+  return h;
+}
+
+test('two cards open, the newest answered first: the session waits on the older one', async () => {
+  const h = await twoCards();
+  h.sessions.resolvePermission('s1', 'r2', true, undefined, { 'Which?': 'this' });
+  assert.equal(h.s1().status, 'waiting-permission');
+  assert.equal(h.s1().pendingPermissionTool, 'Bash');
+
+  h.sessions.resolvePermission('s1', 'r1', true);
+  await settle();
+  assert.equal(h.s1().status, 'running');
+  assert.equal(h.s1().pendingPermissionTool, undefined);
+  assert.equal(h.answered.length, 2);
+});
+
+test('two cards open, the older answered first: the session waits on the newest one', async () => {
+  const h = await twoCards();
+  h.sessions.resolvePermission('s1', 'r1', false);
+  assert.equal(h.s1().status, 'waiting-permission');
+  assert.equal(h.s1().pendingPermissionTool, 'AskUserQuestion');
+
+  h.sessions.resolvePermission('s1', 'r2', false);
+  assert.equal(h.s1().status, 'running');
+});
+
+test('a card the agent cancelled leaves the session on the other one', async () => {
+  const h = await twoCards();
+  h.sessions.handleRpcCancel('r2');
+  assert.equal(h.s1().status, 'waiting-permission');
+  assert.equal(h.s1().pendingPermissionTool, 'Bash');
+});
+
+test('Stop with two cards open closes both and leaves nothing waiting', async () => {
+  const h = await twoCards();
+  h.sessions.interrupt('s1');
+  await settle();
+  assert.equal(h.s1().status, 'idle');
+  assert.equal(h.s1().pendingPermissionTool, undefined);
+  assert.deepEqual(
+    h.cards().filter((c) => c.resolution).map((c) => [c.requestId, c.resolution, c.resolvedBy]),
+    [['r1', 'deny', 'stop'], ['r2', 'deny', 'stop']],
+  );
+
+  // Nothing of theirs holds the next card.
+  h.s1().status = 'running';
+  void h.sessions.handleWorkerRpc(canUseTool('r3', 'Bash'));
+  await settle();
+  h.sessions.resolvePermission('s1', 'r3', true);
+  assert.equal(h.s1().status, 'running');
+});
+
 test('a second answer for an already-resolved request changes nothing', () => {
   const h = harness({
     mode: 'plan',

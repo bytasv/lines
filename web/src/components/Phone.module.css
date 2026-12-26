@@ -1,5 +1,6 @@
 /* The phone shell: three layers (the machines, one machine's sessions, the
-   session) and the open sessions, all on the chrome surface with one 48px bar.
+   session) and the inbox over them, all on the chrome surface with one 48px bar, and
+   the logo in the corner every bar leaves free for it.
    What sits on that surface wears the composer card's skin, through its palette
    (`.palette`, Composer.module.css). Type follows the ask cards on a phone: 14px
    for a name, 11px for what goes under it. */
@@ -147,6 +148,34 @@
   gap: 2px;
 }
 
+.bar[data-corner] {
+  padding-left: 48px;
+}
+
+/* One level up: the arrow and where you are, as one target. */
+.up {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.up[data-apart] {
+  flex: none;
+  width: 24px;
+}
+
+.up > .turn {
+  flex: none;
+  color: var(--composer-muted);
+}
+
+.up > .heading {
+  padding-left: 0;
+}
+
 .icon,
 .lead {
   position: relative;
@@ -171,18 +200,9 @@
   opacity: 0.5;
 }
 
-.glyph {
-  margin-left: 8px;
-}
-
 .turn {
   display: flex;
   transition: transform 420ms var(--phone-ease);
-}
-
-.brand {
-  flex: none;
-  margin: 0 2px 0 12px;
 }
 
 /* The desktop rail's machine button, a size down. */
@@ -213,13 +233,6 @@
   text-align: center;
 }
 
-.lead > .count {
-  position: absolute;
-  top: 1px;
-  right: 0;
-  box-shadow: 0 0 0 2px var(--lines-chrome);
-}
-
 .heading {
   flex: 1;
   min-width: 0;
@@ -228,6 +241,10 @@
 
 .heading[data-flush] {
   padding-left: 14px;
+}
+
+.bar[data-corner] > .heading {
+  padding-left: 6px;
 }
 
 .title {
@@ -248,6 +265,7 @@
 }
 
 .meta {
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -287,29 +305,65 @@
   color: var(--phone-strong);
 }
 
-.counter > span {
-  min-width: 20px;
-  height: 20px;
-  padding: 0 2px;
-  box-sizing: border-box;
-  border: 1.6px solid var(--composer-muted);
-  border-radius: 6px;
-  color: var(--phone-strong);
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 17px;
-  text-align: center;
+/* --- the logo ------------------------------------------------------------ */
+
+/* Over every screen of the shell and still while they move: a 24px plate in a 36px
+   button, on the middle of the bar and as far in from the left as the desktop's. */
+.logo {
+  position: absolute;
+  z-index: 6;
+  top: calc(var(--lines-safe-top) + 6px);
+  left: 10px;
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.counter > i {
+.plate {
+  position: relative;
+  display: flex;
+}
+
+/* On the plate's lower right corner, as on the desktop. */
+.plate > .count {
   position: absolute;
-  top: 5px;
-  right: 5px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--mantine-color-yellow-5);
+  right: -7px;
+  bottom: -7.5px;
   box-shadow: 0 0 0 2px var(--lines-chrome);
+}
+
+.finished {
+  position: absolute;
+  right: -4px;
+  bottom: -4.5px;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--lines-chrome);
+  border-radius: 50%;
+  background: var(--mantine-color-green-6) padding-box;
+}
+
+/* The way out, in the plate's size and place, gone quiet. */
+.out {
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: var(--lines-selected);
+  color: var(--phone-strong);
+  animation: phone-turn 180ms var(--phone-ease);
+}
+
+@keyframes phone-turn {
+  from {
+    opacity: 0;
+    transform: rotate(-45deg) scale(0.8);
+  }
 }
 
 /* --- a screen outside the layers: settings, the documentation ------------- */
@@ -702,24 +756,35 @@
   color: var(--phone-strong);
 }
 
-/* --- the open sessions --------------------------------------------------- */
+/* --- the inbox ----------------------------------------------------------- */
 
-/* Over the lists, under the session's layer, which follows it in the shell. */
+/* Over the lists, under the session's layer, which follows it in the shell and
+   shrinks into its row as this comes up. */
 .over {
   position: absolute;
   inset: 0;
   display: flex;
   flex-direction: column;
   background: var(--lines-chrome);
-  transition: transform 420ms var(--phone-ease);
 }
 
-/* Left for the list under it, with no session to grow back. */
-.over[data-aside] {
-  transform: translateX(100%);
+/* Opened over a list, with no session to shrink, it comes up on its own; and goes so. */
+.over[data-rise] {
+  animation: phone-rise 200ms var(--phone-ease);
 }
 
-/* The session behind them, out of sight but as it was. */
+.over[data-sink] {
+  animation: phone-rise 200ms var(--phone-ease) reverse forwards;
+}
+
+@keyframes phone-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* The session behind it, or its edge, out of sight but as it was. */
 .shell > .layer[data-over] {
   opacity: 0;
   pointer-events: none;
@@ -739,8 +804,8 @@
   box-shadow: var(--phone-skin-edge);
 }
 
-/* The one just seen: lit like a picked answer, not framed. */
-.jump[data-current] {
+/* The one just seen, or the one that is open: lit like a picked answer, not framed. */
+.jump:is([data-current], [data-open]) {
   background: light-dark(var(--mantine-color-white), #2b2b2b);
 }
 
@@ -751,6 +816,15 @@
   display: flex;
   align-items: flex-start;
   gap: 6px;
+}
+
+/* Two things to do in its corner, or a word. */
+.jumpPick[data-wide] {
+  padding-right: 80px;
+}
+
+.jumpPick:disabled {
+  cursor: default;
 }
 
 /* A title wraps rather than being cut: two lines hold all but the longest. */
@@ -764,8 +838,12 @@
   line-height: 18px;
 }
 
-.jump[data-current] .jumpName {
+.jump:is([data-current], [data-open]) .jumpName {
   color: var(--phone-strong);
+}
+
+.jump[data-done] :is(.jumpName, .mark) {
+  color: var(--composer-muted);
 }
 
 .jumpLast {
@@ -778,16 +856,29 @@
   color: var(--composer-faint);
 }
 
-.jumpClose {
+/* A row's corner and its fold are the desktop inbox's (Inbox.module.css), at a thumb's size. */
+.jump > .jumpActs {
   position: absolute;
   top: 0;
   right: 0;
-  width: 40px;
+}
+
+.jumpActs :is(button) {
+  min-width: 40px;
   height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  font-size: 13px;
   color: var(--composer-faint);
+}
+
+.jumpBody > div {
+  gap: 10px;
+  padding: 0 12px 12px;
+}
+
+.jumpBody > div > p {
+  padding: 0 4px;
+  font-size: 13px;
+  line-height: 18px;
 }
 
 .none {
@@ -860,8 +951,13 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .shell :is(.layer, .shade, .edge, .over, [data-layer-turn]) {
+  .shell :is(.layer, .shade, .edge, [data-layer-turn]) {
     transition: none;
+  }
+
+  .over,
+  .out {
+    animation: none;
   }
 
   .stepsLine > [data-now]::after {

@@ -22,6 +22,9 @@ export const DESIGN_PROJECT_ID = /^[A-Za-z0-9_-]{1,128}$/;
 /** Longest display name kept; Kubi's own names are far shorter. */
 export const DESIGN_NAME_MAX = 200;
 
+/** Most layers one session's `unseenDesigns` holds; the newest stay. Kubi takes as many in one `unseen`. */
+export const UNSEEN_DESIGNS_MAX = 50;
+
 /** Whether `id` is a project id the pane may put into a Kubi URL. */
 export function isDesignProjectId(id: unknown): id is string {
   // `new` is Kubi's create route, not a document.

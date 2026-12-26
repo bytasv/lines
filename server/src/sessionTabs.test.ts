@@ -5,21 +5,27 @@ import { formatAgo, sessionStatusDetail } from '../../web/src/lib/format.ts';
 import {
   closeAlone,
   fileTabId,
+  joinedTabs,
   keptSessionTabs,
-  mergeSessionTabs,
+  loadSessionTabsSync,
+  mergeTabs,
   neighbourTab,
+  normalizeClosedTabs,
   normalizeSessionTabs,
   noteVisibleTab,
   nthTab,
   openSessions,
   pinSessionTab,
   sameSessionTabs,
+  saveSessionTabsSync,
+  stampTabs,
   steppedTab,
   tabAfterClose,
   tabFile,
-  withLocalPreview,
+  tabsHaveNews,
   withoutOtherSessions,
   withSessionTab,
+  type TabsState,
 } from '../../web/src/lib/sessionTabs.ts';
 
 /** The open sessions' pure helpers (the desktop's tab strip, the phone's list), and the status text beside them. */
@@ -165,17 +171,272 @@ describe('preview tabs', () => {
     assert.equal(sameSessionTabs([{ id: 'a', preview: true }], [{ id: 'a', preview: true }]), true);
   });
 
-  test('mergeSessionTabs drops previews from theirs', () => {
-    const out = mergeSessionTabs([{ id: 'a', preview: true }], [{ id: 'b', preview: true }, { id: 'c' }]);
-    assert.deepEqual(ids(out), ['a*', 'c']);
+  test('the synced list leaves the preview out', () => {
+    assert.deepEqual(ids(keptSessionTabs([{ id: 'a' }, { id: 'p', preview: true }])), ['a']);
+  });
+});
+
+describe('one list on every device', () => {
+  const NOW = Date.UTC(2026, 11, 25, 12, 0);
+  const tab = (id: string, at?: number, over: Partial<SessionTabRef> = {}): SessionTabRef => ({ id, ...(at ? { at } : {}), ...over });
+  const side = (tabs: SessionTabRef[], closed: Record<string, number> = {}): TabsState => ({ tabs, closed });
+  const ids = (tabs: readonly SessionTabRef[]) => tabs.map((t) => `${t.id}${t.preview ? '*' : ''}`).join(' ');
+  const merge = (ours: TabsState, theirs: TabsState, over: Partial<Parameters<typeof mergeTabs>[2]> = {}) =>
+    mergeTabs(ours, theirs, { now: NOW, ...over });
+
+  test('the last thing done to a tab counts, and a close goes first in a tie', () => {
+    assert.equal(ids(merge(side([tab('a', 10)]), side([], { a: 20 })).tabs), '');
+    assert.equal(ids(merge(side([tab('a', 30)]), side([], { a: 20 })).tabs), 'a');
+    assert.equal(ids(merge(side([tab('a', 20)]), side([], { a: 20 })).tabs), '');
+    // From either side.
+    assert.equal(ids(merge(side([], { a: 20 }), side([tab('a', 10)])).tabs), '');
   });
 
-  test('synced list leaves the preview out; a remote apply keeps the local one', () => {
-    const local: SessionTabRef[] = [{ id: 'a' }, { id: 'p', preview: true }];
-    assert.deepEqual(ids(keptSessionTabs(local)), ['a']);
-    assert.deepEqual(ids(withLocalPreview([{ id: 'a' }, { id: 'b' }], local)), ['a', 'b', 'p*']);
-    // Already kept remotely: no duplicate.
-    assert.deepEqual(ids(withLocalPreview([{ id: 'p' }], local)), ['p']);
+  test('the order is that of the list last opened or moved in; what it lacks goes to its end', () => {
+    const ours = side([tab('a', 1), tab('b', 2), tab('x', 3)]);
+    const theirs = side([tab('b', 2), tab('a', 9)]);
+    assert.equal(ids(merge(ours, theirs).tabs), 'b a x');
+    assert.equal(ids(merge(theirs, ours).tabs), 'b a x');
+    // A close is not a place: the older list's order does not come back with it.
+    assert.equal(ids(merge(side([tab('a', 1), tab('b', 2)], { z: NOW }), theirs).tabs), 'b a');
+  });
+
+  test('only an open, a close or a move is told to the others', () => {
+    const closed = { z: NOW - 9 };
+    const [a, b] = [tab('a', 1), tab('b', 2)];
+    const list = side([a, b], closed);
+    const told = (ours: TabsState) => merge(ours, list).push;
+    assert.equal(told(side([a, b], closed)), false);
+    assert.equal(told(side([{ ...a, name: 'New name' }, b], closed)), false, 'a name');
+    assert.equal(told(side([a, b, tab('p', undefined, { preview: true })], closed)), false, 'the preview');
+    assert.equal(told(side([a, b, tab('c', 3)], closed)), true, 'an open');
+    assert.equal(told(side([a], { ...closed, b: NOW })), true, 'a close');
+    assert.equal(told(side([a, b], { ...closed, y: NOW })), true, 'a close of a tab they never had');
+    assert.equal(told(side([tab('b', 9), a], closed)), true, 'a move');
+    // Theirs is news to us, and they know it.
+    assert.equal(merge(list, side([a, b, tab('c', 3)], { ...closed, y: NOW })).push, false);
+  });
+
+  test('a close too old to keep goes without a word, on whichever clock it is that first', () => {
+    const old = { z: NOW - 30 * 24 * 60 * 60 * 1000 + 60_000 };
+    const [here, there] = [side([tab('a', 1)], old), side([tab('a', 1)], old)];
+    const ahead = { now: NOW + 5 * 60_000 };
+    const dropped = merge(here, there, ahead);
+    assert.deepEqual(dropped.closed, {});
+    assert.equal(dropped.push, false);
+    // The slower one still has it to tell, and is not answered.
+    assert.equal(merge(there, dropped).push, true);
+    assert.equal(merge(dropped, there, ahead).push, false);
+  });
+
+  test('acts are timed later than anything the list has seen, whatever this clock says', () => {
+    const before = side([tab('a', 5_000), tab('b', 100)], { c: 7_000 });
+    const opened = stampTabs(before, [...before.tabs, tab('c')], 1_000);
+    assert.equal(opened.tabs[2].at, 7_001);
+    assert.deepEqual(opened.closed, {}, 'open again, it is closed no more');
+    const now = NOW;
+    const closed = stampTabs({ tabs: [tab('a', now + 500)], closed: {} }, [], now);
+    assert.deepEqual(closed.closed, { a: now + 501 });
+    // The others keep their time; a move is an act of its own.
+    assert.deepEqual(stampTabs(before, [before.tabs[1], before.tabs[0]], 1_000, 'b').tabs, [tab('b', 5_001), tab('a', 5_000)]);
+    // A glance has no time. Kept, it gets one.
+    const glance = side([tab('p', undefined, { preview: true })]);
+    assert.equal(stampTabs(side([]), glance.tabs, now).tabs[0].at, undefined);
+    assert.equal(stampTabs(glance, [tab('p')], now).tabs[0].at, now);
+  });
+
+  test('both devices act within the same second: the later act stands on both', () => {
+    const base = side([tab('a', NOW - 1_000)]);
+    // The phone's clock is two seconds ahead of the Mac's.
+    const phone = stampTabs(base, [], NOW + 2_000);
+    const mac = stampTabs(base, [base.tabs[0], tab('b')], NOW);
+    const onMac = merge(mac, phone);
+    const onPhone = merge(phone, mac);
+    assert.equal(ids(onMac.tabs), 'b');
+    assert.equal(ids(onPhone.tabs), 'b');
+    // Opened again on the Mac, whose clock is behind that close.
+    const again = stampTabs(onMac, [...onMac.tabs, tab('a')], NOW + 300);
+    assert.equal(ids(merge(phone, again).tabs), 'b a');
+  });
+
+  test('a device reloaded after a close elsewhere does not bring the tab back', () => {
+    // What the phone kept in storage, and what the machine holds by now.
+    const stored = side(normalizeSessionTabs(JSON.parse(JSON.stringify([tab('a', 10), tab('b', 20)]))));
+    const { tabs, closed, push } = merge(stored, side([tab('b', 20)], { a: NOW - 5 }));
+    assert.equal(ids(tabs), 'b');
+    assert.deepEqual(closed, { a: NOW - 5 });
+    assert.equal(push, false);
+  });
+
+  test('an older build’s list has no times: it joins, and closes nothing here', () => {
+    const ours = side([tab('a', 10), tab('b', 20)], { c: NOW });
+    const { tabs, push } = merge(ours, side([tab('b'), tab('c'), tab('d')]));
+    // Closed here, c stays closed; a and the closes it dropped go back up.
+    assert.equal(ids(tabs), 'a b d');
+    assert.equal(push, true);
+    // Two such lists: the shared one's order, then the rest.
+    assert.equal(ids(merge(side([tab('x'), tab('a')]), side([tab('a'), tab('b')])).tabs), 'a b x');
+  });
+
+  test('a session completed elsewhere takes its tab with it, and brings it back when that is undone', () => {
+    const phone = side([tab('a', 10), tab('b', 20)]);
+    const done = { archivedAt: (id: string) => (id === 'a' ? 50 : undefined) };
+    const gone = merge(phone, phone, done);
+    assert.equal(ids(gone.tabs), 'b');
+    // Not a close of this device's own: that would beat the undo of the one it was done on.
+    assert.deepEqual(gone.closed, {});
+    // Nor something to tell. One that does not know of it would open the tab again, for ever.
+    assert.equal(gone.push, false);
+    // Undone there: open again, later than the close it got with the completion.
+    const mac = stampTabs(stampTabs(phone, [tab('b', 20)], NOW), [tab('a'), tab('b', 20)], NOW + 5_000);
+    assert.equal(ids(merge(gone, mac).tabs), 'a b');
+    // Completed again after it was opened again.
+    assert.equal(ids(merge(side([tab('a', 60)]), side([tab('a', 60)]), done).tabs), 'a');
+  });
+
+  test('closed elsewhere while it is on screen here, it stays as the preview', () => {
+    const ours = side([tab('a', 10), tab('b', 20), tab('p', undefined, { preview: true })]);
+    const theirs = side([tab('b', 20)], { a: NOW });
+    const { tabs, push } = merge(ours, theirs, { onScreen: 'a' });
+    assert.equal(ids(tabs), 'b a*');
+    assert.equal(tabs[1].at, undefined);
+    assert.equal(push, false);
+    // Not on screen, it goes, and the preview there was stays.
+    assert.equal(ids(merge(ours, theirs, { onScreen: 'b' }).tabs), 'b p*');
+    // A preview that is kept elsewhere is a tab here too.
+    assert.equal(ids(merge(side([tab('p', undefined, { preview: true })]), side([tab('p', 5)])).tabs), 'p');
+  });
+
+  test('a phone takes the list over from the other devices, all but the session on screen', () => {
+    const old = [tab('x'), tab('y'), tab('new', 5)];
+    assert.equal(ids(joinedTabs(old, null)), 'new');
+    assert.equal(ids(joinedTabs(old, 'y')), 'y* new');
+  });
+
+  test('closes are kept for 30 days, and the 300 newest', () => {
+    const DAYS = 24 * 60 * 60 * 1000;
+    assert.deepEqual(normalizeClosedTabs({ a: NOW - 31 * DAYS, b: NOW - 29 * DAYS, c: 'x', d: null }, NOW), { b: NOW - 29 * DAYS });
+    const many = Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`s${i}`, NOW - i]));
+    const kept = Object.keys(normalizeClosedTabs(many, NOW));
+    assert.equal(kept.length, 300);
+    assert.ok(kept.includes('s0') && !kept.includes('s300'));
+    assert.deepEqual(normalizeClosedTabs('nope', NOW), {});
+    // Past that many, two devices still agree on which, and are silent.
+    const half = (from: number) => Object.fromEntries(Object.entries(many).filter((_, i) => i % 2 === from));
+    const one = merge(side([], normalizeClosedTabs(half(0), NOW)), side([], normalizeClosedTabs(half(1), NOW)));
+    assert.equal(merge(side([], normalizeClosedTabs(half(1), NOW)), one).push, false);
+  });
+
+  /** A machine that keeps the newest blob and tells everybody, each of whom hears it in their own time. */
+  function network(names: string[], rand: () => number) {
+    let blob: TabsState & { updatedAt: number } = { tabs: [], closed: {}, updatedAt: 0 };
+    let saves = 0;
+    const device = (name: string, i: number) => ({
+      name,
+      state: side([]),
+      held: blob,
+      inbox: [] as (typeof blob)[],
+      dirty: false,
+      // No two clocks agree: up to five minutes apart.
+      skew: Math.round((i - 1) * 5 * 60_000 * rand()),
+    });
+    const devices = names.map(device);
+    type Device = (typeof devices)[number];
+    let clock = NOW;
+    const act = (d: Device, next: SessionTabRef[], moved?: string) => {
+      clock += Math.round(rand() * 1_500);
+      const before = d.state;
+      d.state = stampTabs(before, next, clock + d.skew, moved);
+      if (tabsHaveNews(d.state, before)) d.dirty = true;
+    };
+    const push = (d: Device) => {
+      d.dirty = false;
+      if (!tabsHaveNews(d.state, d.held)) return;
+      saves++;
+      const sent = { tabs: keptSessionTabs(d.state.tabs), closed: d.state.closed, updatedAt: Math.max(clock + d.skew, d.held.updatedAt + 1) };
+      d.held = sent;
+      // The bridge drops an older one without a word.
+      if (sent.updatedAt <= blob.updatedAt) return;
+      blob = sent;
+      for (const other of devices) other.inbox.push(sent);
+    };
+    const hear = (d: Device) => {
+      const heard = d.inbox.shift();
+      if (!heard) return;
+      if (heard.updatedAt >= d.held.updatedAt) d.held = heard;
+      const { tabs, closed, push: news } = mergeTabs(d.state, heard, { now: clock });
+      d.state = { tabs, closed };
+      if (news) d.dirty = true;
+    };
+    /** Everything said is heard and answered, until nobody has anything to add. */
+    const settle = () => {
+      const from = saves;
+      for (let turns = 0; devices.some((d) => d.dirty || d.inbox.length > 0); turns++) {
+        assert.ok(turns < 2_000, 'the devices never come to rest');
+        const busy = devices.filter((d) => d.dirty || d.inbox.length > 0);
+        const d = busy[Math.floor(rand() * busy.length)];
+        if (d.inbox.length > 0 && (!d.dirty || rand() < 0.7)) hear(d);
+        else push(d);
+      }
+      return saves - from;
+    };
+    return { devices, act, push, hear, settle, blob: () => blob };
+  }
+
+  /** The same numbers on every run. */
+  const seeded = (seed: number) => () => {
+    seed = (seed * 1_664_525 + 1_013_904_223) % 4_294_967_296;
+    return seed / 4_294_967_296;
+  };
+
+  test('three devices hearing of each other in any order end with the same tabs, and silent', () => {
+    for (let round = 0; round < 300; round++) {
+      const rand = seeded(round + 1);
+      const net = network(['mac', 'phone', 'laptop'], rand);
+      let made = 0;
+      for (let step = 0; step < 25; step++) {
+        const d = net.devices[Math.floor(rand() * 3)];
+        const kept = [...d.state.tabs];
+        const at = Math.floor(rand() * kept.length);
+        const what = rand();
+        if (what < 0.35 || kept.length === 0) net.act(d, [...kept, tab(`t${rand() < 0.3 ? Math.floor(rand() * 6) : made++}`)].filter((t, i, l) => l.findIndex((o) => o.id === t.id) === i));
+        else if (what < 0.55) net.act(d, kept.filter((_, i) => i !== at));
+        else if (what < 0.65) {
+          const [moved] = kept.splice(at, 1);
+          net.act(d, [moved, ...kept], moved.id);
+        } else if (what < 0.75) net.act(d, kept.map((t, i) => (i === at ? { ...t, name: `${d.name} calls it` } : t)));
+        else if (what < 0.9) net.hear(d);
+        else if (d.dirty) net.push(d);
+      }
+      net.settle();
+      const [first, ...rest] = net.devices.map((d) => ids(keptSessionTabs(d.state.tabs)));
+      assert.equal(first, ids(net.blob().tabs), `round ${round}`);
+      for (const other of rest) assert.equal(other, first, `round ${round}`);
+      const closes = net.devices.map((d) => Object.keys(d.state.closed).sort().join());
+      assert.ok(closes.every((c) => c === closes[0]), `round ${round}`);
+      // The list heard once more, as every reconnect does, is nothing to answer.
+      for (const d of net.devices) d.inbox.push(net.blob());
+      assert.equal(net.settle(), 0, `round ${round}`);
+    }
+  });
+
+  test('the switch is on until it is turned off, and off stays off', () => {
+    const store = new Map<string, string>();
+    const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) },
+    });
+    try {
+      assert.equal(loadSessionTabsSync(), true);
+      saveSessionTabsSync(false);
+      assert.equal(loadSessionTabsSync(), false);
+      saveSessionTabsSync(true);
+      assert.equal(loadSessionTabsSync(), true);
+    } finally {
+      if (before) Object.defineProperty(globalThis, 'localStorage', before);
+      else delete (globalThis as { localStorage?: unknown }).localStorage;
+    }
   });
 });
 

@@ -1,6 +1,20 @@
 {
   "web": [
     {
+      "version": "0.1.103",
+      "date": "2026-12-26",
+      "items": [
+        {
+          "text": "Click the Lines logo or press ⌘J to see every session that needs you or has finished, and answer, approve or reply by text or voice right there; on a phone, tap the logo.",
+          "image": "web-0.1.103-inbox.png"
+        },
+        {
+          "text": "Your open tabs are now the same on every device: open, close or complete a session on your phone and your computer follows; you can turn it off in Settings.",
+          "image": "web-0.1.103-same-tabs.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.102",
       "date": "2026-12-26",
       "items": [

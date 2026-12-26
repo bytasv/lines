@@ -1,0 +1,444 @@
+/* The inbox: the Lines mark as its button, and the list it opens on a desktop. A
+   phone's own list (PhoneInbox.tsx) uses the parts inside a row from here. Surfaces,
+   type and colours are the composer's palette, and the asks are the app's own cards. */
+
+/* --- the logo as a button --------------------------------------------------- */
+
+/* The rail's 40px box around the 34px mark, which keeps the place it has without it. */
+.logo {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: -3px;
+  padding: 3px;
+  min-width: 40px;
+  box-sizing: border-box;
+  border-radius: 10px;
+}
+
+.logo:focus-visible {
+  outline: 2px solid var(--mantine-color-text);
+  outline-offset: 1px;
+}
+
+/* Lit around the plate, never over it: the mark keeps its own white ground. */
+.plate {
+  position: relative;
+  display: flex;
+  border-radius: 6px;
+  transition: box-shadow 120ms ease;
+}
+
+.logo:hover .plate,
+.logo[data-lit] .plate {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mantine-color-text) 26%, transparent);
+}
+
+/* Both centred on the plate's lower right corner, whatever its size. `--logo-ground` is
+   what the plate stands on: the ring that cuts a mark out of it has that colour. */
+.plate > .count {
+  top: auto;
+  right: -9px;
+  bottom: -8px;
+  border-color: var(--logo-ground, var(--lines-rail));
+}
+
+.dot {
+  position: absolute;
+  right: -5px;
+  bottom: -4.5px;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--logo-ground, var(--lines-rail));
+  border-radius: 50%;
+  background: var(--mantine-color-green-6) padding-box;
+}
+
+/* --- the popover ------------------------------------------------------------- */
+
+.popover {
+  padding: 0;
+  border: 1px solid light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.07));
+  border-radius: 12px;
+  background: var(--lines-popover);
+  box-shadow: 0 14px 34px light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.6));
+}
+
+.list {
+  width: 432px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(var(--lines-viewport) - var(--inbox-edges, 18px));
+  box-sizing: border-box;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  outline: none;
+  color: var(--composer-text);
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.list p {
+  margin: 0;
+}
+
+.label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 22px;
+  padding: 10px 4px 4px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+  color: var(--composer-faint);
+}
+
+.label:first-child {
+  padding-top: 4px;
+}
+
+.list .empty {
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--composer-muted);
+}
+
+.list .error {
+  padding: 6px 10px;
+  color: var(--mantine-color-red-text);
+}
+
+/* --- a row ------------------------------------------------------------------- */
+
+.row {
+  position: relative;
+  border-radius: 9px;
+  transition: background 160ms ease;
+}
+
+.row + .row {
+  margin-top: 2px;
+}
+
+.row:hover:not([data-done]) {
+  background: var(--lines-hover);
+}
+
+.row[data-open] {
+  background: var(--lines-selected);
+}
+
+.pick {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border-radius: 9px;
+}
+
+.pick:disabled {
+  cursor: default;
+}
+
+.pick:focus-visible {
+  outline: 2px solid var(--composer-border);
+  outline-offset: -2px;
+}
+
+.mark {
+  flex: 0 0 14px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: light-dark(var(--mantine-color-teal-7), var(--mantine-color-teal-4));
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.top {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.name,
+.meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.row[data-done] .name {
+  color: var(--composer-muted);
+}
+
+.meta {
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--composer-muted);
+}
+
+.corner {
+  flex: none;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--composer-faint);
+}
+
+/* The status word's colour, as a phone's rows give it: only what waits on you, or failed. */
+.word[data-tone='yellow'] {
+  color: light-dark(var(--mantine-color-yellow-8), var(--mantine-color-yellow-5));
+}
+
+.word[data-tone='teal'] {
+  color: light-dark(var(--mantine-color-teal-8), var(--mantine-color-teal-4));
+}
+
+.word[data-tone='violet'] {
+  color: light-dark(var(--mantine-color-violet-7), var(--mantine-color-violet-4));
+}
+
+.word[data-tone='red'] {
+  color: var(--mantine-color-red-text);
+}
+
+.gist {
+  margin-left: 8px;
+  color: var(--composer-strong);
+}
+
+.gist[data-code] {
+  font-family: var(--mantine-font-family-monospace);
+}
+
+/* What can be done with the session takes the place of where it is. */
+.row:is(:hover, [data-open], :has(> .acts:focus-within), :has(> .acts[data-stays])) .corner {
+  visibility: hidden;
+}
+
+.acts {
+  display: flex;
+}
+
+.row > .acts {
+  position: absolute;
+  top: 6px;
+  right: 7px;
+  gap: 2px;
+  opacity: 0;
+}
+
+.row:is(:hover, [data-open]) > .acts,
+.row > .acts:is(:focus-within, [data-stays]) {
+  opacity: 1;
+}
+
+/* Nothing hovers on a touch screen, so nothing would bring them out. */
+@media (hover: none) {
+  .row > .acts {
+    opacity: 1;
+  }
+
+  .row .corner {
+    visibility: hidden;
+  }
+}
+
+.act {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 6px;
+  color: var(--composer-muted);
+}
+
+.act:hover {
+  color: var(--composer-text);
+  background: var(--composer-quiet-hover);
+}
+
+/* --- an open row -------------------------------------------------------------- */
+
+.fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 240ms cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 160ms ease;
+}
+
+.fold[data-open] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.fold > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 10px 10px;
+}
+
+.body p {
+  margin: 0;
+}
+
+/* In line with the name above it. */
+.said {
+  display: -webkit-box;
+  -webkit-line-clamp: 8;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  padding: 0 4px 0 23px;
+  color: var(--composer-strong);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.wait {
+  padding: 0 4px 0 23px;
+  color: var(--composer-faint);
+}
+
+/* The ask cards, a step closer than in the chat, and level with the reply under them. */
+.body :is(.card, [data-testid='permission-card'], [data-testid='question-card']) {
+  margin-inline: 0;
+  padding: 12px 9px;
+}
+
+.body .plan {
+  max-height: 176px;
+}
+
+.body .move {
+  justify-content: space-between;
+  gap: 12px;
+  margin-left: 0;
+  padding: 0 6px;
+}
+
+.body .move > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.body .move > button {
+  flex: none;
+}
+
+/* --- a line back ---------------------------------------------------------------- */
+
+.reply {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 6px 6px 6px 11px;
+  border: 1px solid var(--composer-glass-border);
+  border-radius: 10px;
+  background: var(--composer-card);
+}
+
+.reply:focus-within {
+  border-color: var(--composer-border);
+}
+
+/* Its first line is level with the buttons, which stay beside the last one. */
+.reply .replyText {
+  flex: 1;
+  min-width: 0;
+  padding: 1.5px 0;
+}
+
+/* Two classes: Mantine's own size may load after this file. */
+.reply .replyInput {
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--composer-text);
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.reply .replyInput::placeholder {
+  color: var(--composer-faint);
+  opacity: 1;
+}
+
+.replyTools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.reply .send {
+  width: 22px;
+  height: 22px;
+  border-radius: 11px;
+}
+
+/* At a thumb's size: the mic is 32px there (index.css). */
+.reply[data-phone] {
+  padding: 8px 8px 8px 13px;
+}
+
+.reply[data-phone] .replyText {
+  padding: 5.5px 0;
+}
+
+.reply[data-phone] .replyInput {
+  font-size: 14px;
+  line-height: 19px;
+}
+
+/* iOS zooms the page into a focused field under 16px (index.css). */
+@supports (-webkit-touch-callout: none) {
+  .reply[data-phone] .replyInput {
+    font-size: 16px;
+  }
+
+  .reply[data-phone] .replyInput::placeholder {
+    font-size: 14px;
+  }
+}
+
+.reply[data-phone] .send {
+  width: 26px;
+  height: 26px;
+  border-radius: 13px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fold {
+    transition: none;
+  }
+}

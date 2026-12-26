@@ -44,7 +44,7 @@ import { send } from '../ws';
 import { readPlanComments, useStore, writePlanComments } from '../store';
 import { agentLabel, sessionCaps } from '../lib/capabilities';
 import { permissionModeLabel } from '../lib/permissionModes';
-import { useCan, useCanOnSession, useIsGuestOnSession } from '../lib/can';
+import { useCanOnSession, useIsGuestOnSession, useSessionOwner } from '../lib/can';
 import { appendTranscript, useVoiceDictation } from '../lib/useVoiceDictation';
 import { DictateButton, DictationError, dictateSectionWidth } from './DictateButton';
 import { useIsPhone } from '../lib/layout';
@@ -345,7 +345,7 @@ function StartSessionPrompt(props: StartSessionProps) {
   const { sessionId, data, resolution } = props;
   // Accepting creates a session and prompts it, so it takes those rights too.
   const guest = useIsGuestOnSession(sessionId);
-  const canAnswer = useCan('approvePermissions');
+  const canAnswer = useCanOnSession(sessionId, 'approvePermissions');
   const canCreate = useCanOnSession(sessionId, 'createSessions');
   const held = useCanOnSession(sessionId, 'promptNeedsApproval') && guest;
   const verdict = useStore((s) =>
@@ -709,7 +709,7 @@ function CommentablePlan({
   // One mic for whichever note is open — the new one or the bubble's rewrite;
   // the bubble never opens while a new note is being written. The transcript
   // only appends: saving stays the user's call.
-  const canDictate = useCan('prompt') && !readOnly;
+  const canDictate = useCanOnSession(sessionId, 'prompt') && !readOnly;
   const dictation = useVoiceDictation(sessionId, (text) => {
     if (editing) setNote((prev) => appendTranscript(prev, text));
     else if (peekEditing) setPeekDraft((prev) => appendTranscript(prev, text));
@@ -1267,7 +1267,8 @@ function PlanApproval({
   // readable to everyone once it exists, and after the card is answered.
   const mayPrompt = useCanOnSession(sessionId, 'prompt');
   const mayApprove = useCanOnSession(sessionId, 'approvePermissions');
-  const needsApproval = useStore((s) => s.access?.caps.promptNeedsApproval === true);
+  const guest = useIsGuestOnSession(sessionId);
+  const needsApproval = useCanOnSession(sessionId, 'promptNeedsApproval') && guest;
   const sideChatCap = useStore((s) => {
     const meta = s.sessions[sessionId];
     return meta ? sessionCaps(meta).planSideChat : false;
@@ -1318,7 +1319,7 @@ function PlanApproval({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState('');
   // The comment list's own mic: it appends to the row being rewritten.
-  const canDictate = useCan('prompt') && !resolution;
+  const canDictate = mayPrompt && !resolution;
   const editDictation = useVoiceDictation(sessionId, (text) =>
     setEditDraft((prev) => appendTranscript(prev, text)),
   );
@@ -1405,7 +1406,7 @@ function PlanApproval({
   };
   const verdict = resolution ? planVerdict(resolution, data.denyMessage) : null;
   const sections = planSections(shown);
-  const owner = useStore((s) => s.access?.ownerProfile ?? null);
+  const owner = useSessionOwner(sessionId);
 
   // One definition for the card and the full-screen view, so the two cannot drift.
   const actions = (
@@ -1907,7 +1908,8 @@ export function PermissionPrompt({
   planChat?: PlanChatEventData[];
   /** ExitPlanMode only: how many comments an approval carried. */
   planComments?: number;
-  /** A phone's card above the composer (SessionView), and how many more wait behind it. */
+  /** A card with no keys of its own, whose answer stays in view: above a phone's composer (SessionView), with
+   *  how many more wait behind it, and in the inbox. */
   docked?: { more: number };
 }) {
   // What to call the agent in this card's copy. A primitive from the selector, so
@@ -1919,7 +1921,15 @@ export function PermissionPrompt({
 
   // Clarifying questions get a dedicated interactive card instead of raw JSON.
   if (data.toolName === 'AskUserQuestion') {
-    return <QuestionPrompt sessionId={sessionId} data={data} resolution={resolution} resolvedTs={resolvedTs} />;
+    return (
+      <QuestionPrompt
+        sessionId={sessionId}
+        data={data}
+        resolution={resolution}
+        resolvedTs={resolvedTs}
+        docked={!!docked}
+      />
+    );
   }
   // Plans get a full-screen distraction-free review mode.
   if (data.toolName === 'ExitPlanMode') {
@@ -2172,9 +2182,9 @@ function PermissionCard({
   // A guest without `approvePermissions` sees the request read-only. Answering it
   // runs a command on the host's machine, as them, so no preset below
   // Collaborator reaches it — and a row that always errors is worse than none.
-  const canApprove = useCan('approvePermissions');
+  const canApprove = useCanOnSession(sessionId, 'approvePermissions');
   const guest = useIsGuestOnSession(sessionId);
-  const owner = useStore((s) => s.access?.ownerProfile ?? null);
+  const owner = useSessionOwner(sessionId);
   const isPhone = useIsPhone();
   // A resolved row starts folded; opening it shows what was asked. Never any
   // decisions in there — the requestId is dead.

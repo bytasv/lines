@@ -22,6 +22,9 @@ import path from 'node:path';
 import {
   KUBI_TAB_ID,
   kubiErrorText,
+  narrowDeleteResult,
+  narrowIslandPropsResult,
+  narrowRenderResult,
   type KubiDesignRequest,
   type ServerMessage,
 } from '@lines/shared';
@@ -47,6 +50,36 @@ export type KubiRelayOutcome = { ok: true; data: unknown } | { ok: false; error:
 
 /** A relayed call without its id: the bridge mints that per request. */
 export type KubiRelayOp = KubiDesignRequest extends infer R ? (R extends { requestId: string } ? Omit<R, 'requestId'> : never) : never;
+
+/**
+ * What a settled call did to the session's `unseenDesigns`: the layer it drew or
+ * changed is new to the user, one it replaced or deleted is gone. Null for a call
+ * that failed or only read.
+ */
+export function unseenChange(call: KubiRelayOp, outcome: KubiRelayOutcome): { add: string[]; remove: string[] } | null {
+  if (!outcome.ok) return null;
+  switch (call.op) {
+    case 'render':
+    case 'capture':
+    case 'captureLines':
+    case 'copyIsland': {
+      const root = narrowRenderResult(outcome.data)?.rootId;
+      if (!root) return null;
+      const target = call.op === 'copyIsland' ? call.target : call.input.target;
+      return { add: [root], remove: target?.mode === 'replace' && target.nodeId ? [target.nodeId] : [] };
+    }
+    case 'setIslandProps': {
+      const node = narrowIslandPropsResult(outcome.data)?.nodeId;
+      return node ? { add: [node], remove: [] } : null;
+    }
+    case 'delete': {
+      const deleted = narrowDeleteResult(outcome.data)?.deleted;
+      return deleted?.length ? { add: [], remove: deleted } : null;
+    }
+    default:
+      return null;
+  }
+}
 
 interface Pending {
   sessionId: string;

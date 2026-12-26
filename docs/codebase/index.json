@@ -1253,9 +1253,9 @@
         "every recoverable failure ends on a failure row with a working Retry, in a plain session and inside a running workflow alike",
         "a failed turn never autoAdvances; it parks the step as failed instead, unless an explicit stamped force-advance is already pending",
         "Retry re-runs the right thing: a step that never got a prompt is re-rendered from WorkflowState ('pre-run'); a step whose turn failed is re-sent as a follow-up on the same conversation ('turn')",
-        "no auto-retry or backoff for ordinary failures: a transient failure (e.g. a 529) is an ordinary failed turn with a manual button, except that an overloaded API and a rejected Claude token are re-sent silently within their attempt budgets (see turn-recovery)",
+        "no auto-retry or backoff — a transient failure (e.g. a 529) is an ordinary failed turn with a manual button",
         "stepFailure is persisted, so a reload while parked in the failed state still shows Retry",
-        "an auth-classified turn failure attempts a token refresh (none when the rejected token was already replaced) and up to three silent re-sends, then always rewrites the banner to name the next action (Retry, Sign in, or check your connection) instead of leaving raw CLI text with only Retry",
+        "an auth-classified turn failure attempts exactly one token refresh, then always rewrites the banner to name the next action (Retry, Sign in, or check your connection) instead of leaving raw CLI text with only Retry",
         "errorKind: 'auth' is set only for the signed-out outcome; refreshed/refresh-failed clear it",
         "the login modal opens off the existing authStatus broadcast, not a new message type, and unlike the hello auto-open it is not deduped",
         "no bulk resume on a login event: a sign-in completing later, or from another device, must never fire N queued turns across sessions; a transparent recovery is anchored to one in-flight turn's own result, never to an authStatus broadcast, so this still holds even though a rejected-token turn is now silently re-driven within its own attempt budget",
@@ -1360,6 +1360,8 @@
         "web/src/components/SessionGroupSection.tsx",
         "web/src/components/InlineSessionName.tsx",
         "web/src/components/SessionTabs.tsx",
+        "web/src/components/SessionMenu.tsx",
+        "web/src/lib/sessionActions.ts",
         "web/src/components/MachineRail.tsx",
         "web/src/components/SidebarEdge.tsx",
         "web/src/components/ProjectAppearance.tsx",
@@ -1370,8 +1372,6 @@
         "web/src/lib/connectionStarters.ts"
       ],
       "files": [
-        "web/src/components/SessionMenu.tsx",
-        "web/src/lib/sessionActions.ts",
         "web/src/components/PillSwitch.tsx",
         "web/src/components/QueuedMessages.tsx",
         "web/src/store.ts",
@@ -1783,8 +1783,8 @@
         "Focus keeps every version's frame mounted and stacked, so switching versions never reloads a page or changes the card's height",
         "a pending permission and a failed or stopped result never hide inside a turn checklist step; they render between rows and a failed result keeps its Retry action",
         "a checklist step's open state is sticky per session and every step starts closed, including the live one",
-        "a checklist row's label keeps its space: the action tally shortens and then hides as the row narrows, judged by the row's own width (not the window's), while diff totals, cost and duration are never cut off",
         "a checklist turn has no header line: its cost and duration sit on the last row, and the AI turn summary shows above the rows once the turn ends",
+        "a checklist row's label keeps its space: the action tally shortens and then hides as the row narrows, judged by the row's own width (not the window's), while diff totals, cost and duration are never cut off",
         "a task list is a presentation source only: no event is added, and old transcripts with task calls reflow on reload",
         "an MCP tool name is never shown raw: it reads as provider and tool (Linear · Create issue) with the provider's logo; the raw mcp__<server>__<tool> name is only the tooltip",
         "a provider with no brand logo gets a neutral plug, and logos are bundled, never a network favicon fetch",
@@ -4905,11 +4905,12 @@
       "id": "mobile-client",
       "name": "Mobile client",
       "doc": "features/mobile-client.md",
-      "purpose": "Drive real sessions from a phone: the same parts as the desktop arranged as three swiping layers (machines, sessions, session) with the open sessions behind a counter, a permission docked above the composer, connect-first machine opening, and a push-only service worker for installability and notifications.",
+      "purpose": "Drive real sessions from a phone: the same parts as the desktop arranged as three swiping layers (machines, sessions, session), with the inbox over them, opened by the logo in each screen's corner, a permission docked above the composer, connect-first machine opening, and a push-only service worker for installability and notifications.",
       "covers": [],
       "entryPoints": [
         "web/src/App.tsx",
         "web/src/components/PhoneLayer.tsx",
+        "web/src/components/PhoneInbox.tsx",
         "web/src/lib/useLayerSwipe.ts",
         "web/index.html",
         "web/public/manifest.webmanifest"
@@ -4920,7 +4921,6 @@
         "web/src/lib/useLayerSwipe.ts",
         "web/src/lib/useMachineList.ts",
         "web/src/lib/useSessionTabLabels.ts",
-        "web/src/lib/useWaitingCount.ts",
         "web/src/lib/lastSaid.ts",
         "web/src/lib/pendingPermissions.ts",
         "web/src/lib/keyboardPrimer.tsx",
@@ -4931,7 +4931,8 @@
         "web/src/components/PhoneLayer.tsx",
         "web/src/components/PhoneBar.tsx",
         "web/src/components/SessionBar.tsx",
-        "web/src/components/OpenSessions.tsx",
+        "web/src/components/PhoneInbox.tsx",
+        "web/src/lib/inbox.ts",
         "web/src/components/MachineList.tsx",
         "web/src/components/MachineConnecting.tsx",
         "web/src/components/MachineState.tsx",
@@ -4958,7 +4959,6 @@
         "PhoneLayer",
         "PhoneBar",
         "SessionBar",
-        "OpenSessions",
         "MachineList",
         "MachineConnecting",
         "useLayerSwipe",
@@ -4970,18 +4970,19 @@
         "--lines-viewport",
         "--lines-keyboard",
         "--lines-screen",
-        "standaloneScreenHeight"
+        "standaloneScreenHeight",
+        "PhoneInbox"
       ],
       "tests": [
         "server/src/viewportHeight.test.ts",
         "server/src/phoneLayers.test.ts",
-        "server/src/pendingPermissions.test.ts",
         "server/src/lastSaid.test.ts",
         "server/src/sessionTabs.test.ts",
-        "server/src/pointer.test.ts"
+        "server/src/pointer.test.ts",
+        "server/src/inbox.test.ts"
       ],
       "businessRules": [
-        "phone is Mantine default sm breakpoint (48em); three layers (machines, sessions, session) plus open sessions behind a counter; swipe moves one layer, no swipe between sessions",
+        "phone is Mantine default sm breakpoint (48em); three layers (machines, sessions, session) with the inbox over them (opened by the logo in the corner); swipe moves one layer, no swipe between sessions",
         "what is opened on a phone stays open until it is closed; the desktop strip's preview tab does not exist there; file tabs are not counted",
         "last words of a session show only for sessions this browser has loaded",
         "rows cannot be dragged on a phone; move to group stays in the row menu",
@@ -5010,6 +5011,81 @@
         "end-to-end-encryption",
         "multi-machine-client",
         "web-push-notifications"
+      ]
+    },
+    {
+      "id": "inbox",
+      "name": "Inbox",
+      "doc": "features/inbox.md",
+      "purpose": "What needs the user across every connected machine in one list: the logo (desktop rail, phone corner) opens it, each row says what a session is stopped on and takes the answer in place (permission, question, plan, Continue, Retry, approve a finished step, or words), and finished sessions wait until seen. One count drives the logo, the browser tab and the app badge.",
+      "covers": [],
+      "entryPoints": [
+        "web/src/components/InboxButton.tsx",
+        "web/src/components/Inbox.tsx",
+        "web/src/components/PhoneInbox.tsx",
+        "web/src/components/InboxReply.tsx",
+        "web/src/components/PlanAsk.tsx",
+        "web/src/lib/inbox.ts",
+        "web/src/lib/useInbox.ts"
+      ],
+      "files": [
+        "web/src/lib/inbox.ts",
+        "web/src/lib/useInbox.ts",
+        "web/src/lib/pageFocus.ts",
+        "web/src/components/InboxButton.tsx",
+        "web/src/components/Inbox.tsx",
+        "web/src/components/Inbox.module.css",
+        "web/src/components/InboxReply.tsx",
+        "web/src/components/PlanAsk.tsx",
+        "web/src/components/PhoneInbox.tsx",
+        "web/src/store.ts",
+        "web/src/App.tsx",
+        "server/src/sessions.ts",
+        "server/src/workflows.ts"
+      ],
+      "symbols": [
+        "inboxEntries",
+        "inboxCount",
+        "keepRows",
+        "nextWaiting",
+        "openRequest",
+        "answerWords",
+        "useInbox",
+        "useInboxCount",
+        "InboxButton",
+        "Inbox",
+        "PhoneInbox",
+        "PhoneInboxButton",
+        "sessionOnScreen",
+        "inboxOf",
+        "pendingTools",
+        "ackSession",
+        "parkSeen"
+      ],
+      "tests": [
+        "server/src/inbox.test.ts",
+        "server/src/sessions.permission.test.ts",
+        "server/src/workflows.advance.test.ts",
+        "server/src/workflows.rewind.test.ts",
+        "server/src/lastSaid.test.ts",
+        "server/src/phoneLayers.test.ts"
+      ],
+      "businessRules": [
+        "listed: sidebar row reading (sessionRowMeta); left out: archived, muted, shared-machine and not-linked sessions",
+        "needs the user: permission, question, plan, interrupted, failed; finished (24h, until seen): done, clean park, completed workflow",
+        "the count is what needs the user, minus the session on screen while the window has focus; finished work is a dot, not a number",
+        "a finished turn or parked step is seen only while its session is on screen with focus"
+      ],
+      "architecturalRules": [
+        "inbox.ts is pure and read off sessionRowMeta, so the sidebar and the inbox cannot disagree",
+        "answers use the transcript cards' own messages; the inbox adds no approval path",
+        "desktop and phone rows share InboxBody/InboxActs so an answer does the same on both"
+      ],
+      "relatedDecisions": [
+        "session-and-project-ui",
+        "mobile-client",
+        "permissions-and-plan-mode",
+        "workflow-step-lifecycle"
       ]
     },
     {
@@ -5904,6 +5980,7 @@
         "web/src/lib/kubiNotes.ts",
         ".kubi/rootVariables.ts",
         "web/src/lib/kubiChoice.ts",
+        "web/src/lib/tabOutline.ts",
         "web/src/components/KubiChoice.tsx",
         "web/src/components/KubiChoicePicture.tsx",
         "web/src/components/KubiChoice.module.css",
@@ -5928,7 +6005,6 @@
         "chatCovered",
         "kubiDesignEnabled",
         "KubiRunnerManager",
-        "web/src/lib/tabOutline.ts",
         "kubiSetupMissingText",
         "kubiRunnerAction",
         "useKubiDesign",
@@ -5958,6 +6034,7 @@
         "KubiChoice",
         "KubiChoicePicture",
         "kubiChoice",
+        "tabOutline",
         "spokenKubi",
         "picksKubiDesign",
         "DesignMenu",
@@ -5972,7 +6049,6 @@
         "server/src/kubiGuard.test.ts",
         "server/src/kubiCapture.test.ts",
         "server/src/kubiRunner.test.ts",
-        "tabOutline",
         "server/src/kubiSelection.test.ts",
         "server/src/kubiPrep.test.ts",
         "server/src/kubiConnectRetry.test.ts",
@@ -6015,7 +6091,7 @@
         "The agent's Kubi instructions stay under 4,096 characters, with the opening rule in the first 2,048.",
         "alternatives keep the app's palette and typeface unless the user asks for a new visual identity; only the GPT wording tells the agent to read the theme and screenshots first, Claude's text is unchanged",
         "the Kubi frame sends a `shortcut` message (panels or projects; any other name is dropped) for Lines' ⌘\\ and ⌘B pressed in the canvas; the pane acts on it only while visible, and the chat can be hidden beside the pane without reloading the frame",
-        "Preview covers the whole display and hides all Lines chrome, leaving only the design and Kubi's floating toolbar, which has the exit; Lines' own Exit preview button shows only while Kubi is still entering Preview or a Lines cover lies over the frame; leaving it (either exit, Esc, browser leaving full screen, alert click, session switch) restores the shell as it was, and no panel preference is touched; ⌘B and ⌘\\ do nothing while previewing; questions and permission cards are covered, alerts still fire",
+        "Preview covers the whole display and hides all Lines chrome, leaving only the design and a faint Exit preview control; leaving it (control, Esc, browser leaving full screen, alert click, session switch) restores the shell as it was, and no panel preference is touched; ⌘B and ⌘\\ do nothing while previewing; questions and permission cards are covered, alerts still fire",
         "the header row says only what needs the user (signed out, the agent drawing, a failed save) and nothing while all is well; the ⋮ menu holds the panels, Sync to code, pages, live components and the no-file-changes check, and an unknown or failed files check reads as can't check, never as no changes",
         "a runner that failed, or a connect that cannot recover, puts an alert dot on ⋮ and unfolds the live components there; start, stop and retry for the runner are only in that menu"
       ],

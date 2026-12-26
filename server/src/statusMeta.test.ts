@@ -6,7 +6,10 @@ import {
   compareSessions,
   machineActivity,
   projectStatusMeta,
+  readsWorkflowFinished,
   sessionRowMeta,
+  sessionStatusDetail,
+  sessionStatusWords,
   tracksSeen,
 } from '../../web/src/lib/format.ts';
 
@@ -122,6 +125,53 @@ describe('project tab dot', () => {
     assert.equal(tracksSeen(meta(s('i', 'idle'))), false);
     const bg = s('bg', 'done', { backgroundTasks: [{}] as SessionMeta['backgroundTasks'] });
     assert.equal(tracksSeen(meta(bg)), false);
+  });
+});
+
+describe('designs not looked at', () => {
+  const unseenDesigns = ['Frame-1', 'Frame-2'];
+  const label = (status: SessionStatus, over: Partial<SessionMeta> = {}) => sessionRowMeta(s('x', status, { unseenDesigns, ...over })).label;
+
+  test('read as design ready once the session is at rest', () => {
+    for (const status of ['idle', 'done', 'waiting-approval'] as const) assert.equal(label(status), 'design ready', status);
+    assert.deepEqual(sessionRowMeta(s('x', 'idle', { unseenDesigns })), { color: 'violet', label: 'design ready', actionable: false });
+    assert.equal(sessionRowMeta(s('x', 'idle', { unseenDesigns: [] })).label, 'idle');
+  });
+
+  test('anything at work, or waiting on the user, comes first', () => {
+    assert.equal(label('running'), 'running');
+    assert.equal(label('error'), 'error');
+    assert.equal(label('waiting-permission', { pendingPermissionTool: 'ExitPlanMode' }), 'plan ready');
+    assert.equal(label('waiting-permission', { pendingPermissionTool: 'AskUserQuestion' }), 'needs answer');
+    assert.equal(label('waiting-permission'), 'needs permission');
+    assert.equal(label('idle', { interruptedAt: 5 }), 'interrupted');
+    assert.equal(label('done', { backgroundTasks: [{}] as SessionMeta['backgroundTasks'] }), 'background work');
+    assert.equal(label('idle', { archived: true }), 'completed');
+  });
+
+  test('light the project tab steadily, ahead of a finish and behind live work', () => {
+    const design = s('design', 'idle', { unseenDesigns });
+    assert.deepEqual(projectStatusMeta([s('d', 'done'), design], {}, now), { color: 'violet', label: 'design ready', pulse: false });
+    assert.equal(projectStatusMeta([design, s('r', 'running')], {}, now)?.label, 'running');
+    assert.equal(projectStatusMeta([design], { design: 'design ready' }, now), null);
+    assert.deepEqual(machineActivity([design]), { running: 0, actionable: 0 });
+  });
+
+  test('sort after what needs the user and before the finished', () => {
+    const rows = [s('done', 'done'), park(), s('design', 'idle', { unseenDesigns }), s('perm', 'waiting-permission'), s('idle', 'idle')];
+    assert.deepEqual(rows.sort(compareSessions('status')).map((r) => r.id), ['perm', 'design', 'park', 'done', 'idle']);
+  });
+
+  test('say how many, also over a finished workflow, whose check waits', () => {
+    const workflow = { ...wf, stepIndex: 1, stepStatuses: ['done', 'done'] } as WorkflowState;
+    const finished = s('f', 'done', { workflow });
+    assert.equal(readsWorkflowFinished(finished), true);
+    assert.equal(sessionStatusWords(finished), 'Workflow finished');
+    const design = { ...finished, unseenDesigns };
+    assert.equal(readsWorkflowFinished(design), false);
+    assert.equal(sessionStatusWords(design), 'Design ready');
+    assert.equal(sessionStatusDetail(design), '2 not seen yet');
+    assert.equal(sessionStatusDetail(s('r', 'running', { unseenDesigns })), null);
   });
 });
 

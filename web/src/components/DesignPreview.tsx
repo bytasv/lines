@@ -30,6 +30,7 @@ import {
   type PreviewStatus,
 } from '../lib/kubiPreview';
 import { useIsCoarse, useIsPhone } from '../lib/layout';
+import { usePageFocused } from '../lib/pageFocus';
 import { usePictureZoom } from '../lib/usePictureZoom';
 import { sessionInFront, useStore } from '../store';
 import { send } from '../ws';
@@ -66,6 +67,7 @@ function useDesignPictures(sessionId: string, turn: DesignTurn | null, all: bool
   useIsPhone(); // read again when a phone is turned: `sessionInFront` asks the window
   const front = useStore((s) => s.selectedSessionId === sessionId && sessionInFront(s));
   const seen = useDocumentVisibility() === 'visible' && front;
+  const unseen = useStore((s) => s.sessions[sessionId]?.unseenDesigns);
 
   const reachable = connected && bridgeAttached;
   const drawn = turn?.drawn ?? '';
@@ -74,7 +76,8 @@ function useDesignPictures(sessionId: string, turn: DesignTurn | null, all: bool
       type: 'kubiPreview',
       sessionId,
       drawn,
-      layers: (turn?.layers ?? []).map((l) => l.id),
+      // Of the whole page, also the ones not seen yet: a picture then says which of them it shows.
+      layers: [...new Set([...(turn?.layers ?? []).map((l) => l.id), ...(all ? (unseen ?? []) : [])])],
       ...(all ? { all } : {}),
       ...(refresh ? { refresh } : {}),
     });
@@ -92,6 +95,8 @@ function useDesignPictures(sessionId: string, turn: DesignTurn | null, all: bool
     pictures,
     status: previewStatus({ progress, problem, error }, { connected, bridgeAttached, able }),
     ask,
+    /** The pictures are of the designs as they are now, not from before the last change. */
+    current: !wantsPictures(pictures, { drawn, all }),
     source: { deviceId, connected: reachable, onGone: (id: string) => noteKubiPictureGone(sessionId, id) },
   };
 }
@@ -215,7 +220,7 @@ function Slide({
 
 function Viewer({ sessionId, all, frameId }: OpenDesigns) {
   const turn = useDesignTurn(sessionId);
-  const { pictures, status, ask, source } = useDesignPictures(sessionId, turn, all);
+  const { pictures, status, ask, current: upToDate, source } = useDesignPictures(sessionId, turn, all);
   const shown = useMemo(
     () => (all ? (pictures?.pictures ?? []) : picturesOf(pictures, turn?.layers ?? [])),
     [all, pictures, turn],
@@ -234,6 +239,16 @@ function Viewer({ sessionId, all, frameId }: OpenDesigns) {
   const captureId = picture?.captureId;
   const [sharp, setSharp] = useState<string>();
   const onFull = useCallback(() => setSharp(captureId), [captureId]);
+
+  // In view and sharp, as it is now: seen. What is left goes off the session's dot.
+  const unseen = useStore((s) => s.sessions[sessionId]?.unseenDesigns);
+  const looking = usePageFocused();
+  useEffect(() => {
+    if (!picture || !unseen || !upToDate || !looking || sharp !== picture.captureId) return;
+    const held = new Set([picture.frameId, ...picture.layers]);
+    const nodeIds = unseen.filter((id) => held.has(id));
+    if (nodeIds.length) send({ type: 'designsSeen', sessionId, nodeIds });
+  }, [picture, unseen, upToDate, looking, sharp, sessionId]);
 
   const strip = useRef<HTMLDivElement>(null);
   /** The width the strip was last put in place at. */

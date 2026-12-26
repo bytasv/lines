@@ -214,12 +214,12 @@ export function SessionsSection({ onOpenUpdates }: { onOpenUpdates: () => void }
         />
       </SettingsGroup>
 
-      {/* This device's choice, not a synced setting: turning it on is what puts
-          the tab list in the synced settings in the first place. */}
+      {/* This device's choice, not a synced setting: turned off here, the others go on
+          sharing the list. */}
       <SettingsGroup title="Tabs">
         <SettingsSwitchRow
           label="Sync open tabs across devices"
-          description="Off: this browser keeps its own open tabs. On: the tab list follows you to every device with this on. A tab whose machine is offline stays open either way."
+          description="Open, close or move a tab, and every device you use follows. Off: this device keeps its own tabs."
           checked={sessionTabsSync}
           onChange={setSessionTabsSync}
         />

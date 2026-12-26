@@ -5,8 +5,8 @@
 Make the hosted web app usable from a phone, driving real sessions rather than watching them. The
 phone shows the same parts as the desktop (the session card, the composer card, the ask cards,
 the machine list, the sessions list), arranged for one thumb: three layers that swipe, one bar
-per level, and the open sessions behind a counter. A tabbed strip does not fit a phone, so the
-desktop's tabs are replaced by that layer model rather than shrunk.
+per level, and the inbox over them. A tabbed strip does not fit a phone, so the desktop's tabs are
+replaced by that layer model rather than shrunk; the open sessions are the inbox's last section.
 
 The phone is the same app in the same shell, adapted in place with Mantine breakpoints. There is
 no separate mobile shell and no `/mobile` route. The desktop renders unchanged.
@@ -14,7 +14,7 @@ no separate mobile shell and no `/mobile` route. The desktop renders unchanged.
 ## Entry points
 
 - Any hosted URL opened on a phone. No mode switch, no separate build.
-- `web/src/App.tsx` — the shell: on a phone it renders three layers and the open-sessions layer
+- `web/src/App.tsx` — the shell: on a phone it renders three layers and the inbox over them
   instead of the header, navbar and tabs.
 - `web/index.html` — manifest, `apple-touch-icon`, `theme-color` (set at runtime from the chrome
   colour), `viewport-fit=cover`, so the app installs to an iOS home screen.
@@ -29,12 +29,14 @@ The phone shows one level at a time, in this stack, bottom to top:
   machines), New session, a ⋯ menu, project sections, and a search card at the bottom.
 - **Session** — the session's bar, the transcript, the queued messages and background tasks, the
   permission card and the composer card.
-- **Open sessions** — opened by the counter in the session bar. One full-width row per open
-  session, each with a close ×. It shrinks the session into its row, and the picked row grows the
-  session back.
+The inbox is not a fourth layer. The logo in the top left corner of every screen opens it over
+whichever layer is in front, and while it is up the logo becomes × and goes back. Its sections are
+Needs you, Finished and Open (every open session once, with a close ×). Picking a row shrinks the
+session into that row and grows it back; the details are in [inbox](inbox.md).
 
 Swiping right goes back one level and left goes forward, and a layer moved aside leaves an edge in
-sight that one tap brings back. There is no swipe between sessions.
+sight that one tap brings back. There is no swipe between sessions. Swipes are off while the inbox
+is up.
 
 - A touch or pen press anywhere can become a swipe. The exceptions are the field being typed in, the
   handles of selected text, a page zoomed in, the open sessions, and anything under the finger that
@@ -65,6 +67,7 @@ What brings a layer forward:
 - Deleting, completing or archiving from the list: the list stays. It opens no other session and
   creates no blank one.
 - The selected session goes away while in front: the sessions.
+- The logo, or a row's pick in the inbox: the session (the inbox closes in the same update).
 
 Picking another machine lets go of the selected session. Its edge stays, named from its tab, and
 going forward opens it again. With none selected for another reason (closed, archived, deleted),
@@ -75,9 +78,10 @@ browser's edge swipe does not walk back through every session opened.
 
 ## Bars and surfaces
 
-- One 48px bar per level, plus the safe area (`PhoneBar`). The session's bar (`SessionBar`) has
-  back, a status mark with the name, "project · machine" (and the branch of a work tree), who else
-  is here, the counter, and ⋯ (cost, Rename, Share, Copy path).
+- One 48px bar per level, plus the safe area (`PhoneBar`). The corner the logo stands in is left
+  free. The session's bar (`SessionBar`) has the arrow and the name (one button, back to the
+  sessions), a status mark, "project · machine" (and the branch of a work tree), who else is here,
+  and ⋯ (cost, Rename, Share, Copy path).
 - The Designs button in the session's bar carries the violet dot while the session has designs the
   user has not seen yet, and says how many in its label. It clears once they were seen in the full-screen
   viewer; a thumbnail in the chat does not count.
@@ -142,8 +146,9 @@ sessions layer shows that machine's bar and its two steps (connect, load), in pl
 - `web/src/lib/useMachineList.ts` — the machines, their health and activity, and the active id,
   shared by the desktop rail, the machine switcher and the phone's machine list
 - `web/src/lib/useSessionTabLabels.ts` — each open tab's project, machine and reachability
-- `web/src/lib/useWaitingCount.ts`, `web/src/lib/lastSaid.ts` — waiting counts for the badges;
-  the last words said in a loaded session, for the open-sessions rows
+- `web/src/lib/inbox.ts`, `web/src/lib/useInbox.ts` — what the inbox lists and counts; the open
+  inbox's rows (see [inbox](inbox.md))
+- `web/src/lib/lastSaid.ts` — the last words said in a loaded session, for the inbox's rows
 - `web/src/lib/pendingPermissions.ts` — the requests a session is stopped on, newest first
 - `web/src/lib/keyboardPrimer.tsx` — the hidden field that raises the iOS keyboard for a new
   session; mounted outside every layer
@@ -152,11 +157,12 @@ sessions layer shows that machine's bar and its two steps (connect, load), in pl
 - `web/src/components/PhoneBar.tsx` — the bar, its buttons, and the shared small pieces (status
   mark, count, notice, the new-session tile)
 - `web/src/components/SessionBar.tsx`, `MachineList.tsx`, `MachineConnecting.tsx`,
-  `OpenSessions.tsx`, `MachineState.tsx` — the bar of a session, the machines layer, the
-  connecting cover, the open sessions, and the machine's chip and state
+  `MachineState.tsx` — the bar of a session, the machines layer, the connecting cover, and the
+  machine's chip and state
+- `web/src/components/PhoneInbox.tsx` — the logo in the corner and the inbox over the layers
 - `web/src/components/Phone.module.css` — every phone surface's styles
-- `web/src/store.ts` — `phoneView`, `phoneLetGo`, `phoneOpening`, `showSession`, `showLayer`,
-  `openMachine`, `closeOtherSessionTabs`
+- `web/src/store.ts` — `phoneView`, `phoneLetGo`, `phoneOpening`, `inboxOpen`, `showSession`,
+  `showLayer`, `openMachine`, `closeOtherSessionTabs`
 - `web/src/components/Sidebar.tsx` — the sessions layer's list (the phone branch)
 - `web/src/components/PermissionPrompt.tsx` — the docked card (`docked`)
 - `web/src/components/Transcript.tsx` — message actions by tap, the progress hairline
@@ -173,7 +179,7 @@ sessions layer shows that machine's bar and its two steps (connect, load), in pl
 - `isPhoneNow()` — the same question outside React, for store actions.
 - `useIsCoarse` — `pointer: coarse`. Drives anything that assumed hover exists.
 - `revealActions(hovered, coarse)` — pure; the rule behind hover-revealed controls.
-- `PhoneLayer`, `PhoneBar`, `SessionBar`, `OpenSessions`, `MachineList`, `MachineConnecting`
+- `PhoneLayer`, `PhoneBar`, `SessionBar`, `PhoneInbox`, `PhoneInboxButton`, `MachineList`, `MachineConnecting`
 - `useLayerSwipe` — the swipe; `layerOffset`, `isSwipe`, `settleSwipe`, `swipeSpeed` (phoneLayers)
 - `PHONE_PALETTE` — the composer's palette on the phone's own surfaces
 - `--lines-viewport` — `min(100dvh + --lines-safe-top, --lines-screen) - --lines-keyboard`; the
@@ -196,10 +202,9 @@ straight onto the elements.
 ## Tests
 
 - `server/src/phoneLayers.test.ts` — layer offsets, when a press is a swipe, settling by distance
-  and speed, the rubber band, and the waiting count
-- `server/src/pendingPermissions.test.ts` — order, answered and expired requests, questions and
-  plans left out
-- `server/src/lastSaid.test.ts` — the last words of a session, on one line
+  and speed, the rubber band, and the arrow's turn in the bar
+- `server/src/inbox.test.ts` — what the inbox lists, its count and its rows
+- `server/src/lastSaid.test.ts` — the last words of a session, as a line or as lines
 - `server/src/sessionTabs.test.ts` — "close others" keeps the selected session and file tabs
 - `server/src/pointer.test.ts` — the tap rule for message actions and `revealActions`
 

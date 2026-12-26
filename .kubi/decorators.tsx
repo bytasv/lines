@@ -144,14 +144,19 @@ function Phone({ children }: { children: ReactNode }) {
  * `fixed`; the transform makes this box their containing block, so the shell
  * lays out inside it rather than against the editor's viewport.
  * `--lines-viewport` is what the main area sizes itself from (100dvh in the app).
- * A phone instead with the `phone` arg. An arg, not a parameter: a canvas instance
- * gets args only (see askState.tsx).
+ * A phone instead with the `phone` arg; with only the `inbox` one, a window that holds
+ * what opens over it too. Args, not parameters: a canvas instance gets args only (see
+ * askState.tsx).
  */
-export const withAppWindow = (Story: ComponentType, context?: { args?: { phone?: unknown } }) =>
+export const withAppWindow = (Story: ComponentType, context?: { args?: { phone?: unknown; inbox?: unknown } }) =>
   context?.args?.phone ? (
     <Phone>
       <Story />
     </Phone>
+  ) : context?.args?.inbox ? (
+    <Frame height={800} style={{ width: 1280 }}>
+      <Story />
+    </Frame>
   ) : (
     <div
       style={

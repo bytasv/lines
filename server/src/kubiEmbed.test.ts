@@ -323,6 +323,30 @@ describe('members', () => {
   });
 });
 
+describe('unseen designs', () => {
+  test('ready says whether this Kubi can tell what was seen', () => {
+    const msg = parseKubiMessage(ready({ features: ['members', 'preview', 'unseen'] }));
+    assert.deepEqual(msg?.type === 'ready' && msg.features, ['members', 'preview', 'unseen']);
+  });
+  test('the list goes out stamped like every other frame', () => {
+    assert.deepEqual(kubiFrame({ type: 'unseen', nodeIds: ['Frame-1'], watching: true }), {
+      protocol: KUBI_EMBED_PROTOCOL,
+      type: 'unseen',
+      nodeIds: ['Frame-1'],
+      watching: true,
+    });
+  });
+  test('seen parses, ids inside instances too, and drops anything malformed', () => {
+    assert.deepEqual(parseKubiMessage(frame({ type: 'seen', nodeIds: ['Frame-1', 'inst~a~b'] })), {
+      type: 'seen',
+      nodeIds: ['Frame-1', 'inst~a~b'],
+    });
+    for (const nodeIds of [undefined, 'Frame-1', [''], [7], ['a\u0000b'], Array.from({ length: 51 }, (_, i) => `n${i}`)]) {
+      assert.equal(parseKubiMessage(frame({ type: 'seen', nodeIds })), null, JSON.stringify(nodeIds)?.slice(0, 40));
+    }
+  });
+});
+
 describe('create and draw', () => {
   test('needsProject and reply parse; a reply needs a well-formed id and an ok flag', () => {
     assert.deepEqual(parseKubiMessage(frame({ type: 'needsProject' })), { type: 'needsProject' });

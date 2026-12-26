@@ -26,7 +26,7 @@ import {
   type McpToolSession,
 } from './mcpWorkflowTools.ts';
 import type { KubiRenderInput } from '@lines/shared';
-import type { KubiRelayOp, KubiRelayOutcome } from './kubiDesignRelay.ts';
+import { unseenChange, type KubiRelayOp, type KubiRelayOutcome } from './kubiDesignRelay.ts';
 import type { UserContext } from './userContext.ts';
 
 /**
@@ -661,5 +661,50 @@ describe('render_design with frames', () => {
     assert.equal(r.isError, true);
     assert.match(textOf(r), /frames\[1\]/);
     assert.equal(calls.length, 0);
+  });
+});
+
+describe('what a call leaves for the user to see', () => {
+  const drawn = (rootId = 'new'): KubiRelayOutcome => ({
+    ok: true,
+    data: { projectId: ID, documentName: 'Doc', pageId: 'page-1', rootId, layerCount: 3, warnings: [], outline: '' },
+  });
+  const input = (target: KubiRenderInput['target']): KubiRenderInput => ({ name: 'x', html: '<div/>', css: '', width: 1280, target });
+
+  test('a drawn, captured or copied design is new', () => {
+    const calls: KubiRelayOp[] = [
+      { op: 'render', input: input({ mode: 'new' }) },
+      { op: 'render', input: input({ mode: 'append', nodeId: 'frame' }) },
+      { op: 'capture', input: { name: 'x', captureId: 'capture-1', target: { mode: 'new' } } },
+      { op: 'captureLines', input: { path: 'session/s1', name: 'x', target: { mode: 'new' } } },
+      { op: 'copyIsland', nodeId: 'island', name: 'Copy' },
+    ];
+    for (const call of calls) assert.deepEqual(unseenChange(call, drawn()), { add: ['new'], remove: [] }, call.op);
+  });
+
+  test('a replaced one is gone, and new props make an island new', () => {
+    assert.deepEqual(unseenChange({ op: 'render', input: input({ mode: 'replace', nodeId: 'old' }) }, drawn()), { add: ['new'], remove: ['old'] });
+    assert.deepEqual(unseenChange({ op: 'copyIsland', nodeId: 'island', name: 'Copy', target: { mode: 'replace', nodeId: 'old' } }, drawn()), {
+      add: ['new'],
+      remove: ['old'],
+    });
+    assert.deepEqual(unseenChange({ op: 'setIslandProps', nodeId: 'island' }, { ok: true, data: { nodeId: 'island', warnings: [] } }), {
+      add: ['island'],
+      remove: [],
+    });
+  });
+
+  test('a delete takes off what was really deleted', () => {
+    const data = { projectId: ID, documentName: 'Doc', pageId: 'page-1', deleted: ['a'], missing: ['b'], outline: '' };
+    assert.deepEqual(unseenChange({ op: 'delete', nodeIds: ['a', 'b'] }, { ok: true, data }), { add: [], remove: ['a'] });
+    assert.equal(unseenChange({ op: 'delete', nodeIds: ['b'] }, { ok: true, data: { ...data, deleted: [] } }), null);
+  });
+
+  test('reading, listing, photographing and failing change nothing', () => {
+    for (const call of [{ op: 'read' }, { op: 'components' }, { op: 'preview', input: { layers: [] } }] as KubiRelayOp[]) {
+      assert.equal(unseenChange(call, drawn()), null, call.op);
+    }
+    assert.equal(unseenChange({ op: 'render', input: input({ mode: 'new' }) }, { ok: false, error: 'no' }), null);
+    assert.equal(unseenChange({ op: 'render', input: input({ mode: 'new' }) }, { ok: true, data: { nope: true } }), null);
   });
 });

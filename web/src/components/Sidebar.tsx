@@ -70,7 +70,7 @@ import {
   formatAgo,
   formatDuration,
   formatSpendUsd,
-  isWorkflowFinished,
+  readsWorkflowFinished,
   projectStatusMeta,
   sessionActivityAt,
   sessionRowMeta,
@@ -105,7 +105,7 @@ import {
 import { send } from '../ws';
 import { primeKeyboard } from '../lib/keyboardPrimer';
 import { InlineSessionName } from './InlineSessionName';
-import { MachineChip, machineState, useThisMachine } from './MachineState';
+import { machineState, useThisMachine } from './MachineState';
 import {
   NewSessionTile,
   OnlineDot,
@@ -281,8 +281,8 @@ const SessionRow = memo(function SessionRow({
   const worktree = findWorktree(projects, session.cwd)?.worktree;
   const isPhone = useIsPhone();
   // Ran its workflow to the end but not manually completed — and never allowed to
-  // mask a session that still needs the user.
-  const finished = !session.completed && !status.actionable && isWorkflowFinished(session);
+  // mask a session that still needs the user, or has designs to look at.
+  const finished = readsWorkflowFinished(session);
   // Title swapped in place for an input (double-click on desktop, "Rename" in the
   // phone menu). Same gate as archive: Full access, not a read-only row.
   const [renaming, setRenaming] = useState(false);
@@ -1855,15 +1855,8 @@ export function Sidebar({
     return (
       <>
         <PhoneBar
-          lead={
-            <UnstyledButton
-              className={`${phone.lead} ${phone.glyph}`}
-              aria-label="Machines"
-              onClick={() => showLayer(0)}
-            >
-              <MachineChip device={here.device} off={!here.on} />
-            </UnstyledButton>
-          }
+          corner
+          up={{ label: `${here.device?.name ?? 'This machine'}. Back to the machines`, go: () => showLayer(0) }}
           title={here.device?.name ?? 'This machine'}
           meta={
             <>

@@ -1,50 +1,42 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Menu, UnstyledButton } from '@mantine/core';
+import { useEffect, useState } from 'react';
+import { Menu } from '@mantine/core';
 import { useClipboard } from '@mantine/hooks';
 import { IconCheck, IconCopy, IconDots, IconLayoutBoard, IconPencil, IconShare } from '@tabler/icons-react';
 import { findWorktree } from '@lines/shared';
 import { useCanOnSession } from '../lib/can';
 import { turnCostLabel } from '../lib/format';
 import { openDesigns } from '../lib/kubiPreview';
-import { openSessions } from '../lib/sessionTabs';
 import { SHARING_ENABLED } from '../lib/shares';
 import { useSessionTabLabels } from '../lib/useSessionTabLabels';
-import { useWaitingCount } from '../lib/useWaitingCount';
 import { sessionAhead, useStore } from '../store';
 import { useDesignsOffered } from './DesignPreview';
 import { InlineSessionName } from './InlineSessionName';
-import { PhoneBack, PhoneBar, PhoneIconButton, StatusMark } from './PhoneBar';
+import { PhoneBar, PhoneIconButton, StatusMark } from './PhoneBar';
 import { PresenceStack } from './PresenceStack';
 import { ShareSessionModal } from './ShareModal';
-import styles from './Phone.module.css';
+import { UnseenMark, withUnseen } from './UnseenMark';
 
 /**
- * The bar over a phone's session: back to the list, what this session is and where
- * it runs, who else is here, how many are open, and what can be done with it. The
+ * The bar over a phone's session: what this session is and where it runs, which is
+ * also the way back to the list, who else is here, and what can be done with it. The
  * shell mounts it, not SessionView, so it also stands over a session whose machine
  * is out of reach, or whose view has failed.
  */
 export function SessionBar() {
   const id = useStore(sessionAhead);
   const session = useStore((s) => (id ? s.sessions[id] : undefined));
-  const tabs = useStore((s) => s.sessionTabs);
-  const open = useMemo(() => openSessions(tabs), [tabs]);
-  const openIds = useMemo(() => open.map((t) => t.id), [open]);
-  const tab = open.find((t) => t.id === id);
+  const tab = useStore((s) => s.sessionTabs.find((t) => t.id === id));
   const deviceId = useStore((s) => (id ? s.sessionMachine[id] : undefined)) ?? tab?.deviceId;
   const branch = useStore((s) => (session ? findWorktree(s.projects, session.cwd)?.worktree.branch : undefined));
   const showLayer = useStore((s) => s.showLayer);
-  const setPhoneView = useStore((s) => s.setPhoneView);
   const { projectLabelOf, machineNameOf, awayOf } = useSessionTabLabels();
-  // Each waiting session is flagged once, where the tap that leads to it is: here
-  // the ones behind the list, on the counter the ones that are open.
-  const behind = useWaitingCount({ outside: openIds, except: id });
-  const amongOpen = useWaitingCount({ among: openIds, except: id });
   const designs = useDesignsOffered(id);
+  const unseen = session?.unseenDesigns?.length ?? 0;
   const [renaming, setRenaming] = useState(false);
   useEffect(() => setRenaming(false), [id]);
   if (!id) return null;
 
+  const name = session?.name ?? tab?.name ?? 'Session';
   const meta = [
     session ? projectLabelOf(session) : tab?.project,
     machineNameOf(deviceId),
@@ -53,40 +45,28 @@ export function SessionBar() {
   ].filter(Boolean);
   return (
     <PhoneBar
-      lead={<PhoneBack label="Back to the sessions" turns waiting={behind} onClick={() => showLayer(1)} />}
+      corner
+      up={{ label: `${name}. Back to the sessions`, go: () => showLayer(1), apart: renaming }}
       mark={session && !renaming && <StatusMark session={session} />}
       title={
         session && renaming ? (
           <InlineSessionName sessionId={id} name={session.name} fw={600} onDone={() => setRenaming(false)} />
         ) : (
-          (session?.name ?? tab?.name ?? 'Session')
+          name
         )
       }
       meta={meta.join(' · ')}
     >
       <PresenceStack sessionId={id} />
       {designs && (
-        <PhoneIconButton label="Designs" onClick={() => openDesigns({ sessionId: id, all: true })}>
-          <IconLayoutBoard size={18} />
+        <PhoneIconButton label={withUnseen('Designs', unseen)} onClick={() => openDesigns({ sessionId: id, all: true })}>
+          <UnseenMark on={unseen > 0}>
+            <IconLayoutBoard size={18} />
+          </UnseenMark>
         </PhoneIconButton>
       )}
-      <Counter n={open.length} waits={amongOpen > 0} onClick={() => setPhoneView('open')} />
       {session && <SessionActions sessionId={id} onRename={() => setRenaming(true)} />}
     </PhoneBar>
-  );
-}
-
-/** How many sessions are open, and the way to all of them. The dot: another of them waits on you. */
-function Counter({ n, waits, onClick }: { n: number; waits: boolean; onClick: () => void }) {
-  return (
-    <UnstyledButton
-      className={`${styles.lead} ${styles.counter}`}
-      aria-label={`${n} open ${n === 1 ? 'session' : 'sessions'}${waits ? ', another one waits on you' : ''}`}
-      onClick={onClick}
-    >
-      <span>{n}</span>
-      {waits && <i />}
-    </UnstyledButton>
   );
 }
 

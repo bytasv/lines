@@ -807,6 +807,73 @@ test("after an advance, the next step's first park alerts again", async () => {
 });
 
 // ---------------------------------------------------------------------------
+// What the inbox reads off a workflow: a run that ended by itself is finished news
+// until the user looks at it, and a parked step until it has been seen.
+// ---------------------------------------------------------------------------
+
+test('a workflow that ends by itself stays done, until it is seen', async () => {
+  const h = running(1, { autoAdvance: true });
+  h.sessions.handleWorkerEvent('s1', { type: 'result', subtype: 'success' });
+  await settle();
+
+  assert.deepEqual(h.s1().workflow?.stepStatuses, ['done']);
+  assert.equal(h.s1().status, 'done');
+  assert.equal(h.upserts.at(-1)!.workflow?.advancing, false, 'the clear still rides the last broadcast');
+  assert.equal(h.upserts.at(-1)!.status, 'done');
+
+  h.sessions.ackSession('s1');
+  assert.equal(h.s1().status, 'idle');
+});
+
+test('a run whose last turn was seen while its output merged ends idle', async () => {
+  const h = running(1, { autoAdvance: true });
+  h.sessions.handleWorkerEvent('s1', { type: 'result', subtype: 'success' });
+  h.sessions.ackSession('s1');
+  await settle();
+
+  assert.deepEqual(h.s1().workflow?.stepStatuses, ['done']);
+  assert.equal(h.s1().status, 'idle');
+});
+
+test('a prompt queued during the last step is still released when the run ends done', async () => {
+  const h = running(1, { autoAdvance: true });
+  const sent: string[] = [];
+  h.sessions.userPrompt('s1', 'one more thing');
+  h.sessions.prompt = (_id: string, text: string) => void sent.push(text);
+  h.sessions.handleWorkerEvent('s1', { type: 'result', subtype: 'success' });
+  await settle();
+
+  assert.deepEqual(sent, ['one more thing']);
+});
+
+test('looking at a parked step marks it seen and leaves it parked; the next park is news again', () => {
+  const h = running(2);
+  h.sessions.handleWorkerEvent('s1', { type: 'result', subtype: 'success' });
+  assert.equal(h.s1().workflow?.parkSeen, undefined);
+
+  h.sessions.ackSession('s1');
+  assert.equal(h.s1().workflow?.parkSeen, true);
+  assert.equal(h.s1().status, 'waiting-approval');
+  const told = h.upserts.length;
+  h.sessions.ackSession('s1');
+  assert.equal(h.upserts.length, told, 'seen twice is nothing new');
+
+  assert.equal(h.workflows.iterateIfWaiting('s1', 'also do X'), true);
+  h.sessions.handleWorkerEvent('s1', { type: 'result', subtype: 'success' });
+  assert.equal(h.s1().status, 'waiting-approval');
+  assert.equal(h.s1().workflow?.parkSeen, undefined);
+});
+
+test('a compaction over a seen park leaves it seen', () => {
+  const h = compactingParked();
+  h.s1().workflow!.parkSeen = true;
+  h.sessions.handleWorkerEvent('s1', { type: 'result', subtype: 'success' });
+
+  assert.equal(h.s1().status, 'waiting-approval');
+  assert.equal(h.s1().workflow?.parkSeen, true);
+});
+
+// ---------------------------------------------------------------------------
 // A `result` is not always a step's last word: the CLI can run another turn in
 // the same conversation (a notification turn for a background task, an
 // interjection run as a turn of its own). The park re-opens when the main agent

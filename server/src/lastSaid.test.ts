@@ -3,7 +3,7 @@ import { describe, test } from 'node:test';
 import type { TranscriptEvent } from '@lines/shared';
 import { lastSaid } from '../../web/src/lib/lastSaid.ts';
 
-/** The line under a session in the phone's open sessions. */
+/** The line under a session in the inbox and in the phone's open ones, and what an open row there says. */
 
 let seq = 0;
 const ev = (kind: string, data: unknown) => ({ seq: ++seq, ts: seq, kind, data }) as unknown as TranscriptEvent;
@@ -41,6 +41,20 @@ describe('the last thing said', () => {
   test('is one plain line, without its code', () => {
     const text = '## Done\n\n- caps at **30 s**\n- see [the file](web/src/ws.ts) and `nextDelay`\n\n```ts\nconst a = 1;\n```\n\nBoth pass.';
     assert.equal(lastSaid([agent(text)]), 'Done caps at 30 s see the file and nextDelay Both pass.');
+  });
+
+  test('keeps its lines and lists where there is room for them', () => {
+    const text = '## Done\n\nThe delay:\n\n- caps at **30 s**\n- uses *equal jitter*, so 2 * 3 tabs\n  spread out\n\n1. Merge\n2) Ship `it`\n\n```ts\nconst a = 1;\n```\n\nBoth pass.';
+    assert.equal(
+      lastSaid([agent(text)], { lines: true }),
+      'Done\nThe delay:\n• caps at 30 s\n• uses equal jitter, so 2 * 3 tabs\nspread out\n1. Merge\n2) Ship it\nBoth pass.',
+    );
+    assert.equal(lastSaid([agent(text)], { max: 15 }), 'Done The delay:');
+  });
+
+  test('reads a table by its cells', () => {
+    const text = 'Two codes:\n\n| code | what it does |\n|---|:--|\n| 1006 | dial `again` |\n| 1008 | |\n\nThat is all.';
+    assert.equal(lastSaid([agent(text)], { lines: true }), 'Two codes:\ncode · what it does\n1006 · dial again\n1008\nThat is all.');
   });
 
   test('is nothing where nothing is loaded', () => {

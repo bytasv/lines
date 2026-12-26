@@ -88,6 +88,7 @@ import {
   rewindBlock,
   rootsForCwd,
   sanitizeDesignLink,
+  UNSEEN_DESIGNS_MAX,
   SESSION_NAME_MAX,
   SPOKEN_MARK,
   subagentParentId,
@@ -1501,6 +1502,9 @@ type PermissionResult =
 interface LiveState {
   seq: number;
   pendingPermissions: Map<string, (answer: PermissionAnswer) => void>;
+  /** What each of `pendingPermissions` asks about, as `pendingPermissionTool` words it, oldest first.
+   *  While one is left the session stays `waiting-permission`, on the newest. */
+  pendingTools: Map<string, string>;
   /** Wall-clock ms spent waiting on the user across this turn's permission
    *  prompts so far — subtracted from the SDK's duration_ms, which otherwise
    *  counts human approval wait as "active" time. Reset once read. */
@@ -2172,6 +2176,9 @@ export class SessionManager {
     // The pane builds a Kubi URL from this id, so a malformed one is dropped
     // rather than trusted (see sanitizeDesignLink).
     meta.design = sanitizeDesignLink(meta.design);
+    // What was seen on the other machine says nothing about this one, and only
+    // calls that ran here are tracked here.
+    meta.unseenDesigns = cur?.unseenDesigns;
     this.sessions.set(meta.id, meta);
     this.persist();
     this.broadcast({ type: 'sessionUpsert', session: meta });
@@ -2256,11 +2263,16 @@ export class SessionManager {
     if (meta) this.upsert(meta);
   }
 
-  /** Clears the post-turn 'done' badge once the user views the session. */
+  /**
+   * The user has looked at the session: clears the post-turn 'done' badge, or marks
+   * a parked step as seen. The step stays parked, it only stops being news.
+   */
   ackSession(id: string) {
     const meta = this.sessions.get(id);
-    if (!meta || meta.status !== 'done') return;
-    meta.status = 'idle';
+    if (!meta) return;
+    if (meta.status === 'done') meta.status = 'idle';
+    else if (meta.status === 'waiting-approval' && meta.workflow && !meta.workflow.parkSeen) meta.workflow.parkSeen = true;
+    else return;
     this.upsert(meta);
   }
 
@@ -2342,7 +2354,37 @@ export class SessionManager {
     const cur = meta.design;
     if (cur?.projectId === next?.projectId && cur?.name === next?.name) return;
     meta.design = next;
+    // Layers of the old document are not in the new one. A first link or a rename keeps them.
+    if (cur && cur.projectId !== next?.projectId) meta.unseenDesigns = undefined;
     this.upsert(meta);
+  }
+
+  /** The agent drew, replaced or deleted designs (`unseenChange`): keep the session's unseen list. */
+  changeUnseenDesigns(id: string, { add, remove }: { add: string[]; remove: string[] }) {
+    const dropped = new Set([...remove, ...add]);
+    this.setUnseenDesigns(id, (cur) => [...cur.filter((n) => !dropped.has(n)), ...new Set(add)]);
+  }
+
+  /** The user had these on screen (`designsSeen`, a client's word: checked here). */
+  markDesignsSeen(id: string, nodeIds: unknown) {
+    if (!Array.isArray(nodeIds)) return;
+    const seen = new Set<unknown>(nodeIds.slice(0, UNSEEN_DESIGNS_MAX));
+    this.setUnseenDesigns(id, (cur) => cur.filter((n) => !seen.has(n)));
+  }
+
+  /**
+   * Not through `upsert`: that stamps `updatedAt`, the sidebar's activity clock
+   * and the sync key, and looking at a design is not activity.
+   */
+  private setUnseenDesigns(id: string, change: (cur: string[]) => string[]) {
+    const meta = this.sessions.get(id);
+    if (!meta) return;
+    const cur = meta.unseenDesigns ?? [];
+    const next = change(cur).slice(-UNSEEN_DESIGNS_MAX);
+    if (next.length === cur.length && next.every((n, i) => n === cur[i])) return;
+    meta.unseenDesigns = next.length ? next : undefined;
+    this.persist();
+    this.broadcast({ type: 'sessionUpsert', session: meta });
   }
 
   unarchiveSession(id: string) {
@@ -2366,7 +2408,12 @@ export class SessionManager {
   private liveState(id: string): LiveState {
     let state = this.live.get(id);
     if (!state) {
-      state = { seq: this.nextSeqFromDisk(id), pendingPermissions: new Map(), permissionWaitMs: 0 };
+      state = {
+        seq: this.nextSeqFromDisk(id),
+        pendingPermissions: new Map(),
+        pendingTools: new Map(),
+        permissionWaitMs: 0,
+      };
       this.live.set(id, state);
     }
     return state;
@@ -2988,6 +3035,9 @@ export class SessionManager {
     this.queryTokens.delete(sessionId);
     // The next push builds a fresh query anyway.
     this.staleQueries.delete(sessionId);
+    // Its open cards hold the session no longer. Claude's are cancelled as the child
+    // goes; codex cancels none, and one left here would outlast the answer to a later card.
+    this.live.get(sessionId)?.pendingTools.clear();
     // The CLI child that owned them is gone.
     this.setBackgroundTasks(sessionId, []);
     // So is whatever it had not read yet from stdin.
@@ -5461,7 +5511,12 @@ export class SessionManager {
   private flushPending(sessionId: string, opts: { emitResolution?: 'deny' | 'expired' } = {}) {
     const state = this.live.get(sessionId);
     if (!state) return;
-    for (const [requestId, resolve] of state.pendingPermissions) {
+    // Emptied before any of them resolves: a resolver that still found another
+    // request open would leave the session waiting on it.
+    const waiting = [...state.pendingPermissions];
+    state.pendingPermissions.clear();
+    state.pendingTools.clear();
+    for (const [requestId, resolve] of waiting) {
       if (opts.emitResolution) {
         this.emitEvent(sessionId, 'permission', {
           requestId,
@@ -5474,7 +5529,6 @@ export class SessionManager {
       }
       resolve({ allow: false });
     }
-    state.pendingPermissions.clear();
   }
 
   /**
@@ -6708,6 +6762,7 @@ export class SessionManager {
         meta.pendingPermissionTool = undefined;
         const live = this.liveState(meta.id);
         live.permissionWaitMs = 0;
+        live.pendingTools.clear(); // the worker that asked is gone, and its cards with it
         live.compactResume = undefined;
         // The turn died with the worker; don't auto-fire followups.
         if (meta.queued?.length) meta.queuePaused = true;
@@ -9192,21 +9247,25 @@ export class SessionManager {
         ...(elicitation ? {} : { alwaysAllowEntry: alwaysAllowEntryFor(toolName, input), risk }),
       } satisfies PermissionRequestData);
     }
-    const pendingMeta = this.sessions.get(sessionId);
     // An elicitation carries no tool name, and the sidebar row reads this field
     // to say what a parked session is waiting on.
-    if (pendingMeta) {
-      pendingMeta.pendingPermissionTool = elicitation
-        ? `Authorize ${elicitation.serverName || 'an MCP server'}`
-        : toolName;
-    }
+    const tool = elicitation ? `Authorize ${elicitation.serverName || 'an MCP server'}` : toolName;
+    state.pendingTools.set(requestId, tool);
+    const pendingMeta = this.sessions.get(sessionId);
+    if (pendingMeta) pendingMeta.pendingPermissionTool = tool;
     this.setStatus(sessionId, 'waiting-permission');
     const waitStart = Date.now();
     return new Promise<PermissionAnswer>((resolve) => {
       state.pendingPermissions.set(requestId, (answer) => {
         state.permissionWaitMs += Date.now() - waitStart;
+        state.pendingTools.delete(requestId);
         const meta = this.sessions.get(sessionId);
-        if (meta && meta.status === 'waiting-permission') this.setStatus(sessionId, 'running');
+        if (meta && meta.status === 'waiting-permission') {
+          // Another card is still open: the session goes on waiting, on the newest one left.
+          const left = [...state.pendingTools.values()].at(-1);
+          if (left !== undefined) meta.pendingPermissionTool = left;
+          this.setStatus(sessionId, left === undefined ? 'running' : 'waiting-permission');
+        }
         resolve(answer);
       });
     });

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import type { ServerMessage, SessionMeta, SocketAccess, UsageSnapshot, UserUiSettings } from '@lines/shared';
 import { OWNER_ACCESS, capsForPreset, sanitizeSessionLayout } from '@lines/shared';
-import { guestPayloadFor, guestUsage, mayReceive, sessionIdOf } from './userContext.ts';
+import { guestPayloadFor, guestSession, guestUsage, mayReceive, sessionIdOf } from './userContext.ts';
 
 /**
  * Who a broadcast reaches.
@@ -186,6 +186,22 @@ describe('guest plan usage', () => {
   test('other broadcasts reach a guest unchanged', () => {
     assert.equal(guestPayloadFor({ type: 'projects', projects: [] } as unknown as ServerMessage), undefined);
     assert.equal(guestPayloadFor({ type: 'sessionDeleted', sessionId: 's1' } as ServerMessage), undefined);
+  });
+});
+
+describe('designs the owner has not seen', () => {
+  const session = { id: 's1', name: 'Design', status: 'idle', unseenDesigns: ['Frame-1'] } as unknown as SessionMeta;
+
+  test('are left out of a guest\'s copy of the session', () => {
+    const payload = JSON.parse(JSON.stringify(guestPayloadFor({ type: 'sessionUpsert', session })));
+    assert.deepEqual(payload, { type: 'sessionUpsert', session: { id: 's1', name: 'Design', status: 'idle' } });
+    assert.deepEqual(session.unseenDesigns, ['Frame-1'], 'the owner keeps theirs');
+  });
+
+  test('a session without any goes out as it is', () => {
+    const { unseenDesigns: _unseen, ...plain } = session;
+    assert.equal(guestPayloadFor({ type: 'sessionUpsert', session: plain }), undefined);
+    assert.equal(guestSession(plain), plain);
   });
 });
 

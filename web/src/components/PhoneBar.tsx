@@ -12,33 +12,57 @@ import styles from './Phone.module.css';
 export const PHONE_PALETTE = `${cs.palette} ${styles.phone}`;
 
 /**
- * The bar every phone screen starts with, 48px under the status bar: what goes a
- * level up on the left, where you are, and what there is to do here.
+ * The bar every phone screen starts with, 48px under the status bar: where you are,
+ * and what there is to do here. A screen of the shell leaves its left corner to the
+ * logo, which stands over them all (`PhoneInboxButton`), and goes a level up from its
+ * title; one outside the shell (settings, the documentation) has a `lead` of its own.
  */
 export function PhoneBar({
   lead,
+  corner,
+  up,
   mark,
   title,
   meta,
   children,
 }: {
   lead?: ReactNode;
+  /** The logo's corner is left free. */
+  corner?: boolean;
+  /** One level up. The arrow and the title are one button, or the arrow alone while the title is typed in (`apart`). */
+  up?: { label: string; go: () => void; apart?: boolean };
   /** Before the title: how a session is going. */
   mark?: ReactNode;
   title: ReactNode;
   meta?: ReactNode;
   children?: ReactNode;
 }) {
+  const heading = (
+    <span className={styles.heading} data-flush={!lead || undefined}>
+      <span className={styles.title}>
+        {mark}
+        {typeof title === 'string' ? <span className={styles.titleText}>{title}</span> : title}
+      </span>
+      {meta && <span className={styles.meta}>{meta}</span>}
+    </span>
+  );
   return (
-    <header className={`${PHONE_PALETTE} ${styles.bar}`}>
+    <header className={`${PHONE_PALETTE} ${styles.bar}`} data-corner={corner || undefined}>
       {lead}
-      <div className={styles.heading} data-flush={!lead || undefined}>
-        <div className={styles.title}>
-          {mark}
-          {typeof title === 'string' ? <span className={styles.titleText}>{title}</span> : title}
-        </div>
-        {meta && <div className={styles.meta}>{meta}</div>}
-      </div>
+      {up ? (
+        <>
+          <UnstyledButton className={styles.up} data-apart={up.apart || undefined} aria-label={up.label} onClick={up.go}>
+            {/* Slides into the logo's empty corner, and points forward, once its layer is aside (useLayerSwipe). */}
+            <span className={styles.turn} data-layer-turn="">
+              <IconChevronLeft size={20} stroke={2} />
+            </span>
+            {!up.apart && heading}
+          </UnstyledButton>
+          {up.apart && heading}
+        </>
+      ) : (
+        heading
+      )}
       {children}
     </header>
   );
@@ -55,18 +79,11 @@ export function PhoneIconButton({ label, children, ...rest }: ButtonProps) {
   );
 }
 
-/**
- * The way back, left of the title. `waiting` flags the sessions that wait on you
- * that way; `turns` is the session's, whose arrow points forward once its layer
- * has been moved aside.
- */
-export function PhoneBack({ label, waiting = 0, turns, ...rest }: ButtonProps & { waiting?: number; turns?: boolean }) {
+/** The way back of a screen outside the shell, left of the title. */
+export function PhoneBack({ label, ...rest }: ButtonProps) {
   return (
     <UnstyledButton {...rest} className={styles.lead} aria-label={label}>
-      <span className={styles.turn} data-layer-turn={turns || undefined}>
-        <IconChevronLeft size={22} stroke={2} />
-      </span>
-      <Count n={waiting} />
+      <IconChevronLeft size={22} stroke={2} />
     </UnstyledButton>
   );
 }

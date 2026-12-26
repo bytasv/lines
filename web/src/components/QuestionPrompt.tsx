@@ -5,7 +5,7 @@ import type { PermissionRequestData } from '@lines/shared';
 import { send } from '../ws';
 import { useStore } from '../store';
 import { agentLabel } from '../lib/capabilities';
-import { useCan } from '../lib/can';
+import { useCanOnSession, useSessionOwner } from '../lib/can';
 import { useIsPhone } from '../lib/layout';
 import { appendTranscript, useVoiceDictation } from '../lib/useVoiceDictation';
 import {
@@ -72,11 +72,14 @@ export function QuestionPrompt({
   data,
   resolution,
   resolvedTs,
+  docked,
 }: {
   sessionId: string;
   data: PermissionRequestData;
   resolution?: 'allow' | 'deny' | 'expired';
   resolvedTs?: number;
+  /** Inside something Esc closes (the inbox): the key is left to it when there is no question to go back to. */
+  docked?: boolean;
 }) {
   const agent = useStore((s) => {
     const meta = s.sessions[sessionId];
@@ -104,6 +107,7 @@ export function QuestionPrompt({
         state={state}
         voice={sentBy === 'voice'}
         resolvedTs={resolvedTs}
+        docked={docked}
       />
     );
   }
@@ -121,7 +125,7 @@ export function QuestionPrompt({
     );
   }
   if (questions.length === 0) return null;
-  return <LiveQuestions sessionId={sessionId} data={data} questions={questions} agent={agent} />;
+  return <LiveQuestions sessionId={sessionId} data={data} questions={questions} agent={agent} docked={docked} />;
 }
 
 type RowKey = `${number}:${number}`;
@@ -138,16 +142,18 @@ function LiveQuestions({
   data,
   questions,
   agent,
+  docked,
 }: {
   sessionId: string;
   data: PermissionRequestData;
   questions: DraftQuestion[];
   agent: string;
+  docked?: boolean;
 }) {
   const n = questions.length;
   const [draft, setDraft] = useAskDraft(data.requestId, n);
-  const canApprove = useCan('approvePermissions');
-  const owner = useStore((s) => s.access?.ownerProfile ?? null);
+  const canApprove = useCanOnSession(sessionId, 'approvePermissions');
+  const owner = useSessionOwner(sessionId);
   const phone = useIsPhone();
   const open = draft.sent ? null : openIndex(draft);
 
@@ -195,7 +201,7 @@ function LiveQuestions({
   };
 
   // One mic: the own answer being typed. Dictation only appends to it.
-  const canDictate = useCan('prompt');
+  const canDictate = useCanOnSession(sessionId, 'prompt');
   const dictation = useVoiceDictation(sessionId, (text) => {
     const qi = editing;
     if (qi === null) return;
@@ -331,11 +337,13 @@ function LiveQuestions({
         else if (multi && isAnswered(draft, qi)) done(qi);
         else choose(qi, at);
         return;
-      case 'back':
-        e.preventDefault();
+      case 'back': {
+        const before = qi > 0 && isAnswered(draft, qi - 1);
+        if (!docked || before || isAnswered(draft, qi)) e.preventDefault();
         if (isAnswered(draft, qi)) fold();
-        else if (qi > 0 && isAnswered(draft, qi - 1)) reopen(qi - 1);
+        else if (before) reopen(qi - 1);
         return;
+      }
     }
   };
 

@@ -1,10 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Button, UnstyledButton } from '@mantine/core';
+import { Button } from '@mantine/core';
 import { useDevices } from '../lib/devices';
 import { lastSeenLabel } from '../lib/machineHealth';
 import { stepText } from '../lib/splashSteps';
 import { useStore } from '../store';
-import { MachineChip } from './MachineState';
 import { OnlineDot, PHONE_PALETTE, PhoneBar } from './PhoneBar';
 import styles from './Phone.module.css';
 
@@ -49,15 +48,8 @@ function Connecting({ deviceId, since }: { deviceId: string; since: number }) {
   return (
     <div className={`${PHONE_PALETTE} ${styles.cover}`}>
       <PhoneBar
-        lead={
-          <UnstyledButton
-            className={`${styles.lead} ${styles.glyph}`}
-            aria-label="Machines"
-            onClick={() => showLayer(0)}
-          >
-            <MachineChip device={device} off={away} />
-          </UnstyledButton>
-        }
+        corner
+        up={{ label: `${device?.name ?? 'Machine'}. Back to the machines`, go: () => showLayer(0) }}
         title={device?.name ?? 'Machine'}
         meta={
           <>

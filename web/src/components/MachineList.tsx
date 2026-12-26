@@ -6,7 +6,6 @@ import { SHARING_ENABLED } from '../lib/shares';
 import type { Device } from '../lib/storage';
 import { useMachineList } from '../lib/useMachineList';
 import { useStore } from '../store';
-import { BrandMark } from './BrandMark';
 import { MachineChip, machineState, useThisMachine } from './MachineState';
 import { Count, OnlineDot, PHONE_PALETTE, PhoneBar, PhoneIconButton } from './PhoneBar';
 import { HeaderActions } from './ProjectTabs';
@@ -42,14 +41,7 @@ export function MachineList() {
 
   return (
     <>
-      <PhoneBar
-        lead={
-          <span className={styles.brand}>
-            <BrandMark height={16} />
-          </span>
-        }
-        title="Machines"
-      >
+      <PhoneBar corner title="Machines">
         {SHARING_ENABLED && (
           <PhoneIconButton label="Add or manage machines" onClick={() => setSettingsOpen(true)}>
             <IconPlus size={18} />

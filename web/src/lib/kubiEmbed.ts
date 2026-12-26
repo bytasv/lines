@@ -11,7 +11,7 @@
  * origin; this module checks the payload. Anything malformed, oversized or of an
  * unknown type parses to null and is dropped.
  */
-import { DESIGN_NAME_MAX, KUBI_REQUEST_ID, isDesignProjectId, type KubiDesignTarget, type SessionMeta } from '@lines/shared';
+import { DESIGN_NAME_MAX, KUBI_REQUEST_ID, UNSEEN_DESIGNS_MAX, isDesignProjectId, type KubiDesignTarget, type SessionMeta } from '@lines/shared';
 
 export const KUBI_EMBED_PROTOCOL = 'kubi-embed/1';
 /** The `embed` query value Kubi keys its embed mode on. */
@@ -25,8 +25,8 @@ export type KubiErrorCode = 'forbidden' | 'not-found' | 'load-failed';
 export type KubiErrorReason = 'timeout' | 'network' | `http-${number}`;
 const KUBI_ERROR_REASON = /^(?:timeout|network|http-[1-5]\d\d)$/;
 /** Protocol additions a Kubi announces in `ready.features`. */
-export type KubiFeature = 'members' | 'preview';
-const KUBI_FEATURES: readonly KubiFeature[] = ['members', 'preview'];
+export type KubiFeature = 'members' | 'preview' | 'unseen';
+const KUBI_FEATURES: readonly KubiFeature[] = ['members', 'preview', 'unseen'];
 
 /**
  * One email a `members` could not apply: `no-account` (no Kubi account with that verified email
@@ -108,6 +108,8 @@ export type KubiToLines =
       repo?: string;
       error?: string;
     }
+  /** These layers of the last `unseen` were on screen long enough to be seen, or are gone. */
+  | { type: 'seen'; nodeIds: string[] }
   /** The answer to `members`: the emails that could not be added or removed, each with why. */
   | { type: 'membersResult'; ok: boolean; failed: KubiMemberFailure[] }
   /** The one answer to a `createProject`, `renderDesign` or `getCanvas`. `data` is checked by its reader. */
@@ -177,6 +179,12 @@ export type LinesToKubi =
   | { type: 'deleteLayers'; requestId: string; nodeIds: string[] }
   /** Select and centre these layers (the composer's selection chip). No reply. */
   | { type: 'selectLayers'; nodeIds: string[] }
+  /**
+   * Every layer the agent drew that the user has not seen (`SessionMeta.unseenDesigns`), where
+   * `ready.features` has `unseen`: Kubi points at the ones out of view and answers with `seen`.
+   * `watching`: the canvas is on screen with nothing over it, which its frame cannot tell.
+   */
+  | { type: 'unseen'; nodeIds: string[]; watching: boolean }
   /** The live components catalogue (the repo's islands). */
   | { type: 'getComponents'; requestId: string; names?: string[] }
   /** Wait until these components built, or the islands rebuilt since `afterHash`. */
@@ -352,6 +360,11 @@ export function parseKubiMessage(data: unknown): KubiToLines | null {
         items.push({ id, name, width: dim(it!.width), height: dim(it!.height) });
       }
       return { type: 'selection', pageId: pid, items };
+    }
+    case 'seen': {
+      const ids = m.nodeIds;
+      if (!Array.isArray(ids) || ids.length > UNSEEN_DESIGNS_MAX) return null;
+      return ids.every((id): id is string => typeof id === 'string' && LAYER_ID.test(id)) ? { type: 'seen', nodeIds: ids } : null;
     }
     case 'reply': {
       if (typeof m.requestId !== 'string' || !KUBI_REQUEST_ID.test(m.requestId) || typeof m.ok !== 'boolean') return null;

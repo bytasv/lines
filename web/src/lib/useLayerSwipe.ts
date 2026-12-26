@@ -12,6 +12,7 @@ import {
   swipeSpeed,
   swipeTravel,
   trackMove,
+  turnShift,
   type Level,
   type Move,
   type PhoneView,
@@ -23,7 +24,7 @@ interface Layer {
   el: HTMLElement;
   shade?: HTMLElement;
   edge?: HTMLElement;
-  /** The session's back arrow, which points forward once its layer is aside. */
+  /** The back arrow in its bar, which points forward once its layer is aside. */
   turn: HTMLElement | null;
 }
 
@@ -65,7 +66,8 @@ function draw(layers: Layer[], position: number, ahead: boolean): void {
     el.toggleAttribute('data-ahead', ahead);
     if (shade) shade.style.opacity = String(layerShade(level, position));
     if (edge) edge.style.opacity = String(aside);
-    if (turn) turn.style.transform = aside ? `rotate(${aside * 180}deg)` : '';
+    // Into the middle of the edge that stays in sight, where the logo's corner is empty.
+    if (turn) turn.style.transform = aside ? `translateX(${turnShift(aside)}px) rotate(${aside * 180}deg)` : '';
   }
 }
 
@@ -171,31 +173,31 @@ interface Press {
 export function useLayerSwipe(anchor: RefObject<HTMLElement | null>): void {
   const view = useStore((s) => s.phoneView);
   const ahead = useStore((s) => sessionAhead(s) !== null);
-  const live = useRef<{ view: PhoneView | null; ahead: boolean }>({ view, ahead });
-  live.current = { view, ahead };
+  const inbox = useStore((s) => s.inboxOpen);
+  const live = useRef<{ view: PhoneView | null; ahead: boolean; inbox: boolean }>({ view, ahead, inbox });
+  live.current = { view, ahead, inbox };
   /** What was drawn last, to undo it once the shell is a desktop's. */
   const drawn = useRef<Layer[] | null>(null);
 
-  const last = useRef<PhoneView | null>(null);
+  const covered = useRef(false);
   useLayoutEffect(() => {
     const shell = anchor.current?.parentElement;
     if (!shell || !view) return;
     const first = drawn.current === null;
     const layers = (drawn.current = layersOf(shell));
-    const session = layers.find((l) => l.level === 2)?.el;
-    // Put there rather than sent there: all of them at first, and the session when
-    // the open sessions, which hid it, slide off the list instead of giving way to it.
-    const jump = first ? shell : last.current === 'open' && view !== 'session' ? session : undefined;
-    last.current = view;
-    jump?.setAttribute('data-still', '');
-    session?.toggleAttribute('data-over', view === 'open');
+    // Put there rather than sent there: all of them at first, and under the inbox, which
+    // goes as the one that was picked in it comes, with nothing seen to slide.
+    const jump = first || covered.current;
+    covered.current = inbox;
+    if (jump) shell.setAttribute('data-still', '');
+    layers.find((l) => l.level === 2)?.el.toggleAttribute('data-over', inbox);
     draw(layers, levelOf(view), ahead);
     if (jump) {
       // Read, or the browser would only ever see where they end up, with their transitions back on.
-      jump.getBoundingClientRect();
-      jump.removeAttribute('data-still');
+      shell.getBoundingClientRect();
+      shell.removeAttribute('data-still');
     }
-  }, [anchor, view, ahead]);
+  }, [anchor, view, ahead, inbox]);
 
   useLayoutEffect(
     () => () => {
@@ -228,10 +230,10 @@ export function useLayerSwipe(anchor: RefObject<HTMLElement | null>): void {
       // Another finger, while one swipes: the swipe goes on.
       if (press?.drag && !e.isPrimary) return;
       const pinch = !e.isPrimary && press !== null && e.timeStamp - press.t < PINCH_MS;
-      const { view: inFront } = live.current;
+      const { view: inFront, inbox: covered } = live.current;
       // The first finger down has no others: one that swiped is gone without a word.
       callOff();
-      if (pinch || e.pointerType === 'mouse' || !inFront || inFront === 'open' || !mayStart(e)) return;
+      if (pinch || e.pointerType === 'mouse' || !inFront || covered || !mayStart(e)) return;
       const { pointerId: id, clientX: x, clientY: y, timeStamp: t } = e;
       press = { id, target: e.target as Element, x, y, t, from: levelOf(inFront), moves: [{ x, t }] };
     };

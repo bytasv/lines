@@ -43,7 +43,8 @@ export function DictateButton({
   const pressProps = focusProps(keepFocus);
   const nearLimit = voice === 'recording' && dictation.remainingMs !== null;
   return (
-    <Group gap={4} wrap="nowrap" data-dictate>
+    // Says what the mic is doing, for whoever must not close the field under it (lib/useInbox.ts).
+    <Group gap={4} wrap="nowrap" data-dictate={voice}>
       {showTimer && voice === 'recording' && (
         <Text size="xs" c={nearLimit ? 'orange' : 'dimmed'} style={{ fontVariantNumeric: 'tabular-nums' }}>
           {formatElapsed(dictation.elapsed)}

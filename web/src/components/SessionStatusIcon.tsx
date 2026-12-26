@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react';
 import { Loader } from '@mantine/core';
 import { IconArchive, IconCircleCheck, IconCircleCheckFilled } from '@tabler/icons-react';
 import type { SessionMeta } from '@lines/shared';
-import { isWorkflowFinished, sessionRowMeta } from '../lib/format';
+import { readsWorkflowFinished, sessionRowMeta } from '../lib/format';
 
 /**
  * What a session is doing, or how it ended, as one small mark. Shared by the
@@ -18,7 +18,7 @@ export function SessionStatusIcon({ session }: { session: SessionMeta }) {
   if (session.status === 'running') return <Loader size={10} />;
   // Filled check: same "done" green as the manual-completed outline check,
   // inverted fill so the two read apart.
-  if (!status.actionable && isWorkflowFinished(session)) {
+  if (readsWorkflowFinished(session)) {
     return <IconCircleCheckFilled size={13} color="var(--mantine-color-green-6)" />;
   }
   // `running` renders a Loader above, so only non-running statuses reach

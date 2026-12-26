@@ -6,7 +6,7 @@ import { useStore } from '../store';
 import { lastSeenLabel } from '../lib/machineHealth';
 import { SHARING_ENABLED } from '../lib/shares';
 import { useMachineList } from '../lib/useMachineList';
-import { BrandMark } from './BrandMark';
+import { InboxButton } from './InboxButton';
 import { MachineAppearancePopover, MachineGlyph, machineColor } from './MachineAppearance';
 import { HeaderActions } from './ProjectTabs';
 import { SettingsModal } from './SettingsModal';
@@ -14,8 +14,9 @@ import { SyncIndicator } from './SyncIndicator';
 import { UsageIndicator } from './UsageIndicator';
 
 /**
- * The desktop shell's left edge: the Lines mark on top, one button per machine,
- * and the app's own controls (docs, theme, settings, account) at the bottom.
+ * The desktop shell's left edge: the Lines mark on top, which opens the inbox, one
+ * button per machine, and the app's own controls (docs, theme, settings, account) at the
+ * bottom.
  *
  * Replaces the header's machine switcher. Every machine is one click away, and
  * each carries at most one badge, always in the same corner: amber with a count
@@ -35,7 +36,7 @@ export function MachineRail() {
 
   return (
     <nav className="lines-rail" aria-label="Machines">
-      <BrandMark height={26} />
+      <InboxButton placement="rail" />
       <Box className="lines-rail-divider" />
       {(!SHARING_ENABLED || !devices || devices.length === 0) && (
         // No machine list to draw from (a local window with no cloud, or the list

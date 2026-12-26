@@ -23,6 +23,7 @@ import type {
   StorageStatus,
   UpdateStatus,
   UsageSnapshot,
+  UserUiSettings,
   WorkerStatus,
   WorkflowDef,
 } from '@lines/shared';
@@ -164,6 +165,13 @@ export interface MachineSlice {
    *  bridge too old to — which would refuse the message with a visible error. */
   push: boolean;
   /**
+   * The user's settings as this machine keeps them. Each machine has its own copy,
+   * and only that of the one on screen is applied: a save goes to that machine whole,
+   * so it must not carry what another one says. Null on a machine shared with the
+   * user, whose settings are its owner's, and on one that has saved none.
+   */
+  settings: UserUiSettings | null;
+  /**
    * The owner state this machine's last `hello` described. Held per machine
    * because only the primary's copy may reach the globals — see {@link MachineView}.
    */
@@ -187,6 +195,7 @@ export const emptyMachine = (deviceId: string): MachineSlice => ({
   local: false,
   encrypted: false,
   push: false,
+  settings: null,
   view: emptyView(),
 });
 

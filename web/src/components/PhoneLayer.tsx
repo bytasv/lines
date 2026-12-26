@@ -18,10 +18,9 @@ import styles from './Phone.module.css';
 
 /** `level` is null on a desktop, where the wrap must not count for anything. */
 function LayerContent({ level, children }: { level: Level | null; children: ReactNode }) {
-  // Only the layer in front can be read, tapped or typed in. The open sessions
-  // cover all three.
+  // Only the layer in front can be read, tapped or typed in. The inbox covers all three.
   const covered = useStore(
-    (s) => level !== null && s.phoneView !== null && (s.phoneView === 'open' || levelOf(s.phoneView) !== level),
+    (s) => level !== null && s.phoneView !== null && (s.inboxOpen || levelOf(s.phoneView) !== level),
   );
   return (
     <div className={level === null ? styles.through : styles.content} inert={covered}>
@@ -34,7 +33,7 @@ const EDGE_LABEL: Record<Level, string> = { 0: 'Machines', 1: 'Back to the sessi
 
 /** Over a layer's content, and never inert with it: its shade under another one, and its edge once it is aside. */
 function LayerCover({ level }: { level: Level }) {
-  const behind = useStore((s) => s.phoneView !== null && levelOf(s.phoneView) < level);
+  const behind = useStore((s) => s.phoneView !== null && !s.inboxOpen && levelOf(s.phoneView) < level);
   const showLayer = useStore((s) => s.showLayer);
   return (
     <>
@@ -108,18 +107,8 @@ export function usePhoneChrome(on: boolean): void {
   }, [on, scheme]);
 }
 
-/**
- * A phone's open sessions. It has no strip to show a preview in, nor a second click
- * to keep one, so what is opened stays open until it is closed. And while the machine
- * in front has one open, its list has a session to go forward to.
- */
-function useOpenSessionRules(): void {
-  const preview = useStore((s) => s.sessionTabs.find((t) => t.preview)?.id);
-  const pinSessionTab = useStore((s) => s.pinSessionTab);
-  useLayoutEffect(() => {
-    if (preview) pinSessionTab(preview);
-  }, [preview, pinSessionTab]);
-
+/** While the machine in front has a session open, its list has one to go forward to. */
+function useSessionAhead(): void {
   const forward = useStore((s) => {
     if (sessionAhead(s)) return undefined;
     return openSessions(s.sessionTabs).filter((t) => s.sessionMachine[t.id] === (s.primaryDeviceId ?? '')).at(-1)?.id;
@@ -133,7 +122,7 @@ function useOpenSessionRules(): void {
 export function PhoneShellParts() {
   const anchor = useRef<HTMLSpanElement>(null);
   useLayerSwipe(anchor);
-  useOpenSessionRules();
+  useSessionAhead();
   usePhoneChrome(true);
   return (
     <span ref={anchor}>

@@ -71,6 +71,25 @@ and how status is surfaced in the sidebar row and the project tab.
   "Move to group". A muted group (see business rules) silences its sessions for
   notifications, the tab dot and auto-select without stopping them.
 
+## Tabs on every device
+
+With "Sync open tabs across devices" on (the default, per device), the open session tabs are the
+same on every device. The list rides in the user's settings blob of the machine on screen
+(`sessionTabs`), and each tab carries the time it was last opened or moved (`at`). Closes are kept
+for 30 days in `closedTabs`, the newest 300, so a device that still has a tab does not bring it back.
+
+- A device pushes only what it did: an open, a close, a move, or a later act on a tab. A name or the
+  preview never counts. A device's list the machine has not taken yet is joined again at its next
+  `hello`.
+- Of two devices' acts on the same tab the later one counts, a close first at the same time. A tab
+  with no time (an older build's) is opened at 0, so only a close beats it.
+- Completed or archived elsewhere, the tab leaves here too. Closed elsewhere while it is on screen
+  here, it stays as this device's preview tab.
+- A phone waits for a list to exist before it joins. On its first join it keeps the tabs that carry a
+  time and the session on screen (as a preview), and drops its other old tabs. It never creates the
+  shared list.
+- Switching sync off keeps this device's tabs to itself; switching it on joins the two lists.
+
 ## Entry points
 
 - `web/src/components/NewSessionPicker.tsx` — the workflow-card view that replaces the transcript on a fresh session, and its connections section
@@ -465,7 +484,7 @@ The strip holds session tabs and file tabs in one order. Selecting a session ope
 (italic): the next plain selection replaces it, so browsing the sidebar does not fill the strip.
 A kept tab is opened by ⌘-click or the row's "Open in new tab" item, pinned by double-clicking
 its tab, moved by a drag, or kept by sending a prompt in its session. Re-opening a tab never moves
-it. A file tab (`file:` + the absolute
+it. The kept tabs are one list on every device of the user's (see "Tabs on every device" below). A file tab (`file:` + the absolute
 path) is opened from ⌘P, a search hit or the Files tree, and becomes the active tab: the card
 then shows that file instead of the selected session. Tabs reorder by drag (`moveSessionTab`). A file link clicked in the transcript opens a file tab
 the same way (`openFileLink`), except on a phone or with no project open, where it opens the
@@ -707,6 +726,7 @@ and "auto-select needs `pendingCreate`" is the recommended follow-up.
 - A project's icon and colour are validated on load: an unknown icon or colour is dropped silently, never repaired. An older client that saves `projects.json` after a newer one wrote a look loses that look on its save.
 - Setting an appearance needs owner access (`MESSAGE_AUTHZ`).
 - A preview tab is the strip's only one, is never a file, and is never synced: the synced list carries kept tabs only, so a plain click never pushes settings. A synced list arriving from another device keeps this device's preview at the end.
+- Tab sync is per device (`lines.sessionTabsSync`, on unless turned off). A device with it off neither writes the shared list nor takes its closes, and a guest's session share never syncs tabs.
 - Sending a prompt in a preview tab's session, double-clicking the tab, dragging it, or a kept open of the same session makes it a kept tab.
 - A plain selection opens a preview (the URL, Back and auto-select all land the same way); a kept tab stays kept. A session this browser just created opens as a kept tab, so it never replaces the preview (another machine's session viewed earlier stays open).
 - Completing or archiving a session closes its tab through the same path as a manual close; delete does not.

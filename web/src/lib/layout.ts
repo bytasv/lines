@@ -47,6 +47,11 @@ export function isPhoneNow(): boolean {
   return typeof window !== 'undefined' && window.matchMedia?.(PHONE_QUERY).matches === true;
 }
 
+/** A phone whichever way up it is held: on its side it is as wide as a window, and lower than any. */
+export function isPhoneDevice(): boolean {
+  return isPhoneNow() || (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse) and (max-height: 30em)').matches === true);
+}
+
 /**
  * Where a status pill stands, the same place for all four: centred on a desktop's
  * header, whose middle is empty, and under a phone's bar, which has a title there.

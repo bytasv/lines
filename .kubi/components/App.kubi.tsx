@@ -16,21 +16,21 @@ import {
   SESSION_WAITING,
   SESSION_WORKFLOW,
 } from '../fixtures';
-import { PHONE_ARG_TYPES, PHONE_BUSY, withPhoneState } from '../phoneState';
+import { PHONE_BUSY, SHELL_ARG_TYPES, withShellState } from '../shellState';
 
 // The whole main page: App routes `/session/:id` (and everything else but
 // /docs) to its Shell. On a desktop that is the tabbed shell: MachineRail and
 // the Sidebar panel down the left (full height), the SessionTabs strip over the
 // main area, and SessionView inside the rounded session card. A phone gets three
 // layers instead (the machines, the Sidebar as one machine's sessions, the
-// session) and the open sessions behind the counter in the session's bar. Shell
-// is not exported, so App is the component.
+// session). The Lines mark, on the rail or in a phone's corner, opens the inbox
+// over either. Shell is not exported, so App is the component.
 //
 // Each story pins its own selection with `parameters.store`, so two App
 // instances on the canvas never pull each other's URL along (the Shell syncs
 // URL and store both ways). `router.initialEntries` is the URL it opens at. A
-// phone story does both with its args (see phoneState.tsx), so it is the same on
-// the canvas.
+// phone or an inbox story does both with its args (see shellState.tsx), so it is
+// the same on the canvas.
 const at = (sessionId: string | null) => ({
   router: { initialEntries: [sessionId ? `/session/${sessionId}` : '/'] },
   store: { selectedSessionId: sessionId },
@@ -39,8 +39,8 @@ const at = (sessionId: string | null) => ({
 export default {
   component: App,
   title: 'Shell/App',
-  argTypes: PHONE_ARG_TYPES,
-  decorators: [withPhoneState, withAppWindow, withSessionStore],
+  argTypes: SHELL_ARG_TYPES,
+  decorators: [withShellState, withAppWindow, withSessionStore],
   parameters: at(SESSION_IDLE.id),
 };
 
@@ -74,11 +74,15 @@ export const AskPending = { parameters: withSession(ASK_PENDING_SESSION, ASK_PEN
 /** The same questions answered, the agent carrying on. */
 export const AskAnswered = { parameters: withSession(ASK_ANSWERED_SESSION, ASK_ANSWERED_EVENTS) };
 
-// On a phone. In Preview it is the app itself: tap the arrow, an edge or the counter.
+// The inbox beside the logo, and shut again. In Preview it is the app itself, and answers count.
+export const Inbox = { args: { inbox: 'open' } };
+export const InboxShut = { args: { inbox: 'shut' } };
+
+// On a phone. In Preview it is the app itself: tap the logo, the arrow or an edge.
 export const PhoneSession = { args: { phone: 'session' } };
 export const PhoneSessions = { args: { phone: 'sessions' } };
 export const PhoneMachines = { args: { phone: 'machines' } };
-export const PhoneOpenSessions = { args: { phone: 'open' } };
+export const PhoneInbox = { args: { phone: 'session', inbox: 'open' } };
 /** What the agent can stop on, and what can pile up above the prompt. */
 export const PhonePermission = { args: { phone: 'session', sessionId: SESSION_WAITING.id } };
 export const PhoneQuestion = { args: { phone: 'session', sessionId: ASK_PENDING_SESSION.id } };

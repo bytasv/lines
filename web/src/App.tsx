@@ -3,7 +3,7 @@ import { Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { AppShell, Box, Button, Center, Loader, Modal, Stack, Text, Title } from '@mantine/core';
 import { useHotkeys } from '@mantine/hooks';
 import { IconCloudOff, IconMessageChatbot } from '@tabler/icons-react';
-import { sessionInFront, useStore } from './store';
+import { sessionOnScreen, useStore } from './store';
 import { inProject } from './lib/machines';
 import { Sidebar } from './components/Sidebar';
 import { SessionView } from './components/SessionView';
@@ -12,7 +12,7 @@ import { KubiHosts } from './components/KubiPane';
 import { MachineConnecting } from './components/MachineConnecting';
 import { MachineList } from './components/MachineList';
 import { MachineRail } from './components/MachineRail';
-import { OpenSessions } from './components/OpenSessions';
+import { PhoneInbox, PhoneInboxButton } from './components/PhoneInbox';
 import { PHONE_SHELL, PhoneLayer, PhoneShellParts, SessionLayer } from './components/PhoneLayer';
 import { SessionBar } from './components/SessionBar';
 import { SessionTabs } from './components/SessionTabs';
@@ -36,6 +36,7 @@ import { FilePalette } from './components/FilePalette';
 import { DocsPage } from './components/docs/DocsPage';
 import { useIsPhone } from './lib/layout';
 import { isDesktop, overlayOpen } from './lib/platform';
+import { usePageFocused } from './lib/pageFocus';
 import { isIos } from './lib/push';
 import { send } from './ws';
 import phone from './components/Phone.module.css';
@@ -167,6 +168,7 @@ function Shell() {
   const projectKeys = useStore((s) => s.projectKeys);
   const setActiveProject = useStore((s) => s.setActiveProject);
   const setPhoneView = useStore((s) => s.setPhoneView);
+  const setInboxOpen = useStore((s) => s.setInboxOpen);
   const [workflowEditorOpen, setWorkflowEditorOpen] = useState(false);
   // Which library the modal lands on — the sidebar has an entry point per library.
   const [workflowEditorView, setWorkflowEditorView] = useState<WorkflowEditorView>('workflows');
@@ -301,8 +303,11 @@ function Shell() {
     const target = urlSessionId ?? null;
     if (target === useStore.getState().selectedSessionId) return;
     selectSession(target);
-    // On a phone it may be under the list: what the URL names comes forward.
-    if (target && useStore.getState().phoneView) setPhoneView('session');
+    // On a phone it may be under the list, or the inbox: what the URL names comes forward.
+    if (target && useStore.getState().phoneView) {
+      setPhoneView('session');
+      setInboxOpen(false);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urlSessionId]);
 
@@ -401,7 +406,7 @@ function Shell() {
           <PhoneLayer level={1} label="Sessions">
             <MachineConnecting>{sidebar}</MachineConnecting>
           </PhoneLayer>
-          <OpenSessions />
+          <PhoneInbox />
         </>
       ) : (
         <AppShell.Navbar className="lines-shell-navbar">
@@ -511,7 +516,12 @@ function Shell() {
           </Box>
         </Box>
       </SessionLayer>
-      {isPhone && <PhoneShellParts />}
+      {isPhone && (
+        <>
+          <PhoneInboxButton />
+          <PhoneShellParts />
+        </>
+      )}
       <AckSession />
       {/* Design panes outlive the session view, so switching sessions never interrupts them. */}
       <KubiHosts />
@@ -525,19 +535,28 @@ function Shell() {
 }
 
 /**
- * Viewing a session clears its post-turn "done" (pulsating green) badge: opening a
- * done one, or one finishing while it is open. On a phone selected is not seen, the
- * list may be over it. A component of its own, so that a layer moving does not
- * render the shell.
+ * Viewing a session marks it seen: its post-turn "done" (pulsating green) badge goes, and
+ * a parked step is no longer news. Whether it was opened so, or got there while open, and
+ * only for as long as somebody is looking (`sessionOnScreen`): finished behind another
+ * window it waits, for this one's inbox and the user's other devices. A component of its
+ * own, so that a layer moving does not render the shell.
  */
 function AckSession() {
-  useIsPhone(); // read again when a phone is turned: `sessionInFront` asks the window
+  // Asked again when a phone is turned, and when the window gets the focus back.
+  useIsPhone();
+  usePageFocused();
   const seen = useStore((s) => {
-    const id = s.selectedSessionId;
-    return id && s.sessions[id]?.status === 'done' && sessionInFront(s) ? id : null;
+    const id = sessionOnScreen(s);
+    const session = id ? s.sessions[id] : undefined;
+    const parked = session?.status === 'waiting-approval' && !!session.workflow && !session.workflow.parkSeen;
+    return parked || session?.status === 'done' ? id : null;
   });
+  // Sent again after a dropped link, which may have taken it along.
+  const linked = useStore(
+    (s) => !!seen && s.machines[s.sessionMachine[seen] ?? s.primaryDeviceId ?? '']?.connectionStatus === 'connected',
+  );
   useEffect(() => {
-    if (seen) send({ type: 'ackSession', sessionId: seen });
-  }, [seen]);
+    if (seen && linked) send({ type: 'ackSession', sessionId: seen });
+  }, [seen, linked]);
   return null;
 }

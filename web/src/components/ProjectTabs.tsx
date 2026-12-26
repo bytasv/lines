@@ -37,7 +37,7 @@ import { knownSessionGroups, sessionsInProject, useStore } from '../store';
 import { useCanBrowseFolders, useIsGuest } from '../lib/can';
 import { sessionsOnMachine } from '../lib/machines';
 import { send } from '../ws';
-import { BrandMark } from './BrandMark';
+import { InboxButton } from './InboxButton';
 import { MachineSwitcher } from './MachineSwitcher';
 import { SettingsModal } from './SettingsModal';
 import { SyncIndicator } from './SyncIndicator';
@@ -305,8 +305,8 @@ export function ProjectTabs() {
     <Group h="100%" px="sm" gap="sm" wrap="nowrap">
       {/* Connection and cloud sync state live in SyncIndicator, on the right
           beside usage (plus ConnectionBanner in the desktop's local window). */}
-      <Box ml={4} mr={4} display="flex">
-        <BrandMark />
+      <Box ml={4} mr={4} display="flex" style={{ '--logo-ground': 'var(--mantine-color-body)' }}>
+        <InboxButton placement="header" />
       </Box>
       {/* Where the brand/tabs separator used to sit. A machine is the one thing
           the header never said, and switching was buried two clicks deep in
@@ -467,7 +467,9 @@ export function HeaderActions({ placement = 'header' }: { placement?: 'header' |
           size={6}
           color="yellow"
           disabled={!guardReview}
-          offset={{ header: 2, rail: 5, foot: 6 }[placement]}
+          // On the gear itself, lower right like every other mark on an icon.
+          position="bottom-end"
+          offset={{ header: 6, rail: 12, foot: 11 }[placement]}
           // As tall as the gear, with no line of text around it.
           style={rail ? { display: 'flex' } : undefined}
         >

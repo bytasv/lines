@@ -1,5 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
-import { flushSync } from 'react-dom';
+import { useEffect, useRef, type ComponentType, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { SessionMeta, TranscriptEvent } from '@lines/shared';
 import type { PhoneView } from '../web/src/lib/phoneLayers';
@@ -7,6 +6,7 @@ import { useStore } from '../web/src/store';
 import { PLAN_CARD_EVENTS } from './askState';
 import { ASK_PENDING_EVENTS, ASK_PENDING_SESSION, PLAN_SESSION } from './asks';
 import {
+  CONVERSATION_EVENTS,
   DEVICE_ID,
   DEVICE_MINI,
   FIXTURE_DEVICES,
@@ -21,27 +21,31 @@ import {
   SESSION_WORKFLOW,
   TASKS_EVENTS,
 } from './fixtures';
-import { StoreOverrides } from './mocks/store';
+import { OwnStore } from './ownStore';
 
 type State = ReturnType<typeof useStore.getState>;
 
 /**
- * The app on a phone, by args: a canvas instance gets a story's args and never its parameters (see
- * askState.tsx). The phone itself is `withAppWindow` in ./decorators.
+ * The shell at one busy moment, by args: a canvas instance gets a story's args and never its
+ * parameters (see askState.tsx). What it stands in, a phone or a desktop's window, is
+ * `withAppWindow` in ./decorators.
  */
-export interface PhoneArgs {
-  /** What is in front: a view (lib/phoneLayers), or the sessions of a machine that is being opened. */
+export interface ShellArgs {
+  /** On a phone, and what is in front: a view (lib/phoneLayers), or the sessions of a machine that is being opened. */
   phone?: PhoneView | 'connecting' | 'offline';
+  /** The inbox. Shut unless it says so. */
+  inbox?: 'open' | 'shut';
+  /** What there is for the user: only what has finished, or nothing. Without it, all of it. */
+  news?: 'finished' | 'none';
   /** The selected session, one of the ones below. */
   sessionId?: string;
   scheme?: 'light';
 }
 
-export const PHONE_ARG_TYPES = {
-  phone: {
-    control: 'select',
-    options: [undefined, 'machines', 'sessions', 'session', 'open', 'connecting', 'offline'],
-  },
+export const SHELL_ARG_TYPES = {
+  phone: { control: 'select', options: [undefined, 'machines', 'sessions', 'session', 'connecting', 'offline'] },
+  inbox: { control: 'select', options: [undefined, 'open', 'shut'] },
+  news: { control: 'select', options: [undefined, 'finished', 'none'] },
   sessionId: { type: 'string' },
   scheme: { control: 'select', options: [undefined, 'light'] },
 };
@@ -56,7 +60,22 @@ export const PHONE_BUSY: SessionMeta = {
 /** Design mode keeps the plan's full screen from opening itself. */
 const PLANNING: SessionMeta = { ...PLAN_SESSION, planDesign: true };
 
-/** The sessions on the phone, how many minutes ago each last moved, and what was said in the ones the store is not seeded with. */
+/** The three-step run, stopped for a look at what its second step did. */
+const PARKED: SessionMeta = {
+  ...SESSION_WORKFLOW,
+  id: 'kubi-session-parked',
+  name: 'Cap the reconnect delay',
+  status: 'waiting-approval',
+  turnStartedAt: undefined,
+  workflow: {
+    ...SESSION_WORKFLOW.workflow!,
+    stepStatuses: ['done', 'waiting-approval', 'pending'],
+    stepCostsUsd: [0.38, 0.61],
+    stepDurationsMs: [212_000, 388_000],
+  },
+};
+
+/** The sessions there are, how many minutes ago each last moved, and what was said in the ones the store is not seeded with. */
 const SESSIONS: [session: SessionMeta, minutes: number, events?: TranscriptEvent[]][] = [
   [SESSION_RUNNING, 0],
   [SESSION_WAITING, 2],
@@ -66,15 +85,26 @@ const SESSIONS: [session: SessionMeta, minutes: number, events?: TranscriptEvent
   [SESSION_OTHER_PROJECT, 6],
   [SESSION_WORKFLOW, 0],
   [SESSION_IDLE, 14],
+  [PARKED, 22, CONVERSATION_EVENTS],
   [SESSION_FAILED, 1440],
 ];
 const OPEN = [SESSION_RUNNING, SESSION_WAITING, PHONE_BUSY, SESSION_OTHER_PROJECT, SESSION_WORKFLOW].map((s) => s.id);
 
 const OPENING = { connecting: FIXTURE_DEVICES[2].id, offline: DEVICE_MINI };
 
+/** One that has nothing for the user any more: answered, seen, or on with its work. */
+function settled(session: SessionMeta): SessionMeta {
+  const { workflow } = session;
+  if (session.status === 'running') return session;
+  if (session.status === 'waiting-approval') return { ...session, workflow: { ...workflow!, parkSeen: true } };
+  return { ...session, status: 'idle', pendingPermissionTool: undefined, errorMessage: undefined };
+}
+
 /** Called once the decorators' import has seeded the store. */
-function startAt(phone: NonNullable<PhoneArgs['phone']>, sessionId: string): Partial<State> {
+function startAt({ phone, inbox, news, sessionId = SESSION_RUNNING.id }: ShellArgs): Partial<State> {
   const now = Date.now();
+  const finished = ({ status }: SessionMeta) => status === 'done' || status === 'waiting-approval';
+  const over = (session: SessionMeta) => news === 'none' || (news === 'finished' && !finished(session));
   const byId = <T,>(value: (entry: (typeof SESSIONS)[number]) => T) =>
     Object.fromEntries(SESSIONS.map((entry) => [entry[0].id, value(entry)]));
   const { transcripts } = useStore.getState();
@@ -82,7 +112,7 @@ function startAt(phone: NonNullable<PhoneArgs['phone']>, sessionId: string): Par
   return {
     // The fixtures' clock stands in October: here a turn has only just started.
     sessions: byId(([session, minutes]) => ({
-      ...session,
+      ...(over(session) ? settled(session) : session),
       updatedAt: now - minutes * 60_000,
       ...(session.status === 'running' ? { turnStartedAt: now - 42_000 } : {}),
     })),
@@ -93,71 +123,12 @@ function startAt(phone: NonNullable<PhoneArgs['phone']>, sessionId: string): Par
     activeFileTab: null,
     selectedSessionId: sessionId,
     sessionTabs: [...new Set([...OPEN, sessionId])].map((id) => ({ id })),
-    phoneView: opening ? 'sessions' : (phone as PhoneView),
+    inboxOpen: inbox === 'open',
+    phoneView: phone ? (opening ? 'sessions' : (phone as PhoneView)) : null,
     phoneLetGo: null,
     // Dated ahead: a still frame stays in the first seconds, before the way out is offered.
     phoneOpening: opening ? { deviceId: opening, since: now + 20 * 86_400_000 } : null,
   };
-}
-
-const nothing = () => {};
-/** What the shell does by itself as it comes up. A phone nobody touches leaves the store the canvas shares alone. */
-const UNTOUCHED: Partial<State> = {
-  selectSession: nothing,
-  openSessionTab: nothing,
-  setActiveProject: nothing,
-  setPhoneView: nothing,
-};
-
-/**
- * The store for one phone. It is drawn from a copy of its own (mocks/store), so that several stand
- * side by side in different states. A press on it lends it the app's store, and from then on what is
- * tapped is what the app does, until a press elsewhere puts the canvas's own back.
- */
-function PhoneStore({ start, children }: { start: () => Partial<State>; children: ReactNode }) {
-  const root = useRef<HTMLDivElement>(null);
-  const [own, setOwn] = useState(start);
-  const [lent, setLent] = useState(false);
-  /** The canvas's, while this phone has it. */
-  const canvas = useRef<State | null>(null);
-
-  const borrow = () => {
-    if (canvas.current) return;
-    canvas.current = useStore.getState();
-    useStore.setState(own);
-    setLent(true);
-  };
-  useEffect(() => {
-    if (!lent) return;
-    const onDown = (e: PointerEvent) => {
-      const before = canvas.current;
-      if (!before || (root.current && e.composedPath().includes(root.current))) return;
-      const mine = Object.entries(useStore.getState()).filter(([key, value]) => key in own || value !== before[key as keyof State]);
-      // Back on its own copy first, or it would follow the canvas's.
-      flushSync(() => {
-        setOwn(Object.fromEntries(mine));
-        setLent(false);
-      });
-      canvas.current = null;
-      useStore.setState(before, true);
-    };
-    window.addEventListener('pointerdown', onDown, true);
-    return () => window.removeEventListener('pointerdown', onDown, true);
-  }, [lent, own]);
-  // Taken off the canvas while it is used.
-  useEffect(
-    () => () => {
-      if (canvas.current) useStore.setState(canvas.current, true);
-    },
-    [],
-  );
-
-  const drawn = useMemo(() => ({ ...own, ...UNTOUCHED }), [own]);
-  return (
-    <div ref={root} style={{ display: 'contents' }} onPointerDownCapture={borrow}>
-      <StoreOverrides value={lent ? null : drawn}>{children}</StoreOverrides>
-    </div>
-  );
 }
 
 /** The shell follows its URL, and the island's router starts where the definition says: there first, then the app. */
@@ -167,22 +138,24 @@ function AtSession({ id, children }: { id: string; children: ReactNode }) {
   const { pathname } = useLocation();
   const arrived = useRef(false);
   arrived.current ||= pathname === path;
-  useLayoutEffect(() => {
+  // Not a layout effect: the router only listens once its own, which runs after those in here, has.
+  useEffect(() => {
     void navigate(path, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return arrived.current ? children : null;
 }
 
-/** The app as a phone has it, with the `phone` arg. */
-export const withPhoneState = (Story: ComponentType, context?: { args?: PhoneArgs }) => {
-  const { phone, sessionId = SESSION_RUNNING.id } = context?.args ?? {};
-  if (!phone) return <Story />;
+/** The app at that moment, with the `phone` arg or the `inbox` one. */
+export const withShellState = (Story: ComponentType, context?: { args?: ShellArgs }) => {
+  const args = context?.args ?? {};
+  const { phone, inbox, news, sessionId = SESSION_RUNNING.id } = args;
+  if (!phone && !inbox) return <Story />;
   return (
-    <AtSession key={`${phone} ${sessionId}`} id={sessionId}>
-      <PhoneStore start={() => startAt(phone, sessionId)}>
+    <AtSession key={`${phone} ${inbox} ${news} ${sessionId}`} id={sessionId}>
+      <OwnStore start={() => startAt(args)}>
         <Story />
-      </PhoneStore>
+      </OwnStore>
     </AtSession>
   );
 };

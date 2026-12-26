@@ -1,0 +1,347 @@
+/* The landing page's product pictures: the window and canvas around the app's own parts, and the
+   small product ("Juno", a team calendar) being redesigned in them. */
+
+.ld-scaled {
+  position: relative;
+  overflow: hidden;
+}
+
+.ld-scaled > div {
+  transform-origin: 0 0;
+}
+
+/* The desktop window: the shell's own columns, laid out without its router. */
+.ld-window {
+  position: relative;
+  display: flex;
+  overflow: hidden;
+  background: var(--lines-chrome);
+  transform: translateZ(0);
+}
+
+.ld-window .lines-shell-navbar {
+  position: relative;
+  flex: none;
+  height: 100%;
+}
+
+.ld-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ld-tabs {
+  flex: none;
+  height: 54px;
+  display: flex;
+  flex-direction: column;
+}
+
+.ld-slot {
+  flex: 1;
+  min-height: 0;
+  padding: 0 8px 8px var(--lines-card-gap);
+}
+
+/* No room for the panel: the card starts right after the rail. */
+.ld-window[data-panel='off'] .ld-slot {
+  padding-left: 8px;
+}
+
+/* Kubi's canvas as it looks inside Lines (linesEmbed.css in Kubi): Lines' own background, rulers on
+   two sides, the dock at the bottom, and Kubi's blue on what is selected. */
+.ld-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 40px;
+  padding: 20px 0 48px 20px;
+  background: var(--mantine-color-body);
+}
+
+.ld-ruler {
+  position: absolute;
+  background-color: light-dark(#f3f3f3, #262626);
+}
+
+.ld-ruler[data-side='top'] {
+  inset: 0 0 auto 0;
+  height: 20px;
+}
+
+.ld-ruler[data-side='left'] {
+  inset: 20px auto 0 0;
+  width: 20px;
+}
+
+.ld-dock {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  border: 1px solid light-dark(#dddddd, #3a3a3a);
+  border-radius: 12px;
+  background: light-dark(#ffffff, #262626);
+  color: light-dark(#4f4f4f, #bababa);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+}
+
+.ld-dock > span {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+}
+
+.ld-dock > span[data-on] {
+  background: #3090fe;
+  color: #ffffff;
+}
+
+.ld-board {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ld-board-name {
+  font-size: 11px;
+  line-height: 14px;
+  color: light-dark(#8a8a8a, #7f7f7f);
+  white-space: nowrap;
+}
+
+.ld-board-page {
+  border-radius: 14px;
+  box-shadow: 0 0 0 1px light-dark(#e3e3e3, transparent);
+}
+
+.ld-board[data-picked] .ld-board-page {
+  outline: 1.5px solid #3090fe;
+}
+
+.ld-board[data-picked] .ld-board-name {
+  color: #3090fe;
+}
+
+.ld-size {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: #3090fe;
+  color: #ffffff;
+  font-size: 10px;
+  line-height: 15px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* ── Juno ─────────────────────────────────────────────────────────────────── */
+
+.juno {
+  --green: #1c7a57;
+  --ink: #16201b;
+  --soft: #5f6b65;
+  --line: #e2e7e4;
+  --tint: #e6f2ec;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #ffffff;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 18px;
+  text-align: left;
+}
+
+.juno * {
+  box-sizing: border-box;
+}
+
+.juno-pad {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px;
+}
+
+.juno-title {
+  font-size: 22px;
+  line-height: 27px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.juno-soft {
+  color: var(--soft);
+}
+
+.juno-spacer {
+  flex: 1;
+}
+
+.juno-button {
+  height: 38px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  background: var(--green);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.juno-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.juno-choice[data-on] {
+  border-color: var(--green);
+  background: var(--tint);
+  font-weight: 600;
+}
+
+.juno-radio {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border: 1.5px solid #b6c1bb;
+  border-radius: 50%;
+}
+
+.juno-choice[data-on] .juno-radio {
+  border: 5px solid var(--green);
+}
+
+.juno-week {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 3px 5px;
+  padding: 14px 16px 16px;
+  background: #f6f8f7;
+}
+
+.juno-day {
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--soft);
+  text-align: center;
+}
+
+.juno-slots {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  grid-auto-rows: 17px;
+  gap: 3px 5px;
+}
+
+.juno-event {
+  border-radius: 5px;
+  background: #cfe6db;
+}
+
+.juno-event[data-tone='deep'] {
+  background: var(--green);
+}
+
+.juno-event[data-tone='sun'] {
+  background: #f3d28b;
+}
+
+.juno-event[data-tone='empty'] {
+  background: #eaeeec;
+}
+
+.juno-task {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
+}
+
+.juno-check {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid #b6c1bb;
+  border-radius: 50%;
+  color: #ffffff;
+}
+
+.juno-task[data-done] .juno-check {
+  border-color: var(--green);
+  background: var(--green);
+}
+
+.juno-task[data-done] .juno-task-name {
+  color: var(--soft);
+}
+
+.juno-small-button {
+  margin-left: auto;
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.juno-template {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.juno-template[data-on] {
+  border-color: var(--green);
+  background: var(--tint);
+}
+
+.juno-template .juno-week {
+  width: 92px;
+  flex: none;
+  padding: 7px;
+  border-radius: 6px;
+}
+
+.juno-template .juno-slots {
+  grid-auto-rows: 7px;
+  gap: 2px 3px;
+}
+
+.juno-template .juno-event {
+  border-radius: 2px;
+}

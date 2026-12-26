@@ -653,6 +653,7 @@ export const MACHINE_SLICE = {
   local: true,
   encrypted: true,
   push: false,
+  settings: null,
   view: {
     projects: FIXTURE_PROJECTS,
     projectKeys: {},

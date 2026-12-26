@@ -1,4 +1,4 @@
-import { ALERT_STATUSES, alertBody, isAlertTransition } from '@lines/shared';
+import { alertBody, isAlertTransition } from '@lines/shared';
 import type { SessionMeta } from '@lines/shared';
 import logoUrl from '../assets/logo-mark-solid.png';
 import { diag, diagSource } from './diag';
@@ -240,15 +240,6 @@ function notify(session: SessionMeta, onClick: () => void): void {
     .catch(() => pageNotification(session, body, onClick));
 }
 
-/** Sessions that are finished or blocked on the user — what the badge counts. */
-export function countAttention(sessions: Record<string, SessionMeta>): number {
-  let n = 0;
-  for (const s of Object.values(sessions)) {
-    if (!s.archived && ALERT_STATUSES.includes(s.status)) n++;
-  }
-  return n;
-}
-
 /** Sessions actively running — drives the favicon's blue "in progress" dot. */
 export function countRunning(sessions: Record<string, SessionMeta>): number {
   let n = 0;
@@ -260,7 +251,7 @@ export function countRunning(sessions: Record<string, SessionMeta>): number {
 
 const BASE_TITLE = document.title;
 
-/** Reflect the count of sessions needing attention on the app/dock icon and tab title. */
+/** Reflect the count of sessions that need the user on the app/dock icon and tab title. */
 export function setBadge(count: number): void {
   if (KUBI_WORKER) return;
   try {

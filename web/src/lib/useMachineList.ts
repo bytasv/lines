@@ -78,7 +78,7 @@ export function useMachineList(): {
     if (!slice?.bootstrapped || slice.view.access) return null;
     return machineActivity(
       Object.values(sessionsOnMachine(sessions, sessionMachine, device.id)),
-      knownSessionGroups({ sessionGroups, guestLayouts }),
+      knownSessionGroups({ sessionGroups, guestLayouts, machines }),
     );
   };
 

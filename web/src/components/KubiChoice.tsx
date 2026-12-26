@@ -16,7 +16,7 @@ import { getAskDraft, sendAskAnswers, setAskDraft } from '../lib/askDraftStore';
 import { claimFocus } from '../lib/askFocus';
 import { askKeyAction, isTyping } from '../lib/askKeys';
 import { clockTime } from '../lib/askLog';
-import { useCan } from '../lib/can';
+import { useCanOnSession, useSessionOwner } from '../lib/can';
 import {
   KUBI_FOLLOW_UP,
   KUBI_LOOKS,
@@ -32,7 +32,6 @@ import {
 import { useIsPhone } from '../lib/layout';
 import { tabOutline } from '../lib/tabOutline';
 import { appendTranscript, useVoiceDictation } from '../lib/useVoiceDictation';
-import { useStore } from '../store';
 import {
   AnswerRows,
   AskCard,
@@ -117,6 +116,7 @@ export function KubiChoice({
   state,
   voice,
   resolvedTs,
+  docked,
 }: {
   sessionId: string;
   data: PermissionRequestData;
@@ -124,12 +124,14 @@ export function KubiChoice({
   state: KubiChoiceState;
   voice?: boolean;
   resolvedTs?: number;
+  /** See QuestionPrompt: Esc is left to what the card is in when it has nothing to go back to. */
+  docked?: boolean;
 }) {
   const { step, look, own } = state;
   const { requestId } = data;
   const phone = useIsPhone();
-  const canApprove = useCan('approvePermissions');
-  const owner = useStore((s) => s.access?.ownerProfile ?? null);
+  const canApprove = useCanOnSession(sessionId, 'approvePermissions');
+  const owner = useSessionOwner(sessionId);
   const asking = step === 'choice' || step === 'kubi';
   const skipped = step === 'skipped';
   // The follow-up stays through its own closing, but a card that was over from the start has none.
@@ -277,7 +279,7 @@ export function KubiChoice({
         return;
       }
       case 'back':
-        e.preventDefault();
+        if (!docked || !choosing) e.preventDefault();
         if (!choosing) back();
         return;
     }
@@ -488,7 +490,7 @@ function FollowUp({
   onFocused: (look: KubiLook | null) => void;
   onStart: () => void;
 }) {
-  const canDictate = useCan('prompt');
+  const canDictate = useCanOnSession(sessionId, 'prompt');
   const dictation = useVoiceDictation(sessionId, (text) => {
     onDictated(text);
     rows.current[OWN_ROW]?.focus({ preventScroll: true });

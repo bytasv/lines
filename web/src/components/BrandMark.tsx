@@ -1,6 +1,8 @@
 import { Box, Tooltip } from '@mantine/core';
 import logoUrl from '../assets/logo-mark.png';
 
+export const LOCAL_BUILD_NOTE = 'Local build: this page is served by your dev server on this machine, not the hosted app.';
+
 /**
  * The Lines mark, plated.
  *
@@ -10,9 +12,10 @@ import logoUrl from '../assets/logo-mark.png';
  * this styling would drift, and the second one would be the one nobody notices
  * has gone grey.
  *
- * There is no sibling wordmark, so `alt` carries the accessible name.
+ * There is no sibling wordmark, so `alt` carries the accessible name. `bare` leaves out the
+ * note a local build has on it, for a mark that is a button with a tooltip of its own.
  */
-export function BrandMark({ height = 24 }: { height?: number }) {
+export function BrandMark({ height = 24, bare }: { height?: number; bare?: boolean }) {
   const mark = (
     <Box
       style={{
@@ -27,10 +30,10 @@ export function BrandMark({ height = 24 }: { height?: number }) {
       <img src={logoUrl} alt="Lines" height={height} style={{ display: 'block', width: 'auto' }} />
     </Box>
   );
-  if (!import.meta.env.DEV) return mark;
+  if (!import.meta.env.DEV || bare) return mark;
   return (
     <Tooltip
-      label="Local build: this page is served by your dev server on this machine, not the hosted app."
+      label={LOCAL_BUILD_NOTE}
       withArrow
       multiline
       w={240}

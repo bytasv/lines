@@ -26,6 +26,10 @@ const INTERRUPTED_META = { color: 'yellow', label: 'interrupted' };
  *  `SessionMeta.backgroundTasks`. Not a status: the turn really is over. */
 const BACKGROUND_WORK_META = { color: 'blue', label: 'background work' };
 
+/** The agent drew designs the user has not had on screen (`SessionMeta.unseenDesigns`).
+ *  Plan ready's violet, steady: something to look at, nothing waiting on the user. */
+const DESIGN_READY_META = { color: 'violet', label: 'design ready' };
+
 /** Archived sessions keep their last `status` (so unarchive restores it), but the
  *  row always reads as completed. Label must stay distinct — both ranks key on it. */
 const ARCHIVED_META = { color: 'green', label: 'completed' };
@@ -61,6 +65,12 @@ export function sessionRowMeta(session: SessionMeta): {
   ) {
     return { ...BACKGROUND_WORK_META, actionable: false };
   }
+  if (
+    session.unseenDesigns?.length &&
+    (session.status === 'idle' || session.status === 'done' || session.status === 'waiting-approval')
+  ) {
+    return { ...DESIGN_READY_META, actionable: false };
+  }
   const meta = STATUS_META[session.status] ?? STATUS_META.idle;
   const { status } = session;
   return {
@@ -84,7 +94,7 @@ export function workflowStepProgress(session: SessionMeta): { step: number; tota
 /**
  * What a session row's or tab's status adds after the status itself: the tool
  * waited on, the error, that an interrupted turn can continue, that a finished
- * one has not been looked at, or a running workflow's step and whose turn it is.
+ * one or some designs have not been looked at, or a running workflow's step and whose turn it is.
  * Null when there is nothing to add, as for a question or a plan: "needs answer"
  * and "plan ready" already say what the tool's name would.
  */
@@ -92,7 +102,11 @@ export function sessionStatusDetail(
   session: SessionMeta,
   opts: { actorName?: string | null; finished?: boolean } = {},
 ): string | null {
-  if (session.archived || opts.finished) return null;
+  if (session.archived) return null;
+  if (sessionRowMeta(session).label === DESIGN_READY_META.label) {
+    return `${session.unseenDesigns?.length} not seen yet`;
+  }
+  if (opts.finished) return null;
   if (session.status === 'waiting-permission') {
     const tool = session.pendingPermissionTool;
     return !tool || tool === 'AskUserQuestion' || tool === 'ExitPlanMode' || tool === START_SESSION_TOOL
@@ -117,6 +131,17 @@ export function isWorkflowFinished(session: SessionMeta): boolean {
   return (
     !!wf?.started && wf.stepStatuses.length > 0 && wf.stepStatuses.every((s) => s === 'done')
   );
+}
+
+/**
+ * Whether the session reads as a finished workflow (a check, "Workflow finished")
+ * rather than by its own state: not while it needs the user, has designs to look
+ * at, or was completed by hand.
+ */
+export function readsWorkflowFinished(session: SessionMeta): boolean {
+  if (session.completed || !isWorkflowFinished(session)) return false;
+  const { actionable, label } = sessionRowMeta(session);
+  return !actionable && label !== DESIGN_READY_META.label;
 }
 
 /**
@@ -206,12 +231,12 @@ const PROJECT_STATUS_ORDER = [
  *  state, not an event — it carries no "seen" semantics. */
 const PROJECT_LIVE_ORDER = [STATUS_META.running, BACKGROUND_WORK_META];
 
-/** Finished work a project tab shows as a steady dot, last in priority, only while
- *  unseen and within `RECENT_FINISH_MS`. */
-const PROJECT_RECENT_ORDER = [STATUS_META.done, STATUS_META['waiting-approval']];
+/** Finished work, designs to look at first, that a project tab shows as a steady dot,
+ *  last in priority, only while unseen and within `RECENT_FINISH_MS`. */
+const PROJECT_RECENT_ORDER = [DESIGN_READY_META, STATUS_META.done, STATUS_META['waiting-approval']];
 
-/** How long a finished session may still light its project tab, if unseen. */
-const RECENT_FINISH_MS = 24 * 60 * 60 * 1000;
+/** How long a finished session may still light its project tab, or stay in the inbox, if unseen. */
+export const RECENT_FINISH_MS = 24 * 60 * 60 * 1000;
 
 const PROJECT_LIVE_LABELS = new Set(PROJECT_LIVE_ORDER.map((m) => m.label));
 const PROJECT_RECENT_LABELS = new Set(PROJECT_RECENT_ORDER.map((m) => m.label));
@@ -248,6 +273,7 @@ const SESSION_SORT_ORDER = [
   STATUS_META.running,
   ...PROJECT_STATUS_ORDER,
   BACKGROUND_WORK_META,
+  DESIGN_READY_META,
   STATUS_META['waiting-approval'],
   STATUS_META.done,
   ARCHIVED_META,
@@ -332,7 +358,7 @@ export function compareSessions(
  *
  * 1. An unseen actionable state — pulses, most urgent first.
  * 2. Live work (`running`, `background work`) — steady, regardless of `seen`.
- * 3. An unseen finish (`done`, `step finished`) whose last activity falls within
+ * 3. An unseen finish (`design ready`, `done`, `step finished`) whose last activity falls within
  *    `RECENT_FINISH_MS` of `now` — steady.
  *
  * `seen` is the store's `seenSessionStatus` map — session id to the label the
@@ -480,7 +506,7 @@ export function formatDuration(ms: number): string {
 /** A session's status in words, as its sidebar row and its pill in replies show it. */
 export function sessionStatusWords(session: SessionMeta): string {
   if (session.archived) return session.completed ? 'Completed' : 'Archived';
-  const { label, actionable } = sessionRowMeta(session);
-  if (!session.completed && !actionable && isWorkflowFinished(session)) return 'Workflow finished';
+  const { label } = sessionRowMeta(session);
+  if (readsWorkflowFinished(session)) return 'Workflow finished';
   return label.charAt(0).toUpperCase() + label.slice(1);
 }

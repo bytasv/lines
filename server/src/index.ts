@@ -69,7 +69,7 @@ import {
 } from './connectionPolicy.ts';
 import { APP_ROOT, isValidStoreId, userStoreRoot } from './store.ts';
 import { UserRegistry } from './userRegistry.ts';
-import { READ_ONLY_MESSAGES, READ_ONLY_SESSION, guestSessionLayout, guestUsage, type BrowserLink, type UserContext } from './userContext.ts';
+import { READ_ONLY_MESSAGES, READ_ONLY_SESSION, guestSession, guestSessionLayout, guestUsage, type BrowserLink, type UserContext } from './userContext.ts';
 import { handleFileRequest } from './fileRoutes.ts';
 import {
   clampPermissionMode,
@@ -97,7 +97,7 @@ import {
   type McpAuthorizeOutcome,
   type McpToolSession,
 } from './mcpWorkflowTools.ts';
-import { KubiDesignRelay, kubiDesignEnabled, type KubiRelayOp } from './kubiDesignRelay.ts';
+import { KubiDesignRelay, kubiDesignEnabled, unseenChange, type KubiRelayOp } from './kubiDesignRelay.ts';
 import { isCodexSession } from './sessions.ts';
 import { captureForAgent, kubiRepo, kubiWebOrigin } from './kubiCapture.ts';
 import { KubiPreviews } from './kubiPreview.ts';
@@ -1276,7 +1276,8 @@ function buildHello(
     access.scope === 'session'
       ? ctx.sessions.list().filter((s) => access.sessionIds?.includes(s.id))
       : ctx.sessions.list()
-  ).filter((s) => access.scope === 'owner' || !privateWorkflowRun(s)).map(ctx.presentSession);
+  ).filter((s) => access.scope === 'owner' || !privateWorkflowRun(s)).map(ctx.presentSession)
+    .map((s) => (access.scope === 'owner' ? s : guestSession(s)));
 
   if (access.scope !== 'owner') {
     return {
@@ -1660,6 +1661,13 @@ const mcpToolAborts = new Map<string, AbortController>();
 
 /** The calling session as the Lines tools see it, for a call from either engine. `signal` ends a wait on the browser. */
 function mcpToolSession(ctx: UserContext, sessionId: string, signal: AbortSignal): McpToolSession {
+  // Every design call goes through here, so what the agent drew is on the session's unseen list.
+  const relay = async (call: KubiRelayOp) => {
+    const outcome = await kubiRelayFor(ctx).request(sessionId, call, signal);
+    const change = unseenChange(call, outcome);
+    if (change) ctx.sessions.changeUnseenDesigns(sessionId, change);
+    return outcome;
+  };
   return {
     sessionId,
     authorize: (serverName) => authorizeConnectionForAgent(ctx, sessionId, serverName),
@@ -1673,13 +1681,13 @@ function mcpToolSession(ctx: UserContext, sessionId: string, signal: AbortSignal
               // Listing islands needs the repo's runner: bring it up (the pane connects it).
               kubiRunnerAction(ctx, sessionId, 'ensure');
             }
-            return kubiRelayFor(ctx).request(sessionId, call, signal);
+            return relay(call);
           },
           kubiCapture: (input: KubiCaptureInput) =>
             captureForAgent({
               sessionId,
               input,
-              relay: (call) => kubiRelayFor(ctx).request(sessionId, call, signal),
+              relay,
               signal,
             }),
         }
@@ -1753,7 +1761,7 @@ async function handleMessage(ctx: UserContext, ws: BrowserLink, msg: ClientMessa
   const locked = typeof target === 'string' ? ctx.lockReason(target) : null;
   if (locked && !READ_ONLY_MESSAGES.has(msg.type)) {
     // Opening a session marks it read; here that would rewrite the installed app's row.
-    if (msg.type === 'ackSession') return;
+    if (msg.type === 'ackSession' || msg.type === 'designsSeen') return;
     throw new Error(locked);
   }
   // Heartbeats and presence cannot start work and must not prevent an idle window.
@@ -2068,6 +2076,9 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
     case 'setSessionDesign':
       // Validated in setSessionDesign: a bad link is dropped, never stored.
       sessions.setSessionDesign(msg.sessionId, msg.design);
+      break;
+    case 'designsSeen':
+      sessions.markDesignsSeen(msg.sessionId, msg.nodeIds);
       break;
     // Owner only (MESSAGE_AUTHZ). The relay checks the rest: a live request for
     // this session, and only the granted tab's answer counts.

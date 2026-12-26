@@ -44,6 +44,7 @@ import { SettingsModal } from './SettingsModal';
 import { ShareSessionModal } from './ShareModal';
 import { useDesignsOffered } from './DesignPreview';
 import { DesignToggle, KubiSplit, useKubiOrigin } from './KubiPane';
+import { UnseenMark, withUnseen } from './UnseenMark';
 import { designPaneAvailable, showsDesignToggle } from '../lib/kubiEmbed';
 import { openDesigns } from '../lib/kubiPreview';
 import { useKubiRequests } from '../lib/kubiRequests';
@@ -353,6 +354,7 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
   // Owner only: sharing somebody else's session is not a grant anyone holds, and
   // there is no storage to record a grant in a local install.
   const canShare = !access && SHARING_ENABLED;
+  const unseenDesigns = session.unseenDesigns?.length ?? 0;
   const closedToggle = !paneOpen && designAvailable && showsDesignToggle(session);
   // One row, the pane open or closed. One line at any width: the name side shrinks and
   // ellipsizes, the trailing actions never wrap under it. It shares the transcript's
@@ -384,10 +386,12 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
             color="gray"
             c="dimmed"
             size="sm"
-            aria-label="Designs"
+            aria-label={withUnseen('Designs', unseenDesigns)}
             onClick={() => openDesigns({ sessionId, all: true })}
           >
-            <IconPhoto size={14} />
+            <UnseenMark on={unseenDesigns > 0}>
+              <IconPhoto size={14} />
+            </UnseenMark>
           </ActionIcon>
         )}
         {canShare && (
@@ -405,7 +409,7 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
           </Tooltip>
         )}
         {/* Last, where the pane will start. Open, the switch heads the pane's own row (KubiSplit). */}
-        {closedToggle && <DesignToggle open={false} onClick={() => setDesignOpen(true)} />}
+        {closedToggle && <DesignToggle open={false} unseen={unseenDesigns} onClick={() => setDesignOpen(true)} />}
       </Group>
     </Group>
   );

@@ -1,17 +1,24 @@
 import type { SessionTabRef } from '@lines/shared';
 
 /**
- * Open session tabs, in strip order. Local to this device by default; with
- * "Sync open tabs across devices" on, the same list also rides in the settings
- * blob (`UserUiSettings.sessionTabs`).
+ * Open session tabs, in strip order. The same on every device of the user's: the
+ * list rides in the settings of the machine on screen (`UserUiSettings.sessionTabs`),
+ * and `mergeTabs` joins what each device did to it. A device can opt out, and
+ * keeps its own list then.
  *
  * The active tab is not stored here: it is the selected session, which the URL
  * (`/session/:id`) already carries. The tab list itself stays out of the URL.
  */
 export const SESSION_TABS_KEY = 'lines.sessionTabs';
 
+/** When each closed tab was closed, by id: what keeps it from coming back off another device. */
+export const CLOSED_TABS_KEY = 'lines.closedTabs';
+
 /** This device's "Sync open tabs across devices" switch. Per device on purpose. */
 export const SESSION_TABS_SYNC_KEY = 'lines.sessionTabsSync';
+
+/** Set once this device has taken part in the shared list (see `joinedTabs`). */
+export const SESSION_TABS_JOINED_KEY = 'lines.sessionTabsJoined';
 
 /** A file tab's id: files share the strip (and its id space) with sessions. */
 export const FILE_TAB_PREFIX = 'file:';
@@ -47,9 +54,27 @@ export function normalizeSessionTabs(raw: unknown): SessionTabRef[] {
       ...(typeof r.deviceId === 'string' ? { deviceId: r.deviceId } : {}),
       ...(typeof r.file === 'string' && r.file && r.id === fileTabId(r.file) ? { file: r.file } : {}),
       ...(preview ? { preview: true as const } : {}),
+      ...(typeof r.at === 'number' && r.at > 0 ? { at: r.at } : {}),
     });
   }
   return out;
+}
+
+/** Ids of closed tabs, with when each was closed. */
+export type ClosedTabs = Record<string, number>;
+
+const CLOSED_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+const CLOSED_MAX = 300;
+
+/** Whatever arrived as a clean record of closes: the newest of them, and none from long ago. */
+export function normalizeClosedTabs(raw: unknown, now: number): ClosedTabs {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const closes = Object.entries(raw).filter(
+    (e): e is [string, number] => typeof e[1] === 'number' && e[1] > now - CLOSED_KEEP_MS,
+  );
+  // By id where two were closed at once, so every device drops the same ones.
+  closes.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+  return Object.fromEntries(closes.slice(0, CLOSED_MAX));
 }
 
 export function loadSessionTabs(): SessionTabRef[] {
@@ -64,12 +89,33 @@ export function saveSessionTabs(tabs: SessionTabRef[]): void {
   localStorage.setItem(SESSION_TABS_KEY, JSON.stringify(tabs));
 }
 
+export function loadClosedTabs(): ClosedTabs {
+  try {
+    return normalizeClosedTabs(JSON.parse(localStorage.getItem(CLOSED_TABS_KEY) ?? '{}'), Date.now());
+  } catch {
+    return {};
+  }
+}
+
+export function saveClosedTabs(closed: ClosedTabs): void {
+  localStorage.setItem(CLOSED_TABS_KEY, JSON.stringify(closed));
+}
+
+/** On unless this device's user turned it off. */
 export function loadSessionTabsSync(): boolean {
-  return localStorage.getItem(SESSION_TABS_SYNC_KEY) === 'true';
+  return localStorage.getItem(SESSION_TABS_SYNC_KEY) !== 'false';
 }
 
 export function saveSessionTabsSync(on: boolean): void {
   localStorage.setItem(SESSION_TABS_SYNC_KEY, String(on));
+}
+
+export function loadTabsJoined(): boolean {
+  return localStorage.getItem(SESSION_TABS_JOINED_KEY) === 'true';
+}
+
+export function saveTabsJoined(): void {
+  localStorage.setItem(SESSION_TABS_JOINED_KEY, 'true');
 }
 
 /** Same tabs, same order, same cached labels, same preview state. */
@@ -120,21 +166,6 @@ export function pinSessionTab(tabs: readonly SessionTabRef[], id: string): Sessi
 /** The tabs that go in the synced list: everything but the preview. */
 export function keptSessionTabs(tabs: readonly SessionTabRef[]): SessionTabRef[] {
   return tabs.filter((t) => !t.preview);
-}
-
-/**
- * A synced list as this device shows it: `remote`, plus the local preview tab
- * at the end when the remote list does not already have it. Previews never sync,
- * so applying a remote list must not drop the one shown here.
- */
-export function withLocalPreview(
-  remote: readonly SessionTabRef[],
-  local: readonly SessionTabRef[],
-): SessionTabRef[] {
-  const kept = keptSessionTabs(remote);
-  const preview = local.find((t) => t.preview);
-  if (!preview || kept.some((t) => t.id === preview.id)) return kept;
-  return [...kept, preview];
 }
 
 /**
@@ -219,14 +250,139 @@ export function closeAlone(
   return { tabs: tabs.filter((t) => t.id !== id), selected: selected === id ? null : selected };
 }
 
+// --- one list on every device -------------------------------------------------
+
+/** A device's side of the list: its tabs, and what it knows to be closed. */
+export interface TabsState {
+  tabs: readonly SessionTabRef[];
+  closed: ClosedTabs;
+}
+
+const byId = (tabs: readonly SessionTabRef[]) => new Map(tabs.map((t) => [t.id, t]));
+
 /**
- * Union in order: `ours` first, then whatever `theirs` adds. Used when sync is
- * switched on. A preview in `theirs` is dropped: previews stay on their device.
+ * `next` as what this device's user made of `before`: every tab opened or closed in
+ * between gets the time of it, and so does one that was `moved`. Always later than
+ * anything noted for that tab, or done to the list, whatever this device's clock says:
+ * the one that wrote it may be ahead.
  */
-export function mergeSessionTabs(
-  ours: readonly SessionTabRef[],
-  theirs: readonly SessionTabRef[],
-): SessionTabRef[] {
-  const have = new Set(ours.map((t) => t.id));
-  return [...ours, ...theirs.filter((t) => !t.preview && !have.has(t.id))];
+export function stampTabs(
+  before: TabsState,
+  next: readonly SessionTabRef[],
+  now: number,
+  moved?: string,
+): { tabs: SessionTabRef[]; closed: ClosedTabs } {
+  const were = byId(keptSessionTabs(before.tabs));
+  const after = byId(keptSessionTabs(next));
+  const closed = { ...before.closed };
+  const last = touchedAt(before.tabs);
+  const later = (id: string) => Math.max(now, 1 + Math.max(last, before.closed[id] ?? 0));
+  for (const id of were.keys()) if (!after.has(id)) closed[id] = later(id);
+  const tabs = next.map((tab) => {
+    if (!after.has(tab.id) || (were.has(tab.id) && tab.id !== moved)) return tab;
+    delete closed[tab.id];
+    return { ...tab, at: later(tab.id) };
+  });
+  return { tabs, closed: normalizeClosedTabs(closed, now) };
+}
+
+/** When the user last opened or moved a tab of a list: closing one leaves the others where they are. */
+const touchedAt = (tabs: Iterable<SessionTabRef>) => Math.max(0, ...[...tabs].map((t) => (t.preview ? 0 : (t.at ?? 0))));
+
+const sameIds = (a: string[], b: string[]) => {
+  const have = new Set(b);
+  return a.length === have.size && a.every((id) => have.has(id));
+};
+
+/**
+ * Whether `ours` has something to tell `theirs`: a tab open or closed that it has not,
+ * or a later place for one. Names never count. Each device words those for itself, and
+ * two of them would go on correcting each other. Nor does a close that is only theirs:
+ * it is too old for this clock, and on another it may not be yet.
+ */
+export function tabsHaveNews(ours: TabsState, theirs: TabsState): boolean {
+  const open = ({ tabs }: TabsState) => keptSessionTabs(tabs).map((t) => t.id);
+  return (
+    !sameIds(open(ours), open(theirs)) ||
+    Object.keys(ours.closed).some((id) => theirs.closed[id] === undefined) ||
+    touchedAt(ours.tabs) > touchedAt(theirs.tabs)
+  );
+}
+
+/**
+ * What a device shows once it has heard of another's list. Tab by tab the last thing
+ * done to it counts, and a close goes before an open of the same moment. A tab with no
+ * time on it, from a build before there were any, counts as opened at 0: any close
+ * beats it, and nothing else does. The order is that of the list something was last
+ * opened or moved in.
+ *
+ * Merging the same lists again, or in another order, ends the same, so devices that
+ * answer each other come to rest.
+ */
+export function mergeTabs(
+  ours: TabsState,
+  theirs: TabsState,
+  {
+    now,
+    onScreen,
+    archivedAt,
+  }: {
+    now: number;
+    /** The tab this device has on screen: closed elsewhere, it stays here as the preview. */
+    onScreen?: string | null;
+    /** When a session was completed or archived, if it is. */
+    archivedAt?: (id: string) => number | undefined;
+  },
+): {
+  tabs: SessionTabRef[];
+  closed: ClosedTabs;
+  /** The other side has not heard all of this (see `tabsHaveNews`). */
+  push: boolean;
+} {
+  const mine = byId(keptSessionTabs(ours.tabs));
+  const other = byId(keptSessionTabs(theirs.tabs));
+  const closes: ClosedTabs = { ...theirs.closed };
+  for (const [id, at] of Object.entries(ours.closed)) closes[id] = Math.max(at, closes[id] ?? 0);
+  for (const id of new Set([...mine.keys(), ...other.keys()])) {
+    const openedAt = Math.max(mine.get(id)?.at ?? 0, other.get(id)?.at ?? 0);
+    if (closes[id] === undefined || closes[id] < openedAt) {
+      delete closes[id];
+      continue;
+    }
+    mine.delete(id);
+    other.delete(id);
+  }
+
+  const [first, second] = touchedAt(other.values()) >= touchedAt(mine.values()) ? [other, mine] : [mine, other];
+  const open = [...new Set([...first.keys(), ...second.keys()])].map((id): SessionTabRef => {
+    const [a, b] = [mine.get(id), other.get(id)];
+    const at = Math.max(a?.at ?? 0, b?.at ?? 0);
+    // Its names are a cache each device fills for itself: only the time is anybody else's.
+    return { ...b, ...a, id, ...(at ? { at } : {}) };
+  });
+  const closed = normalizeClosedTabs(closes, now);
+  // Asked before anything is dropped below: a device that does not know of the
+  // completion would open the tab again, and the two would go on for ever.
+  const push = tabsHaveNews({ tabs: open, closed }, theirs);
+
+  const tabs = open.filter((t) => (archivedAt?.(t.id) ?? 0) <= (t.at ?? 0));
+  const gone = tabs.some((t) => t.id === onScreen) ? undefined : keptSessionTabs(ours.tabs).find((t) => t.id === onScreen);
+  const preview = gone ?? ours.tabs.find((t) => t.preview);
+  if (preview && !tabs.some((t) => t.id === preview.id)) {
+    const { at: _at, ...glance } = preview;
+    tabs.push({ ...glance, preview: true });
+  }
+  return { tabs, closed, push };
+}
+
+/**
+ * A phone's tabs as it first joins the shared list. Before there was one it kept every
+ * session it was ever shown, none with a time: those stay behind, all but the one on
+ * screen, and it takes the list as the user's other devices have it.
+ */
+export function joinedTabs(tabs: readonly SessionTabRef[], onScreen: string | null): SessionTabRef[] {
+  return tabs.flatMap((t): SessionTabRef[] => {
+    if (t.preview || t.at !== undefined) return [t];
+    return t.id === onScreen ? [{ ...t, preview: true }] : [];
+  });
 }
