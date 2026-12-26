@@ -381,6 +381,11 @@ in `message`: the tray row and the banner then offer the download page, and the 
 check retries from the cached download. Builds up to 0.2.43 only check, and their users install
 the first self-installing build by hand once.
 
+Downloads ask for one byte range per request (`useMultipleRangeRequest: false` on `setFeedURL`). The
+release host answers a multi-range request with 400, which made every differential download fail and
+fetched the whole app. The updater's per-block `duplicated in blockmap` debug lines are dropped from
+the log. The change helps from the update after the one that ships it.
+
 Detecting an update announces it three ways: a native macOS notification (`notifyUpdate`, posted
 for `'ready'` on a self-installing build and for `'available'` otherwise, deduped per version in
 memory — `notifiedUpdateVersion` — so the 6-hourly re-check doesn't re-nag for a version already
@@ -606,13 +611,18 @@ in `LINES_BRIDGE_DIRECT=token` mode.
 
 ### Staying awake
 
-- The shell holds a `powerSaveBlocker('prevent-app-suspension')` for exactly as long as a turn is
-  running, driven by a new `{ type: 'activity'; busy }` message on the same bridge→shell IPC
+- The shell holds a `powerSaveBlocker('prevent-app-suspension')` for as long as a turn is running,
+  driven by a new `{ type: 'activity'; busy }` message on the same bridge→shell IPC
   channel as `relayStatus`. `UpdateManager.busy` already knew when a turn was live; the bridge
   reports the *edge*, deduped, from every session upsert plus a 30-second safety tick so a missed
   transition self-heals.
-- Keyed on a live turn, never on "a session exists". A blocker held whenever the app is paired is
+- Keyed on a live turn or the startup hold below, never on "a session exists". A blocker held whenever the app is paired is
   a permanent one, and a laptop that never sleeps is a battery complaint rather than a feature.
+- After every start the blocker is also held for ten minutes (`startupHold`), so a phone can
+  reconnect to a Mac that was just restarted, and the Mac does not fall asleep in between. An
+  update restart first starts a detached `/usr/bin/caffeinate -i -t 300`, which outlives the app
+  and keeps the Mac awake while the new version comes up. Both apply only while "Keep Mac awake
+  during turns" is on.
 - Released on the `busy: false` edge, on the bridge child's `exit`, and on `before-quit`. A leaked
   id outlives its turn, and the respawned bridge re-reports within its first tick anyway.
 - `reportActivity` is a free function, deliberately not an `UpdateManager` method:

@@ -84,6 +84,24 @@ export function shouldReviveIdle(s: {
 }
 
 /**
+ * Whether a link refused with 1008 was refused because its machine is away.
+ *
+ * With no bridge attached and no owner known yet, the relay refuses rather than
+ * sending `deviceOffline`, so the freshly read device list is what can tell.
+ * `devices` is null when it could not be read, which says nothing. Nor does a list
+ * read just after a `bridge reattached` close: the machine is there, and its row
+ * may not say so yet.
+ */
+export function refusedWhileAway(
+  devices: { id: string; online: boolean }[] | null,
+  deviceId: string,
+  closeReason: string,
+): boolean {
+  if (closeReason === 'bridge reattached') return false;
+  return devices?.find((d) => d.id === deviceId)?.online === false;
+}
+
+/**
  * Whether boot can dial the remembered machine before the device list lands, and
  * whether an already-dialled one has to be dropped once it does.
  *

@@ -1196,11 +1196,12 @@ async function handleConnection(
     void ctx.syncNow();
   }
   ctx.sockets.set(ws, access);
-  ws.send(JSON.stringify(buildHello(ctx, access, { local, encrypted: !!peerKey }, attested?.grant)));
+  const hello = JSON.stringify(buildHello(ctx, access, { local, encrypted: !!peerKey }, attested?.grant));
+  ws.send(hello);
   const helloAt = Date.now();
   console.log(
     `[ws] hello → ${connId.slice(0, 8)} user=${userId} ${attested ? 'relayed' : local ? 'local' : 'lan'}` +
-      `${peerKey ? ' encrypted' : ''}${isGuest ? ' guest' : ''}`,
+      `${peerKey ? ' encrypted' : ''}${isGuest ? ' guest' : ''} chars=${hello.length}`,
   );
 
   if (isGuest) {
@@ -3177,7 +3178,25 @@ function listen() {
     });
     const host = CONNECTION_POLICY.host.includes(':') ? `[${CONNECTION_POLICY.host}]` : CONNECTION_POLICY.host;
     console.log(`lines bridge listening on http://${host}:${port}`);
+    // After activation, and off this tick, so building it delays neither.
+    devRuntime.whenActive(() => setImmediate(warmLastOwner));
   });
+}
+
+/**
+ * Build the last owner's context before their first browser asks for it, so that
+ * connection does not wait for it. Only where such a channel can arrive: elsewhere
+ * nobody would ever open that context.
+ */
+function warmLastOwner() {
+  if (!RELAY_URL && !CONNECTION_POLICY.tokenGated) return;
+  const ownerId = readLastOwnerId();
+  if (!ownerId) return;
+  try {
+    registry.get(ownerId);
+  } catch (err) {
+    console.warn('[ws] could not prepare the last owner\'s sessions:', (err as Error).message);
+  }
 }
 server.on('error', (err: NodeJS.ErrnoException) => {
   if (err.code === 'EADDRINUSE' && listenAttempts < 20) {

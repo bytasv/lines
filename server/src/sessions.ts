@@ -2402,7 +2402,7 @@ export class SessionManager {
    * storage sync adopted it from another machine.
    */
   private ranHere(id: string): boolean {
-    return this.live.has(id) || this.store.loadTranscriptRaw(id).length > 0;
+    return this.live.has(id) || this.store.hasTranscript(id);
   }
 
   private liveState(id: string): LiveState {

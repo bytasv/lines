@@ -63,6 +63,9 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
+      # Checked every second until healthy: Traefik routes here only from then on,
+      # so this is most of a deploy's gap. Needs Docker Engine 25 or newer.
+      start_interval: 1s
     labels:
       # Public on its own hostname, because the bridge now runs on the user's
       # machine and syncs from there. Its own host rather than a path prefix on
@@ -116,6 +119,9 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
+      # Checked every second until healthy: Traefik routes here only from then on,
+      # so this is most of a deploy's gap. Needs Docker Engine 25 or newer.
+      start_interval: 1s
     labels:
       traefik.enable: "true"
       traefik.docker.network: lines

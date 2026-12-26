@@ -177,6 +177,13 @@ frames one at a time, in arrival order: opening is asynchronous, and two in flig
 out of order — a guest's `ping` overtaking its grant, or an owner's two prompts reordering past
 the counter check.
 
+**Compressed hello.** A browser that can unpack gzip says so in its `e2eeHello` (`gzip: true`). The
+bridge then gzips only the first app frame, the `hello` snapshot, before sealing it, and marks that
+`e2eeData` with `z: 1`. The browser unpacks it after opening. Live traffic is never compressed: a
+stream that mixes secrets with text from outside could leak through frame sizes. An old browser or
+bridge ignores the field and nothing changes, so there is no protocol bump. Neither `gzip` nor `z` is
+authenticated; tampering with them can only break the connection, which a relay can already do.
+
 **Browser side.** A link that opened with a pinned machine key (`MachineLink.pinned`, never
 cleared for that socket's life) neither sends nor applies a plaintext app frame: writes wait in
 the outbox until the session exists, and an incoming plaintext frame other than the relay's own

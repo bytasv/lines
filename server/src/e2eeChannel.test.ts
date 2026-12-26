@@ -9,6 +9,7 @@ import {
   type ServerMessage,
 } from '@lines/shared';
 import { capsForPreset } from '@lines/shared';
+import { gunzipBase64 } from '../../web/src/lib/gunzip.ts';
 import { guardRelayChannel, type ChannelPolicy } from './e2eeChannel.ts';
 import type { GuestGrantRecord } from './guestGrants.ts';
 import type { BrowserLink } from './userContext.ts';
@@ -112,9 +113,9 @@ async function bridgeAndClient(): Promise<{ bridge: Identity; client: Identity }
 }
 
 /** Run the browser's half of a handshake against the machine's real key; returns the session. */
-async function handshake(raw: FakeChannel, bridge: Identity, client: Identity) {
+async function handshake(raw: FakeChannel, bridge: Identity, client: Identity, opts: { gzip?: true } = {}) {
   const initiator = await startHandshake(client, bridge.publicKey);
-  raw.deliver({ type: 'e2eeHello', offer: initiator.offer });
+  raw.deliver({ type: 'e2eeHello', offer: initiator.offer, ...opts });
   const accept = (await until(() => raw.last('e2eeAccept'), 'e2eeAccept')) as {
     accept: Parameters<typeof initiator.finish>[0];
   };
@@ -408,5 +409,46 @@ describe('an adversarial relay', () => {
     await until(() => raw.closedWith ?? undefined, 'the channel to be closed');
     assert.equal(raw.closedWith?.code, 1008);
     assert.match((raw.last('e2eeError') as { reason: string }).reason, /second handshake/);
+  });
+});
+
+describe('the compressed hello', () => {
+  const hello = JSON.stringify({ type: 'hello', sessions: Array(500).fill({ name: 'Žąsis', status: 'idle' }) });
+  const later = [JSON.stringify({ type: 'pong' }), JSON.stringify({ type: 'sessionUpsert' })];
+
+  /** Open an owner channel that sends `hello` and then `later`; returns the sealed frames. */
+  async function framesFor(opts: { gzip?: true }) {
+    const { bridge, client } = await bridgeAndClient();
+    const raw = new FakeChannel();
+    guardRelayChannel(
+      raw,
+      bridge,
+      null,
+      (link) => {
+        for (const frame of [hello, ...later]) link.send(frame);
+      },
+      policyFor([client.publicKey]),
+    );
+    const session = await handshake(raw, bridge, client, opts);
+    const sealed = () => raw.sent.filter((m) => m.type === 'e2eeData') as { n: number; d: string; z?: 1 }[];
+    await until(() => (sealed().length === 3 ? true : undefined), 'three sealed frames');
+    return { session, frames: sealed() };
+  }
+
+  test('only the first frame is compressed, and the order holds', async () => {
+    const { session, frames } = await framesFor({ gzip: true });
+    assert.deepEqual(frames.map((f) => f.z), [1, undefined, undefined]);
+    assert.ok(frames[0].d.length < hello.length / 4, `${frames[0].d.length} of ${hello.length}`);
+    // Opening them in arrival order is itself the check: the counter refuses any other.
+    assert.equal(await gunzipBase64(await session.open(frames[0])), hello);
+    assert.deepEqual([await session.open(frames[1]), await session.open(frames[2])], later);
+  });
+
+  test('a client that did not offer gzip gets everything as before', async () => {
+    const { session, frames } = await framesFor({});
+    assert.ok(frames.every((f) => !('z' in f)));
+    const opened: string[] = [];
+    for (const f of frames) opened.push(await session.open(f));
+    assert.deepEqual(opened, [hello, ...later]);
   });
 });

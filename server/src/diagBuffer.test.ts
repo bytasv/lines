@@ -33,6 +33,17 @@ describe('pushEntry', () => {
     assert.equal(buf.at(-1)?.t, 49, 'the newest entry always survives');
   });
 
+  test('viewport entries are capped, so they never push out connection events', () => {
+    let buf: DiagEntry[] = [e(0, 'dial')];
+    for (let i = 1; i <= 100; i++) buf = pushEntry(buf, e(i, 'viewport'), 50);
+    buf = pushEntry(buf, e(101, 'close'), 50);
+    assert.equal(buf[0].k, 'dial');
+    assert.equal(buf.at(-1)?.k, 'close');
+    const viewport = buf.filter((x) => x.k === 'viewport');
+    assert.equal(viewport.length, 30);
+    assert.equal(viewport[0].t, 71, 'the oldest ones went');
+  });
+
   test('does not mutate its input', () => {
     const before = [e(1)];
     pushEntry(before, e(2));

@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.104",
+      "date": "2026-12-26",
+      "items": [
+        {
+          "text": "When your computer is asleep or Lines isn't running on it, your phone now tells you it is not connected instead of staying on “connecting”, and connects by itself once it is back.",
+          "image": "web-0.1.104-not-connected.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.103",
       "date": "2026-12-26",
       "items": [
@@ -1124,5 +1134,10 @@
       ]
     }
   ],
-  "desktopPending": []
+  "desktopPending": [
+    {
+      "text": "Lines connects much sooner after a restart, even with hundreds of sessions, and from the next update on it downloads only what changed instead of the whole app.",
+      "image": "desktop-next-smaller-updates.png"
+    }
+  ]
 }

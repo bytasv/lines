@@ -4,6 +4,7 @@ import {
   bootDial,
   DISCONNECT_BANNER_GRACE_MS,
   probeExpired,
+  refusedWhileAway,
   showDisconnectBanner,
   shouldReviveIdle,
   wakeAction,
@@ -155,6 +156,30 @@ describe('shouldReviveIdle', () => {
 
   test('a link that has a socket is judged by wakeAction instead', () => {
     assert.equal(shouldReviveIdle({ ...idle, hasSocket: true }), false);
+  });
+});
+
+describe('refusedWhileAway', () => {
+  const list = [
+    { id: 'mac', online: false },
+    { id: 'mini', online: true },
+  ];
+
+  test('a refused machine the list calls offline is away', () => {
+    assert.equal(refusedWhileAway(list, 'mac', 'unauthorized'), true);
+  });
+
+  test('an online machine refused for another reason', () => {
+    assert.equal(refusedWhileAway(list, 'mini', 'unauthorized'), false);
+  });
+
+  test('a revoked machine, or a list that could not be read, says nothing', () => {
+    assert.equal(refusedWhileAway(list, 'gone', 'unauthorized'), false);
+    assert.equal(refusedWhileAway(null, 'mac', 'unauthorized'), false);
+  });
+
+  test('a bridge that just reattached is there, whatever its row says', () => {
+    assert.equal(refusedWhileAway(list, 'mac', 'bridge reattached'), false);
   });
 });
 

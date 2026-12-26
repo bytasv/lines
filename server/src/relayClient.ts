@@ -76,6 +76,13 @@ export interface RelayClientCallbacks {
 
 const RECONNECT_BASE_MS = 1_000;
 const RECONNECT_CAP_MS = 30_000;
+/**
+ * The cap for the first while after losing a link that had been stable: most often
+ * a relay deploy, over in seconds, which the ordinary cap would sleep through.
+ * Env-tunable for tests.
+ */
+const FAST_REDIAL_CAP_MS = Number(process.env.LINES_RELAY_FAST_CAP_MS ?? 3_000);
+const FAST_REDIAL_WINDOW_MS = Number(process.env.LINES_RELAY_FAST_WINDOW_MS ?? 60_000);
 
 /**
  * How long a socket must survive before it counts as a working link.
@@ -218,6 +225,8 @@ export class RelayClient {
   private consecutiveSupersedes = 0;
   /** So the escalation is announced on the crossing, not on every re-dial. */
   private escalated = false;
+  /** When a stable link was last lost; what the fast re-dial window runs from. */
+  private stableLostAt = 0;
   /** When the current socket opened, 0 if none is open. */
   private openedAt = 0;
   /** Dials since this process started, and when the current one began — for the log only. */
@@ -268,7 +277,9 @@ export class RelayClient {
           '~/.lines-app/bridge.lock) and this recovers on the next dial.',
       );
     }
-    const cap = escalating ? SUPERSEDE_CAP_MS : RECONNECT_CAP_MS;
+    // Never for a supersede: another bridge took the link, the relay did not go away.
+    const fast = this.consecutiveSupersedes === 0 && Date.now() - this.stableLostAt < FAST_REDIAL_WINDOW_MS;
+    const cap = escalating ? SUPERSEDE_CAP_MS : fast ? FAST_REDIAL_CAP_MS : RECONNECT_CAP_MS;
     const backoff = Math.min(RECONNECT_BASE_MS * 2 ** this.attempt++, cap);
     const delay = backoff / 2 + Math.random() * (backoff / 2);
     console.log(`[relay] re-dial in ${Math.round(delay)}ms (backoff step ${this.attempt})`);
@@ -417,6 +428,7 @@ export class RelayClient {
       // short-lived socket, which is what makes the exponent accumulate at all.
       if (this.openedAt && Date.now() - this.openedAt >= RELAY_STABLE_MS) {
         this.attempt = 0;
+        this.stableLostAt = now;
         this.consecutiveSupersedes = 0;
         this.escalated = false;
       }

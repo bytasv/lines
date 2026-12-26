@@ -84,6 +84,24 @@ test('a shared root is read for what this store lacks, and never written', () =>
   assert.ok(fs.existsSync(shared.file('s1')));
 });
 
+test('hasTranscript answers from the file size, shared root included', () => {
+  const shared = tmpStore();
+  shared.store.appendTranscript('theirs', ev(0));
+  shared.store.appendTranscript('emptied', ev(0));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lines-store-'));
+  const store = createStore(root, { sharedRoot: shared.root });
+  store.appendTranscript('ours', ev(0));
+  fs.writeFileSync(path.join(root, 'transcripts', 'emptied.jsonl'), '');
+
+  assert.equal(store.hasTranscript('ours'), true);
+  assert.equal(store.hasTranscript('theirs'), true);
+  assert.equal(store.hasTranscript('missing'), false);
+  // Our own copy decides, as it does for a read.
+  assert.equal(store.hasTranscript('emptied'), false);
+  assert.equal(store.hasTranscript('../transcripts/ours'), false);
+  assert.equal(shared.store.hasTranscript('missing'), false);
+});
+
 test('deleteTranscript drops the cache entry', () => {
   const { store } = tmpStore();
   store.appendTranscript('s1', ev(0));

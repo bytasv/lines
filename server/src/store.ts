@@ -620,6 +620,22 @@ export function createStore(root: string, options: { sharedRoot?: string } = {})
       return transcriptEntry(sessionId)?.lines ?? [];
     },
 
+    /**
+     * Whether a session has a non-empty transcript, from a stat alone. Asked for
+     * every session on startup, where reading the files takes seconds. Looks where
+     * `transcriptEntry` does: the shared root's copy only when this store has none.
+     */
+    hasTranscript(sessionId: string): boolean {
+      if (!isValidStoreId(sessionId)) return false;
+      const own = fs.statSync(transcriptFile(sessionId), { throwIfNoEntry: false });
+      const stat =
+        own ??
+        (SHARED_TRANSCRIPTS
+          ? fs.statSync(path.join(SHARED_TRANSCRIPTS, `${sessionId}.jsonl`), { throwIfNoEntry: false })
+          : undefined);
+      return !!stat && stat.size > 0;
+    },
+
     loadTranscript(sessionId: string): TranscriptEvent[] {
       const entry = transcriptEntry(sessionId);
       if (!entry) return [];

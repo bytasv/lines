@@ -317,6 +317,14 @@ let moveToApplicationsDeclined = false;
  * a turn — the busy=false message, the bridge's exit, quit — releases it.
  */
 let powerBlockerId: number | null = null;
+/**
+ * True for the first minutes after a start, when the blocker is held without a
+ * turn: after an update restart a phone needs time to reconnect to this machine.
+ */
+let startupHold = false;
+const STARTUP_HOLD_MS = 10 * 60_000;
+/** How long the Mac stays awake across an update restart, while no app is running to hold it. */
+const RESTART_AWAKE_SECONDS = 300;
 /** Last `activity` the bridge reported, so the tray can say what it is doing. */
 let turnActive = false;
 
@@ -881,9 +889,10 @@ async function answerKubiShot(id: string, shot: KubiPreviewShot) {
 }
 
 /**
- * Hold the Mac awake for exactly as long as a turn is running.
+ * Hold the Mac awake for as long as a turn is running, and for the first minutes
+ * after a start ({@link startupHold}).
  *
- * Keyed on a live turn, never on "a session exists": a blocker held whenever the
+ * Otherwise keyed on a live turn, never on "a session exists": a blocker held whenever the
  * app is paired is a permanent one, and a laptop that never sleeps is a battery
  * complaint rather than a feature. `prevent-app-suspension` keeps the process and
  * the network alive while allowing the display to sleep, which is what an
@@ -894,14 +903,40 @@ async function answerKubiShot(id: string, shot: KubiPreviewShot) {
  */
 function applyActivity(busy: boolean) {
   turnActive = busy;
-  const wanted = busy && keepAwake;
+  const wanted = keepAwake && (busy || startupHold);
   if (wanted && powerBlockerId === null) {
     powerBlockerId = powerSaveBlocker.start('prevent-app-suspension');
-    shellLog('[power] holding the machine awake for a running turn');
+    shellLog(`[power] holding the machine awake ${busy ? 'for a running turn' : 'after a start'}`);
   } else if (!wanted && powerBlockerId !== null) {
     releasePowerBlocker();
   }
   updateTray();
+}
+
+/** Hold the blocker for the first {@link STARTUP_HOLD_MS} of this run. */
+function holdAwakeAfterStart() {
+  startupHold = true;
+  applyActivity(turnActive);
+  setTimeout(() => {
+    startupHold = false;
+    applyActivity(turnActive);
+  }, STARTUP_HOLD_MS).unref();
+}
+
+/**
+ * Keep the Mac awake while the app is down for an update. Our own blocker ends with
+ * this process, and an idle Mac can fall asleep before the new version starts.
+ * Detached so it outlives us; `-t` ends it with nobody left to.
+ */
+function stayAwakeAcrossRestart() {
+  if (!keepAwake || process.platform !== 'darwin') return;
+  const child = spawn('/usr/bin/caffeinate', ['-i', '-t', String(RESTART_AWAKE_SECONDS)], {
+    detached: true,
+    stdio: 'ignore',
+  });
+  child.on('error', (err) => shellLog(`[power] caffeinate failed: ${err.message}`));
+  child.unref();
+  shellLog(`[power] holding the machine awake across the restart for ${RESTART_AWAKE_SECONDS}s`);
 }
 
 /** Drop the blocker if we hold one. Safe to call when we do not. */
@@ -998,6 +1033,7 @@ function restartForUpdate() {
     return;
   }
   shellLog(`[update] restarting to install ${update.version}`);
+  stayAwakeAcrossRestart();
   autoUpdater.quitAndInstall();
 }
 
@@ -1041,7 +1077,11 @@ function startUpdateChecks() {
     info: (m: unknown) => shellLog(`[update] ${String(m)}`),
     warn: (m: unknown) => shellLog(`[update] warn ${String(m)}`),
     error: (m: unknown) => shellLog(`[update] error ${String(m)}`),
-    debug: (m: unknown) => shellLog(`[update] debug ${String(m)}`),
+    debug: (m: unknown) => {
+      // One line per repeated block of the app, thousands in a differential download.
+      if (String(m).includes('duplicated in blockmap')) return;
+      shellLog(`[update] debug ${String(m)}`);
+    },
   };
   shellLog(
     `[update] boot version=${APP_VERSION} appGetVersion=${app.getVersion()} packaged=${app.isPackaged} feed=${config.updateFeedUrl || '(none)'} force=${FORCE_UPDATE_CHECK}`,
@@ -1082,7 +1122,13 @@ function startUpdateChecks() {
     // Besides installing on a normal quit, this hands the download to Squirrel.Mac
     // straight away, so the restart that follows takes seconds, not an unpack.
     autoUpdater.autoInstallOnAppQuit = CAN_SELF_INSTALL;
-    autoUpdater.setFeedURL({ provider: 'generic', url: config.updateFeedUrl });
+    autoUpdater.setFeedURL({
+      provider: 'generic',
+      url: config.updateFeedUrl,
+      // The feed's host (R2) answers 400 to several ranges in one request, which
+      // failed every differential download and fetched the whole app instead.
+      useMultipleRangeRequest: false,
+    });
     autoUpdater.on('update-available', (info: { version: string }) => {
       shellLog(`[update] available version=${info.version}`);
       if (CAN_SELF_INSTALL) {
@@ -3047,6 +3093,7 @@ async function start() {
   shellLog(`[shell] start v${APP_VERSION} instance=${INSTANCE} relayMode=${RELAY_MODE}`);
   // Before either child exists: a move relaunches the app from Applications.
   if (await offerMoveToApplications()) return;
+  holdAwakeAfterStart();
   // Logging only. A post-sleep "won't connect" is unreadable without knowing
   // exactly when the machine slept and woke.
   for (const event of ['suspend', 'resume', 'lock-screen', 'unlock-screen'] as const) {

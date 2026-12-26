@@ -3058,7 +3058,9 @@
         "the bridge makes ~/.lines-app 0700 at startup whoever started it (Tilt and a terminal start it without the desktop shell), and creates transcripts and rewind sidecars 0600",
         "the pairing code reaches the web app only in a fragment and is stashed in sessionStorage across sign-in",
         "claiming a handed-over pairing code always needs one explicit click",
-        "a relay dial that never opens or errors is abandoned after LINES_RELAY_DIAL_TIMEOUT_MS and re-dialled through the ordinary backoff; a stalled dial is never treated as a live link"
+        "a relay dial that never opens or errors is abandoned after LINES_RELAY_DIAL_TIMEOUT_MS and re-dialled through the ordinary backoff; a stalled dial is never treated as a live link",
+        "after a stable relay link is lost, re-dials wait at most LINES_RELAY_FAST_CAP_MS for LINES_RELAY_FAST_WINDOW_MS; a supersede never gets the fast cap",
+        "a 1008 close with the machine listed offline shows \"<name> is not connected\" at once, except after a bridge-reattached close; a null token from a signed-in provider is retried later, never dialled without one"
       ],
       "architecturalRules": [
         "only the secret's hash is stored, never the plaintext, so a database compromise cannot yield anything that impersonates a device",
@@ -3381,7 +3383,8 @@
         "the offline 'Can't reach Lines' page retries the app URL by itself on network online, every 10s while online, and on wake or unlock while still showing; it never retries from the data page itself",
         "on the main window ⌘W (Ctrl+W off macOS) is intercepted and asks the page to close the visible tab; with no hook or nothing to close, the window closes instead, and a held key closes one tab only",
         "invite links open only in the app window, whatever openIn says; a refused lines:// link logs only the reason, never the URL or its fragment",
-        "lines:// deep links are ignored, with a log line, in local mode and on the local fallback page; a dev checkout registers lines-dev so it never takes the installed app's scheme"
+        "lines:// deep links are ignored, with a log line, in local mode and on the local fallback page; a dev checkout registers lines-dev so it never takes the installed app's scheme",
+        "after every app start the shell holds keep-awake for ten minutes, and an update restart keeps the Mac awake for five minutes via a detached caffeinate; both only while keep-awake is on"
       ],
       "architecturalRules": [
         "context menu hooked inside attachNavigationGuards so every window, including popups, gets it without a preload",
@@ -3601,7 +3604,8 @@
         "PUT /recipes skips (never rewrites, never 400s) any version whose images are not under ${R2_PUBLIC_BASE_URL}/recipes/ (isServedRecipeImage) and reports how many it skipped; /recipes/stats's ETag covers only the rows the caller can see; /steps/resolve answers the caller's own versions and anyone's published ones, leaving out what they may not see exactly as a missing row, with refs type-checked and ownerId taken from the row",
         "this release's migrations (row_level_security, mcp_env_names_only, share_grant_ids) run in the pipeline's migrate step before up -d; the env scrub is an UPDATE that discards stored values, which check-migration-safety.sh does not look for, so it passes the gate and cannot be rolled back",
         "this project's Supabase migration history has gone missing before, so run prisma db pull --print (and migrate status) before migrate deploy — including before pushing a migration, since the pipeline runs migrate itself — and migrate resolve --applied any already-live migration first",
-        "deploy order for this release: storage with its migrations, then relay and web, then the desktop release — the released bridge sends its device secret only in a header the relay must already read, and guests reach a host only once its desktop bridge speaks protocol 6"
+        "deploy order for this release: storage with its migrations, then relay and web, then the desktop release — the released bridge sends its device secret only in a header the relay must already read, and guests reach a host only once its desktop bridge speaks protocol 6",
+        "storage and relay health checks run every second until healthy (start_interval), so Traefik routes to a redeployed container sooner; needs Docker Engine 25 or newer"
       ],
       "architecturalRules": [
         "npm ci is scoped by --workspace rather than --omit=optional, since --omit=optional also drops @rollup/rollup-linux-x64-gnu (an optional dependency on the same platform-binary mechanism as the Claude SDK's native binary) and breaks vite build",
@@ -4775,7 +4779,8 @@
         "web/src/components/workflow/UntrustedReview.tsx",
         "storage/src/index.ts",
         "desktop/src/main.ts",
-        "web/src/lib/connectRefusal.ts"
+        "web/src/lib/connectRefusal.ts",
+        "web/src/lib/gunzip.ts"
       ],
       "symbols": [
         "startHandshake",
@@ -4871,7 +4876,8 @@
         "a machine's own desktop window is handed a live code (appUrlForOwnWindow) rather than asked to type one: the shell and the bridge are already the same trust domain, so hand-enrolling the machine against itself was a step with no security value",
         "the connect-time EnrollGate states the exchange as numbered steps, because step one happens on a different device from the one the user is looking at, and it is not a dead end — it also lists the account's other machines and offers pairing a new one",
         "a connect refusal belongs to the machine that sent it: one machine's refusal never shows on another machine's connecting screen, and is cleared only for its own machine (enroll, join link, its hello); a secondary link refused for a reason waiting cannot fix backs off exponentially instead of re-dialling every 1.5s",
-        "a browser that refused for want of an enrolled key remembers that per device across reloads (the requirement is persisted, cleared by a pin or a hello), so a held enrollment shows the enroll gate on first dial, not only after a refused plaintext frame; a held enrollment never waits on the splash: once the slow timer fires, the enroll gate shows even if the stored refusal is missing"
+        "a browser that refused for want of an enrolled key remembers that per device across reloads (the requirement is persisted, cleared by a pin or a hello), so a held enrollment shows the enroll gate on first dial, not only after a refused plaintext frame; a held enrollment never waits on the splash: once the slow timer fires, the enroll gate shows even if the stored refusal is missing",
+        "the bridge gzips only the first app frame (hello), and only for a browser that offered gzip; live traffic is never compressed, and neither the gzip offer nor the z marker is authenticated"
       ],
       "architecturalRules": [
         "attested.userId is a routing hint, not an authorization decision — this replaces the former rule that the relay is the auth edge",

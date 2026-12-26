@@ -14,8 +14,9 @@ import { APP_PROTOCOL_VERSION, enrollProof, startHandshake, transcribeBudgetMs }
 import { useStore } from './store';
 import { refreshDevices } from './lib/devices';
 import { cryptoUnavailable, deviceIdentity, guestGrantTokens, pinKey, pinnedKey } from './lib/e2ee';
-import { WAKE_PROBE_TIMEOUT_MS, probeExpired, shouldReviveIdle, wakeAction, wakeDebounced } from './lib/wake';
+import { WAKE_PROBE_TIMEOUT_MS, probeExpired, refusedWhileAway, shouldReviveIdle, wakeAction, wakeDebounced } from './lib/wake';
 import { plaintextFrameAllowed } from './lib/plaintextFrames';
+import { canGunzip, gunzipBase64 } from './lib/gunzip';
 import {
   ENROLL_REQUIRED_REASON,
   forgetRequiresEnrollment,
@@ -210,6 +211,16 @@ interface MachineLink {
    * sends resolving out of order would look like a replay rather than a race.
    */
   sending: Promise<void>;
+  /**
+   * Orders inbound sealed frames, applied one at a time: unpacking a compressed
+   * `hello` is slower than opening the small frames behind it, which must not
+   * overtake it.
+   */
+  receiving: Promise<void>;
+  /** When the encrypted channel came up on this socket, or null. For the `hello` diagnostic. */
+  readyAt: number | null;
+  /** The first app frame on this socket, the `hello`: its size on the wire and when it arrived. */
+  firstFrame: { chars: number; at: number } | null;
   /** This socket has delivered its `hello`. Reset on every open. */
   greeted: boolean;
   /** Hello timeouts in a row on this link; each doubles the next wait (HELLO_TIMEOUT_MAX_MS). */
@@ -308,25 +319,32 @@ export function setCachedTokenProvider(fn: () => Promise<string | null>) {
 
 /**
  * The token for one connect, never hanging: a fresh mint, then the cached one.
- * `undefined` when both failed, so the caller schedules a retry rather than
- * dialling with nothing. Each fallback is logged.
+ * With neither, the wait before trying again, so the caller schedules a retry rather
+ * than dialling with nothing: a provider that answers null has no token to give,
+ * and the relay refuses a socket without one. Each fallback is logged.
  */
-async function connectToken(link: MachineLink): Promise<string | null | undefined> {
-  if (!tokenProvider) return null;
+async function connectToken(link: MachineLink): Promise<{ token: string | null } | { retryInMs: number }> {
+  if (!tokenProvider) return { token: null };
   const fresh = await withTimeout(tokenProvider(), TOKEN_TIMEOUT_MS);
-  if (fresh.ok) {
+  if (fresh.ok && fresh.value) {
     if (fresh.ms > 2000) diag('token-slow', { device: link.deviceId, ms: fresh.ms });
-    return fresh.value;
+    return { token: fresh.value };
   }
-  diag(fresh.reason === 'timeout' ? 'token-timeout' : 'token-error', {
-    device: link.deviceId,
-    ms: fresh.ms,
-    error: fresh.error instanceof Error ? fresh.error.message : null,
-  });
-  if (!cachedTokenProvider) return undefined;
+  if (fresh.ok) {
+    diag('token-null', { device: link.deviceId, ms: fresh.ms });
+  } else {
+    diag(fresh.reason === 'timeout' ? 'token-timeout' : 'token-error', {
+      device: link.deviceId,
+      ms: fresh.ms,
+      error: fresh.error instanceof Error ? fresh.error.message : null,
+    });
+  }
+  // Null usually means signed out, which a quick retry does not fix.
+  const unavailable = { retryInMs: fresh.ok ? UNAUTHORIZED_RETRY_DELAY_MS : RECONNECT_DELAY_MS };
+  if (!cachedTokenProvider) return unavailable;
   const cached = await withTimeout(cachedTokenProvider(), CACHED_TOKEN_TIMEOUT_MS);
-  diag('token-cached', { device: link.deviceId, ok: cached.ok, ms: cached.ms });
-  return cached.ok ? cached.value : undefined;
+  diag('token-cached', { device: link.deviceId, ok: cached.ok && !!cached.value, ms: cached.ms });
+  return cached.ok && cached.value ? { token: cached.value } : unavailable;
 }
 
 /** What the connecting screen shows about a link, and what a report carries. */
@@ -403,6 +421,9 @@ function linkFor(deviceId: string): MachineLink {
       finishHandshake: null,
       outbox: [],
       sending: Promise.resolve(),
+      receiving: Promise.resolve(),
+      readyAt: null,
+      firstFrame: null,
       greeted: false,
       helloTimeouts: 0,
       guest: false,
@@ -1038,7 +1059,8 @@ async function beginHandshake(link: MachineLink, bridgeKey: string): Promise<voi
   const identity = await deviceIdentity();
   const { offer, finish } = await startHandshake(identity, bridgeKey);
   link.finishHandshake = finish as MachineLink['finishHandshake'];
-  link.socket?.send(JSON.stringify({ type: 'e2eeHello', offer } satisfies ClientMessage));
+  const hello: ClientMessage = { type: 'e2eeHello', offer, ...(canGunzip() ? { gzip: true as const } : {}) };
+  link.socket?.send(JSON.stringify(hello));
 }
 
 /**
@@ -1140,7 +1162,7 @@ async function openSocket(link: MachineLink) {
   wireConnectivity();
   link.connectingSince = Date.now();
   const attempt = ++link.attempts;
-  let token: string | null | undefined;
+  let auth: Awaited<ReturnType<typeof connectToken>>;
   try {
     // Re-resolve on every attempt, not just the first: a restarted bridge comes
     // back on a different ephemeral port, and this is what finds it.
@@ -1153,20 +1175,21 @@ async function openSocket(link: MachineLink) {
       return;
     }
     // Mint a fresh token for every (re)connect — a stale one fails the handshake.
-    token = await connectToken(link);
+    auth = await connectToken(link);
   } finally {
     link.connectingSince = null;
   }
   if (link.socket && link.socket.readyState !== WebSocket.CLOSED) return; // raced a parallel connect
-  if (token === undefined) {
+  if ('retryInMs' in auth) {
     // No token from either source. Returning here with nothing scheduled is
     // exactly the stuck spinner, so the ordinary retry takes over.
     diag('token-unavailable', { device: link.deviceId, attempt });
     useStore.getState().setConnectionStatus('reconnecting', link.deviceId);
     if (link.retryTimer) clearTimeout(link.retryTimer);
-    link.retryTimer = setTimeout(() => void openSocket(link), RECONNECT_DELAY_MS);
+    link.retryTimer = setTimeout(() => void openSocket(link), auth.retryInMs);
     return;
   }
+  const { token } = auth;
   link.closing = false;
   const url = socketUrl(token, link.deviceId);
   // The local window's runtime token rides as a subprotocol, never in the URL
@@ -1193,6 +1216,9 @@ async function openSocket(link: MachineLink) {
     // has already left, so it is dropped rather than replayed.
     link.outbox = [];
     link.sending = Promise.resolve();
+    link.receiving = Promise.resolve();
+    link.readyAt = null;
+    link.firstFrame = null;
     const bridgeKey = pinnedKey(link.deviceId);
     link.expectsSecure = !!bridgeKey;
     link.pinned = !!bridgeKey;
@@ -1239,6 +1265,11 @@ async function openSocket(link: MachineLink) {
         msg.type === 'e2eeError' ||
         msg.type === 'e2eeData'
       ) {
+        if (msg.type === 'e2eeData') {
+          link.firstFrame ??= { chars: (e.data as string).length, at: Date.now() };
+          link.receiving = link.receiving.then(() => handleE2eeFrame(link, generation, msg));
+          return;
+        }
         void handleE2eeFrame(link, generation, msg);
         return;
       }
@@ -1250,6 +1281,7 @@ async function openSocket(link: MachineLink) {
         diag('plaintext-dropped', { device: link.deviceId, type: msg.type });
         return;
       }
+      if (msg.type === 'hello') link.firstFrame ??= { chars: (e.data as string).length, at: Date.now() };
       handleServerMessage(link, msg);
     } catch (err) {
       console.error('bad server message', err);
@@ -1288,8 +1320,16 @@ async function openSocket(link: MachineLink) {
       useStore.getState().setConnectionStatus('reconnecting', link.deviceId);
       // A revoked machine is indistinguishable from a sleeping one at this layer,
       // so re-read the list: if it is gone, the gate shows the pairing screen
-      // instead of retrying a machine that will now be refused forever.
-      if (link.deviceId) refreshDevices();
+      // instead of retrying a machine that will now be refused forever. And if it
+      // is away, say that: the relay refuses here instead of sending `deviceOffline`.
+      if (link.deviceId) {
+        void refreshDevices().then((devices) => {
+          if (!refusedWhileAway(devices, link.deviceId, e.reason)) return;
+          // A later socket got through while the list was loading.
+          if (link.greeted && link.socket?.readyState === WebSocket.OPEN) return;
+          useStore.getState().setMachineOffline(true, link.deviceId);
+        });
+      }
       link.retryTimer = setTimeout(
         () => void openSocket(link),
         link.refusals ? Math.max(UNAUTHORIZED_RETRY_DELAY_MS, refusedReconnectDelay(link.refusals)) : UNAUTHORIZED_RETRY_DELAY_MS,
@@ -1401,6 +1441,11 @@ function handleServerMessage(link: MachineLink, msg: ServerMessage | RelayContro
       device: link.deviceId,
       attempts: link.attempts,
       sinceDialMs: Date.now() - link.dialedAt,
+      // Dial to channel ready, then to the last byte of `hello`: together with the
+      // bridge's own `[ws] hello` line, this tells a slow network from a slow bridge.
+      readyMs: link.readyAt === null ? null : link.readyAt - link.dialedAt,
+      receivedMs: link.firstFrame ? link.firstFrame.at - link.dialedAt : null,
+      chars: link.firstFrame?.chars ?? null,
       bridge: msg.bridge?.version ?? null,
     });
     link.attempts = 0;
@@ -1515,6 +1560,7 @@ async function handleE2eeFrame(
         return;
       }
       link.expectsSecure = false;
+      link.readyAt = Date.now();
       startHeartbeat(link);
       startAuthRelay(link);
       flushOutbox(link);
@@ -1545,8 +1591,9 @@ async function handleE2eeFrame(
       return;
     }
     // e2eeData: an ordinary server message, sealed.
-    if (!link.secure) return;
-    const plaintext = await link.secure.open({ n: msg.n, d: msg.d });
+    if (!link.secure || generation !== link.generation) return;
+    const opened = await link.secure.open({ n: msg.n, d: msg.d });
+    const plaintext = msg.z ? await gunzipBase64(opened) : opened;
     if (generation !== link.generation) return;
     handleServerMessage(link, JSON.parse(plaintext) as ServerMessage | RelayControlMessage);
   } catch (err) {

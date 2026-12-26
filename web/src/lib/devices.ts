@@ -34,7 +34,12 @@ export const useDevices = create<DevicesState>((set) => ({
   },
 }));
 
-/** Imperative refresh for non-React callers (the socket, on a rejected connection). */
-export function refreshDevices(): void {
-  void useDevices.getState().refresh();
+/**
+ * Imperative refresh for non-React callers (the socket, on a rejected connection).
+ * Resolves with the fresh list, or null when it could not be read.
+ */
+export async function refreshDevices(): Promise<Device[] | null> {
+  await useDevices.getState().refresh();
+  const { devices, error } = useDevices.getState();
+  return error === null ? devices : null;
 }

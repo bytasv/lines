@@ -14,6 +14,8 @@
  * client should stay a transport. What comes out is an ordinary
  * {@link BrowserLink}, which is why nothing downstream changed.
  */
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 import {
   acceptHandshake,
   type ClientMessage,
@@ -25,6 +27,8 @@ import {
 import { enrollPeer, isEnrolled, touchPeer } from './e2eeIdentity.ts';
 import { redeemGuestGrant, type GuestGrantRecord } from './guestGrants.ts';
 import type { BrowserLink } from './userContext.ts';
+
+const gzipAsync = promisify(gzip);
 
 /**
  * A channel presented to the bridge, with the crypto folded in.
@@ -81,6 +85,13 @@ class SecureChannel implements BrowserLink {
   private sending: Promise<void> = Promise.resolve();
   private handshake: Awaited<ReturnType<typeof acceptHandshake>> | null = null;
   private closed = false;
+  /**
+   * The client can unpack gzip and the first app frame, the bridge's `hello`, has
+   * not gone out yet. Only that frame is ever compressed: it is the one large
+   * snapshot, while compressing live traffic, which mixes secrets with text from
+   * outside, could leak the former through frame sizes.
+   */
+  private gzipNext = false;
   /** Whether the bridge already holds this channel. See `handOver`. */
   private handedOver = false;
   /**
@@ -136,10 +147,19 @@ class SecureChannel implements BrowserLink {
       return;
     }
     const session = this.session;
+    const zip = this.gzipNext;
+    this.gzipNext = false;
     this.sending = this.sending
       .then(async () => {
-        const sealed = await session.seal(data);
-        this.raw.send(JSON.stringify({ type: 'e2eeData', ...sealed } satisfies ServerMessage));
+        const packed = zip ? (await gzipAsync(data)).toString('base64') : null;
+        const sealed = await session.seal(packed ?? data);
+        const frame = JSON.stringify({
+          type: 'e2eeData',
+          ...sealed,
+          ...(packed === null ? {} : { z: 1 as const }),
+        } satisfies ServerMessage);
+        if (packed !== null) console.log(`[e2ee] hello gzipped: ${data.length} chars, ${frame.length} on the wire`);
+        this.raw.send(frame);
       })
       .catch((err) => {
         console.warn('[e2ee] send failed:', err instanceof Error ? err.message : String(err));
@@ -226,6 +246,7 @@ class SecureChannel implements BrowserLink {
         this.handshake = await acceptHandshake(this.identity, msg.offer, (key) =>
           this.guest ? true : this.policy.isEnrolled(key),
         );
+        this.gzipNext = msg.gzip === true;
         this.sendPlain({ type: 'e2eeAccept', accept: this.handshake.accept });
         return;
       }

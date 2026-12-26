@@ -27,10 +27,15 @@ export interface DiagEntry {
 export const DIAG_STORAGE_KEY = 'lines.diag';
 export const DIAG_MAX_ENTRIES = 1000;
 export const DIAG_MAX_BYTES = 128 * 1024;
+/**
+ * Kinds that may only hold so many entries. A phone's keyboard and rotation write
+ * `viewport` entries by the hundred, which pushed out the connection events.
+ */
+const DIAG_KIND_CAPS: Readonly<Record<string, number>> = { viewport: 30 };
 
 /**
- * Append and trim, oldest first, by count and then by serialized size. Returns a
- * new array; the input is not mutated.
+ * Append and trim, oldest first: the entry's own kind if it is capped, then by
+ * count, then by serialized size. Returns a new array; the input is not mutated.
  */
 export function pushEntry(
   buffer: readonly DiagEntry[],
@@ -38,7 +43,12 @@ export function pushEntry(
   maxEntries = DIAG_MAX_ENTRIES,
   maxBytes = DIAG_MAX_BYTES,
 ): DiagEntry[] {
-  const next = [...buffer, entry];
+  let next = [...buffer, entry];
+  const cap = DIAG_KIND_CAPS[entry.k];
+  if (cap !== undefined) {
+    let excess = next.filter((e) => e.k === entry.k).length - cap;
+    if (excess > 0) next = next.filter((e) => e.k !== entry.k || excess-- <= 0);
+  }
   if (next.length > maxEntries) next.splice(0, next.length - maxEntries);
   let bytes = JSON.stringify(next).length;
   while (bytes > maxBytes && next.length > 1) {

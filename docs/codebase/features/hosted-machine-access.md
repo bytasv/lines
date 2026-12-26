@@ -500,6 +500,11 @@ and a second watchdog a few seconds later terminates a socket still connecting. 
 ordinary `close` path, so the dial retries through the same backoff. A dial the relay never answers
 is treated as a failed dial, not as a live link.
 
+A relay deploy or restart ends a link that had been stable, and the bridge should be back at once.
+For `LINES_RELAY_FAST_WINDOW_MS` (60s) after such a loss, the re-dial cap is `LINES_RELAY_FAST_CAP_MS`
+(3s) instead of 30s. A supersede never gets this: it means another bridge took the link, and the
+ordinary backoff still applies.
+
 ### Pairing a machine
 
 1. The machine generates a random secret, keeps it, and calls `register` with only its sha256
@@ -614,7 +619,10 @@ used because these responses carry Clerk-authenticated user data.
    children (the real app).
 7. A socket closed with `1008` (bridge/relay rejection) re-reads the device list — a revoked
    machine and a sleeping one are indistinguishable at the socket layer, and re-reading is what
-   tells them apart — then retries slowly rather than parking forever.
+   tells them apart — then retries slowly rather than parking forever. If that list says the machine
+   is offline, the splash reads "<name> is not connected" straight away. The one exception is a close
+   with reason `bridge reattached`, which means the machine is there. A token provider that answers
+   null (signed out) is retried after 5s instead of dialling without a token, which the relay refuses.
 
 `DevicesSection` (Settings → Machines) reads and mutates the same `useDevices` store: pairing
 there behaves like the gate's pairing form, "Use this" calls `switchDevice`, renaming calls

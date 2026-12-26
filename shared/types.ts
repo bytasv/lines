@@ -3656,8 +3656,12 @@ export type ClientMessage =
    * completes it. `e2eeEnroll` binds a new device, proving possession of a code
    * the host displayed. `e2eeData` is every other message once the channel is
    * up — its plaintext is an ordinary `ClientMessage`.
+   *
+   * `gzip` says this client can unpack a compressed `hello` (see the bridge's
+   * `e2eeData`). Outside the handshake, so not authenticated: tampering with it
+   * can only break the connection.
    */
-  | { type: 'e2eeHello'; offer: HandshakeOffer }
+  | { type: 'e2eeHello'; offer: HandshakeOffer; gzip?: true }
   | { type: 'e2eeConfirm'; confirm: HandshakeConfirm }
   | { type: 'e2eeEnroll'; clientKey: string; proof: string }
   | { type: 'e2eeData'; n: number; d: string }
@@ -5059,8 +5063,12 @@ export type ServerMessage =
   | { type: 'e2eeReady'; bridgeKey: string }
   | { type: 'e2eeEnrolled'; bridgeKey: string; proof: string }
   | { type: 'e2eeError'; reason: string }
-  /** An encrypted `ServerMessage`. Same envelope as the client's `e2eeData`. */
-  | { type: 'e2eeData'; n: number; d: string }
+  /**
+   * An encrypted `ServerMessage`. Same envelope as the client's `e2eeData`. With
+   * `z`, the plaintext is base64 of the message gzipped: the first frame (`hello`)
+   * only, and only to a client that offered `gzip`.
+   */
+  | { type: 'e2eeData'; n: number; d: string; z?: 1 }
   /**
    * Answer to `mintGuestGrant`, to the asking socket only. `token` goes into the
    * invite link's fragment with `bridgeKey`, which is how the invitee's browser

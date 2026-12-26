@@ -289,6 +289,9 @@ unchanged.
 
 ### Deploy mechanics
 
+- `storage` and `relay` health checks run every second until they pass (`start_interval: 1s`), and
+  Traefik routes to a container only once it is healthy, so a deploy leaves a shorter gap. This needs
+  Docker Engine 25 or newer; check the VPS before deploying.
 - This release adds three migrations, which the pipeline's `migrate` step applies before
   `up -d`: `20261006000000_row_level_security` (above); `20261006010000_mcp_env_names_only`, which
   rewrites every stored MCP stdio `env` map to its names (`envKeys`) and discards the values — a

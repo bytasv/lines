@@ -79,6 +79,7 @@ function managerOver(
     close: () => {},
   } as never);
   return {
+    store,
     sessions,
     pushed,
     get: (id: string) => sessions.get(id)!,
@@ -468,6 +469,22 @@ test('an adopted session with a queued prompt is not flushed by reconcile', () =
 
   assert.deepEqual(h.pushed, [], 'nothing this machine never ran may start a turn here');
   assert.equal(h.get('s1').queued?.length, 1, 'and its queue is left as it was found');
+});
+
+test('reconcile does not read the transcripts of idle sessions', () => {
+  // It runs over every session on the first connection after a restart, and
+  // reading gigabytes of transcripts there froze the bridge for seconds.
+  const h = managerOver([meta('idle'), meta('done', { id: 's2' })], autoContinue);
+  const read: string[] = [];
+  for (const name of ['loadTranscript', 'loadTranscriptRaw'] as const) {
+    const original = h.store[name] as (id: string) => never;
+    h.store[name] = (id: string) => {
+      read.push(id);
+      return original(id);
+    };
+  }
+  h.sessions.reconcileWithWorker([]);
+  assert.deepEqual(read, []);
 });
 
 test('a worker report still reconciles a session with no local transcript', () => {
