@@ -907,6 +907,16 @@
   ],
   "desktop": [
     {
+      "version": "0.2.107",
+      "date": "2026-12-26",
+      "items": [
+        {
+          "text": "Lines connects much sooner after a restart, even with hundreds of sessions, and from the next update on it downloads only what changed instead of the whole app.",
+          "image": "desktop-next-smaller-updates.png"
+        }
+      ]
+    },
+    {
       "version": "0.2.106",
       "date": "2026-12-26",
       "items": [
@@ -1134,10 +1144,5 @@
       ]
     }
   ],
-  "desktopPending": [
-    {
-      "text": "Lines connects much sooner after a restart, even with hundreds of sessions, and from the next update on it downloads only what changed instead of the whole app.",
-      "image": "desktop-next-smaller-updates.png"
-    }
-  ]
+  "desktopPending": []
 }
