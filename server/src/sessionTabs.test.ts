@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import type { SessionMeta, SessionStatus, SessionTabRef } from '@lines/shared';
+import {
+  keepClosedTabs,
+  normalizeClosedTabs,
+  type SessionMeta,
+  type SessionStatus,
+  type SessionTabRef,
+  type UserUiSettings,
+} from '@lines/shared';
 import { formatAgo, sessionStatusDetail } from '../../web/src/lib/format.ts';
 import {
   closeAlone,
@@ -10,7 +17,6 @@ import {
   loadSessionTabsSync,
   mergeTabs,
   neighbourTab,
-  normalizeClosedTabs,
   normalizeSessionTabs,
   noteVisibleTab,
   nthTab,
@@ -327,15 +333,100 @@ describe('one list on every device', () => {
     assert.equal(merge(side([], normalizeClosedTabs(half(1), NOW)), one).push, false);
   });
 
-  /** A machine that keeps the newest blob and tells everybody, each of whom hears it in their own time. */
-  function network(names: string[], rand: () => number) {
-    let blob: TabsState & { updatedAt: number } = { tabs: [], closed: {}, updatedAt: 0 };
+  /** A settings blob as a device reads it. */
+  const read = (blob: UserUiSettings) => side(normalizeSessionTabs(blob.sessionTabs), normalizeClosedTabs(blob.closedTabs, NOW));
+  /** What a machine holds once it has pulled `remote`, as `syncNow` does it. */
+  const pulled = (local: UserUiSettings, remote: UserUiSettings) => {
+    if ((remote.updatedAt ?? 0) <= (local.updatedAt ?? 0)) return local;
+    const { settings, changed } = keepClosedTabs(local, { ...local, ...remote }, NOW);
+    return changed ? { ...settings, updatedAt: (remote.updatedAt ?? 0) + 1 } : settings;
+  };
+
+  test('the bridge keeps the closes a save does not mention', () => {
+    const known = { closedTabs: { x: NOW - 5 } };
+    const old = keepClosedTabs(known, { voiceLanguage: 'lt', sessionTabs: [tab('a'), tab('x')], updatedAt: 7 }, NOW);
+    assert.deepEqual(old, {
+      settings: { voiceLanguage: 'lt', sessionTabs: [tab('a')], closedTabs: { x: NOW - 5 }, updatedAt: 7 },
+      changed: true,
+    });
+    // The close alone is news to the sender.
+    assert.equal(keepClosedTabs(known, { sessionTabs: [tab('a')] }, NOW).changed, true);
+    // Of two closes the later counts, whoever has it.
+    const twice = (ours: number, theirs: number) => keepClosedTabs({ closedTabs: { x: ours } }, { closedTabs: { x: theirs } }, NOW);
+    assert.deepEqual(twice(NOW - 5, NOW - 9), { settings: { closedTabs: { x: NOW - 5 } }, changed: false });
+    assert.deepEqual(twice(NOW - 9, NOW - 5), { settings: { closedTabs: { x: NOW - 5 } }, changed: false });
+  });
+
+  test('a tab opened after its close stays; opened before it, or at the same time, it goes', () => {
+    const known = { closedTabs: { x: NOW - 5 } };
+    const kept = (at?: number) => keepClosedTabs(known, { sessionTabs: [tab('x', at)], closedTabs: {} }, NOW);
+    assert.deepEqual(kept(NOW), { settings: { sessionTabs: [tab('x', NOW)], closedTabs: {} }, changed: false });
+    for (const at of [NOW - 5, NOW - 6, undefined]) {
+      assert.deepEqual(kept(at), { settings: { sessionTabs: [], closedTabs: known.closedTabs }, changed: true });
+    }
+    // Open here is not carried over: leaving it out is how an old build closes it.
+    assert.deepEqual(keepClosedTabs({ sessionTabs: [tab('a', 1)] }, { sessionTabs: [] }, NOW).settings.sessionTabs, []);
+  });
+
+  test('a save that says nothing of tabs, or nonsense, is left to say it', () => {
+    const silent = keepClosedTabs({ sessionTabs: [tab('a', 1)], closedTabs: { x: NOW } }, { voiceLanguage: 'lt' }, NOW).settings;
+    assert.equal('sessionTabs' in silent, false);
+    assert.deepEqual(keepClosedTabs(null, { voiceLanguage: 'lt' }, NOW), { settings: { voiceLanguage: 'lt' }, changed: false });
+    const known = { closedTabs: { x: NOW } };
+    const broken = [null, 3, 'x', {}, { id: 4 }, { id: 'x', at: 'late' }];
+    assert.deepEqual(keepClosedTabs(known, { sessionTabs: broken } as never, NOW).settings.sessionTabs, broken.slice(0, 5));
+    for (const raw of [null, 'x', 4, [], { x: 'y' }]) {
+      assert.doesNotThrow(() => keepClosedTabs({ closedTabs: raw } as never, { sessionTabs: raw, closedTabs: raw } as never, NOW));
+    }
+  });
+
+  test('closes that go for their age or their number are no change', () => {
+    const old = { z: NOW - 31 * DAY };
+    assert.deepEqual(keepClosedTabs({ closedTabs: old }, { closedTabs: old }, NOW), { settings: { closedTabs: {} }, changed: false });
+    assert.equal(keepClosedTabs({ closedTabs: old }, {}, NOW).changed, false);
+    const many = Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`s${i}`, NOW - i]));
+    const full = keepClosedTabs({ closedTabs: many }, { closedTabs: many }, NOW);
+    assert.equal(Object.keys(full.settings.closedTabs ?? {}).length, 300);
+    assert.equal(full.changed, false);
+  });
+
+  test('a newer list from another machine does not bring a closed tab back', () => {
+    const first: UserUiSettings = { sessionTabs: [tab('a', 10)], closedTabs: { x: NOW }, updatedAt: 100 };
+    const second: UserUiSettings = { sessionTabs: [tab('a', 10), tab('x', 20)], closedTabs: {}, updatedAt: 200 };
+    const held = pulled(first, second);
+    assert.equal(ids(merge(side([]), read(held)).tabs), 'a', 'on a device that never heard of the close');
+    assert.equal(held.updatedAt, 201);
+    // The other machine takes the repair, and has nothing to answer.
+    const there = pulled(second, held);
+    assert.deepEqual(there, held);
+    assert.equal(pulled(held, there), held);
+  });
+
+  test('an old build that joins its saved tabs and drops the closes is answered without them', () => {
+    const known: UserUiSettings = { sessionTabs: [tab('a', 10)], closedTabs: { x: NOW - 5 }, updatedAt: 100 };
+    const { settings } = keepClosedTabs(known, { sessionTabs: [tab('a'), tab('x'), tab('b')], updatedAt: 200 }, NOW);
+    assert.equal(ids(settings.sessionTabs ?? []), 'a b');
+    assert.deepEqual(settings.closedTabs, known.closedTabs);
+    assert.equal(settings.updatedAt, 200, 'the answer to its own save');
+  });
+
+  /**
+   * Machines that each keep the newest blob and tell their own devices, each of whom
+   * hears it in their own time. Between machines whole blobs go through one storage,
+   * which keeps whatever it was sent last.
+   */
+  function network(names: string[], rand: () => number, machineCount = 1) {
+    let stored: UserUiSettings = { sessionTabs: [], closedTabs: {}, updatedAt: 0 };
+    const machines = Array.from({ length: machineCount }, () => ({ blob: stored }));
+    type Machine = (typeof machines)[number];
+    const at = (blob: UserUiSettings) => blob.updatedAt ?? 0;
     let saves = 0;
     const device = (name: string, i: number) => ({
       name,
+      machine: machines[i % machineCount],
       state: side([]),
-      held: blob,
-      inbox: [] as (typeof blob)[],
+      held: stored,
+      inbox: [] as UserUiSettings[],
       dirty: false,
       // No two clocks agree: up to five minutes apart.
       skew: Math.round((i - 1) * 5 * 60_000 * rand()),
@@ -349,38 +440,58 @@ describe('one list on every device', () => {
       d.state = stampTabs(before, next, clock + d.skew, moved);
       if (tabsHaveNews(d.state, before)) d.dirty = true;
     };
+    const tell = (m: Machine, blob: UserUiSettings) => {
+      m.blob = blob;
+      for (const d of devices) if (d.machine === m) d.inbox.push(blob);
+    };
     const push = (d: Device) => {
       d.dirty = false;
-      if (!tabsHaveNews(d.state, d.held)) return;
+      if (!tabsHaveNews(d.state, read(d.held))) return;
       saves++;
-      const sent = { tabs: keptSessionTabs(d.state.tabs), closed: d.state.closed, updatedAt: Math.max(clock + d.skew, d.held.updatedAt + 1) };
+      const sent: UserUiSettings = {
+        sessionTabs: keptSessionTabs(d.state.tabs),
+        closedTabs: d.state.closed,
+        updatedAt: Math.max(clock + d.skew, at(d.held) + 1),
+      };
       d.held = sent;
       // The bridge drops an older one without a word.
-      if (sent.updatedAt <= blob.updatedAt) return;
-      blob = sent;
-      for (const other of devices) other.inbox.push(sent);
+      if (at(sent) <= at(d.machine.blob)) return;
+      tell(d.machine, keepClosedTabs(d.machine.blob, sent, clock).settings);
+      stored = d.machine.blob;
+    };
+    const exchange = (m: Machine) => {
+      const blob = pulled(m.blob, stored);
+      if (blob !== m.blob) tell(m, blob);
+      stored = blob;
     };
     const hear = (d: Device) => {
       const heard = d.inbox.shift();
       if (!heard) return;
-      if (heard.updatedAt >= d.held.updatedAt) d.held = heard;
-      const { tabs, closed, push: news } = mergeTabs(d.state, heard, { now: clock });
+      if (at(heard) >= at(d.held)) d.held = heard;
+      const { tabs, closed, push: news } = mergeTabs(d.state, read(heard), { now: clock });
       d.state = { tabs, closed };
       if (news) d.dirty = true;
     };
     /** Everything said is heard and answered, until nobody has anything to add. */
     const settle = () => {
       const from = saves;
-      for (let turns = 0; devices.some((d) => d.dirty || d.inbox.length > 0); turns++) {
+      for (let turns = 0; ; turns++) {
         assert.ok(turns < 2_000, 'the devices never come to rest');
+        const behind = machines.filter((m) => at(m.blob) !== at(stored));
         const busy = devices.filter((d) => d.dirty || d.inbox.length > 0);
-        const d = busy[Math.floor(rand() * busy.length)];
+        if (behind.length + busy.length === 0) break;
+        const pick = Math.floor(rand() * (behind.length + busy.length));
+        if (pick < behind.length) {
+          exchange(behind[pick]);
+          continue;
+        }
+        const d = busy[pick - behind.length];
         if (d.inbox.length > 0 && (!d.dirty || rand() < 0.7)) hear(d);
         else push(d);
       }
       return saves - from;
     };
-    return { devices, act, push, hear, settle, blob: () => blob };
+    return { devices, machines, act, push, hear, exchange, settle };
   }
 
   /** The same numbers on every run. */
@@ -389,15 +500,16 @@ describe('one list on every device', () => {
     return seed / 4_294_967_296;
   };
 
-  test('three devices hearing of each other in any order end with the same tabs, and silent', () => {
+  for (const machineCount of [1, 2]) test(`three devices on ${machineCount} machine(s), hearing of each other in any order, end with the same tabs, and silent`, () => {
     for (let round = 0; round < 300; round++) {
       const rand = seeded(round + 1);
-      const net = network(['mac', 'phone', 'laptop'], rand);
+      const net = network(['mac', 'phone', 'laptop'], rand, machineCount);
       let made = 0;
       for (let step = 0; step < 25; step++) {
         const d = net.devices[Math.floor(rand() * 3)];
         const kept = [...d.state.tabs];
         const at = Math.floor(rand() * kept.length);
+        if (machineCount > 1 && rand() < 0.15) net.exchange(net.machines[Math.floor(rand() * machineCount)]);
         const what = rand();
         if (what < 0.35 || kept.length === 0) net.act(d, [...kept, tab(`t${rand() < 0.3 ? Math.floor(rand() * 6) : made++}`)].filter((t, i, l) => l.findIndex((o) => o.id === t.id) === i));
         else if (what < 0.55) net.act(d, kept.filter((_, i) => i !== at));
@@ -409,13 +521,23 @@ describe('one list on every device', () => {
         else if (d.dirty) net.push(d);
       }
       net.settle();
+      // Two machines can save different lists at the very same `updatedAt`, clocks being
+      // apart, and then neither takes the other's. The next thing anybody does ends that.
+      const tied = () => new Set(net.machines.map((m) => ids(read(m.blob).tabs))).size > 1;
+      for (let again = 0; tied(); again++) {
+        assert.ok(again < 5, `round ${round}: the machines stay apart`);
+        assert.equal(new Set(net.machines.map((m) => m.blob.updatedAt)).size, 1, `round ${round}: apart without a tie`);
+        net.act(net.devices[0], [...net.devices[0].state.tabs, tab(`next${again}`)]);
+        net.settle();
+      }
       const [first, ...rest] = net.devices.map((d) => ids(keptSessionTabs(d.state.tabs)));
-      assert.equal(first, ids(net.blob().tabs), `round ${round}`);
+      for (const m of net.machines) assert.equal(first, ids(read(m.blob).tabs), `round ${round}`);
       for (const other of rest) assert.equal(other, first, `round ${round}`);
       const closes = net.devices.map((d) => Object.keys(d.state.closed).sort().join());
       assert.ok(closes.every((c) => c === closes[0]), `round ${round}`);
       // The list heard once more, as every reconnect does, is nothing to answer.
-      for (const d of net.devices) d.inbox.push(net.blob());
+      for (const d of net.devices) d.inbox.push(d.machine.blob);
+      for (const m of net.machines) net.exchange(m);
       assert.equal(net.settle(), 0, `round ${round}`);
     }
   });

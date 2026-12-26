@@ -1154,5 +1154,10 @@
       ]
     }
   ],
-  "desktopPending": []
+  "desktopPending": [
+    {
+      "text": "A tab you close now stays closed, even when you open Lines on a device that was offline or still runs an older version.",
+      "image": "desktop-next-tabs-stay-closed.png"
+    }
+  ]
 }

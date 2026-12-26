@@ -1,6 +1,6 @@
 import { devRuntime } from './devRuntime.ts';
 import type { ClientMessage, ServerMessage, SessionLayout, SessionMeta, SocketAccess, TranscriptEvent, UsageSnapshot, UserUiSettings } from '@lines/shared';
-import { allSessionGroups, findWorktree, isLinesSession, isPrivateStudioWorkflow, isSessionMuted, projectRoots, sanitizeSessionLayout } from '@lines/shared';
+import { allSessionGroups, findWorktree, isLinesSession, isPrivateStudioWorkflow, isSessionMuted, keepClosedTabs, projectRoots, sanitizeSessionLayout } from '@lines/shared';
 import { createStore, type Store } from './store.ts';
 import { AuthManager } from './auth.ts';
 import { OpenaiAuthManager } from './openaiAuth.ts';
@@ -764,7 +764,10 @@ export function buildUserContext(
           // carries, but a client that predates a setting can't erase it by simply
           // omitting it from its payload. The trade-off is that clearing a key now
           // needs an explicit value — an omission no longer unsets anything.
-          const merged = { ...local, ...remote };
+          const { settings: merged, changed } = keepClosedTabs(local, { ...local, ...remote }, Date.now());
+          // Newer than what was pulled, so the other machines take the repair pushed
+          // below. Counted from the remote's time: this clock may be behind it.
+          if (changed) merged.updatedAt = (remote.updatedAt ?? 0) + 1;
           store.saveSettings(merged);
           broadcast({ type: 'settings', settings: merged });
         }

@@ -1,4 +1,4 @@
-import type { SessionTabRef } from '@lines/shared';
+import { normalizeClosedTabs, type ClosedTabs, type SessionTabRef } from '@lines/shared';
 
 /**
  * Open session tabs, in strip order. The same on every device of the user's: the
@@ -58,23 +58,6 @@ export function normalizeSessionTabs(raw: unknown): SessionTabRef[] {
     });
   }
   return out;
-}
-
-/** Ids of closed tabs, with when each was closed. */
-export type ClosedTabs = Record<string, number>;
-
-const CLOSED_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
-const CLOSED_MAX = 300;
-
-/** Whatever arrived as a clean record of closes: the newest of them, and none from long ago. */
-export function normalizeClosedTabs(raw: unknown, now: number): ClosedTabs {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
-  const closes = Object.entries(raw).filter(
-    (e): e is [string, number] => typeof e[1] === 'number' && e[1] > now - CLOSED_KEEP_MS,
-  );
-  // By id where two were closed at once, so every device drops the same ones.
-  closes.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
-  return Object.fromEntries(closes.slice(0, CLOSED_MAX));
 }
 
 export function loadSessionTabs(): SessionTabRef[] {

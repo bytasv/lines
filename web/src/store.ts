@@ -3,6 +3,7 @@ import type {
   OnScreen,
   AuthStatus,
   ClientMessage,
+  ClosedTabs,
   BridgeInfo,
   ContextBreakdown,
   GrepResponse,
@@ -63,6 +64,7 @@ import {
   isReasoningEffort,
   isSessionInterruptible,
   isSessionMuted,
+  normalizeClosedTabs,
   normalizePlanComments,
   resolveModelId,
   worktreePaths,
@@ -146,7 +148,6 @@ import {
   loadTabsJoined,
   keptSessionTabs,
   mergeTabs,
-  normalizeClosedTabs,
   normalizeSessionTabs,
   noteVisibleTab,
   nthTab,
@@ -164,7 +165,6 @@ import {
   tabsHaveNews,
   withoutOtherSessions,
   withSessionTab,
-  type ClosedTabs,
   type TabsState,
 } from './lib/sessionTabs';
 import { applyKubiPreviewProgress, applyKubiPreviewResult } from './lib/kubiPreview';

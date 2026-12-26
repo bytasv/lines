@@ -5890,6 +5890,9 @@ export * from './changelog.ts';
 export * from './stepUpdates.ts';
 export * from './voiceTurn.ts';
 
+/** The record of closed session tabs. `./sessionTabs.ts` imports only types from here. */
+export * from './sessionTabs.ts';
+
 /** The Kubi design pane's link and guard shapes. `./kubiDesign.ts` imports nothing. */
 export * from './kubiDesign.ts';
 

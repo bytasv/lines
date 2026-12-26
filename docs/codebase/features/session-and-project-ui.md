@@ -77,6 +77,8 @@ With "Sync open tabs across devices" on (the default, per device), the open sess
 same on every device. The list rides in the user's settings blob of the machine on screen
 (`sessionTabs`), and each tab carries the time it was last opened or moved (`at`). Closes are kept
 for 30 days in `closedTabs`, the newest 300, so a device that still has a tab does not bring it back.
+The bridge keeps those closes across every settings save and every machine sync, so a device with
+an older build or an older list cannot reopen a closed tab. Only opening the tab again does.
 
 - A device pushes only what it did: an open, a close, a move, or a later act on a tab. A name or the
   preview never counts. A device's list the machine has not taken yet is joined again at its next

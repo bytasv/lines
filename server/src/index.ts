@@ -36,6 +36,7 @@ import {
   normalizePlanChatAsk,
   isProjectColor,
   isProjectIcon,
+  keepClosedTabs,
   normalizeRootPath,
   capsForPreset,
   projectRoots,
@@ -2832,10 +2833,13 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
       ) {
         delete incoming.aiPermissionJudgeModel;
       }
-      store.saveSettings(incoming);
-      ctx.sync.pushSettings(incoming);
+      // A stale device or an old build may still list a tab this machine knows is closed.
+      // `updatedAt` stays: the sender takes the answer to its own save.
+      const { settings } = keepClosedTabs(local, incoming, Date.now());
+      store.saveSettings(settings);
+      ctx.sync.pushSettings(settings);
       // Other tabs of this user follow along; the sender applies idempotently.
-      broadcast({ type: 'settings', settings: incoming });
+      broadcast({ type: 'settings', settings });
       break;
     }
     case 'setTypesafeKey': {
