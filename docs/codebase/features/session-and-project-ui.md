@@ -471,7 +471,7 @@ same group list from its own settings to skip muted sessions.
 ### Desktop shell: rail, projects panel, tab strip
 
 On a desktop, the header is a tab strip and the sidebar is split in two. A machine rail runs
-the full height on the far left: one button per linked machine, the usage rings, the cloud sync
+the full height on the far left: one button per linked machine, the usage trigger, the cloud sync
 button, and docs, theme and settings. Beside it, the projects panel lists every project as its
 own section (the sessions list described above, once per project). The panel hides with ⌘B or
 its edge and resizes by drag; the rail stays put while it is hidden. What is hidden waits in a tab

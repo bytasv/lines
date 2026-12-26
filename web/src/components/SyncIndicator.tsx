@@ -40,7 +40,7 @@ const DOT_COLOR: Record<SyncReading['state'], string> = {
  *
  * Three homes: the documentation's header (`header`: the dot and count, details
  * below), the desktop machine rail (`rail`: a cloud button under the usage
- * rings, details opening beside the rail) and the card under a phone's machines
+ * trigger, details opening beside the rail) and the card under a phone's machines
  * (`foot`: the rail's button, details above it). While all is well that button is
  * the cloud with its check; when it is not (the link to the machine down, or the
  * cloud out of reach or signed out), a red badge sits where the check was, with

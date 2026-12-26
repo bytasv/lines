@@ -488,7 +488,7 @@
       "id": "usage-and-cost",
       "name": "Usage and cost",
       "doc": "features/usage-and-cost.md",
-      "purpose": "Plan-usage chip, spend split by model, per-session cost/token/duration in the sidebar, and per-step spend in the workflow stepper — all fed by one accumulate-on-result pass.",
+      "purpose": "Plan-usage trigger and card, spend split by model, per-session cost/token/duration in the sidebar, and per-step spend in the workflow stepper — all fed by one accumulate-on-result pass.",
       "covers": [
         "usage-indicator",
         "usage-by-model",
@@ -507,6 +507,7 @@
         "server/src/openaiUsage.ts",
         "web/src/store.ts",
         "web/src/components/UsageIndicator.tsx",
+        "web/src/lib/usageWindows.ts",
         "shared/usageByModel.ts",
         "shared/resultSpend.ts",
         "server/src/sessions.ts",
@@ -537,6 +538,11 @@
         "OpenaiUsagePoller.consumeResetCredit",
         "UsageIndicator",
         "windowElapsed",
+        "windowTone",
+        "leadingWindow",
+        "bindingWindows",
+        "modelName",
+        "formatTimeLeft",
         "ModelSpend",
         "ModelSpendMap",
         "SessionMeta.costByModel",
@@ -588,6 +594,7 @@
         "replaySpend"
       ],
       "tests": [
+        "server/src/usageWindows.test.ts",
         "server/src/usage.test.ts",
         "server/src/openaiUsage.test.ts",
         "server/src/usageByModel.test.ts",
@@ -603,7 +610,7 @@
       "businessRules": [
         "extra_usage and limits in Claude's usage response are never windows, even with a numeric utilization; extra_usage is parsed into UsageSnapshot.credits, money in minor units, monthly_limit null while enabled means unlimited, shown read-only",
         "plan, credits, limitReached and resetCreditsAvailable on UsageSnapshot are optional (absent = provider did not say); a Claude profile failure never fails the usage poll; OpenAI's live plan_type wins over the plan stored at login",
-        "OpenAI's 5-hour window becomes soft (dimmed, skipped by the ring) once seen at or past 100% while usage is still allowed, remembered in the OpenAI account file until the next login, and enforced again if it blocks while the weekly window has room; the reset button shows only when applicable_available_count > 0",
+        "OpenAI's 5-hour window becomes soft (dimmed, skipped by the bar) once seen at or past 100% while usage is still allowed, remembered in the OpenAI account file until the next login, and enforced again if it blocks while the weekly window has room; the reset button shows only when applicable_available_count > 0",
         "redeeming an OpenAI reset credit is owner-only, confirmed inline in the hover card, one idempotency key per attempt, one redeem at a time, and goes through a short-lived codex app-server; nothingToReset spends no credit",
         "settled cost is always Claude Code's own reported cost (total_cost_usd/modelUsage); a computed figure only stands in mid-turn and for a provider that reports none",
         "total_cost_usd is Claude Code's running total: a result is billed as its reading less the reading it continues from, chosen by the counters alone (CostLineage) — a closed or restarted query usually carries the total on, a new session_id starts from zero however high it climbs, and a resume can continue an older save; nothing about the bridge's view of the process is trusted",
@@ -613,7 +620,7 @@
         "usage and openaiUsage are stored per machine on each machine's view and copied to the globals only from the primary machine, mirroring projects and workflows, so a background guest machine's broadcast cannot overwrite the owner's chip",
         "{type: 'usage', usage: null} means auth is gone (logout or revoked/expired OAuth session), nothing else",
         "a stale snapshot survives transient fetch failures; staleness is shown via 'Updated Xm ago', never by hiding the chip; with no snapshot at all (usage null or zero windows while logged in) the client renders an empty chip, wire meaning unchanged",
-        "a window whose resetsAt has passed is never shown as current: dimmed, with a 'waiting for a fresh reading' note, and excluded from the ring (falling back to all windows when every one has passed); the poller refetches about 30 s after the earliest future reset to clear it",
+        "a window whose resetsAt has passed is never shown as current: dimmed, with a 'waiting for a fresh reading' note, and excluded from the bar (falling back to all windows when every one has passed); the poller refetches about 30 s after the earliest future reset to clear it",
         "a window with resetsAt null is kept and shown with a dimmed 'Reset time not reported' note, never silently missing its reset line",
         "a 429 from the usage endpoint pauses all polling for its retry-after (default: the poll interval) and per-turn refreshSoon calls are suppressed during the pause; other failures are logged once per distinct message",
         "hello may carry usage: null before the poller's first fetch completes (e.g. after a server restart); a logged-in client keeps its previously held snapshot instead of clearing it",
@@ -648,7 +655,8 @@
         "the live Claude figure is priced per API call at the call's own model with Anthropic's conventions (estimateClaudeCallUsd: uncached input, 1.25x/2x cache writes), with the final output count from message_delta; subagent calls are included and the broadcast is throttled to about 1s per session",
         "a transcript turn card shows that result's own billed cost (CostLineage over every result in seq order, compaction-hidden ones included), never the raw total_cost_usd",
         "a codex turn's usage is the growth of the thread's running total across all its tokenUsage notifications (codexUsageStep), not the last request's usage alone",
-        "lastCostUsd/lastTokens are the turn's own: emptied as a turn starts (resetTurnFigures) and added to by every result it settles"
+        "lastCostUsd/lastTokens are the turn's own: emptied as a turn starts (resetTurnFigures) and added to by every result it settles",
+        "the trigger, the card and a phone's cards read one window rule (usageWindows.ts), so their colours cannot disagree: yellow above 75% used, red at 100%; an elapsed, soft or over-but-allowed window stays neutral; the trigger's bar shows the 5-hour window unless a fuller binding window has a tone; a reached limit is always red"
       ],
       "architecturalRules": [
         "reuses the existing accumulate-on-result pass in server/src/sessions.ts that already owns totalCostUsd/totalTokens, instead of a new tracking mechanism",

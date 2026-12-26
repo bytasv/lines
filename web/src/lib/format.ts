@@ -5,7 +5,7 @@ import {
   packageStepReady,
   resolveStepContent,
 } from '@lines/shared';
-import type { SessionGroup, SessionMeta, SessionSort, SessionStatus, StepContent, WorkflowDef, WorkflowStep } from '@lines/shared';
+import type { ModelOption, SessionGroup, SessionMeta, SessionSort, SessionStatus, StepContent, WorkflowDef, WorkflowStep } from '@lines/shared';
 import { START_SESSION_TOOL } from './startSession.ts';
 
 const STATUS_META: Record<SessionStatus, { color: string; label: string }> = {
@@ -422,17 +422,15 @@ export function machineActivity(
   return { running, actionable };
 }
 
-/** Green under 50%, amber to 80%, red above — mirrors ClaudeUsageBar's thresholds. */
-export function usageColor(pct: number): string {
-  return pct >= 80 ? 'red' : pct >= 50 ? 'yellow' : 'teal';
-}
-
-/** Compact token count: `840`, `12.3k`, `1.05M`. */
+/** Compact token count: `840`, `12.3k`, `1.05M`, `29.98B`. */
 export function formatTokens(n: number): string {
   if (n < 1000) return `${Math.round(n)}`;
   if (n < 1_000_000) return `${(n / 1000).toFixed(1)}k`;
-  return `${(n / 1_000_000).toFixed(2)}M`;
+  if (n < 1_000_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
+  return `${(n / 1_000_000_000).toFixed(2)}B`;
 }
+
+const usdAmount = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /**
  * A spend figure, marked when it is an estimate rather than money the provider
@@ -443,10 +441,11 @@ export function formatTokens(n: number): string {
  * a tooltip does not exist on touch. The tilde is what carries the distinction
  * everywhere, and the usage card spells out once what it means.
  *
- * Always two decimals, at every site, so no readout disagrees with another.
+ * Always two decimals and grouped thousands, at every site, so no readout disagrees
+ * with another.
  */
 export function formatSpendUsd(usd: number, estimated: boolean): string {
-  return `${estimated ? '~' : ''}$${usd.toFixed(2)}`;
+  return `${estimated ? '~' : ''}$${usdAmount.format(usd)}`;
 }
 
 /** ISO 4217 currencies with no minor unit — the set Claude Code divides by 1, not 100. */
@@ -501,6 +500,33 @@ export function formatDuration(ms: number): string {
   if (totalMin < 60) return `${totalMin}m ${totalSec % 60}s`;
   const hours = Math.floor(totalMin / 60);
   return `${hours}h ${totalMin % 60}m`;
+}
+
+/** Time until a limit resets, in its two largest units: `40m`, `3h 12m`, `6d 23h`. */
+export function formatTimeLeft(ms: number): string {
+  const totalMin = Math.max(1, Math.round(ms / 60_000));
+  if (totalMin < 60) return `${totalMin}m`;
+  const hours = Math.floor(totalMin / 60);
+  if (hours < 24) return `${hours}h ${totalMin % 60}m`;
+  return `${Math.floor(hours / 24)}d ${hours % 24}h`;
+}
+
+const capitalized = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+
+/**
+ * A model's name for a spend row. The model list knows the current ones; a retired
+ * one or a dated snapshot is read from its id (`claude-opus-5-5` is `Opus 5.5`),
+ * and an id of any other shape shows as itself.
+ */
+export function modelName(id: string, models: readonly ModelOption[]): string {
+  const plain = id.replace(/-(\d{8}|\d{4}-\d{2}-\d{2})$/, '');
+  const listed = models.find((m) => m.id === id) ?? models.find((m) => m.id === plain);
+  if (listed) return listed.label;
+  const claude = /^claude-([a-z]+)-(\d{1,2}(?:-\d{1,2})?)$/.exec(plain);
+  if (claude) return `${capitalized(claude[1])} ${claude[2].replace('-', '.')}`;
+  const gpt = /^gpt-(\d+(?:\.\d+)?)((?:-[a-z]+)*)$/.exec(plain);
+  if (gpt) return [`GPT-${gpt[1]}`, ...gpt[2].split('-').filter(Boolean).map(capitalized)].join(' ');
+  return id;
 }
 
 /** A session's status in words, as its sidebar row and its pill in replies show it. */

@@ -9,7 +9,8 @@ Every place spend is measured and shown, all fed by the same accumulate-on-`resu
 `server/src/sessions.ts`:
 
 - **Plan usage** — the logged-in user's Claude-plan usage (5-hour / weekly windows, same data as
-  Claude Code's `/usage`) as a ring-progress chip with a hover-card breakdown.
+  Claude Code's `/usage`) as one trigger in the rail and the docs header, a bar per plan, opening a card
+  with each limit and the spend.
 - **Spend by model** — chat-turn spend split by the model that produced it, so the plan-usage
   hover card can show a `/usage`-style breakdown instead of the single untagged cost/token
   totals on `SessionMeta`.
@@ -34,7 +35,7 @@ Every place spend is measured and shown, all fed by the same accumulate-on-`resu
 
 ## Entry points
 
-- Top-bar `UsageIndicator` chip
+- Rail and docs-header `UsageIndicator` trigger, and the card it opens
 - `UsageIndicator` hover card — "Spend by model" section (with a period picker menu and pager),
   plus a "This session" sub-section when the selected session used more than one model
 - Sidebar session row meta line (date, cost, token icon, duration, status badge)
@@ -45,8 +46,9 @@ Every place spend is measured and shown, all fed by the same accumulate-on-`resu
 
 - `server/src/usage.ts` — `UsagePoller`, extra-usage and plan parsing
 - `web/src/store.ts` — `hello`, `usage`, and `spendDay` message handling
-- `web/src/components/UsageIndicator.tsx` — the chip, the global rollup, the period picker/pager,
+- `web/src/components/UsageIndicator.tsx` — the trigger and card, the global rollup, the period picker/pager,
   and the current session's rows
+- `web/src/lib/usageWindows.ts` — the window rules: which window is elapsed or binding, and the yellow/red tone
 - `shared/types.ts` — `UsageSnapshot`, `UsageWindow`, `ModelSpend`, `ModelSpendMap`,
   `SpendHistoryBlob`, `SessionMeta.costByModel`, `SessionMeta.totalCostUsd`,
   `SessionMeta.totalTokens`, `SessionMeta.totalDurationMs`, `WorkflowState.stepCostsUsd`,
@@ -99,7 +101,7 @@ Every place spend is measured and shown, all fed by the same accumulate-on-`resu
   (`turnToolStats(turn.items).result`), and `ResultMeta`'s right-aligned meta line for a turn
   with no header card, both via `formatSpendUsd`/`formatDuration` and a boolean
   `hasEstimatedSpend(session.costByModel)` store selector
-- `web/src/lib/format.ts` — `formatDuration`, `formatSpendUsd`
+- `web/src/lib/format.ts` — `formatDuration`, `formatSpendUsd`, `formatTokens`, `formatTimeLeft`, `modelName`
 
 ## Symbols
 
@@ -107,10 +109,10 @@ Every place spend is measured and shown, all fed by the same accumulate-on-`resu
 - `UsageSnapshot`, `UsageWindow`, `UsageCredits`, `ResetCreditOutcome` (`shared/types.ts`)
 - `planLabelFromProfile` (`server/src/usage.ts`) — pure mapping of the OAuth profile to a plan label
 - `OpenaiUsagePoller.consumeResetCredit` (`server/src/openaiUsage.ts`) — redeems an OpenAI reset credit
-- `UsageIndicator` — renders the chip, gated on `auth.loggedIn` for the owner and on a non-null snapshot for a machine guest; keeps the Claude chip while a session is stopped by a sign-out
+- `UsageIndicator` — renders the trigger and card, gated on `auth.loggedIn` for the owner and on a non-null snapshot for a machine guest; keeps the Claude chip while a session is stopped by a sign-out
 - `claudeConnection` (`web/src/lib/recoveryStatus.ts`) — the Claude connection status line for the popover, from the sessions' `recovering` stamps and sign-out state; shares its wording with the transcript status line via `recoveryText`
 - `guestUsage` (`server/src/userContext.ts`) — the allowlist that cuts a snapshot down to the windows, plan and limit flag for a machine guest
-- `windowElapsed` (`web/src/components/UsageIndicator.tsx`) — true when a window's reset time has passed
+- `windowElapsed`, `bindingWindows`, `windowTone`, `leadingWindow` (`web/src/lib/usageWindows.ts`) — the window rules: elapsed, binding, tone, and which window the trigger's bar shows
 - `ModelSpend` — `{ costUsd, tokens, turns }` for one model id
 - `ModelSpendMap` — `Record<modelId, ModelSpend>`
 - `SessionMeta.costByModel` — per-session spend map, keyed by resolved model id
@@ -319,7 +321,7 @@ self-heals on the next turn) → the store applies it as a whole-row replace, ga
 same `fromPrimary` gate.
 
 `UsageIndicator` keeps one `{ g: Granularity, anchor }` period, defaulting to `all`, lifted above
-both provider chips so they page in lockstep. For `all` the section renders the existing
+every plan in the card, so they page in lockstep. For `all` the section renders the existing
 cross-machine `mergeSpend` rollup unchanged; for every other granularity it instead computes
 `periodBounds(anchor, g)` and folds `spendHistory.days` over that range via `foldDays`. A menu on
 the "Spend by model" heading (word + chevron) switches granularity, re-anchoring on today; a
@@ -468,7 +470,7 @@ session-level `hasEstimatedSpend` reading.
   seen at or past 100% while usage is still allowed, the window is marked `soft` and remembered in
   the OpenAI account file until the next login; seen at 100% while blocked with the weekly window
   not full, it is enforced again. A soft window is shown dimmed with a note and never drives the
-  ring, so the weekly limit does.
+  bar, so the weekly limit does.
 - The reset button appears only when a reset is spendable now (`applicable_available_count`);
   resets held while no limit needs one are shown as saved.
 - OpenAI's live `plan_type` wins over the plan stored at login. Window labels are derived from the
@@ -488,7 +490,7 @@ session-level `hasEstimatedSpend` reading.
   connection, or nothing to do). Only sessions on the primary machine's login count; a guest sees
   none. It is dimmed text, never red, and no new message type carries it.
 - The client renders `usage: null` (or a snapshot with zero windows) while logged in as the empty
-  state: an empty ring with a dash, and a hover card saying usage is not available yet, with spend
+  state: a dimmed mark over an empty bar, and a card saying usage is not available yet, with spend
   and Disconnect still shown. The wire meaning of `usage: null` is unchanged. On a phone, the
   cards show a provider without data as "Not available yet".
 - `{type: 'usage', usage: null}` means auth is gone (logout or a revoked/expired OAuth session) —
@@ -500,12 +502,16 @@ session-level `hasEstimatedSpend` reading.
   rejected token): the chip stays, empty.
 - Staleness is also the reason a reading must never look current past its own window. A window
   whose reset time has passed is shown dimmed, with "Window reset — waiting for a fresh reading"
-  in place of the reset line, and it no longer drives the ring; if every window has passed, the
-  ring falls back to all of them. The poller schedules a refetch shortly after the earliest reset
+  in place of the reset line, and it no longer drives the bar; if every window has passed, the
+  bar falls back to all of them. The poller schedules a refetch shortly after the earliest reset
   so this state is brief. Clock skew between the browser and the reset time can shift that label.
 - A window with no reset time reported is kept and shown with the dimmed note "Reset time not
   reported", never silently without a reset line. The bridge logs the raw `five_hour` object once
   when this happens for the five-hour window.
+- The trigger, the card and a phone's cards read one window rule (`web/src/lib/usageWindows.ts`), so
+  their colours cannot disagree: yellow above 75% used, red at 100%. An elapsed, soft or
+  over-but-allowed window stays neutral. The trigger's bar shows the 5-hour window, unless a fuller
+  binding window has a tone. A reached limit is always red.
 - A 429 from the usage endpoint pauses polling until its `retry-after` (or the poll interval when
   absent). While paused, neither the interval poll nor the per-turn refresh makes a request, so
   turns cannot extend the rate limit. Other failures are logged once per distinct message, so a
@@ -534,7 +540,7 @@ session-level `hasEstimatedSpend` reading.
   `undefined` (never `0`) for a model with no price entry, since a zero would render as "this turn
   was free" rather than "we cannot say". The gate is the provider's capability, not whether a
   particular result happens to be missing a cost — a Claude turn with no cost stays uncosted.
-- Every figure derived from an estimate — the usage-chip section total, a sidebar row, the
+- Every figure derived from an estimate — the usage card's spend total, a sidebar row, the
   composer total, the context-ring hover card, a workflow step's cost, a transcript turn's
   chip/meta line — renders with a `~` prefix
   (`formatSpendUsd`) rather than a dimmed style or a tooltip-only cue, and the usage card spells
@@ -612,7 +618,7 @@ session-level `hasEstimatedSpend` reading.
 
 ## Architectural rules
 
-- No new message types for the usage chip — it follows the existing `sessionUpsert`-style
+- No new message types for the usage trigger — it follows the existing `sessionUpsert`-style
   broadcast conventions.
 - Every spend number comes out of the one accumulate-on-`result` pass in `server/src/sessions.ts`:
   `totalTokens`/`totalDurationMs`, `costByModel`, the ledger, the turn's `lastCostUsd`/`lastTokens`
@@ -678,7 +684,7 @@ session-level `hasEstimatedSpend` reading.
   overwrite or blend into the primary's history.
 - The period picker is a plain `useState` lifted only as far as `UsageIndicator`, not zustand
   state: it is ephemeral view state with no reason to survive a remount or be read anywhere else,
-  and lifting it exactly one component higher than where it's needed (so both provider chips share
+  and lifting it exactly one component higher than where it's needed (so every plan in the card shares
   it) is enough.
 - The period-picker menu is rendered with `withinPortal={false}`: a portaled Mantine dropdown
   renders outside the `HoverCard`'s DOM subtree, so moving the pointer onto it would read as
@@ -698,16 +704,16 @@ session-level `hasEstimatedSpend` reading.
 
 ## Two providers
 
-There are two plan-usage chips, one per connected account, rendered from one component so they
-cannot drift. Each shows only its own provider's spend rows. On a phone, with both accounts
-connected, the two collapse into a single ring — the provider with the least usage left, so the
-one closer to blocking is the one already visible — that opens an accordion listing every
-connected provider's full chip body on tap; on any wider viewport, or with only one account
-connected, the two chips (or the one) still render side by side as before. The ChatGPT numbers come from
+There are two plans, one per connected account, rendered from one trigger and one card so they
+cannot drift. The rail and the docs header show one trigger: a mark over a bar for each plan, grey until it is
+hovered, focused or its card is open. Each bar is that plan's 5-hour window, unless a fuller limit has
+a tone. Amber and red show at rest too. Each plan's spend rows are its own provider's only. On a
+phone, each plan is a small card; a tap opens a sheet holding the same card, showing only that plan.
+The ChatGPT numbers come from
 `GET https://chatgpt.com/backend-api/wham/usage` — the same endpoint the Codex CLI's own status
-card reads — polled on the same cadence as the Claude one. Both chips show a plan badge when the
-provider names the plan, a "Limit reached" line, an extra-usage / credits row, and a link to the
-provider's usage page; only the OpenAI chip offers the reset-credit button.
+card reads — polled on the same cadence as the Claude one. Both plans show a plan name when the
+provider names the plan, a "Limit reached" line, an extra-usage / credits row, and a Manage usage item
+in its menu linking to the provider's usage page; only the ChatGPT plan offers the reset-credit button.
 
 A codex turn does carry a `$` figure now — estimated from `ModelOption.price` and marked with a
 `~` (see Estimated spend above) — but the `$` half of a spend row is still dropped outright when a
@@ -715,6 +721,6 @@ row has genuinely no cost information at all (an unpriced model, or a row record
 estimation existed): a column of `$0.00` would read as "these turns were free" rather than "we are
 not told".
 
-Each chip wears its provider's mark, **always** — which vendor a number belongs to is part of
+Each plan wears its provider's mark, **always** — which vendor a number belongs to is part of
 reading it, not a tiebreaker for when two are on screen. See
 [openai-codex-sessions](openai-codex-sessions.md).

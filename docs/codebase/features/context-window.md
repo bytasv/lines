@@ -51,7 +51,7 @@ corrects the occupancy reading afterwards.
   each server's calls in transcript order (`McpCall`), read from the transcript
 - `web/src/lib/mcpTools.ts`, `web/src/components/McpToolLabel.tsx` — provider names and logos
   shared with the transcript (see [transcript-rendering](transcript-rendering.md))
-- `web/src/lib/format.ts` — `formatTokens`, `usageColor`
+- `web/src/lib/format.ts` — `formatTokens`
 
 ## Symbols
 

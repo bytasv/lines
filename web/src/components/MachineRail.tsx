@@ -216,7 +216,7 @@ export function MachineRail() {
         </Stack>
       )}
       <Box style={{ flex: 1 }} />
-      {/* Plan usage, one ring per signed-in provider stacked, then cloud sync,
+      {/* Plan usage, one trigger for every signed-in provider, then cloud sync,
           above the app's own controls; each one's details open beside the rail.
           Usage renders nothing with no provider signed in, sync nothing for a
           guest or before the first status. */}

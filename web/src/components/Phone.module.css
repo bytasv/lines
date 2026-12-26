@@ -946,11 +946,11 @@
   background: var(--composer-muted);
 }
 
-.usageTrack > span[data-high] {
+.usageTrack > span[data-tone='yellow'] {
   background: var(--mantine-color-yellow-5);
 }
 
-.usageTrack > span[data-full] {
+.usageTrack > span[data-tone='red'] {
   background: var(--mantine-color-red-6);
 }
 

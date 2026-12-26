@@ -1,0 +1,403 @@
+/* Plan usage: the trigger in the rail or the documentation's header, and the card it
+   opens. The card's colours are the composer's palette. A phone's small cards are in
+   Phone.module.css. */
+
+/* --- the trigger ------------------------------------------------------------- */
+
+/* Claude's mark is filled with `var(--cds-clay, <its clay>)` (ProviderMark): the text's
+   grey at rest, and its own clay again once the variable is unset. A filled mark weighs
+   more than the line icons under it, so the grey is a step under theirs. */
+.trigger {
+  --cds-clay: currentColor;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 40px;
+  box-sizing: border-box;
+  padding: 8px 0;
+  border-radius: 12px;
+  color: color-mix(in srgb, var(--mantine-color-gray-light-color) 80%, transparent);
+  transition:
+    background 120ms ease,
+    color 160ms ease;
+}
+
+.trigger[data-placement='header'] {
+  flex-direction: row;
+  width: auto;
+  padding-inline: 10px;
+}
+
+.trigger svg {
+  transition: fill 160ms ease;
+}
+
+.trigger:is(:hover, :focus-visible, [aria-expanded='true']) {
+  --cds-clay: initial;
+  color: var(--mantine-color-text);
+  background: var(--lines-selected);
+}
+
+.plan {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.plan[data-empty] > svg {
+  opacity: 0.5;
+}
+
+.bar {
+  display: block;
+  width: 20px;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 1.5px;
+  background: color-mix(in srgb, currentColor 22%, transparent);
+}
+
+.bar > span {
+  display: block;
+  height: 100%;
+  min-width: 3px;
+  border-radius: 1.5px;
+  background: currentColor;
+  transition:
+    width 240ms ease,
+    background 160ms ease;
+}
+
+.bar[data-tone='yellow'] > span {
+  background: var(--mantine-color-yellow-5);
+}
+
+.bar[data-tone='red'] > span {
+  background: var(--mantine-color-red-6);
+}
+
+/* --- the card ---------------------------------------------------------------- */
+
+/* The inbox's popover, the other one that opens from the rail. */
+.popover {
+  padding: 0;
+  border: 1px solid light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.07));
+  border-radius: 12px;
+  background: var(--lines-popover);
+  box-shadow: 0 14px 34px light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.6));
+}
+
+.card {
+  color: var(--composer-text);
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.card :global(.tabler-icon) {
+  flex: none;
+}
+
+.limits {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px;
+}
+
+.spend {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px;
+  border-top: 1px solid var(--composer-glass-border);
+}
+
+/* The sheet has its own padding. */
+.sheet .limits {
+  padding: 0 0 14px;
+}
+
+.sheet .spend {
+  padding: 14px 0 0;
+}
+
+.block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.row > button {
+  flex: none;
+}
+
+.confirm {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.group {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.name {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.label {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 15px;
+  color: var(--composer-faint);
+}
+
+.muted,
+.faint,
+.reached,
+.error {
+  font-size: 11px;
+  line-height: 15px;
+}
+
+.muted {
+  color: var(--composer-muted);
+}
+
+.faint {
+  color: var(--composer-faint);
+}
+
+.reached,
+.error {
+  color: var(--mantine-color-red-text);
+}
+
+.reached {
+  font-weight: 600;
+}
+
+.more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 18px;
+  margin-right: -2px;
+  border-radius: 5px;
+  color: var(--composer-muted);
+}
+
+.more:hover,
+.more[aria-expanded='true'] {
+  color: var(--composer-text);
+  background: var(--composer-quiet-hover);
+}
+
+.card .email {
+  overflow: hidden;
+  padding: 6px 7px 5px;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--composer-muted);
+}
+
+.limit {
+  display: grid;
+  grid-template-columns: 52px 147px 1fr 66px;
+  align-items: center;
+  column-gap: 10px;
+  height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.limitName {
+  color: var(--composer-muted);
+}
+
+.limit > .limitName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 25 ticks, 3px each and 3px apart; `--on` of them lit. */
+.ticks {
+  display: block;
+  height: 10px;
+  background: repeating-linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--mantine-color-text) 13%, transparent) 0 3px,
+    transparent 3px 6px
+  );
+}
+
+.ticks > span {
+  display: block;
+  width: max(0px, calc(var(--on) * 6px - 3px));
+  height: 100%;
+  background: repeating-linear-gradient(90deg, var(--tick, var(--mantine-color-text)) 0 3px, transparent 3px 6px);
+}
+
+.used {
+  text-align: right;
+  font-weight: 600;
+}
+
+.left {
+  text-align: right;
+  font-size: 11px;
+  white-space: nowrap;
+  color: var(--composer-muted);
+}
+
+.limit[data-tone='yellow'] {
+  --tick: var(--mantine-color-yellow-5);
+}
+
+.limit[data-tone='red'] {
+  --tick: var(--mantine-color-red-6);
+}
+
+.limit[data-tone='yellow'] .used {
+  color: light-dark(var(--mantine-color-yellow-8), var(--mantine-color-yellow-5));
+}
+
+.limit[data-tone='red'] .used {
+  color: var(--mantine-color-red-text);
+}
+
+.limit[data-dim] {
+  --tick: var(--composer-faint);
+}
+
+.limit[data-dim] :is(.limitName, .used, .left) {
+  color: var(--composer-faint);
+}
+
+/* --- spend ------------------------------------------------------------------- */
+
+.pick {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-right: -6px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--composer-muted);
+}
+
+.pick:hover,
+.pick[aria-expanded='true'] {
+  color: var(--composer-text);
+  background: var(--composer-quiet-hover);
+}
+
+.total {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: calc(100% + 12px);
+  height: 22px;
+  margin-inline: -6px;
+  padding-inline: 6px;
+  border-radius: 6px;
+  /* A button's own size is bigger. */
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.total:hover {
+  background: var(--composer-quiet-hover);
+}
+
+.totalName {
+  flex: 1;
+}
+
+.fold {
+  color: var(--composer-faint);
+  transition: transform 140ms ease;
+}
+
+.total[aria-expanded='true'] .fold {
+  transform: rotate(90deg);
+}
+
+.usd {
+  width: 78px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.tokens {
+  width: 52px;
+  text-align: right;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--composer-muted);
+}
+
+/* Scrolls in its own box: were the card itself to scroll, it would clip its menus. */
+.models {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 188px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  padding-left: 20px;
+  color: var(--composer-muted);
+}
+
+.model {
+  flex: none;
+  display: grid;
+  grid-template-columns: 76px 1fr 78px 52px;
+  align-items: center;
+  column-gap: 8px;
+  height: 20px;
+}
+
+.modelName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.share > span {
+  display: block;
+  height: 4px;
+  min-width: 2px;
+  border-radius: 2px;
+  background: var(--composer-faint);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trigger,
+  .trigger svg,
+  .bar > span,
+  .fold {
+    transition: none;
+  }
+}

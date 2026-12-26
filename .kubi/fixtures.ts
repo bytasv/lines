@@ -595,31 +595,51 @@ export const SHELL_TRANSCRIPTS: Record<string, TranscriptEvent[]> = {
 
 const HOUR = 3_600_000;
 
+/** From now, not from T0: a limit whose reset has passed is drawn as an old reading. */
+const resetsIn = (hours: number) => new Date(Date.now() + hours * HOUR).toISOString();
+
 export const CLAUDE_USAGE = {
   windows: [
-    { id: 'five_hour', utilization: 34, resetsAt: new Date(T0 + 2 * HOUR).toISOString() },
-    { id: 'seven_day', utilization: 61, resetsAt: new Date(T0 + 3 * 24 * HOUR).toISOString() },
-    { id: 'seven_day_opus', utilization: 78, resetsAt: new Date(T0 + 3 * 24 * HOUR).toISOString() },
+    { id: 'five_hour', utilization: 34, resetsAt: resetsIn(3.2) },
+    { id: 'seven_day', utilization: 61, resetsAt: resetsIn(53) },
   ],
-  fetchedAt: T0 + 600_000,
+  fetchedAt: Date.now() - 60_000,
   plan: 'Max',
+  credits: { enabled: true, unlimited: true },
 };
 
 export const CLAUDE_USAGE_NEAR_LIMIT = {
   ...CLAUDE_USAGE,
   windows: [
-    { id: 'five_hour', utilization: 96, resetsAt: new Date(T0 + 40 * 60_000).toISOString() },
-    { id: 'seven_day', utilization: 88, resetsAt: new Date(T0 + 3 * 24 * HOUR).toISOString() },
+    { id: 'five_hour', utilization: 34, resetsAt: resetsIn(3.2) },
+    { id: 'seven_day', utilization: 88, resetsAt: resetsIn(53) },
   ],
 };
 
 export const OPENAI_USAGE = {
   windows: [
-    { id: 'primary', label: '5-hour limit', utilization: 12, resetsAt: new Date(T0 + 4 * HOUR).toISOString() },
-    { id: 'secondary', label: 'Weekly limit', utilization: 27, resetsAt: new Date(T0 + 5 * 24 * HOUR).toISOString() },
+    { id: 'primary', label: '5-hour limit', utilization: 12, resetsAt: resetsIn(4.7) },
+    { id: 'secondary', label: 'Weekly limit', utilization: 27, resetsAt: resetsIn(122) },
   ],
-  fetchedAt: T0 + 600_000,
+  fetchedAt: Date.now() - 60_000,
   plan: 'Pro',
+};
+
+export const OPENAI_USAGE_AT_LIMIT = {
+  ...OPENAI_USAGE,
+  windows: [{ ...OPENAI_USAGE.windows[0], utilization: 100, resetsAt: resetsIn(0.7) }, OPENAI_USAGE.windows[1]],
+  limitReached: true,
+  resetCreditsAvailable: 1,
+  resetCreditsApplicable: 1,
+};
+
+/** Spend by model id: retired models, and a dated snapshot of one that is also there undated. */
+export const COST_BY_MODEL = {
+  'claude-opus-5-5': { costUsd: 8412.6, tokens: 19_100_000_000, turns: 4120 },
+  'claude-sonnet-5-5': { costUsd: 702.94, tokens: 1_230_000_000, turns: 812 },
+  'claude-sonnet-5-5-20261001': { costUsd: 41.3, tokens: 88_000_000, turns: 52 },
+  'claude-haiku-5-5': { costUsd: 231.07, tokens: 1_940_000_000, turns: 1904 },
+  'gpt-6-sol': { costUsd: 171.2, tokens: 402_100_000, turns: 240 },
 };
 
 export const CLAUDE_AUTH = { loggedIn: true, account: { email: OWNER.email } };

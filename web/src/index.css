@@ -585,16 +585,8 @@
   stroke-width: 1.75;
 }
 
-/* The app's own controls: plan usage, sync, theme, settings. */
-.lines-rail-usage > button {
-  width: 40px;
-  height: 40px;
-  justify-content: center;
-  border-radius: 12px;
-}
-
-.lines-rail .lines-rail-action:hover,
-.lines-rail-usage > button:hover {
+/* The app's own controls: sync, theme, settings. */
+.lines-rail .lines-rail-action:hover {
   background: var(--lines-selected);
 }
 
