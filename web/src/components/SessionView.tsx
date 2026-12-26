@@ -10,7 +10,14 @@ import {
   IconPlayerSkipForward,
   IconRefresh,
 } from '@tabler/icons-react';
-import { findWorktree, isSessionActive, isSessionInterruptible, isStudio, type TranscriptEvent } from '@lines/shared';
+import {
+  findWorktree,
+  isSessionActive,
+  isSessionInterruptible,
+  isStudio,
+  waitsForUser,
+  type TranscriptEvent,
+} from '@lines/shared';
 import { useStore } from '../store';
 import { skippableFailedStep, turnCostLabel } from '../lib/format';
 import { useIsPhone } from '../lib/layout';
@@ -28,6 +35,7 @@ import { OfflineQueuedMessages, QueuedMessages, SendingMessages, SteeringMessage
 import { WorkflowStepper } from './WorkflowStepper';
 import { PackagePanel } from './workflow/PackagePanel';
 import { StudioConceptQuestion } from './workflow/WorkflowChoices';
+import { SuggestedReplies } from './SuggestedReplies';
 import { NewSessionPicker } from './NewSessionPicker';
 import pickerStyles from './NewSessionPicker.module.css';
 import { showsNewSessionView } from '../lib/recentWorkflows';
@@ -223,6 +231,11 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
   // held for a reconnect) means the session is no longer empty.
   const canCreate = useCanOnSession(sessionId, 'createSessions');
   const guest = useIsGuestOnSession(sessionId);
+  const canPrompt = useCanOnSession(sessionId, 'prompt');
+  const promptNeedsApproval = useCanOnSession(sessionId, 'promptNeedsApproval') && guest;
+  const suggestedReplies = useStore((s) => s.suggestedReplies);
+  /** The composer holds nothing to send. Unknown until it says so. */
+  const [composerEmpty, setComposerEmpty] = useState(false);
   const sending = useStore((s) => (s.sendingPrompts[sessionId]?.length ?? 0) > 0);
   const offlineQueued = useStore((s) => s.queuedPrompts.some((q) => q.sessionId === sessionId));
   // The Design pane (KubiPane): open or closed per session, kept across reloads.
@@ -283,6 +296,23 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
     !isSessionInterruptible(session.status);
   // Keep the stepper's confirmation when work is still running in the background.
   const approvalInQuestion = !!choosingConcept && !session.backgroundTasks?.length && !state?.stepGoal;
+  // Under the agent's last message, only while a tap would go straight to a waiting agent.
+  const canTapReply =
+    suggestedReplies &&
+    composerEmpty &&
+    waitsForUser(session) &&
+    !state?.advancing &&
+    !!loaded &&
+    health.connected &&
+    linkedMachineHealth(health).block === null &&
+    !sending &&
+    !offlineQueued &&
+    canPrompt &&
+    !promptNeedsApproval &&
+    !session.readOnly &&
+    !inConversation &&
+    // Its own cards ask here, and a reply would redo the pitch.
+    !choosingConcept;
   // A work-tree session is confined to that checkout, which the path alone doesn't
   // say — the branch is what makes it identifiable at a glance.
   const worktree = findWorktree(projects, session.cwd)?.worktree;
@@ -503,6 +533,7 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
             connected={remote.isRemote ? health.connected : connected}
           />
         ) : undefined}
+        suggestedReplies={<SuggestedReplies session={session} events={events ?? []} available={canTapReply} />}
       />
     )}
     <SteeringMessages session={session} />
@@ -515,7 +546,7 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
     {inConversation && !session.readOnly ? (
       <ConversationPanel session={session} />
     ) : (
-      <Composer session={session} />
+      <Composer session={session} onEmptyChange={setComposerEmpty} />
     )}
     </>
   );

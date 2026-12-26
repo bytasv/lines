@@ -1,6 +1,14 @@
 import type { Actor, GoalMarkerData, GoalState, SessionMeta, TurnSource } from '@lines/shared';
-import { clampGoalMaxTurns, GOAL_CONDITION_MAX, isSessionActive } from '@lines/shared';
+import {
+  clampGoalMaxTurns,
+  GOAL_CONDITION_MAX,
+  goalDrivesTurns,
+  hasUnfinishedWorkflow,
+  isSessionActive,
+} from '@lines/shared';
 import type { SessionManager } from './sessions.ts';
+
+export { goalDrivesTurns, hasUnfinishedWorkflow };
 
 /** The judge runs on the same small model as auto-name and the plan-read check. */
 const GOAL_JUDGE_MODEL = 'claude-haiku-5-5';
@@ -43,22 +51,6 @@ export function parseGoalVerdict(answer: string | null): GoalVerdict | null {
   if (typeof met !== 'boolean') return null;
   const why = typeof reason === 'string' ? reason.trim().slice(0, GOAL_REASON_MAX) : '';
   return { met, reason: why || (met ? 'The goal is met.' : 'The goal is not met yet.') };
-}
-
-/** A goal in one of the states that drives turns on its own. */
-export function goalDrivesTurns(goal: GoalState | undefined): boolean {
-  return goal?.status === 'active' || goal?.status === 'evaluating';
-}
-
-/**
- * The session has a workflow that has not reached its last step's 'done'. Its
- * goals are the steps' (WorkflowEngine.setStepGoal), not the session's.
- */
-export function hasUnfinishedWorkflow(meta: SessionMeta): boolean {
-  const wf = meta.workflow;
-  if (!wf) return false;
-  const finished = !!wf.started && wf.stepStatuses.length > 0 && wf.stepStatuses.every((s) => s === 'done');
-  return !finished;
 }
 
 /** The prompt that opens a goal on an idle session. */

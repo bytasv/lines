@@ -14,6 +14,7 @@ import { UsagePoller } from './usage.ts';
 import { WorkflowEngine } from './workflows.ts';
 import { privateWorkflowRun } from './guestWorkflows.ts';
 import { GoalEngine } from './goals.ts';
+import { ReplySuggester } from './replySuggestions.ts';
 import { RecipeEngine } from './recipes.ts';
 import { StorageSyncClient, THROTTLED } from './sync.ts';
 import { ProjectKeyRegistry } from './projectKeys.ts';
@@ -608,6 +609,8 @@ export function buildUserContext(
   const goals = new GoalEngine(sessions);
   // Step goals are judged by the same model and prompt as session goals.
   workflows.setGoalJudge((sessionId, condition) => goals.evaluate(sessionId, condition));
+  // Registered last: parks, advances and goals are decided by the time it looks.
+  new ReplySuggester(sessions, store);
   const recipes = new RecipeEngine(store, broadcast, userId);
 
   // Backfill: sessions that predate project keys (and any checkout opened while

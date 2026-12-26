@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.102",
+      "date": "2026-12-26",
+      "items": [
+        {
+          "text": "When an agent stops and waits for you, tap a suggested reply under its message, like “Yes, commit and push”, instead of typing it; you can turn this off in Settings (needs desktop app 0.2.105 or newer).",
+          "image": "web-0.1.102-suggested-replies.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.100",
       "date": "2026-12-25",
       "items": [

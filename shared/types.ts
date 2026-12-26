@@ -758,6 +758,44 @@ export const isSessionActive = (s: SessionStatus) =>
 export const blocksRestart = (meta: SessionMeta) =>
   meta.status === 'running' || !!meta.backgroundTasks?.length;
 
+/** A goal in one of the states that drives turns on its own. */
+export function goalDrivesTurns(goal: GoalState | undefined): boolean {
+  return goal?.status === 'active' || goal?.status === 'evaluating';
+}
+
+/**
+ * The session has a workflow that has not reached its last step's 'done'. Its
+ * goals are the steps' (WorkflowEngine.setStepGoal), not the session's.
+ */
+export function hasUnfinishedWorkflow(meta: SessionMeta): boolean {
+  const wf = meta.workflow;
+  if (!wf) return false;
+  const finished = !!wf.started && wf.stepStatuses.length > 0 && wf.stepStatuses.every((s) => s === 'done');
+  return !finished;
+}
+
+/**
+ * The agent has stopped and nothing moves until the user says something: no turn
+ * running or about to run by itself, no prompt waiting, no card to answer. The
+ * one rule behind when replies are suggested (bridge) and shown (web).
+ */
+export function waitsForUser(meta: SessionMeta): boolean {
+  if (meta.status !== 'done' && meta.status !== 'idle' && meta.status !== 'waiting-approval') return false;
+  if (meta.interruptedAt || meta.queued?.length || meta.steering?.length) return false;
+  if (goalDrivesTurns(meta.goal)) return false;
+  const wf = meta.workflow;
+  if (!wf || !hasUnfinishedWorkflow(meta)) return true;
+  // The step, not the session status: after Approve the session still reads
+  // 'waiting-approval' while the step's output is merged.
+  return (
+    wf.stepStatuses[wf.stepIndex] === 'waiting-approval' &&
+    !wf.stepFailure &&
+    !goalDrivesTurns(wf.stepGoal) &&
+    // Their report reopens the step by itself.
+    !meta.backgroundTasks?.length
+  );
+}
+
 /**
  * The error text of an SDK `result` message. A success result carries the assistant's
  * final text in `result`; SDKResultError carries no `result` at all — only
@@ -1725,6 +1763,8 @@ export interface TranscriptEvent {
    *                 side question runs on a fork, outside every turn.
    * - 'parallel-overlap': another running session edited the same files (see
    *                 ParallelOverlapData)
+   * - 'reply-suggestions': short replies the user can tap instead of typing, for
+   *                 the turn that just settled (see ReplySuggestionsData)
    */
   kind:
     | 'user'
@@ -1738,7 +1778,8 @@ export interface TranscriptEvent {
     | 'provider-switch'
     | 'goal'
     | 'plan-chat'
-    | 'parallel-overlap';
+    | 'parallel-overlap'
+    | 'reply-suggestions';
   data: unknown;
 }
 
@@ -1752,6 +1793,16 @@ export interface ParallelOverlapData {
   siblingId: string;
   /** Absolute paths both sessions edited. */
   files: string[];
+}
+
+/**
+ * Replies offered under the agent's last message. They belong to the turn whose
+ * `result` event is `resultSeq` and mean nothing once anything newer was said.
+ */
+export interface ReplySuggestionsData {
+  resultSeq: number;
+  /** Sent exactly as written when tapped. One to three. */
+  replies: string[];
 }
 
 /** Another session of the same user working in the same git work tree. */
@@ -3993,6 +4044,10 @@ export interface UserUiSettings {
   /** Warn a session, and its agent, when another running session edits the same
    *  files. On unless explicitly `false`. Global, read fresh on every overlap. */
   parallelAwareness?: boolean;
+  /** Offer short replies under the agent's last message when it stops and waits.
+   *  On unless explicitly `false`; off also skips the model call. Global, read
+   *  fresh on every settle. */
+  suggestedReplies?: boolean;
   /**
    * Experimental: start every Claude query with
    * `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`, so the CLI may batch tool calls into

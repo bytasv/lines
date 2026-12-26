@@ -434,6 +434,12 @@ answer replaces the previous partial for the same question, and `reuseItem` comp
 list so the card re-renders as the chat grows. Compaction spans let these events through, since
 they belong to the card and not to the compaction.
 
+### Suggested replies
+
+A `reply-suggestions` event (see [suggested-replies](suggested-replies.md)) is written after a turn that
+left the agent waiting. Its row sits after the workflow question and before the activity row, is not a transcript
+item of its own, and is shown only while it still applies to the last result. Older clients ignore the event kind.
+
 ## Dependencies
 
 - `remark-gfm` — the remark-side plugin enabling GFM (tables, strikethrough, task lists,

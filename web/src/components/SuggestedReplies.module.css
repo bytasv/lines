@@ -1,0 +1,148 @@
+/* Replies to tap under the agent's last message: dashed, one step lighter than the
+   ground, all alike. The words' size, padding and place are the message bubble's
+   (Transcript's UserBubble), so the picked one can become it. */
+
+.row {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 8px;
+  /* In line with your messages: your picture is right of them. */
+  padding-right: 28px;
+}
+
+.pill {
+  position: relative;
+  max-width: 100%;
+  padding: 6px 12px;
+  border-radius: var(--mantine-radius-md);
+  color: var(--composer-text);
+  background: light-dark(rgba(0, 0, 0, 0.03), rgba(255, 255, 255, 0.05));
+  font-size: var(--mantine-font-size-sm);
+  line-height: var(--mantine-line-height);
+  overflow-wrap: anywhere;
+  transition:
+    background 140ms ease,
+    transform 140ms ease,
+    opacity 130ms ease;
+}
+
+.pill:active {
+  transform: scale(0.96);
+}
+
+.pill:focus-visible {
+  outline: 2px solid var(--composer-faint);
+  outline-offset: 2px;
+}
+
+.row[data-picked] .pill {
+  pointer-events: none;
+}
+
+.row[data-picked] .pill:not([data-picked]) {
+  opacity: 0;
+}
+
+.edge {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.edge rect {
+  x: 0.5px;
+  y: 0.5px;
+  width: calc(100% - 1px);
+  height: calc(100% - 1px);
+  rx: calc(var(--mantine-radius-md) - 0.5px);
+  fill: none;
+  stroke: color-mix(in srgb, var(--composer-faint) 70%, transparent);
+  stroke-width: 1px;
+  stroke-dasharray: 3px 3px;
+}
+
+/* Picked: the fill and the closed edge, at rest. How they get there is the component's. */
+.ink {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--mantine-color-default-hover);
+}
+
+.pill[data-picked] .edge rect,
+.flyer .edge rect {
+  stroke-dasharray: 3px 0px;
+}
+
+.words {
+  position: relative;
+}
+
+@media (hover: hover) {
+  .pill:hover {
+    background: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.08));
+  }
+
+  /* The dashes walk under the pointer. */
+  .row:not([data-picked]) .pill:hover .edge rect {
+    stroke: var(--composer-faint);
+    animation: walk 600ms linear infinite;
+  }
+}
+
+@keyframes walk {
+  to {
+    stroke-dashoffset: -6px;
+  }
+}
+
+/* A thumb's room; the flight brings it down to the message's size. */
+.row[data-phone] {
+  gap: 10px;
+}
+
+.row[data-phone] .pill {
+  padding: 10px 14px;
+}
+
+/* The copy that flies. Its place and size are the animation's. */
+.flyer {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  font-size: var(--mantine-font-size-sm);
+  line-height: var(--mantine-line-height);
+}
+
+.lift,
+.base {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--mantine-radius-md);
+}
+
+.base {
+  background: light-dark(rgba(0, 0, 0, 0.03), rgba(255, 255, 255, 0.05));
+}
+
+.flyer .words {
+  position: absolute;
+  color: var(--mantine-color-text);
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pill {
+    transition: none;
+  }
+
+  .row:not([data-picked]) .pill:hover .edge rect {
+    animation: none;
+  }
+}

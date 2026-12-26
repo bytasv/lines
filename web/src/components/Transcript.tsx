@@ -1483,6 +1483,7 @@ export function Transcript({
   events,
   stepCount,
   renderWorkflowQuestion,
+  suggestedReplies,
   designs = false,
 }: {
   sessionId: string;
@@ -1491,6 +1492,8 @@ export function Transcript({
   designs?: boolean;
   /** Show a pending workflow choice using the main conversation before turns are folded. */
   renderWorkflowQuestion?: (items: TranscriptItem[]) => ReactNode;
+  /** The replies to tap under the last message (SuggestedReplies). */
+  suggestedReplies?: ReactNode;
   /** Workflow step count — segments the scroll progress bar per step. */
   stepCount?: number;
 }) {
@@ -2153,7 +2156,8 @@ export function Transcript({
         classNames={{ viewport: 'lines-transcript-viewport' }}
         onScrollPositionChange={onScroll}
       >
-        <Stack gap="sm" py="md" maw="var(--lines-transcript-width)" mx="auto" ref={contentRef}>
+        {/* Positioned for a picked reply, which flies over the rows to its message. */}
+        <Stack gap="sm" py="md" maw="var(--lines-transcript-width)" mx="auto" pos="relative" ref={contentRef}>
           {items.length === 0 && !renderWorkflowQuestion && (
             <Text size="sm" c="dimmed" ta="center" pt="xl">
               Send a prompt to start.
@@ -2192,6 +2196,7 @@ export function Transcript({
           ))}
           </TappedMessage.Provider>
           {renderWorkflowQuestion?.(built)}
+          {suggestedReplies}
           {activitySettled && (
             <ActivityRow
               step

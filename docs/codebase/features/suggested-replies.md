@@ -1,0 +1,81 @@
+# Suggested replies
+
+## Purpose
+
+When an agent stops and waits for the user, offer up to three short replies to tap under its last message
+instead of typing: `Yes, commit and push`, `Commit only`, `Push and release`, `Done`, `Retry`, or one reply
+per option. A tap sends exactly the words shown. Off in Settings → Transcript, and the model call stops with it.
+
+## Entry points
+
+- `server/src/replySuggestions.ts` (`ReplySuggester`) — registered in `server/src/userContext.ts` after
+  `GoalEngine`, on the turn-complete fan-out, so parks, advances and goals are already decided.
+- `web/src/components/SuggestedReplies.tsx` — the row under the agent's last message and the glide of a picked reply.
+- `web/src/components/SessionView.tsx` — decides whether the row may show at all.
+- `shared/types.ts` (`waitsForUser`) — the one rule both sides use for "the agent waits for the user".
+
+## Files
+
+- `shared/types.ts` — `'reply-suggestions'` event kind, `ReplySuggestionsData`, `UserUiSettings.suggestedReplies`,
+  `waitsForUser`.
+- `server/src/replySuggestions.ts` — `lastTurn`, `replyRequest`, `parseReplies`, `ReplySuggester`.
+- `server/src/goals.ts` — re-exports `goalDrivesTurns` and `hasUnfinishedWorkflow`, now defined in shared.
+- `web/src/lib/suggestedReplies.ts` — `currentSuggestions`, `firstSaidAfter`: which offer still applies.
+- `web/src/components/SuggestedReplies.module.css` — the dashed, flat look.
+- `web/src/components/Composer.tsx` — `onEmptyChange`, so the row hides while the box has text.
+- `web/src/components/Transcript.tsx` — the `suggestedReplies` slot after the workflow question.
+- `web/src/store.ts`, `web/src/components/TranscriptSection.tsx` — the setting.
+- `.kubi/components/SuggestedReplies.kubi.tsx` — Kubi definition.
+
+## Data flow
+
+1. A turn settles (`sessions.addTurnCompleteListener`). The engine returns early if the turn was interrupted or
+   failed, the setting is off, `waitsForUser` is false, or the turn's text is empty.
+2. `lastTurn` takes the text the agent said after its last tool call. The helper (Haiku, or GPT for a GPT session,
+   through `sessions.helper`) gets the last 3,000 characters in `<message>` tags.
+3. `parseReplies` keeps up to three short lines, drops questions, slash commands and anything over 40 characters.
+4. Nothing is written if the session moved on, was deleted, or the turn's result is no longer the last one. The
+   check has no `await` before the emit. A `reply-suggestions` event is appended with the result's seq.
+5. The web scan (`currentSuggestions`) shows the replies only while the last `result` is the one they name and
+   no user prompt or interjection came after it.
+6. A tap calls `send` with the reply text and pins the session tab. The picked pill fills, then glides to the place of
+   the message that comes back. If none comes within 4 seconds, the pill is released and the replies return.
+
+## Dependencies
+
+- `turn-summary` path (same helper, same small model, same settle fan-out).
+- `session-goals` and `workflow-step-lifecycle` (the goal and parked-step state that `waitsForUser` reads).
+- `transcript-rendering` (the event kind is a transcript event; older clients ignore unknown kinds).
+- `background-tasks` (a parked step with background tasks resumes by itself, so it gets no replies).
+
+## Tests
+
+- `server/src/replySuggestions.test.ts` — `waitsForUser` table, `lastTurn`, `parseReplies`, the prompt with and
+  without later steps, and the engine over a real `SessionManager` and `WorkflowEngine`.
+- `server/src/suggestedReplies.test.ts` — the web scan (`web/src/lib/suggestedReplies.ts`).
+
+## Business rules
+
+- Replies appear only when the agent is waiting: status `done`, `idle` or `waiting-approval`, no interrupted
+  flag, no queued or steering prompt, no active or judged goal. A parked step counts only when the step itself is
+  waiting for approval, with no failure, no step goal driving it, and no background task.
+- The leftover rule ("Push", "Push and release") is left out of the prompt while a later workflow step exists.
+  An explicit offer still counts everywhere.
+- A tap sends exactly the text shown. Taps in the first 300 ms after arrival, and any second tap, are ignored.
+- Replies are never shown while the composer has text, while the session is read-only, in conversation mode, in
+  the workflow concept choice, or for a guest whose prompts need approval.
+- A turn's replies are never shown after a newer turn, a new prompt, or a deletion.
+- The setting off skips the model call, not just the row.
+
+## Architectural rules
+
+- Replies are a transcript event, not state on `SessionMeta`: they are derived per result, and an older client
+  ignores the unknown kind.
+- The bridge and the web read the same `waitsForUser`, so a row never shows where the bridge would not offer one.
+- The model never sends anything: a reply reaches the agent only through a tap on visible words.
+- The helper runs tool-free and outside the project directory, like the other helper queries.
+- Nothing awaits the suggester: its failures are caught and logged.
+
+## Related decisions
+
+None recorded.

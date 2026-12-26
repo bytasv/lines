@@ -6116,6 +6116,72 @@
         "transcript-rendering",
         "session-collaboration"
       ]
+    },
+    {
+      "id": "suggested-replies",
+      "name": "Suggested replies",
+      "doc": "features/suggested-replies.md",
+      "purpose": "When an agent stops and waits for the user, offer up to three short replies to tap under its last message instead of typing, from a small model's read of the message's end; a tap sends the words shown, and a setting turns it off.",
+      "covers": [],
+      "entryPoints": [
+        "server/src/replySuggestions.ts",
+        "web/src/components/SuggestedReplies.tsx",
+        "web/src/components/SessionView.tsx"
+      ],
+      "files": [
+        "shared/types.ts",
+        "server/src/replySuggestions.ts",
+        "server/src/userContext.ts",
+        "server/src/goals.ts",
+        "web/src/lib/suggestedReplies.ts",
+        "web/src/components/SuggestedReplies.tsx",
+        "web/src/components/SuggestedReplies.module.css",
+        "web/src/components/SessionView.tsx",
+        "web/src/components/Composer.tsx",
+        "web/src/components/Transcript.tsx",
+        "web/src/store.ts",
+        "web/src/components/TranscriptSection.tsx",
+        ".kubi/components/SuggestedReplies.kubi.tsx"
+      ],
+      "symbols": [
+        "ReplySuggestionsData",
+        "reply-suggestions",
+        "waitsForUser",
+        "lastTurn",
+        "replyRequest",
+        "parseReplies",
+        "ReplySuggester",
+        "currentSuggestions",
+        "firstSaidAfter",
+        "SuggestedReplies"
+      ],
+      "tests": [
+        "server/src/replySuggestions.test.ts",
+        "server/src/suggestedReplies.test.ts"
+      ],
+      "businessRules": [
+        "replies show only while the agent waits: status done, idle or waiting-approval, no interrupted flag, nothing queued or steering, no active or judged goal",
+        "a parked workflow step offers replies only while the step itself waits for approval, with no failure, no step goal and no background task",
+        "the leftover rule (Push, Push and release) is omitted while a later workflow step exists; explicit offers still count",
+        "a tap sends exactly the text shown; taps in the first 300 ms after arrival and second taps are ignored",
+        "replies are hidden while the composer has text, in read-only or conversation mode, during the workflow concept choice, and for guests whose prompts need approval",
+        "the setting off skips the model call; a result's replies never show after a newer prompt, interjection, deletion or newer turn",
+        "questions, slash commands and replies over 40 characters are dropped; at most three replies"
+      ],
+      "architecturalRules": [
+        "replies are a transcript event keyed to the result seq, not SessionMeta state; older clients ignore the unknown kind",
+        "the bridge and the web share waitsForUser, so both sides agree on when replies belong",
+        "the suggester is registered after GoalEngine on the turn-complete fan-out and never awaited; its failures are caught",
+        "the model never sends: a reply reaches the agent only through a tap on visible words"
+      ],
+      "relatedDecisions": [],
+      "dependencies": [
+        "turn-summary",
+        "session-goals",
+        "workflow-step-lifecycle",
+        "transcript-rendering",
+        "background-tasks"
+      ]
     }
   ]
 }

@@ -7,6 +7,8 @@ export function TranscriptSection() {
   const setCompactionLevel = useStore((s) => s.setCompactionLevel);
   const turnSummariesEnabled = useStore((s) => s.turnSummariesEnabled);
   const setTurnSummariesEnabled = useStore((s) => s.setTurnSummariesEnabled);
+  const suggestedReplies = useStore((s) => s.suggestedReplies);
+  const setSuggestedReplies = useStore((s) => s.setSuggestedReplies);
 
   return (
     <SettingsGroup>
@@ -32,6 +34,12 @@ export function TranscriptSection() {
         description="Summarize each turn's actions in a sentence; off shows the agent's own narration instead"
         checked={turnSummariesEnabled}
         onChange={setTurnSummariesEnabled}
+      />
+      <SettingsSwitchRow
+        label="Suggested replies"
+        description="When the agent stops and waits for you, offer up to three short replies to tap under its message"
+        checked={suggestedReplies}
+        onChange={setSuggestedReplies}
       />
     </SettingsGroup>
   );

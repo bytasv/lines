@@ -348,7 +348,14 @@ function EffortMeter({ level }: { level: number }) {
   );
 }
 
-export function Composer({ session }: { session: SessionMeta }) {
+export function Composer({
+  session,
+  onEmptyChange,
+}: {
+  session: SessionMeta;
+  /** Told whether there is anything here to send, at mount and whenever that changes. */
+  onEmptyChange?: (empty: boolean) => void;
+}) {
   const isPhone = useIsPhone();
   const rootRef = useRef<HTMLDivElement>(null);
   const narrow = useNarrow(rootRef, COMPACT_WIDTH);
@@ -618,6 +625,8 @@ export function Composer({ session }: { session: SessionMeta }) {
   };
   const preparing = pendingFiles.length > 0;
   const cannotSend = nothingToSend || preparing || machineBlock !== null || !canPrompt;
+  const empty = nothingToSend && !preparing;
+  useEffect(() => onEmptyChange?.(empty), [empty, onEmptyChange]);
 
   // Esc discards the recording and closes the popover. Bubble phase, so a nearer
   // Esc owner (the mention menu) handles the key first and wins. Listens only
