@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
 import type { PermissionRequestData, SessionMeta, SessionTabRef } from '@lines/shared';
-import { inboxOf, sessionOnScreen, useStore } from '../store';
+import { inboxOf, linesOnScreen, sessionOnScreen, useStore } from '../store';
 import { send } from '../ws';
 import { isTyping } from './askKeys';
 import { answerTo, answerWords, inboxCount, keepRows, nextWaiting, type InboxCount, type InboxEntry } from './inbox';
@@ -28,8 +28,9 @@ export function useInboxCount(): InboxCount {
   useIsPhone();
   usePageFocused();
   const onScreen = useStore(sessionOnScreen);
+  const lines = useStore(linesOnScreen);
   const entries = useInboxEntries();
-  return useMemo(() => inboxCount(entries, onScreen), [entries, onScreen]);
+  return useMemo(() => inboxCount(entries, onScreen, lines), [entries, onScreen, lines]);
 }
 
 // --- what is being written ----------------------------------------------------
@@ -116,7 +117,9 @@ export function useInbox(root: React.RefObject<HTMLElement | null>): OpenInbox {
   // Kept while rendering, not in an effect after it: a row must not go and come back.
   const [kept, setKept] = useState(all);
   // Nor may the one being written in go to the other section: that would mount it anew, without the recording.
-  const busy = dictatingIn(root.current) || writingIn(root.current);
+  // Its own field only: the one for Lines stands in the same panel on a phone.
+  const inHand = current === null ? null : (root.current?.querySelector(`[data-session="${CSS.escape(current)}"]`) ?? null);
+  const busy = dictatingIn(inHand) || writingIn(inHand);
   const entries = useMemo(() => {
     const row = busy ? kept.find((r) => r.id === current) : undefined;
     return row ? all.filter((e) => e.id !== row.id || e.needsYou === row.needsYou) : all;
@@ -164,7 +167,9 @@ export function useInbox(root: React.RefObject<HTMLElement | null>): OpenInbox {
   useEffect(() => {
     if (!over) return;
     const go = () => {
-      if (dictatingIn(root.current) || writingIn(root.current)) {
+      // Written anywhere in the panel, a word must not lose the keyboard to the next row.
+      const panel = root.current?.closest('[data-lines-panel]') ?? root.current;
+      if (dictatingIn(panel) || writingIn(panel) || document.activeElement?.closest('[data-lines-field]')) {
         timer = setTimeout(go, HELD_MS);
         return;
       }

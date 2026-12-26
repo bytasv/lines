@@ -19,6 +19,7 @@ import type {
   KubiDeleteResult,
   KubiRenderResult,
   McpConnection,
+  SessionMeta,
   StepContent,
   WorkflowDef,
   WorkflowStep,
@@ -51,6 +52,7 @@ import {
   narrowRenderResult,
   DEFAULT_MODEL,
   formatWorkflowIssues,
+  isLinesSession,
   isStepRef,
   SESSION_NAME_MAX,
   validateStepContent,
@@ -62,6 +64,7 @@ import type { CaptureOutcome } from './kubiCapture.ts';
 import type { JsonSchemaNode, McpToolManifest, McpToolResult, McpToolSpec } from './workerProtocol.ts';
 import type { UserContext } from './userContext.ts';
 import { editingAny, sessionLink } from './parallelSessions.ts';
+import { COORDINATOR_TOOLS, isCoordinatorTool, projectFor, runCoordinatorTool, START_PROJECT } from './linesTools.ts';
 import * as commands from './workflowCommands.ts';
 
 /** A design's caption. Read off the call by the phone (web lib/kubiPreview.ts), which shows it beside the picture. */
@@ -719,12 +722,31 @@ export const LINES_TOOL_MANIFEST: McpToolManifest = {
  * The manifest a Claude-path session gets: the static one, plus the Kubi design
  * tools and their instructions where this bridge offers them (kubiDesignEnabled).
  */
-export function linesToolManifest(opts: { kubi: boolean }): McpToolManifest {
+export function linesToolManifest(opts: { kubi: boolean; role?: SessionMeta['role'] }): McpToolManifest {
+  if (opts.role === 'lines') {
+    return {
+      ...LINES_TOOL_MANIFEST,
+      // What it is, and when to start a session, is in its own prompt (LINES_INSTRUCTIONS).
+      instructions: WORKFLOW_INSTRUCTION.replace(START_SESSION_INSTRUCTION, ''),
+      tools: [...COORDINATOR_TOOLS, ...LINES_TOOL_MANIFEST.tools.map(forCoordinator)],
+    };
+  }
   if (!opts.kubi) return LINES_TOOL_MANIFEST;
   return {
     ...LINES_TOOL_MANIFEST,
     instructions: WORKFLOW_INSTRUCTION + KUBI_INSTRUCTION,
     tools: [...LINES_TOOL_MANIFEST.tools, ...KUBI_TOOLS],
+  };
+}
+
+/** `start_session` as the coordinator has it: it says where, and most of the time nobody is asked. */
+function forCoordinator(spec: McpToolSpec): McpToolSpec {
+  if (spec.name !== START_SESSION) return spec;
+  return {
+    ...spec,
+    description:
+      'Start a new session on a task, in one of the open projects, with the user\'s own defaults for new sessions. Give it a complete request: it has not seen this conversation.',
+    inputSchema: { ...spec.inputSchema, properties: { ...spec.inputSchema.properties, project: START_PROJECT } },
   };
 }
 
@@ -757,7 +779,32 @@ export const LINES_READ_ONLY_MANIFEST: McpToolManifest = {
  * raises its card itself (see `McpToolSession.approve`). The server's own
  * instructions only point at them; the full text is {@link CODEX_KUBI_INSTRUCTION}.
  */
-export function codexToolManifest(opts: { kubi: boolean }): McpToolManifest {
+export function codexToolManifest(opts: { kubi: boolean; coordinator?: boolean }): McpToolManifest {
+  if (opts.coordinator) {
+    // One list for every codex session of the user, while Lines itself runs on codex:
+    // the others see its tools too, and are refused them.
+    const rest = codexToolManifest({ kubi: opts.kubi });
+    return {
+      ...rest,
+      tools: [
+        ...COORDINATOR_TOOLS.map((t) => ({ ...t, description: `Only for Lines, the coordinator. ${t.description}` })),
+        ...rest.tools.map((t) =>
+          t.name === START_SESSION
+            ? {
+                ...t,
+                inputSchema: {
+                  ...t.inputSchema,
+                  properties: {
+                    ...t.inputSchema.properties,
+                    project: { ...START_PROJECT, description: `Only for Lines, the coordinator. ${START_PROJECT.description}` },
+                  },
+                },
+              }
+            : t,
+        ),
+      ],
+    };
+  }
   const base: McpToolManifest = {
     ...LINES_READ_ONLY_MANIFEST,
     instructions: `${LINES_READ_ONLY_MANIFEST.instructions} ${START_SESSION_INSTRUCTION.trim()}`,
@@ -785,7 +832,7 @@ export const START_SESSION_TOOL = `${TOOL_PREFIX}${START_SESSION}`;
 
 // The Kubi tools are known here even where they are not offered, so a call to one
 // is still recognised as Lines' own (and refused by the dispatcher, not a card).
-const SPECS = new Map([...LINES_TOOL_MANIFEST.tools, ...KUBI_TOOLS].map((t) => [t.name, t] as const));
+const SPECS = new Map([...LINES_TOOL_MANIFEST.tools, ...KUBI_TOOLS, ...COORDINATOR_TOOLS].map((t) => [t.name, t] as const));
 
 /** True for a tool served by our own in-process MCP server. */
 export function isLinesMcpTool(toolName: string): boolean {
@@ -1183,12 +1230,30 @@ export function createMcpDispatcher(
     // Refused here as well as left out of the read-only manifest: a client can
     // call a tool it was never listed, and this is the side that decides.
     const spec = SPECS.get(toolName);
-    const cardFromHere = toolName === START_SESSION && !opts.allowWrites;
+    const own = isCoordinatorTool(TOOL_PREFIX + toolName) !== null;
+    // The coordinator, where it matters whether it is the one calling.
+    const lines =
+      session && (own || toolName === START_SESSION) && isLinesSession(ctx.sessions.get(session.sessionId)) ? session : undefined;
+    if (own && !lines) return fail(`${toolName} is only for Lines, the coordinator.`);
+    // Where a write has had no card, the gate is asked here. Claude's calls passed it on their way.
+    if (lines && !opts.allowWrites && (own || toolName === START_SESSION)) {
+      const gate = ctx.sessions.linesGate(lines.sessionId, TOOL_PREFIX + toolName, args, true);
+      if (gate?.kind === 'deny') return fail(gate.reason);
+      if (gate?.kind === 'ask') {
+        if (!lines.approve) return fail(`${toolName} needs the user's approval, which cannot be asked for here.`);
+        const answer = await lines.approve(TOOL_PREFIX + toolName, args);
+        if (!answer.allow) return fail(answer.message);
+        args = answer.input;
+      }
+    }
+    if (own) return runCoordinatorTool(ctx, lines!.sessionId, toolName, args);
+    const cardFromHere = toolName === START_SESSION && !opts.allowWrites && !lines;
     if (
       spec &&
       !spec.readOnly &&
       !opts.allowWrites &&
       !(opts.allowNoCard && spec.noCard) &&
+      !(lines && toolName === START_SESSION) &&
       !(cardFromHere && session?.approve)
     ) {
       return fail(
@@ -1542,7 +1607,12 @@ export function createMcpDispatcher(
         }
         // No await from here on: an approved call creates one session or none.
         try {
-          const started = commands.startSessionFrom(ctx, session.sessionId, { title, prompt, workflow });
+          let started;
+          if (lines) {
+            const found = projectFor(ctx.store.loadProjects(), str(args.project).trim());
+            if ('error' in found) return fail(found.error);
+            started = commands.startSessionForLines(ctx, lines.sessionId, { title, prompt, workflow, cwd: found.project.path });
+          } else started = commands.startSessionFrom(ctx, session.sessionId, { title, prompt, workflow });
           return ok({
             id: started.session.id,
             name: started.session.name,

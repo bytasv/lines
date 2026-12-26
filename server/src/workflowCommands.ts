@@ -19,7 +19,7 @@ import type {
   WorkflowDef,
   WorkflowStep,
 } from '@lines/shared';
-import { findWorktree, formatTimestamp, isStepRef } from '@lines/shared';
+import { DEFAULT_MODEL, findWorktree, formatTimestamp, isStepRef, resolveModelId } from '@lines/shared';
 import { sessionLink } from './parallelSessions.ts';
 import { ItemTrust, ownSigningKey, syncKeyFingerprint } from './syncSignature.ts';
 import type { UserContext } from './userContext.ts';
@@ -179,6 +179,46 @@ export function startSessionFrom(
     ctx.workflows.startIfPending(session.id, text);
   } else {
     ctx.sessions.userPrompt(session.id, text);
+  }
+  return { session, workflow: wf };
+}
+
+/**
+ * Start a session for the coordinator: in the project it named, on the user's own
+ * defaults for new sessions rather than on its own settings. Its prompt is an agent's
+ * words and goes in as that (see ViaFields). As synchronous as {@link startSessionFrom},
+ * for the same reason.
+ */
+export function startSessionForLines(
+  ctx: UserContext,
+  linesId: string,
+  { title, prompt, workflow, cwd }: { title: string; prompt: string; workflow?: string; cwd: string },
+): { session: SessionMeta; workflow?: WorkflowDef } {
+  const wf = workflow ? findRunnableWorkflow(ctx, workflow) : undefined;
+  if (workflow && !wf) throw new Error(`no single workflow matches "${workflow}".`);
+  if (wf) assertWorkflowRunnable(ctx, wf.id);
+  if (prompt.startsWith('/')) throw new Error('its prompt cannot start with "/": it could run as a command.');
+  const defaults = ctx.store.loadSettings()?.newSessionDefaults;
+  const { asked, ask } = ctx.sessions.linesAsk(linesId);
+  const via = { via: 'lines' as const, ...(asked && ask ? { viaAsk: ask } : {}) };
+  const session = ctx.sessions.createSession({
+    name: title,
+    cwd,
+    model: resolveModelId(defaults?.model ?? DEFAULT_MODEL),
+    permissionMode: defaults?.permissionMode ?? 'default',
+    reasoningEffort: defaults?.reasoningEffort,
+    nameAuto: false,
+  });
+  if (wf) {
+    try {
+      ctx.workflows.attach(session.id, wf.id);
+    } catch (err) {
+      ctx.sessions.deleteSession(session.id);
+      throw err;
+    }
+    ctx.workflows.startIfPending(session.id, prompt, undefined, undefined, via);
+  } else {
+    ctx.sessions.userPrompt(session.id, prompt, [], [], { via });
   }
   return { session, workflow: wf };
 }

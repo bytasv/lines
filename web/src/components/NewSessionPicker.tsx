@@ -227,7 +227,7 @@ function ConnectionsSection({ session, onManage }: { session: SessionMeta; onMan
   // The list is the primary machine's: another machine's session runs with its own.
   const { isRemote } = useSessionMachine(session.id);
   // Conversation mode has no composer on screen to fill.
-  const inConversation = useStore((s) => s.conversation !== null && s.selectedSessionId === session.id);
+  const inConversation = useStore((s) => s.conversation?.sessionId === session.id);
   const fillComposer = useStore((s) => s.fillComposer);
   const [showAll, setShowAll] = useState(false);
   const openai = providerForModel(session.model) === 'openai';

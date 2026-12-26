@@ -15,13 +15,14 @@
  */
 import { useEffect } from 'react';
 import {
+  isLinesSession,
   isSessionInterruptible,
   KEEP_PLANNING_MESSAGE,
   VOICE_INTERIM_TICK_SECONDS,
   voiceModelReady,
   type SessionMeta,
 } from '@lines/shared';
-import { useStore, type ConversationReading } from '../store';
+import { onScreenFor, useStore, type ConversationReading } from '../store';
 import {
   requestTtsStatus,
   send,
@@ -122,6 +123,8 @@ const STREAM_CHUNK_SAMPLES = 1_600;
 
 interface Engine {
   sessionId: string | null;
+  /** Held with this session, whichever is selected; null follows the selection. */
+  pinned: string | null;
   stream: MediaStream;
   recording: VoiceRecording | null;
   vad: Vad;
@@ -309,7 +312,14 @@ function run(e: Engine, effect: Effect): void {
       e.ui.caption = effect.text;
       e.ui.source = 'user';
       e.sendCheck = { queued: meta?.queued?.length ?? 0, at: Date.now() };
-      send({ type: 'prompt', sessionId: e.sessionId, text: effect.text, attachments: [], voice: true });
+      send({
+        type: 'prompt',
+        sessionId: e.sessionId,
+        text: effect.text,
+        attachments: [],
+        voice: true,
+        ...(isLinesSession(meta) ? { onScreen: onScreenFor(e.sessionId) } : {}),
+      });
       acknowledge(e);
       return;
     }
@@ -477,8 +487,10 @@ function answerAskBySpeech(e: Engine, text: string): boolean {
         respondTo(e, ask, true, workflowId !== undefined ? { startWith: { workflowId } } : {});
         sayLine(e, 'Okay.');
       } else if (reply === 'deny') {
-        respondTo(e, ask, false, ask.offer ? { denyMessage: CONTINUE_HERE_MESSAGE } : {});
-        sayLine(e, ask.offer ? "Okay, I'll do it here." : "Okay, I won't.");
+        // The coordinator has no "here" to do it in: a no is only a no.
+        const here = ask.offer && !isLinesSession(useStore.getState().sessions[e.sessionId!]);
+        respondTo(e, ask, false, here ? { denyMessage: CONTINUE_HERE_MESSAGE } : {});
+        sayLine(e, here ? "Okay, I'll do it here." : "Okay, I won't.");
       } else {
         // Anything else is a reason: the agent gets it as why the call was refused.
         respondTo(e, ask, false, { denyMessage: text });
@@ -621,8 +633,8 @@ function trySpeakChecklist(e: Engine, now: number): void {
 
 function onStoreChange(e: Engine): void {
   const s = useStore.getState();
-  // Follow the selected session: the mode stays on and rebinds.
-  const selected = s.selectedSessionId ?? null;
+  // Follow the selected session, unless held with one: the mode stays on and rebinds.
+  const selected = e.pinned ?? s.selectedSessionId ?? null;
   if (selected !== e.sessionId) {
     e.player.flush();
     e.deferred = [];
@@ -989,12 +1001,13 @@ export function conversationSupported(): boolean {
 
 /**
  * Turn the mode on. Call straight from the button's click: the mic prompt, the
- * audio unlock and the wake lock all need that user gesture.
+ * audio unlock and the wake lock all need that user gesture. With `pinned` it is held
+ * with that session (the coordinator, in its panel) instead of following the selection.
  */
-export function enterConversation(): void {
+export function enterConversation(pinned: string | null = null): void {
   if (engine) return;
   const s = useStore.getState();
-  const sessionId = s.selectedSessionId ?? null;
+  const sessionId = pinned ?? s.selectedSessionId ?? null;
   // All inside the gesture: the mic, the audio unlock, the player's context.
   const streamPromise = openMicStream();
   primeAudio();
@@ -1006,6 +1019,7 @@ export function enterConversation(): void {
 
   const e: Engine = {
     sessionId,
+    pinned,
     stream: null as unknown as MediaStream,
     recording: null,
     vad: createVad({ hangoverMs: PAUSE_PROBE_MS }),

@@ -398,6 +398,17 @@ test('the cap keeps the newest messages, whole', async () => {
   assert.doesNotMatch(section, /Message cut here/);
 });
 
+test('what the coordinator sent is not carried over as the user’s', async () => {
+  const h = harness();
+  h.store.appendTranscript('s1', ev(2, 'user', { text: 'leave ws.ts alone', via: 'lines' }));
+  say(h, 'thanks');
+  await h.sessions.switchProvider('s1', 'gpt-6.1-terra');
+
+  const section = wrote(h.prompts[0]!);
+  assert.doesNotMatch(section, /leave ws\.ts alone/);
+  assert.match(section, /read config\.ts[\s\S]*thanks/);
+});
+
 test('a message longer than the whole cap is cut, and says so', async () => {
   const h = harness();
   say(h, `BRIEF ${'a'.repeat(40_000)}`, 'make it calmer');

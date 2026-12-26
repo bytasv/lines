@@ -11,6 +11,7 @@ import type {
 import {
   authorizeMessage,
   formatWorkflowIssues,
+  isLinesSession,
   isPrivateStudioWorkflow,
   isStepRef,
   normalizeRootPath,
@@ -42,14 +43,15 @@ const EMPTY_LIBRARY: GuestLibrary = {
 
 // A run freezes the workflow definition, including its prompts, on the session.
 // The transcript can contain those prompts too. Protect both, even after a
-// library rename or deletion.
-export function privateWorkflowRun(session?: SessionMeta): boolean {
-  return isPrivateStudioWorkflow(session?.workflow?.def);
+// library rename or deletion. The coordinator is nobody's but the owner's either:
+// it reads every project on this machine.
+export function hiddenFromGuests(session?: SessionMeta): boolean {
+  return isLinesSession(session) || isPrivateStudioWorkflow(session?.workflow?.def);
 }
 
 /** Recheck ids supplied by a guest independently of what the picker showed. */
 export function targetsPrivateWorkflow(ctx: UserContext, msg: ClientMessage): boolean {
-  if ('sessionId' in msg && msg.sessionId && privateWorkflowRun(ctx.sessions.get(msg.sessionId))) return true;
+  if ('sessionId' in msg && msg.sessionId && hiddenFromGuests(ctx.sessions.get(msg.sessionId))) return true;
   if (!('workflowId' in msg) || !msg.workflowId) return false;
   return ctx.workflows.list().some((w) => w.id === msg.workflowId && isPrivateStudioWorkflow(w));
 }

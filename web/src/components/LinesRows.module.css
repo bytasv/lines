@@ -1,0 +1,75 @@
+/* Rows in a transcript that come from the coordinator, not from its user or its agent. */
+
+.via {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid var(--mantine-color-default-border);
+  font-size: var(--mantine-font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.who {
+  font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-dimmed);
+}
+
+.note {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: var(--mantine-font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.via :global(.md-body) > :first-child,
+.note :global(.md-body) > :first-child {
+  margin-top: 0;
+}
+
+.via :global(.md-body) > :last-child,
+.note :global(.md-body) > :last-child {
+  margin-bottom: 0;
+}
+
+.dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mantine-color-green-6);
+}
+
+.request {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sort {
+  margin-left: auto;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--mantine-color-text);
+}
+
+.sort:hover:not(:disabled) {
+  background: var(--mantine-color-default-hover);
+}
+
+.sort:disabled {
+  border-color: transparent;
+  color: var(--mantine-color-dimmed);
+  cursor: default;
+}
+
+.sort:focus-visible {
+  outline: 2px solid var(--mantine-color-text);
+  outline-offset: 1px;
+}

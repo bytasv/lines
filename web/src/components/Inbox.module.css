@@ -59,6 +59,10 @@
 /* --- the popover ------------------------------------------------------------- */
 
 .popover {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(var(--lines-viewport) - var(--inbox-edges, 18px));
+  box-sizing: border-box;
   padding: 0;
   border: 1px solid light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.07));
   border-radius: 12px;
@@ -69,7 +73,8 @@
 .list {
   width: 432px;
   max-width: calc(100vw - 24px);
-  max-height: calc(var(--lines-viewport) - var(--inbox-edges, 18px));
+  flex: 0 1 auto;
+  min-height: 0;
   box-sizing: border-box;
   padding: 6px;
   overflow-y: auto;
@@ -79,6 +84,15 @@
   color: var(--composer-text);
   font-size: 12px;
   line-height: 17px;
+}
+
+.list[hidden] {
+  display: none;
+}
+
+/* Over the line to Lines it fades out, however tall what is written there gets. */
+.list:not(:last-child) {
+  mask-image: linear-gradient(#000 calc(100% - 18px), transparent);
 }
 
 .list p {

@@ -155,6 +155,14 @@ has no approval card in front of it, so it gets the reads only.
   `STORAGE_TEST_DATABASE_URL` (with migrations applied): the Postgres-level
   `LEAST` merge and the lineage-minimum read on `step_versions`
 
+## Coordinator tools
+
+The coordinator session ([lines-coordinator](lines-coordinator.md)) alone is offered `list_sessions`,
+`read_session`, `show_request`, `watch_sessions`, `message_session` and `stop_session`, from
+`server/src/linesTools.ts`. Its `start_session` takes a `project`. Every other session is refused these
+names by the dispatcher, Claude and Codex alike. Codex lists them only while the coordinator runs on a
+codex model.
+
 ## Business rules
 
 - Mutations address a workflow by id, or by a name unique among **owned**

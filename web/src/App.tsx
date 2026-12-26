@@ -3,7 +3,7 @@ import { Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { AppShell, Box, Button, Center, Loader, Modal, Stack, Text, Title } from '@mantine/core';
 import { useHotkeys } from '@mantine/hooks';
 import { IconCloudOff, IconMessageChatbot } from '@tabler/icons-react';
-import { sessionOnScreen, useStore } from './store';
+import { linesOnScreen, sessionOnScreen, useStore } from './store';
 import { inProject } from './lib/machines';
 import { Sidebar } from './components/Sidebar';
 import { SessionView } from './components/SessionView';
@@ -522,7 +522,8 @@ function Shell() {
           <PhoneShellParts />
         </>
       )}
-      <AckSession />
+      <AckSession on={sessionOnScreen} />
+      <AckSession on={linesOnScreen} />
       {/* Design panes outlive the session view, so switching sessions never interrupts them. */}
       <KubiHosts />
       <WorkflowEditor
@@ -541,12 +542,12 @@ function Shell() {
  * window it waits, for this one's inbox and the user's other devices. A component of its
  * own, so that a layer moving does not render the shell.
  */
-function AckSession() {
+function AckSession({ on }: { on: typeof sessionOnScreen | typeof linesOnScreen }) {
   // Asked again when a phone is turned, and when the window gets the focus back.
   useIsPhone();
   usePageFocused();
   const seen = useStore((s) => {
-    const id = sessionOnScreen(s);
+    const id = on(s);
     const session = id ? s.sessions[id] : undefined;
     const parked = session?.status === 'waiting-approval' && !!session.workflow && !session.workflow.parkSeen;
     return parked || session?.status === 'done' ? id : null;

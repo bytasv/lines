@@ -14,8 +14,9 @@ export const LOCAL_BUILD_NOTE = 'Local build: this page is served by your dev se
  *
  * There is no sibling wordmark, so `alt` carries the accessible name. `bare` leaves out the
  * note a local build has on it, for a mark that is a button with a tooltip of its own.
+ * `plain` leaves out its orange outline too, where something else is drawn round the mark.
  */
-export function BrandMark({ height = 24, bare }: { height?: number; bare?: boolean }) {
+export function BrandMark({ height = 24, bare, plain }: { height?: number; bare?: boolean; plain?: boolean }) {
   const mark = (
     <Box
       style={{
@@ -24,7 +25,7 @@ export function BrandMark({ height = 24, bare }: { height?: number; bare?: boole
         padding: 4,
         display: 'flex',
         boxShadow: '0 1px 2px rgba(0,0,0,0.08)',
-        ...(import.meta.env.DEV ? { outline: '2px solid var(--mantine-color-orange-6)', outlineOffset: 2 } : {}),
+        ...(import.meta.env.DEV && !plain ? { outline: '2px solid var(--mantine-color-orange-6)', outlineOffset: 2 } : {}),
       }}
     >
       <img src={logoUrl} alt="Lines" height={height} style={{ display: 'block', width: 'auto' }} />

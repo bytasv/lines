@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Menu, UnstyledButton } from '@mantine/core';
 import { IconCheck, IconDots, IconX } from '@tabler/icons-react';
-import type { SessionTabRef } from '@lines/shared';
+import { isLinesSession, type SessionTabRef } from '@lines/shared';
 import type { InboxEntry } from '../lib/inbox';
 import { primeKeyboard } from '../lib/keyboardPrimer';
 import { lastSaid } from '../lib/lastSaid';
+import { linesActivity } from '../lib/lines';
 import { openSessions } from '../lib/sessionTabs';
 import { useExitDelay } from '../lib/useExitDelay';
 import { useInbox, useInboxCount, type OpenInbox } from '../lib/useInbox';
@@ -13,6 +14,8 @@ import { useStore } from '../store';
 import { BrandMark } from './BrandMark';
 import { Fold, InboxActs, InboxBody, useCanComplete, useOtherMachine, useRowState } from './Inbox';
 import { inboxName } from './InboxButton';
+import { LinesGlow } from './LinesMark';
+import { LinesFoot, LinesTalk, useLinesPanel } from './LinesTalk';
 import {
   Count,
   NewSessionTile,
@@ -40,6 +43,7 @@ export function PhoneInboxButton() {
   const open = useStore((s) => s.inboxOpen);
   const setOpen = useStore((s) => s.setInboxOpen);
   const count = useInboxCount();
+  const { lines } = useLinesPanel();
   return (
     <UnstyledButton
       className={`${PHONE_PALETTE} ${styles.logo}`}
@@ -54,6 +58,7 @@ export function PhoneInboxButton() {
       ) : (
         <span className={styles.plate}>
           <BrandMark bare height={16} />
+          <LinesGlow activity={linesActivity({ status: lines?.status })} />
           {count.waiting > 0 ? <Count n={count.waiting} /> : count.finished && <span className={styles.finished} />}
         </span>
       )}
@@ -90,6 +95,7 @@ export function PhoneInbox() {
       data-sink={(!shown && !toSession) || undefined}
       aria-label="Inbox"
       inert={!shown}
+      data-lines-panel
     >
       <List root={list} />
     </section>
@@ -104,6 +110,8 @@ function List({ root }: { root: React.RefObject<HTMLElement | null> }) {
   const closeOthers = useStore((s) => s.closeOtherSessionTabs);
   const requestNewSession = useStore((s) => s.requestNewSession);
   const labels = useSessionTabLabels();
+  const { lines, talking } = useLinesPanel();
+  const showSession = useStore((s) => s.showSession);
 
   const all = useMemo(() => openSessions(tabs), [tabs]);
   // One completed here has lost its tab, and stays in its place to be taken back.
@@ -117,7 +125,7 @@ function List({ root }: { root: React.RefObject<HTMLElement | null> }) {
   const finished = rows.filter((row) => !row.needsYou);
   const left = waiting.filter((row) => !dealt(row.id)).length;
   const news = (entries: InboxEntry[]) =>
-    entries.map((entry) => <News key={entry.id} entry={entry} inbox={inbox} labels={labels} />);
+    entries.map((entry) => <News key={entry.id} entry={entry} inbox={inbox} labels={labels} away={talking} />);
   return (
     <>
       <PhoneBar
@@ -148,7 +156,7 @@ function List({ root }: { root: React.RefObject<HTMLElement | null> }) {
         </Menu>
       </PhoneBar>
       <PhoneNotice />
-      <div className={styles.scroll}>
+      <div className={styles.scroll} hidden={talking}>
         <Section label="Needs you">{news(waiting)}</Section>
         <Section label="Finished">{news(finished)}</Section>
         <Section label="Open">
@@ -158,6 +166,10 @@ function List({ root }: { root: React.RefObject<HTMLElement | null> }) {
         </Section>
         {rows.length + open.length === 0 && <p className={styles.none}>No open sessions</p>}
       </div>
+      {lines && talking && (
+        <LinesTalk key={lines.id} session={lines} phone onFull={() => showSession(lines.id, { asSession: true })} />
+      )}
+      {lines && <LinesFoot session={lines} talking={talking} phone />}
     </>
   );
 }
@@ -175,7 +187,7 @@ function Section({ label, children }: { label: string; children: ReactNode[] }) 
 type Labels = ReturnType<typeof useSessionTabLabels>;
 
 /** A session with something for the user, answered where it is listed. */
-function News({ entry, inbox, labels }: { entry: InboxEntry; inbox: OpenInbox; labels: Labels }) {
+function News({ entry, inbox, labels, away }: { entry: InboxEntry; inbox: OpenInbox; labels: Labels; away: boolean }) {
   const { id } = entry;
   const row = useRowState(entry, inbox);
   const showSession = useStore((s) => s.showSession);
@@ -189,8 +201,9 @@ function News({ entry, inbox, labels }: { entry: InboxEntry; inbox: OpenInbox; l
   }, [moved]);
   if (!row) return null;
   const { session, verdict, gist } = row;
-  const open = current === id && (!verdict || inbox.held);
+  const open = current === id && !away && (!verdict || inbox.held);
   const show = () => showSession(id);
+  const lines = isLinesSession(session);
   const place = [labels.projectLabelOf(session), labels.machineNameOf(elsewhere)].filter(Boolean).join(' · ');
   return (
     <div ref={el} className={styles.jump} data-session={id} data-open={open || undefined} data-done={verdict !== null || undefined}>
@@ -199,7 +212,7 @@ function News({ entry, inbox, labels }: { entry: InboxEntry; inbox: OpenInbox; l
         data-wide={ends || undefined}
         aria-expanded={open}
         disabled={verdict !== null}
-        onClick={() => inbox.setCurrent(open ? null : id)}
+        onClick={() => (lines ? show() : inbox.setCurrent(open ? null : id))}
       >
         <span className={styles.mark}>{verdict ? <IconCheck size={14} stroke={2.5} /> : <StatusMark session={session} />}</span>
         <span className={styles.rowText}>

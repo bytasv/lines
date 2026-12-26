@@ -63,7 +63,8 @@ import type {
   SessionGroup,
   SessionMeta,
 } from '@lines/shared';
-import { findWorktree, hasEstimatedSpend, projectPaths, projectRoots, rootsForCwd } from '@lines/shared';
+import {
+  isLinesSession, findWorktree, hasEstimatedSpend, projectPaths, projectRoots, rootsForCwd } from '@lines/shared';
 import type { SessionSort } from '../lib/format';
 import {
   compareSessions,
@@ -613,7 +614,7 @@ function UnlinkedCheckouts({ activeKey }: { activeKey: string }) {
     const known = new Set(projects.flatMap(projectPaths));
     const counts = new Map<string, number>();
     for (const s of Object.values(sessions)) {
-      if (!s.cwd || s.cwd === activeProject || projectKeys[s.cwd]) continue;
+      if (!s.cwd || isLinesSession(s) || s.cwd === activeProject || projectKeys[s.cwd]) continue;
       // A directory this machine already attributes to a project is not a foreign
       // checkout, keyed or not — a work tree of a remote-less repo has no key to
       // resolve and used to be nagged about here.

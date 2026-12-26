@@ -2,6 +2,8 @@ import { useRef, type CSSProperties } from 'react';
 import { Popover, Stack, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { useHotkeys } from '@mantine/hooks';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { isLinesSession } from '@lines/shared';
+import { linesActivity } from '../lib/lines';
 import { coveredByOverlay, dialogOpen, MOD } from '../lib/platform';
 import type { InboxCount } from '../lib/inbox';
 import { dictatingIn, useInboxCount } from '../lib/useInbox';
@@ -9,6 +11,8 @@ import { useStore } from '../store';
 import { BrandMark, LOCAL_BUILD_NOTE } from './BrandMark';
 import { Inbox } from './Inbox';
 import styles from './Inbox.module.css';
+import { LinesGlow } from './LinesMark';
+import { LinesFoot, LinesTalk, useLinesPanel } from './LinesTalk';
 
 /** "Inbox", with what is in it, for a screen reader: the marks are only drawn. */
 export function inboxName({ waiting, finished }: InboxCount): string {
@@ -26,9 +30,12 @@ export function InboxButton({ placement }: { placement: 'rail' | 'header' }) {
   const open = useStore((s) => s.inboxOpen);
   const setOpen = useStore((s) => s.setInboxOpen);
   const showSession = useStore((s) => s.showSession);
+  const setLinesTalk = useStore((s) => s.setLinesTalk);
   // Under a full-screen Preview, as under a dialog, it would open unseen.
   const previewing = useStore((s) => s.previewSession !== null);
   const count = useInboxCount();
+  const { lines, talking } = useLinesPanel();
+  const conversing = useStore((s) => s.conversation !== null && s.conversation.sessionId === lines?.id);
   const navigate = useNavigate();
   const onDocs = useLocation().pathname.startsWith('/docs');
   const dropdown = useRef<HTMLDivElement>(null);
@@ -44,13 +51,19 @@ export function InboxButton({ placement }: { placement: 'rail' | 'header' }) {
     if (dropdown.current?.contains(document.activeElement)) before.current?.focus({ preventScroll: true });
   };
   /** Something opened from the list lies over it, or it is listening: a click outside, or Esc, is not for it. */
-  const held = () => dictatingIn(dropdown.current) || coveredByOverlay(dropdown.current);
+  const held = () => conversing || dictatingIn(dropdown.current) || coveredByOverlay(dropdown.current);
   const toggle = () => {
     if (open) close();
     else if (!previewing && !dialogOpen()) show();
   };
   // Not ignored in text fields: it has to work from the composer.
   useHotkeys([['mod+J', toggle]], [], true);
+
+  const leaveFor = (id: string) => {
+    setOpen(false);
+    showSession(id, { asSession: true });
+    if (onDocs) navigate(`/session/${id}`);
+  };
 
   const name = inboxName(count);
   const rail = placement === 'rail';
@@ -97,6 +110,7 @@ export function InboxButton({ placement }: { placement: 'rail' | 'header' }) {
           >
             <span className={styles.plate}>
               <BrandMark bare height={rail ? 26 : 24} />
+              <LinesGlow activity={linesActivity({ status: lines?.status })} />
               {count.waiting > 0 ? (
                 <span className={`lines-rail-badge ${styles.count}`} data-tone="attention">
                   {count.waiting > 9 ? '9+' : count.waiting}
@@ -110,6 +124,7 @@ export function InboxButton({ placement }: { placement: 'rail' | 'header' }) {
       </Popover.Target>
       <Popover.Dropdown
         ref={dropdown}
+        data-lines-panel
         // Under the header it starts further down the window than beside the rail.
         style={rail ? undefined : ({ '--inbox-edges': '66px' } as CSSProperties)}
         onKeyDown={(e) => {
@@ -121,12 +136,17 @@ export function InboxButton({ placement }: { placement: 'rail' | 'header' }) {
         }}
       >
         <Inbox
+          away={talking}
           onOpen={(id) => {
-            setOpen(false);
-            showSession(id);
-            if (onDocs) navigate(`/session/${id}`);
+            if (isLinesSession(useStore.getState().sessions[id])) {
+              setLinesTalk(id);
+              return;
+            }
+            leaveFor(id);
           }}
         />
+        {lines && talking && <LinesTalk key={lines.id} session={lines} onFull={() => leaveFor(lines.id)} />}
+        {lines && <LinesFoot session={lines} talking={talking} />}
       </Popover.Dropdown>
     </Popover>
   );

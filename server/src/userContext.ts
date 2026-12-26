@@ -1,6 +1,6 @@
 import { devRuntime } from './devRuntime.ts';
-import type { ClientMessage, ServerMessage, SessionLayout, SessionMeta, SocketAccess, UsageSnapshot, UserUiSettings } from '@lines/shared';
-import { allSessionGroups, findWorktree, isPrivateStudioWorkflow, isSessionMuted, projectRoots, sanitizeSessionLayout } from '@lines/shared';
+import type { ClientMessage, ServerMessage, SessionLayout, SessionMeta, SocketAccess, TranscriptEvent, UsageSnapshot, UserUiSettings } from '@lines/shared';
+import { allSessionGroups, findWorktree, isLinesSession, isPrivateStudioWorkflow, isSessionMuted, projectRoots, sanitizeSessionLayout } from '@lines/shared';
 import { createStore, type Store } from './store.ts';
 import { AuthManager } from './auth.ts';
 import { OpenaiAuthManager } from './openaiAuth.ts';
@@ -12,9 +12,10 @@ import { SpendHistory } from './spendHistory.ts';
 import { PushNotifier } from './pushNotifier.ts';
 import { UsagePoller } from './usage.ts';
 import { WorkflowEngine } from './workflows.ts';
-import { privateWorkflowRun } from './guestWorkflows.ts';
+import { hiddenFromGuests } from './guestWorkflows.ts';
 import { GoalEngine } from './goals.ts';
 import { ReplySuggester } from './replySuggestions.ts';
+import { LinesWatcher } from './linesWatch.ts';
 import { RecipeEngine } from './recipes.ts';
 import { StorageSyncClient, THROTTLED } from './sync.ts';
 import { ProjectKeyRegistry } from './projectKeys.ts';
@@ -241,9 +242,36 @@ export function guestUsage(snapshot: UsageSnapshot | null): UsageSnapshot | null
 
 /** A session as a guest gets it: without what only the owner's own view keeps up to date. */
 export function guestSession(session: SessionMeta): SessionMeta {
-  if (!session.unseenDesigns) return session;
-  const { unseenDesigns: _unseen, ...rest } = session;
-  return rest;
+  const { unseenDesigns, ...rest } = session;
+  const asked = [...(session.queued ?? []), ...(session.steering ?? [])].some((m) => m.viaAsk) || session.workflow?.taskVia;
+  if (!unseenDesigns && !asked) return session;
+  if (!asked) return rest;
+  const { taskVia: _task, ...workflow } = session.workflow ?? {};
+  return {
+    ...rest,
+    ...(rest.queued ? { queued: rest.queued.map(withoutAsk) } : {}),
+    ...(rest.steering ? { steering: rest.steering.map(withoutAsk) } : {}),
+    ...(rest.workflow ? { workflow: workflow as SessionMeta['workflow'] } : {}),
+  };
+}
+
+/**
+ * What the owner told their coordinator is between the two of them, and may be about
+ * other sessions: a guest sees the message that came of it, never that.
+ */
+function withoutAsk<T extends { viaAsk?: string }>(from: T): T {
+  if (!from.viaAsk) return from;
+  const { viaAsk: _ask, ...rest } = from;
+  return rest as T;
+}
+
+/** The lines of a transcript file as a guest gets them (see {@link withoutAsk}). */
+export function guestTranscript(lines: string[]): string[] {
+  return lines.map((line) => {
+    if (!line.includes('"viaAsk"')) return line;
+    const event = JSON.parse(line) as TranscriptEvent;
+    return JSON.stringify({ ...event, data: withoutAsk(event.data as { viaAsk?: string }) });
+  });
 }
 
 /**
@@ -256,10 +284,17 @@ export function guestPayloadFor(msg: ServerMessage): ServerMessage | undefined {
   }
   // An owner can attach a private workflow to a blank session already visible
   // on a shared machine. Remove the old row from guest clients only.
-  if (msg.type === 'sessionUpsert' && privateWorkflowRun(msg.session)) {
+  if (msg.type === 'sessionUpsert' && hiddenFromGuests(msg.session)) {
     return { type: 'sessionDeleted', sessionId: msg.session.id };
   }
-  if (msg.type === 'sessionUpsert' && msg.session.unseenDesigns) return { ...msg, session: guestSession(msg.session) };
+  if (msg.type === 'sessionUpsert') {
+    const session = guestSession(msg.session);
+    return session === msg.session ? undefined : { ...msg, session };
+  }
+  if (msg.type === 'event') {
+    const data = msg.event.data as { viaAsk?: string } | null;
+    return data?.viaAsk ? { ...msg, event: { ...msg.event, data: withoutAsk(data) } } : undefined;
+  }
   if (msg.type === 'usage' || msg.type === 'openaiUsage') return { ...msg, usage: guestUsage(msg.usage) };
   // Never undefined for `settings`: the caller would send the whole blob instead.
   if (msg.type === 'settings') return { type: 'sessionLayout', layout: guestSessionLayout(msg.settings) };
@@ -366,6 +401,7 @@ export function buildUserContext(
   // the installed app through storage and is read only here.
   const devSessionsFile = path.join(storeRoot, 'dev-sessions.json');
   const devOwned = sharedRoot ? loadIdSet(devSessionsFile) : null;
+  let linesWatcher: LinesWatcher | null = null;
   /** Ids seen so far; set once the SessionManager has loaded, so a new id is a new session. */
   let knownSessions: Set<string> | null = null;
   const classify = (id: string, pulled: boolean) => {
@@ -375,7 +411,8 @@ export function buildUserContext(
     devOwned.add(id);
     fs.writeFileSync(devSessionsFile, JSON.stringify([...devOwned]), { mode: 0o600 });
   };
-  const isLocalOnly = (id: string) => !!devOwned?.has(id);
+  // Kept off storage: a dev bridge's own sessions, and the coordinator, which belongs to one machine.
+  const isLocalOnly = (id: string) => !!devOwned?.has(id) || isLinesSession(sessions.get(id));
   const lockReason = (id: string): string | null =>
     devOwned && knownSessions && sessions.get(id) && !devOwned.has(id) ? READ_ONLY_SESSION : null;
   const guard = new GuardAllowlist(store);
@@ -462,6 +499,7 @@ export function buildUserContext(
     // intermediate versions away before they ever reach Postgres.
     else if (msg.type === 'recipes') sync.pushRecipes(recipes.listOwnRecipeVersions());
     fanOut(withRemoteTurn(msg));
+    linesWatcher?.observe(msg);
   };
 
   const fanOut = (msg: ServerMessage) => {
@@ -476,7 +514,7 @@ export function buildUserContext(
         access.scope !== 'owner' &&
         sessionId &&
         msg.type !== 'sessionUpsert' &&
-        privateWorkflowRun(sessions.get(sessionId))
+        hiddenFromGuests(sessions.get(sessionId))
       ) continue;
       const action = linkSendAction(msg, ws.bufferedAmount);
       if (action === 'skip') continue;
@@ -590,6 +628,7 @@ export function buildUserContext(
     spendHistory,
   );
   sessions.attachWorker(worker);
+  sessions.lockReason = lockReason;
   knownSessions = new Set(sessions.list().map((s) => s.id));
   // Live view of the installed app's turns, from its transcripts folder.
   const sharedTranscripts = store.sharedTranscriptsRoot;
@@ -619,6 +658,7 @@ export function buildUserContext(
   workflows.setGoalJudge((sessionId, condition) => goals.evaluate(sessionId, condition));
   // Registered last: parks, advances and goals are decided by the time it looks.
   new ReplySuggester(sessions, store);
+  linesWatcher = new LinesWatcher(sessions);
   const recipes = new RecipeEngine(store, broadcast, userId);
 
   // Backfill: sessions that predate project keys (and any checkout opened while

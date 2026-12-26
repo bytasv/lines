@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import type { SessionMeta, SessionTabRef } from '@lines/shared';
+import { isLinesSession, type SessionMeta, type SessionTabRef } from '@lines/shared';
 import { useStore } from '../store';
 import { useDevices } from './devices';
 import { inProject } from './machines';
@@ -42,6 +42,8 @@ export function useSessionTabLabels(): {
   // describe the one on screen, and a session left on another would be labelled
   // with its bare folder.
   const projectLabelOf = (session: SessionMeta): string => {
+    // The coordinator belongs to no project, and its own folder says nothing.
+    if (isLinesSession(session)) return '';
     const deviceId = sessionMachine[session.id] ?? primary;
     const view = deviceId === primary ? undefined : machines[deviceId]?.view;
     const keys = view?.projectKeys ?? projectKeys;

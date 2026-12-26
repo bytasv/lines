@@ -22,7 +22,7 @@ import {
   guestLibrary,
   permissionAnswerFor,
   prepareInlineWorkflow,
-  privateWorkflowRun,
+  hiddenFromGuests,
   startSessionRefusal,
   targetsPrivateWorkflow,
 } from './guestWorkflows.ts';
@@ -274,8 +274,8 @@ describe('guest workflow library', () => {
     });
     assert.equal(workflows[1], film);
     assert.equal(run.workflow?.def, film, 'guest filtering must leave the owner snapshot intact');
-    assert.equal(privateWorkflowRun(run), true);
-    assert.equal(privateWorkflowRun(withWorkflow('shared', published.id, published)), false);
+    assert.equal(hiddenFromGuests(run), true);
+    assert.equal(hiddenFromGuests(withWorkflow('shared', published.id, published)), false);
     assert.equal(targetsPrivateWorkflow(context, { type: 'loadTranscript', sessionId: run.id }), true);
     const create = { type: 'createSession', name: 'New', cwd: shared, model: 'claude-sonnet-5-5', permissionMode: 'default' } as const;
     assert.equal(targetsPrivateWorkflow(context, { ...create, workflowId: film.id }), true);

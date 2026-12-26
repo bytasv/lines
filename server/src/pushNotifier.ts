@@ -19,7 +19,7 @@
  * is revoked or changed (`dropGuestGrants`).
  */
 import webpush from 'web-push';
-import { privateWorkflowRun } from './guestWorkflows.ts';
+import { hiddenFromGuests } from './guestWorkflows.ts';
 import { alertBody, isAlertTransition } from '@lines/shared';
 import type {
   GuestPushRegistration,
@@ -266,7 +266,7 @@ export class PushNotifier {
     if (!payload) return;
     // A device that is also an owner row already gets this push.
     const owned = new Set(this.regs.map((r) => r.subscription.endpoint));
-    const guests = privateWorkflowRun(session) ? [] : this.guestRegs.filter(
+    const guests = hiddenFromGuests(session) ? [] : this.guestRegs.filter(
       (r) => !owned.has(r.subscription.endpoint) && guestMayPush(r, session.id),
     );
     void this.pushAll(JSON.stringify(payload), [...this.regs, ...guests]);

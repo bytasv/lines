@@ -87,9 +87,9 @@ export interface InboxCount {
   finished: boolean;
 }
 
-/** What the logo, the browser tab and the app's badge show. `onScreen` is left out: it says so itself. */
-export function inboxCount(entries: readonly InboxEntry[], onScreen?: string | null): InboxCount {
-  const rest = entries.filter((e) => e.id !== onScreen);
+/** What the logo, the browser tab and the app's badge show. What is `onScreen` is left out: it says so itself. */
+export function inboxCount(entries: readonly InboxEntry[], ...onScreen: (string | null | undefined)[]): InboxCount {
+  const rest = entries.filter((e) => !onScreen.includes(e.id));
   const waiting = rest.filter((e) => e.needsYou).length;
   return { waiting, finished: rest.length > waiting };
 }

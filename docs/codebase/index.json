@@ -434,7 +434,8 @@
         "a plan card never opens full screen on its own while the session is designing; the inline card and its maximize button are unchanged",
         "a question card does not take keyboard focus while an iframe has focus, in every mode",
         "the allow button's colour is the bridge's risk fact (destructive red, caution amber, plain otherwise); it only colours and never changes the decision",
-        "A follow-up answer after \"Design it in Kubi first\" also turns Design mode on (picksKubiDesign matches any answer naming Kubi); \"Skip, implement\" does not."
+        "A follow-up answer after \"Design it in Kubi first\" also turns Design mode on (picksKubiDesign matches any answer naming Kubi); \"Skip, implement\" does not.",
+        "the coordinator’s own work asks for every change, and its cards offer no always-allow; messages it sends into other sessions are never read as the user’s words for the permission judge"
       ],
       "architecturalRules": [
         "single shared PERMISSION_MODES list — no component defines its own label/description array; PERMISSION_MODE_SEGMENTS is a three-item, independently-ordered subset (plan, auto, bypassPermissions) built by mapping over that subset, not by filtering PERMISSION_MODES",
@@ -478,6 +479,9 @@
         "turn-interjection",
         "reasoning-effort-selection",
         "file-routes-over-ws"
+      ],
+      "dependencies": [
+        "lines-coordinator"
       ]
     },
     {
@@ -2379,7 +2383,7 @@
       "id": "workflow-mcp-tools",
       "name": "Conversational workflow/step editing (in-process MCP tools)",
       "doc": "features/workflow-mcp-tools.md",
-      "purpose": "Expose workflow/step list/read/create/update/delete as in-process MCP tools (mcp__lines__*) so a session can discuss and edit its own workflows in conversation instead of only via the WorkflowEditor modal; writes are permission-gated, reads are not, and the codex door (/lines-mcp), which has no approval card, serves the reads and the card-free Kubi design tools only.",
+      "purpose": "Expose workflow/step list/read/create/update/delete as in-process MCP tools (mcp__lines__*) so a session can discuss and edit its own workflows in conversation instead of only via the WorkflowEditor modal; writes are permission-gated, reads are not, and the codex door (/lines-mcp), which has no approval card, serves the reads and the card-free Kubi design tools only. The coordinator has its own tools (list, read, show, watch, message, stop sessions) that no other session is offered.",
       "entryPoints": [
         "web/src/components/NewSessionPicker.tsx",
         "web/src/components/workflow/WorkflowEditor.tsx",
@@ -2407,7 +2411,8 @@
         "web/src/components/PermissionPrompt.tsx",
         "server/src/workflows.ts",
         "shared/formatTime.ts",
-        "storage/prisma/schema.prisma"
+        "storage/prisma/schema.prisma",
+        "server/src/linesTools.ts"
       ],
       "symbols": [
         "WorkflowAgentGuide",
@@ -2474,6 +2479,9 @@
         "context-window",
         "workflow-step-versioning",
         "smart-turn-routing"
+      ],
+      "dependencies": [
+        "lines-coordinator"
       ]
     },
     {
@@ -5023,7 +5031,7 @@
       "id": "inbox",
       "name": "Inbox",
       "doc": "features/inbox.md",
-      "purpose": "What needs the user across every connected machine in one list: the logo (desktop rail, phone corner) opens it, each row says what a session is stopped on and takes the answer in place (permission, question, plan, Continue, Retry, approve a finished step, or words), and finished sessions wait until seen. One count drives the logo, the browser tab and the app badge.",
+      "purpose": "What needs the user across every connected machine in one list: the logo (desktop rail, phone corner) opens it, each row says what a session is stopped on and takes the answer in place (permission, question, plan, Continue, Retry, approve a finished step, or words), and finished sessions wait until seen. One count drives the logo, the browser tab and the app badge. The logo’s panel also holds the conversation with the coordinator, which replaces the list while it works or has something new.",
       "covers": [],
       "entryPoints": [
         "web/src/components/InboxButton.tsx",
@@ -5032,7 +5040,8 @@
         "web/src/components/InboxReply.tsx",
         "web/src/components/PlanAsk.tsx",
         "web/src/lib/inbox.ts",
-        "web/src/lib/useInbox.ts"
+        "web/src/lib/useInbox.ts",
+        "web/src/components/LinesTalk.tsx"
       ],
       "files": [
         "web/src/lib/inbox.ts",
@@ -5047,7 +5056,9 @@
         "web/src/store.ts",
         "web/src/App.tsx",
         "server/src/sessions.ts",
-        "server/src/workflows.ts"
+        "server/src/workflows.ts",
+        "web/src/components/LinesTalk.tsx",
+        "web/src/lib/lines.ts"
       ],
       "symbols": [
         "inboxEntries",
@@ -5092,6 +5103,9 @@
         "mobile-client",
         "permissions-and-plan-mode",
         "workflow-step-lifecycle"
+      ],
+      "dependencies": [
+        "lines-coordinator"
       ]
     },
     {
@@ -5298,7 +5312,8 @@
         "under auto, a user last heard speaking English starts the next conversation on the English path; each turn is checked and a turn that does not read as English goes to whisper; the memory lives in the bridge process and a restart forgets it",
         "checklist progress is read only while a turn runs, and a step still waiting is dropped when the agent speaks its own words or the turn ends",
         "a conversation shows only the replies that were read aloud (the 🔊 lines, or the first two sentences of a reply that has none); written answers and narration stay in the transcript",
-        "On the opening Kubi question, spoken \"skip\" picks Skip, implement, numbers follow the card's order, and words with the follow-up open answer it; \"never mind\" still dismisses."
+        "On the opening Kubi question, spoken \"skip\" picks Skip, implement, numbers follow the card's order, and words with the follow-up open answer it; \"never mind\" still dismisses.",
+        "from the logo’s panel conversation mode is held with the coordinator instead of the selected session"
       ],
       "architecturalRules": [
         "the conversation engine is a module-level singleton, one conversation per tab; the turn-taking state machine stays pure so every decision is tested without a browser",
@@ -5311,7 +5326,8 @@
       ],
       "dependencies": [
         "voice-input",
-        "turn-interjection"
+        "turn-interjection",
+        "lines-coordinator"
       ]
     },
     {
@@ -6124,14 +6140,15 @@
       "id": "parallel-session-awareness",
       "name": "Parallel session awareness",
       "doc": "features/parallel-session-awareness.md",
-      "purpose": "Tell an agent which of the user's other sessions have uncommitted edits in the same git work tree, warn when two running sessions change the same file, and render links to other sessions as live status pills.",
+      "purpose": "Tell an agent which of the user's other sessions have uncommitted edits in the same git work tree, warn when two running sessions change the same file, and render links to other sessions as live status pills. An overlap can be handed to the Lines coordinator (\"Let Lines sort it out\").",
       "entryPoints": [
         "server/src/mcpWorkflowTools.ts",
         "server/src/workflows.ts",
         "server/src/sessions.ts",
         "web/src/components/Markdown.tsx",
         "web/src/components/Transcript.tsx",
-        "web/src/components/SessionsSection.tsx"
+        "web/src/components/SessionsSection.tsx",
+        "web/src/components/LinesRows.tsx"
       ],
       "files": [
         "server/src/editLedger.ts",
@@ -6149,7 +6166,9 @@
         "web/src/components/Transcript.tsx",
         "web/src/lib/markdownImage.ts",
         "web/src/lib/transcript.ts",
-        "web/src/lib/format.ts"
+        "web/src/lib/format.ts",
+        "web/src/components/LinesRows.tsx",
+        "server/src/linesTools.ts"
       ],
       "symbols": [
         "EditLedger",
@@ -6168,9 +6187,12 @@
         "SessionStatusIcon",
         "sessionStatusWords",
         "markdownLinkSession",
-        "ParallelOverlapRow"
+        "ParallelOverlapRow",
+        "SortItOut"
       ],
-      "dependencies": [],
+      "dependencies": [
+        "lines-coordinator"
+      ],
       "tests": [
         "server/src/sessions.parallel.test.ts",
         "server/src/git.dirtyFiles.test.ts",
@@ -6183,7 +6205,8 @@
         "only the same user's non-archived sessions in the same git work tree; a separate worktree never overlaps",
         "an overlap needs both sessions running and is reported once per pair and file, to both",
         "when git cannot say what is dirty, every edited file is listed rather than none",
-        "a session the browser does not hold renders as plain text, not a dead link"
+        "a session the browser does not hold renders as plain text, not a dead link",
+        "the coordinator is shown the overlap and told which files and sessions; it wakes after both finish and checks the result"
       ],
       "architecturalRules": [
         "the edit ledger is in memory and derived from transcript events; the transcript is the durable record",
@@ -6263,6 +6286,85 @@
         "workflow-step-lifecycle",
         "transcript-rendering",
         "background-tasks"
+      ]
+    },
+    {
+      "id": "lines-coordinator",
+      "name": "Lines, the coordinator",
+      "doc": "features/lines-coordinator.md",
+      "purpose": "One coordinator per computer, from the logo’s panel: sees and messages, starts and stops the user’s sessions, and settles who finishes a file two sessions edit. Asks before it changes anything; never synced or shown to guests.",
+      "entryPoints": [
+        "server/src/linesSession.ts",
+        "server/src/linesTools.ts",
+        "server/src/linesWatch.ts",
+        "server/src/sessions.ts",
+        "web/src/components/InboxButton.tsx",
+        "web/src/components/LinesField.tsx"
+      ],
+      "files": [
+        "server/src/linesSession.ts",
+        "server/src/linesTools.ts",
+        "server/src/linesWatch.ts",
+        "server/src/linesMcpStdio.ts",
+        "server/src/mcpWorkflowTools.ts",
+        "server/src/workflowCommands.ts",
+        "server/src/guestWorkflows.ts",
+        "server/src/sessions.ts",
+        "shared/types.ts",
+        "web/src/lib/lines.ts",
+        "web/src/components/LinesField.tsx",
+        "web/src/components/LinesMark.tsx",
+        "web/src/components/LinesTalk.tsx",
+        "web/src/components/LinesRows.tsx"
+      ],
+      "symbols": [
+        "ensureLinesSession",
+        "promptLines",
+        "COORDINATOR_TOOLS",
+        "runCoordinatorTool",
+        "LinesWatcher",
+        "SessionManager.linesGate",
+        "SessionManager.messageFromLines",
+        "SessionManager.restState",
+        "SessionManager.wakeLines",
+        "viaOf",
+        "startSessionForLines",
+        "hiddenFromGuests",
+        "linesOn",
+        "LinesMark",
+        "LinesField",
+        "LinesTalk",
+        "SortItOut"
+      ],
+      "tests": [
+        "server/src/linesSession.test.ts",
+        "server/src/linesTools.test.ts",
+        "server/src/linesWatch.test.ts",
+        "server/src/sessions.via.test.ts",
+        "server/src/linesPanel.test.ts",
+        "server/src/sessions.switchProvider.test.ts"
+      ],
+      "businessRules": [
+        "one per owner per computer, never synced or shown to guests",
+        "asks before any change it makes itself; reads and watches without a card",
+        "without a card, messages and starts only in a turn the user asked for, within ten and five",
+        "it never answers another session’s card or stops a session waiting on permission",
+        "messages it sends are labelled as its own; the permission judge does not count them as the user’s",
+        "wakes itself at most ten times without a word from the user"
+      ],
+      "architecturalRules": [
+        "what it may do is decided by SessionManager.linesGate for both engines",
+        "a session is at rest only by SessionManager.restState",
+        "who sent a message is carried on the message through every path it takes"
+      ],
+      "relatedDecisions": [],
+      "dependencies": [
+        "parallel-session-awareness",
+        "workflow-mcp-tools",
+        "inbox",
+        "permissions-and-plan-mode",
+        "conversation-mode",
+        "session-collaboration"
       ]
     }
   ]

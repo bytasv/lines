@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Menu } from '@mantine/core';
 import { useClipboard } from '@mantine/hooks';
 import { IconCheck, IconCopy, IconDots, IconLayoutBoard, IconPencil, IconShare } from '@tabler/icons-react';
-import { findWorktree } from '@lines/shared';
+import { findWorktree, isLinesSession } from '@lines/shared';
 import { useCanOnSession } from '../lib/can';
 import { turnCostLabel } from '../lib/format';
 import { openDesigns } from '../lib/kubiPreview';
@@ -74,7 +74,7 @@ function SessionActions({ sessionId, onRename }: { sessionId: string; onRename: 
   const session = useStore((s) => s.sessions[sessionId]);
   const liveSpend = useStore((s) => s.turnSpend[sessionId]);
   const guest = useStore((s) => s.access !== null);
-  const canRename = useCanOnSession(sessionId, 'manageSessions') && !session?.readOnly;
+  const canRename = useCanOnSession(sessionId, 'manageSessions') && !session?.readOnly && !isLinesSession(session);
   const clipboard = useClipboard({ timeout: 1500 });
   const [sharing, setSharing] = useState(false);
   if (!session) return null;
@@ -98,7 +98,7 @@ function SessionActions({ sessionId, onRename }: { sessionId: string; onRename: 
           )}
           {/* Owner only: sharing somebody else's session is not a grant anyone
               holds, and there is no storage to record a grant in a local install. */}
-          {!guest && SHARING_ENABLED && (
+          {!guest && SHARING_ENABLED && !isLinesSession(session) && (
             <Menu.Item leftSection={<IconShare size={14} />} onClick={() => setSharing(true)}>
               Share session
             </Menu.Item>

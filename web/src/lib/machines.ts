@@ -27,7 +27,7 @@ import type {
   WorkerStatus,
   WorkflowDef,
 } from '@lines/shared';
-import { isStepRef, isStudio, projectPaths, usesStudioRenderer } from '@lines/shared';
+import { isLinesSession, isStepRef, isStudio, projectPaths, usesStudioRenderer } from '@lines/shared';
 
 /**
  * Per-machine state and the merge rules that keep two machines' sessions apart.
@@ -296,6 +296,8 @@ export function sessionsOnMachine(
 ): Record<string, SessionMeta> {
   const out: Record<string, SessionMeta> = {};
   for (const [id, session] of Object.entries(sessions)) {
+    // The coordinator has the panel behind the logo, and stands in no list.
+    if (isLinesSession(session)) continue;
     if ((sessionMachine[id] ?? deviceId) === deviceId) out[id] = session;
   }
   return out;

@@ -10,6 +10,7 @@ import {
   usesStudioRenderer,
   type ClientMessage,
   type PackageRun,
+  viaOf,
 } from '@lines/shared';
 import { STUDIO_PITCH_PROMPT, STUDIO_PREVIEW_PROMPT } from './studioCompatibility.ts';
 import {
@@ -47,6 +48,7 @@ import type {
   WorkflowState,
   WorkflowStepOverride,
   TurnSource,
+  ViaFields,
   GoalMarkerData,
   GoalOnMet,
   GoalState,
@@ -1854,6 +1856,8 @@ export class WorkflowEngine {
     attachments?: PromptAttachment[],
     /** Who kicked the workflow off; the first step's turn is theirs. */
     actor?: Actor,
+    /** The coordinator wrote the task. */
+    via?: ViaFields,
   ): boolean {
     const meta = this.sessions.get(sessionId);
     if (!meta?.workflow || meta.workflow.started) return false;
@@ -1886,6 +1890,7 @@ export class WorkflowEngine {
     }
     meta.workflow.started = true;
     meta.workflow.task = userText;
+    meta.workflow.taskVia = via?.via ? via : undefined;
     this.preAttach.delete(sessionId);
     this.sessions.maybeAutoName(sessionId, userText);
     this.runStepSafely(sessionId, undefined, true, attachments, actor);
@@ -2179,7 +2184,9 @@ export class WorkflowEngine {
     };
 
     if (feedback !== undefined) this.sessions.markRetry(sessionId);
-    this.sessions.prompt(sessionId, prompt, 'workflow', attachments, [], actor, stepInfo);
+    // The bubble of the first step shows the task: as whose words it is.
+    const via = entry && i === 0 && !feedback ? meta.workflow.taskVia : undefined;
+    this.sessions.prompt(sessionId, prompt, 'workflow', attachments, [], actor, stepInfo, undefined, via);
   }
 
   /**
@@ -2425,7 +2432,7 @@ export class WorkflowEngine {
         !isSessionInterruptible(meta.status)
       ) {
         const held = this.sessions.takeQueuedText(sessionId);
-        if (held) this.iterateStep(sessionId, held.text, held.attachments);
+        if (held) this.iterateStep(sessionId, held.text, held.attachments, undefined, 'workflow', viaOf(held));
       }
       return;
     }
@@ -2556,7 +2563,7 @@ export class WorkflowEngine {
     // park: re-run the same step with it instead of stranding it in the queue.
     const queued = this.sessions.takeQueuedText(sessionId);
     if (queued) {
-      this.iterateStep(sessionId, queued.text, queued.attachments);
+      this.iterateStep(sessionId, queued.text, queued.attachments, undefined, 'workflow', viaOf(queued));
       return;
     }
 
@@ -2629,7 +2636,7 @@ export class WorkflowEngine {
     const queued = this.sessions.takeQueuedText(sessionId);
     if (queued) {
       this.updateStepGoal(sessionId, goal, { status: 'active', ...(lastVerdict ? { lastVerdict } : {}) });
-      this.iterateStep(sessionId, queued.text, queued.attachments);
+      this.iterateStep(sessionId, queued.text, queued.attachments, undefined, 'workflow', viaOf(queued));
       return;
     }
     if (!verdict) {
@@ -2692,7 +2699,7 @@ export class WorkflowEngine {
     }
     const last = this.sessions.lastPromptForRetry(sessionId);
     if (!last) return false;
-    this.iterateStep(sessionId, last.text, last.attachments, undefined, 'retry');
+    this.iterateStep(sessionId, last.text, last.attachments, undefined, 'retry', viaOf(last));
     return true;
   }
 
@@ -2731,6 +2738,7 @@ export class WorkflowEngine {
     attachments?: PromptAttachment[],
     actor?: Actor,
     source: 'workflow' | 'goal' | 'retry' = 'workflow',
+    via?: ViaFields,
   ) {
     const meta = this.sessions.get(sessionId);
     const wf = meta?.workflow && this.resolveFor(meta.workflow);
@@ -2819,7 +2827,7 @@ export class WorkflowEngine {
     });
     if (savedScene && content) void this.executePackage(sessionId, meta, wf, content, savedScene);
     else if (source === 'goal') this.sessions.prompt(sessionId, text, 'goal', attachments, [], actor);
-    else this.sessions.prompt(sessionId, text, 'workflow', attachments, [], actor, stepInfo);
+    else this.sessions.prompt(sessionId, text, 'workflow', attachments, [], actor, stepInfo, undefined, via);
   }
 
   approve(sessionId: string, stepIndex: number) {

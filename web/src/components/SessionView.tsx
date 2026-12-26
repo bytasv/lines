@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ActionIcon, Badge, Button, Group, Loader, Stack, Text, Tooltip } from '@mantine/core';
 import {
   IconAlertTriangle,
@@ -12,11 +12,11 @@ import {
 } from '@tabler/icons-react';
 import {
   findWorktree,
+  isLinesSession,
   isSessionActive,
   isSessionInterruptible,
   isStudio,
   waitsForUser,
-  type TranscriptEvent,
 } from '@lines/shared';
 import { useStore } from '../store';
 import { skippableFailedStep, turnCostLabel } from '../lib/format';
@@ -24,13 +24,11 @@ import { useIsPhone } from '../lib/layout';
 import { useStepResolver } from '../lib/useStepResolver';
 import { send } from '../ws';
 import { Transcript } from './Transcript';
-import { transcriptHasMore } from '../lib/transcriptPage';
-import { clearTranscriptPageInFlight, requestTranscriptPage } from '../lib/transcriptBackfill';
-import { pendingPermissions } from '../lib/pendingPermissions';
+import { useTranscriptLoad } from '../lib/useTranscriptLoad';
 import { Composer } from './Composer';
 import { ConversationPanel } from './ConversationPanel';
 import { InlineSessionName } from './InlineSessionName';
-import { PermissionPrompt } from './PermissionPrompt';
+import { PermissionDock } from './PermissionDock';
 import { OfflineQueuedMessages, QueuedMessages, SendingMessages, SteeringMessages } from './QueuedMessages';
 import { WorkflowStepper } from './WorkflowStepper';
 import { PackagePanel } from './workflow/PackagePanel';
@@ -121,23 +119,6 @@ function TranscriptLoading({
   );
 }
 
-/**
- * A phone's pending permission, between the queue and the composer: the newest
- * one nobody has answered, which is also the one a spoken "yes" answers. Its row
- * in the transcript is empty meanwhile, except for a guest who may not approve
- * (see PermissionPrompt).
- */
-function PermissionDock({ sessionId, events }: { sessionId: string; events: TranscriptEvent[] | undefined }) {
-  const canApprove = useCan('approvePermissions');
-  const [newest, ...rest] = useMemo(() => pendingPermissions(events ?? []), [events]);
-  if (!canApprove || !newest) return null;
-  return (
-    <div className="lines-transcript-column" style={{ flexShrink: 0, marginBottom: 8 }}>
-      <PermissionPrompt key={newest.requestId} sessionId={sessionId} data={newest} docked={{ more: rest.length }} />
-    </div>
-  );
-}
-
 const designOpenKey = (sessionId: string) => `lines.designPane.${sessionId}`;
 
 /** Whether the Design pane was left open in this session (this browser). */
@@ -168,8 +149,8 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
   const access = useStore((s) => s.access);
   const [sharing, setSharing] = useState(false);
   const [managingConnections, setManagingConnections] = useState(false);
-  // Conversation mode follows the selected session; its panel stands in for the composer.
-  const inConversation = useStore((s) => s.conversation !== null && s.selectedSessionId === sessionId);
+  // Conversation mode follows the selected session, unless it is with Lines; its panel stands in for the composer.
+  const inConversation = useStore((s) => s.conversation?.sessionId === sessionId);
   const remote = useSessionMachine(sessionId);
   // The dot in this header describes the session's *own* machine, so a shared
   // session on a dead laptop is obvious before you type into it.
@@ -186,46 +167,15 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
   const connected = useStore((s) => s.connectionStatus === 'connected');
   const projects = useStore((s) => s.projects);
 
-  // Gated on the session's own link: `send` drops a non-prompt message on a dead
-  // link, and with `loaded` still unset nothing would ever re-send it — the
-  // transcript stayed blank until the session was re-picked. Keying on
-  // `connected` re-sends on every reconnect instead.
-  const [requestedAt, setRequestedAt] = useState<number | null>(null);
-  useEffect(() => {
-    setRequestedAt(null);
-  }, [sessionId]);
-  // The tail page only (`page: {}`): a long transcript as one frame kept a phone
-  // on "Loading transcript…" for the whole download and parse. The backfill
-  // below pulls the rest.
-  useEffect(() => {
-    if (loaded || !health.connected) return;
-    if (send({ type: 'loadTranscript', sessionId, page: {} })) setRequestedAt(Date.now());
-  }, [sessionId, loaded, health.connected]);
-  const retryLoad = () => {
-    if (send({ type: 'loadTranscript', sessionId, page: {} })) setRequestedAt(Date.now());
-  };
-  // Background backfill: one older page at a time until the cache reaches the
-  // file's floor, so find-in-page, search jumps and rewind see the whole history.
-  // Each reply moves the first seq, which re-runs this for the next page. Only the
-  // open session backfills; others page in when opened.
-  const floor = useStore((s) => s.transcriptFloor[sessionId]);
-  const firstSeq = events?.[0]?.seq;
-  const hasMore = transcriptHasMore(events, floor);
-  useEffect(() => {
-    if (!health.connected) {
-      clearTranscriptPageInFlight(sessionId);
-      return;
-    }
-    if (!loaded || !hasMore || firstSeq === undefined) return;
-    requestTranscriptPage(sessionId, firstSeq);
-  }, [sessionId, loaded, health.connected, hasMore, firstSeq]);
+  const { requestedAt, retry: retryLoad } = useTranscriptLoad(sessionId);
 
   // A phone's header is a bar of the shell's (SessionBar): it has to stand over a
   // session that will not load, too. What is left here is the conversation.
   const isPhone = useIsPhone();
   // Header title swapped in place for an input on a double-click. Same gate as
   // the sidebar row's archive.
-  const canRename = useCanOnSession(sessionId, 'manageSessions') && !session?.readOnly;
+  const lines = isLinesSession(session);
+  const canRename = useCanOnSession(sessionId, 'manageSessions') && !session?.readOnly && !lines;
   const [renaming, setRenaming] = useState(false);
   useEffect(() => setRenaming(false), [sessionId]);
   // The new-session picker's gate inputs: anything on its way in (sending, or
@@ -353,7 +303,7 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
   );
   // Owner only: sharing somebody else's session is not a grant anyone holds, and
   // there is no storage to record a grant in a local install.
-  const canShare = !access && SHARING_ENABLED;
+  const canShare = !access && SHARING_ENABLED && !lines;
   const unseenDesigns = session.unseenDesigns?.length ?? 0;
   const closedToggle = !paneOpen && designAvailable && showsDesignToggle(session);
   // One row, the pane open or closed. One line at any width: the name side shrinks and

@@ -60,7 +60,7 @@ import type {
   TranscriptEvent,
   WorkflowMarkerData,
 } from '@lines/shared';
-import { buildMatcher, hasEstimatedSpend, rewindBlock } from '@lines/shared';
+import { buildMatcher, hasEstimatedSpend, isLinesSession, rewindBlock } from '@lines/shared';
 import { agentLabel, sessionCaps } from '../lib/capabilities';
 import { useStore } from '../store';
 import { useIsCoarse, useIsPhone } from '../lib/layout';
@@ -97,6 +97,7 @@ import { sessionRecoveryText } from '../lib/recoveryStatus';
 import { PromptAuthor } from './PromptAuthor';
 import { Markdown } from './Markdown';
 import { SessionChip } from './SessionChip';
+import { LinesEventRow, SortItOut, ViaMessage, WatchRow } from './LinesRows';
 import { readingBlock, VoiceLine } from './ReadAloud';
 import { ToolGroup } from './ToolGroup';
 import { PermissionPrompt } from './PermissionPrompt';
@@ -321,7 +322,7 @@ function ProviderSwitchMarker({ data, handoff }: { data: ProviderSwitchData; han
 }
 
 /** Another running session edited the same files as this one. */
-function ParallelOverlapRow({ data }: { data: ParallelOverlapData }) {
+function ParallelOverlapRow({ data, sessionId }: { data: ParallelOverlapData; sessionId: string }) {
   return (
     <Group gap={6} fz="xs" c="dimmed" className="md-body">
       <span>Also being edited in</span>
@@ -340,6 +341,7 @@ function ParallelOverlapRow({ data }: { data: ParallelOverlapData }) {
           </a>
         </Tooltip>
       ))}
+      <SortItOut sessionId={sessionId} data={data} />
     </Group>
   );
 }
@@ -568,7 +570,7 @@ function UserBubble({
   // engine gains thread forking.
   const canRewind = useStore((s) => {
     const meta = s.sessions[sessionId];
-    return meta ? sessionCaps(meta).rewind : true;
+    return meta ? sessionCaps(meta).rewind && !isLinesSession(meta) : true;
   });
   // What to call the agent in this session's copy. A primitive, for the same
   // re-render reason as the block reason above.
@@ -967,6 +969,8 @@ const Item = memo(function Item({
   const readingAt = useStore((s) => readingBlock(s.conversation, sessionId, item));
   switch (item.kind) {
     case 'user':
+      if (item.watch) return <WatchRow sessionIds={item.watch} />;
+      if (item.via) return <ViaMessage via={item.via} text={item.step?.userText ?? item.text} step={item.step} full={item.text} />;
       // The only bubble in the transcript: a bubble means "a human said this".
       // Right-aligned even for a peer's prompt, deliberately: agent output is
       // flush-left by established convention, so a left-aligned peer bubble
@@ -974,6 +978,7 @@ const Item = memo(function Item({
       // and its colour instead of by side.
       return <UserBubble item={item} sessionId={sessionId} onImage={onImage} />;
     case 'interject':
+      if (item.via) return <ViaMessage via={item.via} text={item.text} />;
       return <InterjectionRow item={item} />;
     case 'assistant':
       // Agent output is unwrapped and flush-left — no bubble, no icon gutter.
@@ -1117,7 +1122,9 @@ const Item = memo(function Item({
     case 'provider-switch':
       return <ProviderSwitchMarker data={item.data} handoff={item.handoff} />;
     case 'parallel-overlap':
-      return <ParallelOverlapRow data={item.data} />;
+      return <ParallelOverlapRow data={item.data} sessionId={sessionId} />;
+    case 'lines':
+      return <LinesEventRow data={item.data} />;
     case 'task':
       // One dimmed row in the same register as session-init, and only for an orphan —
       // a task whose launching tool card is known renders as state on that card
@@ -1485,6 +1492,7 @@ export function Transcript({
   renderWorkflowQuestion,
   suggestedReplies,
   designs = false,
+  empty = 'Send a prompt to start.',
 }: {
   sessionId: string;
   events: TranscriptEvent[];
@@ -1494,6 +1502,8 @@ export function Transcript({
   renderWorkflowQuestion?: (items: TranscriptItem[]) => ReactNode;
   /** The replies to tap under the last message (SuggestedReplies). */
   suggestedReplies?: ReactNode;
+  /** What stands there before anything was said. */
+  empty?: string;
   /** Workflow step count — segments the scroll progress bar per step. */
   stepCount?: number;
 }) {
@@ -1629,7 +1639,7 @@ export function Transcript({
   let trailing: TranscriptItem | undefined;
   for (let n = built.length - 1; n >= 0; n--) {
     const item = built[n]!;
-    if (item.kind === 'workflow' || item.kind === 'goal' || item.kind === 'context-compact') continue;
+    if (item.kind === 'workflow' || item.kind === 'goal' || item.kind === 'context-compact' || item.kind === 'lines') continue;
     trailing = item;
     break;
   }
@@ -1776,6 +1786,7 @@ export function Transcript({
   const [revealStep, setRevealStep] = useState<number | null>(null);
   useEffect(() => {
     const onReveal = (e: Event) => {
+      if (!steppedRef.current) return;
       const step = (e as CustomEvent<number>).detail;
       // Already mounted in *this* viewport: scroll straight to it. Growing the
       // window would remount the whole transcript for a jump that needs no
@@ -1867,6 +1878,8 @@ export function Transcript({
   // updateProgress, which would take every step started since for one that never did.
   const startedStepsRef = useRef(startedSteps);
   startedStepsRef.current = startedSteps;
+  const steppedRef = useRef(stepCount != null);
+  steppedRef.current = stepCount != null;
   const updateProgress = () => {
     const el = viewportRef.current;
     if (!el) return;
@@ -1876,7 +1889,11 @@ export function Transcript({
     if (ownTrack) ownTrack.style.display = maxScroll > 4 ? 'block' : 'none';
 
     // Fills live either in the WorkflowStepper connectors or in our own track.
-    const fills = document.querySelectorAll<HTMLElement>('[data-progress-fill]');
+    // Another transcript may be on screen (Lines', in its panel), so only a session
+    // with steps looks for them outside of itself.
+    const fills = Array.from(
+      (steppedRef.current ? document : ownTrack)?.querySelectorAll<HTMLElement>('[data-progress-fill]') ?? [],
+    );
     const n = fills.length;
     if (n === 0) return;
     // It all fits, so it has all been seen. The workflow header hides the fills of
@@ -2160,7 +2177,7 @@ export function Transcript({
         <Stack gap="sm" py="md" maw="var(--lines-transcript-width)" mx="auto" pos="relative" ref={contentRef}>
           {items.length === 0 && !renderWorkflowQuestion && (
             <Text size="sm" c="dimmed" ta="center" pt="xl">
-              Send a prompt to start.
+              {empty}
             </Text>
           )}
           {/* Truthful about the clipping, and the only affordance a keyboard user

@@ -1,4 +1,4 @@
-import type { SessionMeta } from '@lines/shared';
+import { isLinesSession, type SessionMeta } from '@lines/shared';
 
 /** What a session's menu offers, for the sidebar row's ⋮ and a tab's right-click. */
 export interface SessionActions {
@@ -28,7 +28,7 @@ export interface SessionActions {
  * like it had none, not like it was locked.
  */
 export function sessionActions(
-  session: Pick<SessionMeta, 'readOnly' | 'archived' | 'nameAuto'>,
+  session: Pick<SessionMeta, 'readOnly' | 'archived' | 'nameAuto' | 'role'>,
   {
     mayManage,
     mayDelete,
@@ -40,12 +40,14 @@ export function sessionActions(
   const disabled = locked || unreachable;
   // An archived session shows only under Archived, so it has no group to move
   // between until it is unarchived.
-  const showGroup = mayManage && !session.archived && hasGroupKey;
+  // The coordinator is always there: it is not named, put away or deleted.
+  const fixed = isLinesSession(session);
+  const showGroup = mayManage && !fixed && !session.archived && hasGroupKey;
   return {
     locked,
     disabled,
-    showManage: mayManage,
-    showDelete: mayDelete,
+    showManage: mayManage && !fixed,
+    showDelete: mayDelete && !fixed,
     showGroup,
     canGroup: showGroup && !disabled,
     ending: session.archived ? 'archived' : session.nameAuto === true ? 'unstarted' : 'started',

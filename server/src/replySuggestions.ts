@@ -1,5 +1,5 @@
 import type { ContextCompactData, ReplySuggestionsData, SessionMeta, TranscriptEvent } from '@lines/shared';
-import { hasUnfinishedWorkflow, subagentParentId, waitsForUser } from '@lines/shared';
+import { hasUnfinishedWorkflow, isLinesSession, subagentParentId, waitsForUser } from '@lines/shared';
 import type { SessionManager } from './sessions.ts';
 import type { Store } from './store.ts';
 
@@ -126,7 +126,8 @@ export class ReplySuggester {
     try {
       if (interrupted || failed || this.store.loadSettings()?.suggestedReplies === false) return;
       const meta = this.sessions.get(sessionId);
-      if (!meta || !waitsForUser(meta)) return;
+      // Not for the coordinator: its small panel has no room for them.
+      if (!meta || isLinesSession(meta) || !waitsForUser(meta)) return;
       const turn = lastTurn(this.store.loadTranscript(sessionId));
       if (!turn) return;
 

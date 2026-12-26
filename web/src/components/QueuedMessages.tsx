@@ -49,6 +49,7 @@ import { agentLabel, sessionCaps } from '../lib/capabilities';
 import { buildExpandedPrompt, mentionKindMeta, uniqueMentions } from '../lib/mentions';
 import { useCan } from '../lib/can';
 import { useIdentityResolver } from '../lib/identity';
+import { viaLabel } from '../lib/lines';
 import { isQueueFolded, wheelLeavesList } from '../lib/queueFold';
 import { useStore } from '../store';
 import type { SendingPrompt } from '../lib/sendingPrompts';
@@ -534,7 +535,13 @@ export function SteeringMessages({ session }: { session: SessionMeta }) {
                 <Loader size={12} />
               </Tooltip>
             }
-            author={!who.self && <span className={styles.author}>{who.name}</span>}
+            author={
+              item.via ? (
+                <span className={styles.author}>{viaLabel(item.via)}</span>
+              ) : (
+                !who.self && <span className={styles.author}>{who.name}</span>
+              )
+            }
             text={item.text}
             open={rows.isOpen(item.id)}
             onToggle={() => rows.toggle(item.id)}
@@ -696,7 +703,13 @@ function SessionQueue({ session }: { session: SessionMeta }) {
               // this list is somebody else's work waiting on your approval to
               // run on your machine, as you — so the author is the first thing
               // you need, before the text.
-              author={<QueuedAuthor item={item} identify={identify} />}
+              author={
+                item.via ? (
+                  <span className={styles.author}>{viaLabel(item.via)}</span>
+                ) : (
+                  <QueuedAuthor item={item} identify={identify} />
+                )
+              }
               text={rowText(item)}
               open={openRow.isOpen(item.id)}
               onToggle={() => openRow.toggle(item.id)}

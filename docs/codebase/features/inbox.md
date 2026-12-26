@@ -11,6 +11,11 @@ or question card, a plan's approve or keep-planning, Continue, Retry, approving 
 few typed or dictated words. The session itself is one click away. Finished sessions wait there too,
 until seen.
 
+The panel also holds the conversation with Lines, the coordinator on this computer
+([lines-coordinator](lines-coordinator.md)). While it works, asks, or has something new, the panel opens
+on that conversation instead of the list; its row is listed here when it needs the user or has replied
+while the panel was shut. Its field answers a card in words, dictated or typed, as the rows do.
+
 ## Entry points
 
 - `web/src/components/InboxButton.tsx` — the logo button and its popover (desktop), `inboxName`
@@ -18,6 +23,8 @@ until seen.
 - `web/src/components/PhoneInbox.tsx` — the phone's inbox and its logo button (`PhoneInboxButton`)
 - `web/src/components/InboxReply.tsx` — the line back: typed or dictated words, sent as the answer
 - `web/src/components/PlanAsk.tsx` — a plan's compact card, approve or keep planning
+- `web/src/components/LinesTalk.tsx` — the conversation with Lines in the panel, and its field
+- `web/src/lib/lines.ts` — which session is Lines, when the panel opens on it, what the logo shows
 - `web/src/lib/inbox.ts` — the rules: which sessions are listed, as what, the count, the rows
 - `web/src/lib/useInbox.ts` — the open inbox's state: rows kept in place, the row in hand, completion
 - `web/src/lib/pageFocus.ts` — whether somebody is looking at this window
@@ -133,6 +140,8 @@ Rows do not move while the inbox is open: a row dealt with keeps its place until
   the time.
 - A card answered on another device shows that answer, and its row is dealt with here too.
 - The count never shows a session the user is looking at.
+- Lines is in the list only when it needs the user or has replied while the panel was shut; opening its
+  row opens the conversation, not the session.
 
 ## Architectural rules
 

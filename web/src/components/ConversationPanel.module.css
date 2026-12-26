@@ -261,6 +261,18 @@
   }
 }
 
+/* In the coordinator's panel: the logo where the bars are, at the height of the field it
+   takes the place of. The voice shows round the logo, so the edge does not glow. */
+.lines .card::after {
+  display: none;
+}
+
+.lines .bar {
+  gap: 12px;
+  min-height: 32px;
+  padding: 12px 11px 12px 13px;
+}
+
 @keyframes dock-in {
   from {
     opacity: 0;

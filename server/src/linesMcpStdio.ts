@@ -50,12 +50,15 @@ interface BridgeRunFile {
  */
 const LINES_MCP_STDIO_FLAG = '--lines-mcp-stdio';
 
+/** The coordinator runs on codex, so its tools are listed (see codexToolManifest). */
+const COORDINATOR_FLAG = '--coordinator';
+
 /**
  * `--run-file` and `--user` are passed by whoever wrote the codex config, rather
  * than discovered here: this process must not have to know how Lines lays out its
  * state directory, and a wrong guess would be a silent connection to nothing.
  */
-function readArgs(): { runFile: string; userId: string } {
+function readArgs(): { runFile: string; userId: string; coordinator: boolean } {
   const argv = process.argv.slice(2);
   const value = (flag: string) => {
     const i = argv.indexOf(flag);
@@ -64,7 +67,7 @@ function readArgs(): { runFile: string; userId: string } {
   const runFile =
     value('--run-file') ?? path.join(os.homedir(), '.lines-app', 'run', 'default', 'bridge.json');
   const userId = value('--user') ?? 'local';
-  return { runFile, userId };
+  return { runFile, userId, coordinator: argv.includes(COORDINATOR_FLAG) };
 }
 
 function readRunFile(file: string): BridgeRunFile {
@@ -165,11 +168,14 @@ function toInputSchema(node: JsonSchemaNode): Record<string, unknown> {
 }
 
 async function main() {
-  const { runFile, userId } = readArgs();
+  const { runFile, userId, coordinator } = readArgs();
   // Fail loudly and immediately if the bridge is not reachable: codex reports a
   // server that dies during handshake, whereas one that starts and then answers
   // every tool call with an error looks like a broken tool.
-  const manifest = (await callBridge(runFile, userId, { op: 'manifest' })) as McpToolManifest;
+  const manifest = (await callBridge(runFile, userId, {
+    op: 'manifest',
+    ...(coordinator ? { coordinator: true } : {}),
+  })) as McpToolManifest;
 
   const server = new Server(
     { name: manifest.serverName, version: '1.0.0' },
@@ -231,7 +237,7 @@ async function main() {
  * `process.execPath` rather than `"node"`: the desktop app's node is the Electron
  * binary, and a bare `node` may not be on the PATH codex inherits at all.
  */
-export function linesMcpServerConfig(userId: string): Record<string, unknown> {
+export function linesMcpServerConfig(userId: string, opts: { coordinator?: boolean } = {}): Record<string, unknown> {
   const here = fileURLToPath(import.meta.url);
   const args = here.endsWith('.ts')
     ? ['--import', 'tsx', here]
@@ -245,6 +251,7 @@ export function linesMcpServerConfig(userId: string): Record<string, unknown> {
       runtimeFilePath('bridge'),
       '--user',
       userId,
+      ...(opts.coordinator ? [COORDINATOR_FLAG] : []),
     ],
     // ELECTRON_RUN_AS_NODE is how the desktop build's Electron binary agrees to
     // behave as plain node; harmless everywhere else.

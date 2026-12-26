@@ -1085,6 +1085,9 @@ next time the card is touched.
 
 ## Business rules
 
+- **Coordinator** — the coordinator's own work ([lines-coordinator](lines-coordinator.md)) asks for every
+  change it makes and never offers an always-allow entry. Messages it sends into other sessions are
+  not the user's words for the AI permission judge; only what the user asked it for counts as theirs.
 - Pickers offer only Plan, Assist and Full Auto. The `PermissionMode` union,
   `PERMISSION_MODE_SET` validation, the runtime mapping and the codex sandbox mapping keep all five
   values, so existing and synced steps/sessions with `default` or `acceptEdits` still validate and

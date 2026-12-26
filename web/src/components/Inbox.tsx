@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { UnstyledButton } from '@mantine/core';
 import { IconArrowUpRight, IconCheck, IconCircleCheck, IconX } from '@tabler/icons-react';
 import {
+  isLinesSession,
   isStudio,
   packageStepReady,
   type PermissionRequestData,
@@ -122,7 +123,7 @@ export function Fold({ open, children }: { open: boolean; children: ReactNode })
 }
 
 /** One line, and the one thing to do about it. */
-function Move({ text, label, onClick }: { text: string; label: string; onClick: () => void }) {
+export function Move({ text, label, onClick }: { text: string; label: string; onClick: () => void }) {
   const phone = useIsPhone();
   return (
     <AskCard label={text} className={styles.card} phone={phone} testId="inbox-move">
@@ -331,11 +332,13 @@ function Row({
   entry,
   inbox,
   labels: { projectLabelOf, machineNameOf },
+  away,
   onOpen,
 }: {
   entry: InboxEntry;
   inbox: OpenInbox;
   labels: ReturnType<typeof useSessionTabLabels>;
+  away: boolean;
   onOpen: (id: string) => void;
 }) {
   const row = useRowState(entry, inbox);
@@ -345,7 +348,7 @@ function Row({
   const { current, moved } = inbox;
   // The next one opened by itself: the keyboard goes along, unless its card has taken it.
   useEffect(() => {
-    if (!moved || current !== entry.id) return;
+    if (!moved || current !== entry.id || away) return;
     pick.current?.focus({ preventScroll: true });
     pick.current?.parentElement?.scrollIntoView({ block: 'nearest' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -353,8 +356,11 @@ function Row({
   if (!row) return null;
   const { session, verdict, gist, code } = row;
   const { label, color } = sessionRowMeta(session);
-  const open = current === entry.id && (!verdict || inbox.held);
+  // Out of sight, no card is up either: one takes the keyboard as it mounts.
+  const open = current === entry.id && !away && (!verdict || inbox.held);
   const show = () => onOpen(entry.id);
+  // What Lines wants, it says in its own conversation, a click away in this panel.
+  const lines = isLinesSession(session);
   return (
     <div className={styles.row} data-open={open || undefined} data-done={verdict !== null || undefined} data-session={entry.id}>
       <UnstyledButton
@@ -362,7 +368,7 @@ function Row({
         className={styles.pick}
         aria-expanded={open}
         disabled={verdict !== null}
-        onClick={() => inbox.setCurrent(open ? null : entry.id)}
+        onClick={() => (lines ? show() : inbox.setCurrent(open ? null : entry.id))}
       >
         <span className={styles.mark}>{verdict ? <IconCheck size={13} stroke={2.5} /> : <StatusMark session={session} />}</span>
         <span className={styles.text}>
@@ -402,8 +408,11 @@ function Row({
   );
 }
 
-/** What the logo opens on a desktop: every session that wants something, to answer where it is listed. */
-export function Inbox({ onOpen }: { onOpen: (id: string) => void }) {
+/**
+ * What the logo opens on a desktop: every session that wants something, to answer where it is
+ * listed. It stays as it was, `away`, while the conversation with Lines is in its place.
+ */
+export function Inbox({ away = false, onOpen }: { away?: boolean; onOpen: (id: string) => void }) {
   const root = useRef<HTMLDivElement>(null);
   const inbox = useInbox(root);
   const labels = useSessionTabLabels();
@@ -411,13 +420,15 @@ export function Inbox({ onOpen }: { onOpen: (id: string) => void }) {
   const error = useStore((s) => s.actionError);
   const [before] = useState(error);
   // Before a card in it mounts, which may then take the keyboard from here.
-  useLayoutEffect(() => root.current?.focus({ preventScroll: true }), []);
+  useLayoutEffect(() => {
+    if (!away) root.current?.focus({ preventScroll: true });
+  }, [away]);
   const waiting = inbox.rows.filter((row) => row.needsYou);
   const finished = inbox.rows.filter((row) => !row.needsYou);
   const rows = (entries: InboxEntry[]) =>
-    entries.map((entry) => <Row key={entry.id} entry={entry} inbox={inbox} labels={labels} onOpen={onOpen} />);
+    entries.map((entry) => <Row key={entry.id} entry={entry} inbox={inbox} labels={labels} away={away} onOpen={onOpen} />);
   return (
-    <div ref={root} className={`${cs.palette} ${styles.list}`} tabIndex={-1} aria-label="Inbox" role="group" data-testid="inbox">
+    <div ref={root} className={`${cs.palette} ${styles.list}`} tabIndex={-1} hidden={away} aria-label="Inbox" role="group" data-testid="inbox">
       {error && error !== before && (
         <p className={styles.error} role="alert">
           {error}

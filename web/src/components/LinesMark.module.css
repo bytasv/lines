@@ -1,0 +1,114 @@
+/* What Lines is doing, round its logo, in the signs the app already has:
+
+   lit      the keyboard is in the field (as the rail's logo with its panel open)
+   working  the ring that runs round a running session's composer
+   you      your voice, in the voice dock's green, as loud as you are
+   lines    its own voice, in the dock's blue */
+
+.plate {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.glow {
+  --run: light-dark(rgb(75, 132, 190), rgb(185, 218, 255));
+  --voice: transparent;
+  --level: 0;
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+  pointer-events: none;
+  transition: box-shadow 160ms ease;
+}
+
+.glow[data-activity='lit'] {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mantine-color-text) 26%, transparent);
+}
+
+/* A hollow ring with a light going round in it, and a faint glow that breathes. */
+.ring,
+.halo {
+  position: absolute;
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+
+.ring {
+  inset: -4px;
+  padding: 2px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--run) 22%, transparent);
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+
+.ring > i {
+  position: absolute;
+  inset: -40%;
+  background: conic-gradient(transparent 0deg 200deg, var(--run) 332deg, transparent 360deg);
+}
+
+.halo {
+  inset: -3px;
+  border-radius: 9px;
+  box-shadow: 0 0 12px 1px color-mix(in srgb, var(--run) 60%, transparent);
+}
+
+.glow[data-activity='working'] > .ring {
+  opacity: 1;
+}
+
+.glow[data-activity='working'] > .ring > i {
+  animation: spin 1700ms linear infinite;
+}
+
+.glow[data-activity='working'] > .halo {
+  animation: breathe 2400ms ease-in-out infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@keyframes breathe {
+  0%,
+  100% {
+    opacity: 0.18;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/* A voice: the ring swells with it. */
+.glow[data-activity='you'] {
+  --voice: var(--mantine-color-teal-5);
+}
+
+.glow[data-activity='lines'] {
+  --voice: light-dark(rgb(60, 125, 215), rgb(150, 195, 250));
+}
+
+.glow:is([data-activity='you'], [data-activity='lines']) {
+  box-shadow:
+    0 0 0 calc(1.5px + var(--level) * 3px) color-mix(in srgb, var(--voice) 62%, transparent),
+    0 0 calc(4px + var(--level) * 18px) calc(1px + var(--level) * 2px) color-mix(in srgb, var(--voice) 46%, transparent);
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glow[data-activity='working'] > .ring > i,
+  .glow[data-activity='working'] > .halo {
+    animation: none;
+  }
+
+  /* Without the turning light, the ring itself says so. */
+  .glow[data-activity='working'] > .ring {
+    background: var(--run);
+  }
+}

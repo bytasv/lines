@@ -10,11 +10,16 @@ name, with its status in words in the tooltip.
 Silent by default. An ordinary turn carries nothing extra; the agent hears about other sessions
 when it asks, when a workflow step's prompt asks, or when an actual overlap happens.
 
+On an overlap the transcript row offers "Let Lines sort it out": the user's coordinator
+([lines-coordinator](lines-coordinator.md)) is told which file and sessions, decides who finishes it,
+and checks the result once both are done. Guests do not see the button.
+
 ## Entry points
 
 - `mcp__lines__list_parallel_sessions`: read-only tool, offered to Claude and Codex sessions
 - `{parallel}` in a workflow step's prompt
 - The overlap row in the transcript, and the note on the agent's next prompt
+- "Let Lines sort it out" on the overlap row (owner only), which sends the coordinator a message
 - Settings, Sessions: "Warn when sessions edit the same files" (`parallelAwareness`, on by default)
 
 ## Important files

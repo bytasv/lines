@@ -41,6 +41,7 @@ import {
   projectRoots,
   sanitizeSessionLayout,
   SHARE_PRESETS,
+  isLinesSession,
 } from '@lines/shared';
 import { verifyToken } from '@clerk/backend';
 import { WORKER_LOST_MS, WorkerClient, type WorkerRpc } from './workerClient.ts';
@@ -69,7 +70,7 @@ import {
 } from './connectionPolicy.ts';
 import { APP_ROOT, isValidStoreId, userStoreRoot } from './store.ts';
 import { UserRegistry } from './userRegistry.ts';
-import { READ_ONLY_MESSAGES, READ_ONLY_SESSION, guestSession, guestSessionLayout, guestUsage, type BrowserLink, type UserContext } from './userContext.ts';
+import { READ_ONLY_MESSAGES, READ_ONLY_SESSION, guestSession, guestTranscript, guestSessionLayout, guestUsage, type BrowserLink, type UserContext } from './userContext.ts';
 import { handleFileRequest } from './fileRoutes.ts';
 import {
   clampPermissionMode,
@@ -77,7 +78,7 @@ import {
   guestLibrary,
   permissionAnswerFor,
   prepareInlineWorkflow,
-  privateWorkflowRun,
+  hiddenFromGuests,
   startSessionRefusal,
   targetsPrivateWorkflow,
 } from './guestWorkflows.ts';
@@ -99,6 +100,7 @@ import {
 } from './mcpWorkflowTools.ts';
 import { KubiDesignRelay, kubiDesignEnabled, unseenChange, type KubiRelayOp } from './kubiDesignRelay.ts';
 import { isCodexSession } from './sessions.ts';
+import { ensureLinesSession, linesRefusal, promptLines } from './linesSession.ts';
 import { captureForAgent, kubiRepo, kubiWebOrigin } from './kubiCapture.ts';
 import { KubiPreviews } from './kubiPreview.ts';
 import { gitToplevel, KubiRunnerManager, kubiSetupMissingText, productionRunner, type KubiRunnerOptions } from './kubiRunner.ts';
@@ -927,7 +929,7 @@ async function handleLinesMcp(req: http.IncomingMessage, res: http.ServerRespons
     if (size > 8_000_000) return deny(413, 'payload too large');
     chunks.push(chunk as Buffer);
   }
-  let body: { op?: string; userId?: string; tool?: string; args?: Record<string, unknown>; threadId?: unknown };
+  let body: { op?: string; userId?: string; tool?: string; args?: Record<string, unknown>; threadId?: unknown; coordinator?: unknown };
   try {
     body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as typeof body;
   } catch {
@@ -950,7 +952,7 @@ async function handleLinesMcp(req: http.IncomingMessage, res: http.ServerRespons
   // dispatcher raises its card itself (`approve` below) and refuses without one.
   if (body.op === 'manifest') {
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify(codexToolManifest({ kubi: kubiDesignEnabled() })));
+    res.end(JSON.stringify(codexToolManifest({ kubi: kubiDesignEnabled(), coordinator: body.coordinator === true })));
     return;
   }
   if (body.op !== 'call' || !body.tool) return deny(400, 'unknown op');
@@ -1195,6 +1197,8 @@ async function handleConnection(
     // Pull remote state (rate-limited inside) and push local state up.
     void ctx.syncNow();
   }
+  // Before `hello`, which has to have it: that is how the web app knows this bridge offers it.
+  if (!isGuest) ensureLinesSession(ctx);
   ctx.sockets.set(ws, access);
   const hello = JSON.stringify(buildHello(ctx, access, { local, encrypted: !!peerKey }, attested?.grant));
   ws.send(hello);
@@ -1277,7 +1281,7 @@ function buildHello(
     access.scope === 'session'
       ? ctx.sessions.list().filter((s) => access.sessionIds?.includes(s.id))
       : ctx.sessions.list()
-  ).filter((s) => access.scope === 'owner' || !privateWorkflowRun(s)).map(ctx.presentSession)
+  ).filter((s) => access.scope === 'owner' || !hiddenFromGuests(s)).map(ctx.presentSession)
     .map((s) => (access.scope === 'owner' ? s : guestSession(s)));
 
   if (access.scope !== 'owner') {
@@ -1765,6 +1769,8 @@ async function handleMessage(ctx: UserContext, ws: BrowserLink, msg: ClientMessa
     if (msg.type === 'ackSession' || msg.type === 'designsSeen') return;
     throw new Error(locked);
   }
+  const refused = typeof target === 'string' ? linesRefusal(ctx.sessions.get(target), msg.type) : null;
+  if (refused) throw new Error(refused);
   // Heartbeats and presence cannot start work and must not prevent an idle window.
   if (msg.type === 'ping' || msg.type === 'presence') return handleMessageImpl(ctx, ws, msg);
   return devRuntime.run(() => handleMessageImpl(ctx, ws, msg));
@@ -1988,6 +1994,11 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
       kubiPreviews.get(ctx)?.forget(msg.sessionId);
       break;
     case 'prompt': {
+      const target = sessions.get(msg.sessionId);
+      if (target && isLinesSession(target)) {
+        promptLines(ctx, target, msg.text, { ...msg, actor, voice: msg.voice === true });
+        break;
+      }
       // A workflow-attached session consumes its first prompt as the task description.
       // Both take the actor: they intercept the prompt before userPrompt sees it,
       // so without it every prompt in a workflow-driven session — which is most of
@@ -3083,7 +3094,7 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
       // No `page` = an older client: the whole file in one frame, as always.
       const paged = msg.page ? pageTranscript(raw, msg.page) : null;
       const lines = paged ? paged.lines : raw;
-      const frame = transcriptFrame(msg.sessionId, lines, paged);
+      const frame = transcriptFrame(msg.sessionId, access.scope === 'owner' ? lines : guestTranscript(lines), paged);
       ws.send(frame);
       if (PERF) {
         console.log(

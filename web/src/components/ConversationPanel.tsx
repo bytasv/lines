@@ -16,9 +16,13 @@ import {
 } from '../lib/useConversation';
 import { useCan } from '../lib/can';
 import { useStore, type ConversationUi } from '../store';
+import { linesActivity } from '../lib/lines';
 import { BackgroundTasks } from './BackgroundTasks';
 import cs from './Composer.module.css';
 import styles from './ConversationPanel.module.css';
+import { LinesMark } from './LinesMark';
+
+const voiceLevel = () => conversationLevel().level;
 
 const PHASE_LABEL: Record<ConversationPhase, string> = {
   listening: 'Listening',
@@ -87,8 +91,11 @@ function captionOf(ui: ConversationUi, confirming: boolean, hint: string | null)
  * When the agent asks something — a question, a permission, a plan — it is
  * answered on its card, by voice or by hand: the dock draws none of its own, and
  * its caption says what to say.
+ *
+ * In the panel of `lines`, the coordinator, its logo stands where the bars are and glows
+ * with the voice instead of the dock's edge, and there is no transcript column to keep to.
  */
-export function ConversationPanel({ session }: { session: SessionMeta }) {
+export function ConversationPanel({ session, lines = false }: { session: SessionMeta; lines?: boolean }) {
   useConversationPanelLifetime();
   const isPhone = useIsPhone();
   const ui = useStore((s) => s.conversation);
@@ -147,11 +154,19 @@ export function ConversationPanel({ session }: { session: SessionMeta }) {
       <BackgroundTasks session={session} className={styles.tasks} />
       {capturing(ui) && <Captured text={ui.source === 'user' ? ui.caption : ''} />}
       <div className={styles.bar}>
-        <div ref={barsRef} className={styles.bars} aria-hidden>
-          {BAR_WEIGHTS.map((_, i) => (
-            <span key={i} style={{ animationDelay: `${i * 110}ms` }} />
-          ))}
-        </div>
+        {lines ? (
+          <LinesMark
+            activity={linesActivity({ status: session.status, phase: ask && ui.phase === 'thinking' ? 'listening' : ui.phase, muted: ui.muted })}
+            level={voiceLevel}
+            phone={isPhone}
+          />
+        ) : (
+          <div ref={barsRef} className={styles.bars} aria-hidden>
+            {BAR_WEIGHTS.map((_, i) => (
+              <span key={i} style={{ animationDelay: `${i * 110}ms` }} />
+            ))}
+          </div>
+        )}
         <div className={styles.text}>
           <div className={styles.state}>
             {label}
@@ -203,6 +218,13 @@ export function ConversationPanel({ session }: { session: SessionMeta }) {
     </div>
   );
 
+  if (lines) {
+    return (
+      <div className={`${cs.palette} ${styles.lines}`} data-phone={isPhone || undefined}>
+        {dock}
+      </div>
+    );
+  }
   // Where the composer's card sits, at its sizes. No running ring: the voice bars
   // say it's working, and the dock's glow follows whoever is talking.
   return (

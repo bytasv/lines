@@ -33,7 +33,7 @@ import type {
   SocketAccess,
 } from '@lines/shared';
 import { buildMatcher } from '@lines/shared';
-import { privateWorkflowRun } from './guestWorkflows.ts';
+import { hiddenFromGuests } from './guestWorkflows.ts';
 import { isRealInside, realPathOf } from './autoGuard.ts';
 import { grepFilesAcross } from './contentSearch.ts';
 import { checkKubiGuard } from './kubiGuard.ts';
@@ -623,7 +623,7 @@ async function searchSessionsRoute(
     metas = ctx.sessions.list().filter((s) => under(s.cwd));
   }
   metas = metas
-    .filter((s) => sessionInReach(s.id, access) && (access.scope === 'owner' || !privateWorkflowRun(s)))
+    .filter((s) => sessionInReach(s.id, access) && (access.scope === 'owner' || !hiddenFromGuests(s)))
     .sort((a, b) => (b.updatedAt ?? b.createdAt) - (a.updatedAt ?? a.createdAt));
   if (!params.q) return { status: 200, body: { sessions: [] } satisfies SessionSearchResponse };
   const deadline = Date.now() + SESSION_SEARCH_BUDGET_MS;
@@ -675,7 +675,7 @@ function readAttachmentUnder(ctx: UserContext, attachmentsRoot: string, params: 
   // session's folder into another's doesn't carry the read across with it.
   const sessionId = path.relative(realRoot, real).split(path.sep)[0];
   if (!sessionId || !sessionInReach(sessionId, access)) return { status: 403 };
-  if (access.scope !== 'owner' && privateWorkflowRun(ctx.sessions.get(sessionId))) return { status: 403 };
+  if (access.scope !== 'owner' && hiddenFromGuests(ctx.sessions.get(sessionId))) return { status: 403 };
   let buf: Buffer;
   try {
     buf = fs.readFileSync(real);

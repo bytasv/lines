@@ -25,7 +25,7 @@ const PLACEHOLDER: Record<InboxKind, string> = {
 };
 
 /** The words as the session is to hear them. */
-function messagesFor(session: SessionMeta, ask: PermissionRequestData | null, words: string): ClientMessage[] {
+export function messagesFor(session: SessionMeta, ask: PermissionRequestData | null, words: string): ClientMessage[] {
   const sessionId = session.id;
   const prompt: ClientMessage = { type: 'prompt', sessionId, text: words, attachments: [] };
   if (!ask) return [prompt];

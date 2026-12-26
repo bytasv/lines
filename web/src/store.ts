@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type {
+  OnScreen,
   AuthStatus,
   ClientMessage,
   BridgeInfo,
@@ -54,6 +55,7 @@ import type {
   WorkflowDef,
 } from '@lines/shared';
 import {
+  isLinesSession,
   aiPermissionJudgeModel,
   allSessionGroups,
   APP_PROTOCOL_VERSION,
@@ -67,6 +69,7 @@ import {
 } from '@lines/shared';
 import { canConnectMachine, connectMachine, releaseMachine, send, sendToMachine, switchDevice } from './ws';
 import { inboxCount, inboxEntries, type InboxEntry } from './lib/inbox';
+import { linesOn, opensOnTalk } from './lib/lines';
 import { onPageFocus, pageFocused } from './lib/pageFocus';
 import { clearRefusalFor, refusalFor, setRefusalFor, type ConnectRefusals } from './lib/connectRefusal';
 import {
@@ -1564,6 +1567,8 @@ interface UiState {
    * it lies on top of `phoneView`, which stays what it was and is gone back to.
    */
   inboxOpen: boolean;
+  /** The coordinator whose conversation the open panel shows; null for the list. */
+  linesTalk: string | null;
   /**
    * What a phone shows in front (lib/phoneLayers.ts). Null until the phone shell
    * first mounts, kept while the phone is turned sideways, and ignored on a desktop.
@@ -1676,9 +1681,10 @@ interface UiState {
    * closing or archiving a session must not jump into another. A session whose
    * machine has no link connects to it first (see `openMachine`). A chat hidden
    * beside its Design pane, or under a full-screen Preview, comes back: what the
-   * click is about is in it. An open inbox closes.
+   * click is about is in it. An open inbox closes. The coordinator opens in the inbox's
+   * panel instead, unless it is asked for `asSession`.
    */
-  showSession: (id: string) => void;
+  showSession: (id: string, opts?: { asSession?: boolean }) => void;
   /** Desktop: hide or show the projects panel. */
   setProjectsHidden: (hidden: boolean) => void;
   setDesignSession: (id: string | null) => void;
@@ -1687,7 +1693,9 @@ interface UiState {
   setChatHidden: (id: string, hidden: boolean) => void;
   /** ⌘\: hide whichever side panels are open, or bring them back. */
   toggleSidePanels: () => void;
+  /** Opens on the conversation with Lines while it is at work or has something new, else on the list. */
   setInboxOpen: (open: boolean) => void;
+  setLinesTalk: (id: string | null) => void;
   /** Phone: bring a view to the front. Under an open inbox, which stays. */
   setPhoneView: (view: PhoneView) => void;
   /** Phone: bring a layer to the front; the session's opens the one it was left on. */
@@ -1908,6 +1916,20 @@ export function sessionOnScreen(
 ): string | null {
   if (!pageFocused() || !sessionInFront(state) || window.location.pathname.startsWith('/docs')) return null;
   return state.activeFileTab && !isPhoneNow() ? null : state.selectedSessionId;
+}
+
+/** The coordinator whose conversation somebody is looking at, in the panel over whatever session is there. */
+export function linesOnScreen(state: Pick<UiState, 'inboxOpen' | 'linesTalk'>): string | null {
+  return state.inboxOpen && pageFocused() ? state.linesTalk : null;
+}
+
+/** What a message to the coordinator `linesId` may mean by "this": sent along with it. */
+export function onScreenFor(linesId: string): OnScreen {
+  const { selectedSessionId, activeProject } = useStore.getState();
+  return {
+    ...(selectedSessionId && selectedSessionId !== linesId ? { sessionId: selectedSessionId } : {}),
+    ...(activeProject ? { project: activeProject } : {}),
+  };
 }
 
 /** What the inbox lists, from what this browser holds: see lib/inbox.ts. */
@@ -2467,6 +2489,7 @@ export const useStore = create<UiState>((set, get) => {
   newSessionRequest: 0,
   sessionExitRequest: null,
   inboxOpen: false,
+  linesTalk: null,
   phoneView: null,
   phoneLetGo: null,
   phoneOpening: null,
@@ -2833,8 +2856,12 @@ export const useStore = create<UiState>((set, get) => {
     if (designSession && open.chat !== null) get().setChatHidden(designSession, !open.chat);
     set({ panelsHid: hid });
   },
-  showSession: (id) => {
+  showSession: (id, opts) => {
     const state = get();
+    if (isLinesSession(state.sessions[id]) && !opts?.asSession) {
+      set({ inboxOpen: true, linesTalk: id });
+      return;
+    }
     state.setPreviewSession(null);
     state.setChatHidden(id, false);
     if (state.phoneView === null) {
@@ -2853,7 +2880,13 @@ export const useStore = create<UiState>((set, get) => {
     set({ phoneView: 'session', inboxOpen: false });
   },
   setInboxOpen: (open) => {
-    if (get().inboxOpen !== open) set({ inboxOpen: open });
+    const { inboxOpen, sessions, sessionMachine, primaryDeviceId } = get();
+    if (inboxOpen === open) return;
+    const lines = open ? linesOn(sessions, sessionMachine, primaryDeviceId ?? '') : null;
+    set({ inboxOpen: open, linesTalk: opensOnTalk(lines) ? lines!.id : null });
+  },
+  setLinesTalk: (id) => {
+    if (get().linesTalk !== id) set({ linesTalk: id });
   },
   setPhoneView: (view) => {
     if (get().phoneView !== view) set({ phoneView: view });
@@ -3403,6 +3436,8 @@ export const useStore = create<UiState>((set, get) => {
         // one, so deep-linking to it survives a tab switch. Membership is
         // key-aware, matching what the sidebar lists.
         const inProject =
+          // The coordinator is in no project. Only a tab that is really switched to leaves it.
+          (isLinesSession(current) && path === state.activeProject) ||
           current != null &&
           sessionsInProject(state.sessions, state.projectKeys, project).some((s) => s.id === current.id);
         // Otherwise switching tabs lands where the user last was in that project,
@@ -3921,7 +3956,12 @@ export const useStore = create<UiState>((set, get) => {
         maybeAlert(prev, msg.session, {
           enabled: get().alertsEnabled,
           sound: get().alertSound,
-          selectedSessionId: sessionInFront(get()) ? get().selectedSessionId : null,
+          selectedSessionId:
+            msg.session.id === linesOnScreen(get())
+              ? msg.session.id
+              : sessionInFront(get())
+                ? get().selectedSessionId
+                : null,
           muted: isSessionMuted(msg.session, knownSessionGroups(get())),
           onClickNotification: () => get().showSession(msg.session.id),
         });
@@ -4345,6 +4385,7 @@ const MARKED_BY = [
   'activeFileTab',
   'phoneView',
   'inboxOpen',
+  'linesTalk',
   'designSession',
   'previewSession',
   'chatHidden',
@@ -4353,7 +4394,7 @@ const MARKED_BY = [
 /** The browser tab's icon and title, and the app's badge: the same count as the logo's. */
 function showMarks(): void {
   const state = useStore.getState();
-  const count = inboxCount(inboxOf(state), sessionOnScreen(state));
+  const count = inboxCount(inboxOf(state), sessionOnScreen(state), linesOnScreen(state));
   setBadge(count.waiting);
   updateFavicon({ ...count, running: countRunning(state.sessions) > 0 });
 }

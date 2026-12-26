@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.105",
+      "date": "2026-12-26",
+      "items": [
+        {
+          "text": "Click the Lines logo and ask Lines, by text or voice, what your sessions are doing, or have it start, message or stop them; when two sessions edit the same file, it can sort out who finishes it (needs desktop app 0.2.108 or newer).",
+          "image": "web-0.1.105-ask-lines.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.104",
       "date": "2026-12-26",
       "items": [

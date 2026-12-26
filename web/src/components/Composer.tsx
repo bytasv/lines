@@ -49,6 +49,7 @@ import type {
 } from '@lines/shared';
 import {
   hasEstimatedSpend,
+  isLinesSession,
   isSessionInterruptible,
   providerForModel,
   providerSwitchBlock,
@@ -410,6 +411,8 @@ export function Composer({
   // This session's own machine, not the one the UI is on: a shared session may be
   // hosted on a laptop that is asleep while the machine in front of you is fine.
   const health = useSessionMachineHealth(session.id);
+  // It always asks before it changes anything, and works towards no goal: neither is offered.
+  const coordinator = isLinesSession(session);
   const canInterrupt = useCan('interrupt') && !readOnly;
   const canSetModel = useCan('setModel') && !readOnly;
   const canSetMode = useCan('setPermissionMode') && !readOnly;
@@ -1603,14 +1606,14 @@ export function Composer({
                 <IconPaperclip size={compact ? 18 : 14} />
               </UnstyledButton>
             </Tooltip>
-            {!compact && goalButton}
+            {!compact && !coordinator && goalButton}
           </div>
           {compact ? (
             <>
               {/* The mode is the one setting worth knowing before you send, so it
                   is its own dropdown; the rarer goal, model and context settings sit
                   behind Options: a sheet on a phone, a popover on a desktop. */}
-              {permissionModeMenu}
+              {!coordinator && permissionModeMenu}
               {isPhone ? (
                 optionsButton
               ) : (
@@ -1642,7 +1645,7 @@ export function Composer({
                       <ContextWindowIndicator session={session} withinPortal={false} />
                     </div>
                     {costNote}
-                    {goalOption}
+                    {!coordinator && goalOption}
                   </Popover.Dropdown>
                 </Popover>
               )}
@@ -1653,7 +1656,7 @@ export function Composer({
                   would read as a bug, and the tooltip is where the reduced surface
                   gets explained. Only wrapped in that disabled state — each mode
                   carries its own description tooltip otherwise. */}
-              {caps.approvals ? (
+              {coordinator ? null : caps.approvals ? (
                 modeSwitch
               ) : (
                 <Tooltip
@@ -1761,8 +1764,8 @@ export function Composer({
             </Text>
           )}
           {modelControls}
-          {goalOption}
-          {goalDisabledReason && (
+          {!coordinator && goalOption}
+          {goalDisabledReason && !coordinator && (
             <Text size="xs" c="dimmed">
               {goalDisabledReason}
             </Text>

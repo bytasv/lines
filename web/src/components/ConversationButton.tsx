@@ -34,10 +34,15 @@ export function ConversationButton({
   sessionId,
   className,
   iconSize = 16,
+  pinned = false,
+  onStart,
 }: {
   sessionId: string;
   className?: string;
   iconSize?: number;
+  /** Hold the conversation with this session, rather than with whichever is selected. */
+  pinned?: boolean;
+  onStart?: () => void;
 }) {
   const block = useConversationBlock(sessionId);
   const active = useStore((s) => s.conversation !== null);
@@ -48,7 +53,10 @@ export function ConversationButton({
       <UnstyledButton
         className={className ? `${className} ${styles.button}` : styles.button}
         aria-label={label}
-        onClick={enterConversation}
+        onClick={() => {
+          enterConversation(pinned ? sessionId : null);
+          onStart?.();
+        }}
       >
         <VoiceBarsIcon size={iconSize} />
       </UnstyledButton>

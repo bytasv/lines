@@ -410,6 +410,10 @@
   display: none;
 }
 
+.scroll[hidden] {
+  display: none;
+}
+
 /* Nothing under it: the list itself clears the home indicator. */
 .scroll:last-child {
   padding-bottom: calc(var(--lines-phone-bottom, 10px) + 12px);

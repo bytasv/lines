@@ -893,7 +893,7 @@ export interface MentionValue {
 }
 
 /** A prompt sent while the session was busy; held server-side and flushed after the current turn. */
-export interface QueuedPrompt {
+export interface QueuedPrompt extends ViaFields {
   id: string;
   ts: number;
   text: string;
@@ -1231,6 +1231,8 @@ export interface WorkflowState {
   stepStatuses: WorkflowStepStatus[];
   /** The user's task description, captured from the first prompt; substituted into step templates as {task}. */
   task?: string;
+  /** The coordinator wrote that task, not the user (see {@link ViaFields}). */
+  taskVia?: ViaFields;
   started: boolean;
   /** Advance to the next step once the current turn ends. Two origins: `true` from
    *  a plan approved mid-step, 'interrupted' from a force-advance ("mark as
@@ -1695,6 +1697,81 @@ export interface SessionMeta {
    * never changes it, and guests are not sent it (their view does not clear it).
    */
   unseenDesigns?: string[];
+  /**
+   * `'lines'`: the one coordinator session of this machine (server/src/linesSession.ts),
+   * talked to from the panel the logo opens. Never synced, never shown to a guest,
+   * and left out of the ordinary session lists.
+   */
+  role?: 'lines';
+  /** The coordinator's own state, only on the session with that role. */
+  lines?: LinesState;
+}
+
+/** Sessions the coordinator waits for. It is woken once every one of them is at rest. */
+export interface LinesWatch {
+  id: string;
+  sessionIds: string[];
+  /** What it told itself to do then. */
+  note: string;
+  /** Set up in a turn the user asked for: it may message these sessions when woken. */
+  asked: boolean;
+  at: number;
+}
+
+export interface LinesState {
+  watches: LinesWatch[];
+  /** How often it has woken itself since the user last wrote to it. */
+  wakes: number;
+  /** It has said that it reached {@link LINES_WAKES_MAX}. */
+  paused?: boolean;
+}
+
+/** How often the coordinator wakes itself before it waits for the user. */
+export const LINES_WAKES_MAX = 10;
+
+export const isLinesSession = (s: Pick<SessionMeta, 'role'> | undefined | null): boolean => s?.role === 'lines';
+
+/**
+ * Who put a message into a session that is not its user: the coordinator, in its
+ * own words (`lines`) or passing on the user's (`relay`). Either way an agent wrote
+ * it, so nothing that decides on the user's behalf may read it as theirs.
+ */
+export type MessageVia = 'lines' | 'relay';
+
+/** On everything a message travels as: events, queued items, steers. */
+export interface ViaFields {
+  via?: MessageVia;
+  /**
+   * What the user last wrote to the coordinator, when they asked for the turn that
+   * sent this: the only part the permission judge may trust. Set by the bridge.
+   */
+  viaAsk?: string;
+}
+
+/** Who a message came through, to carry along to wherever it goes next. */
+export function viaOf(from: ViaFields | undefined): ViaFields {
+  if (!from?.via) return {};
+  return { via: from.via, ...(from.viaAsk ? { viaAsk: from.viaAsk } : {}) };
+}
+
+/**
+ * A `'lines'` transcript event.
+ * - `note`: a word from the coordinator that starts no turn; the agent reads it with its next prompt
+ * - `fresh`: the coordinator starts over here and no longer remembers what is above
+ * - `request`: another session's open card, shown in the coordinator's conversation
+ * - `paused`: it woke itself {@link LINES_WAKES_MAX} times and waits for the user
+ */
+export type LinesEventData =
+  | ({ type: 'note'; text: string } & ViaFields)
+  | { type: 'fresh' }
+  | { type: 'request'; sessionId: string; requestId: string }
+  | { type: 'paused' };
+
+/** What the coordinator's user has on screen, sent with a prompt to it. */
+export interface OnScreen {
+  sessionId?: string;
+  /** The open project's path. */
+  project?: string;
 }
 
 /** Which vendor's agent runs a model. Absent on a `ModelOption` means 'anthropic'. */
@@ -1775,6 +1852,7 @@ export interface TranscriptEvent {
    *                 ParallelOverlapData)
    * - 'reply-suggestions': short replies the user can tap instead of typing, for
    *                 the turn that just settled (see ReplySuggestionsData)
+   * - 'lines'     : the coordinator's own rows (see LinesEventData)
    */
   kind:
     | 'user'
@@ -1789,7 +1867,8 @@ export interface TranscriptEvent {
     | 'goal'
     | 'plan-chat'
     | 'parallel-overlap'
-    | 'reply-suggestions';
+    | 'reply-suggestions'
+    | 'lines';
   data: unknown;
 }
 
@@ -1875,7 +1954,7 @@ export interface PlanChatEventData {
  * human-authored. Workflows and recovery re-prompt, they never interject.
  */
 /** A steered message waiting for the engine's ack (see {@link SessionMeta.steering}). */
-export interface PendingSteer {
+export interface PendingSteer extends ViaFields {
   id: string;
   ts: number;
   text: string;
@@ -1910,7 +1989,7 @@ export interface StepPromptInfo {
   goalStart?: number;
 }
 
-export interface InterjectData {
+export interface InterjectData extends ViaFields {
   text: string;
   /** Display-only @mention badges; the expansion is already baked into `text`. */
   mentions?: PromptMention[];
@@ -2214,8 +2293,8 @@ export interface AskUserQuestionInput {
   }[];
 }
 
-/** Who initiated a turn: a person, a workflow step, or the session goal's auto-continue. */
-export type TurnSource = 'user' | 'workflow' | 'goal';
+/** Who initiated a turn: a person, a workflow step, the session goal's auto-continue, or a watch of the coordinator's. */
+export type TurnSource = 'user' | 'workflow' | 'goal' | 'watch';
 
 /** Auto-continue turns a goal gets when the user does not pick a number. */
 export const GOAL_DEFAULT_MAX_TURNS = 10;
@@ -3237,6 +3316,8 @@ export type ClientMessage =
        * transcript keeps only `text`. Absent = a typed prompt.
        */
       voice?: boolean;
+      /** Only read for the coordinator (see {@link SessionMeta.role}): what "this" means to it. */
+      onScreen?: OnScreen;
     }
   | { type: 'interrupt'; sessionId: string }
   /** Stop one background task (`taskId`) or, without it, every one the session's

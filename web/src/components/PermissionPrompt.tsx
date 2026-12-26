@@ -35,6 +35,7 @@ import type {
   PlanComment,
 } from '@lines/shared';
 import {
+  isLinesSession,
   DECLINE_PLAN_MESSAGE,
   KEEP_PLANNING_MESSAGE,
   PLAN_REPLY_MARKER,
@@ -311,7 +312,7 @@ function startSessionPresentation(
     body: (
       <Stack gap={12}>
         <div>
-          <div className={askStyles.label}>{text('title')}</div>
+          <div className={askStyles.label}>{[text('title'), text('project')].filter(Boolean).join(' · ')}</div>
           {reason && <div className={askStyles.desc}>{reason}</div>}
         </div>
         <div className={askStyles.handoff} data-testid="start-session-prompt">
@@ -326,15 +327,24 @@ function startSessionPresentation(
 
 type StartSessionProps = Omit<React.ComponentProps<typeof PermissionCard>, 'p'>;
 
+/** The coordinator has no "here" to go on in: a no is only a no. */
+function useCoordinatorOffer(sessionId: string): Partial<ReturnType<typeof toolPresentation>> {
+  const lines = useStore((s) => isLinesSession(s.sessions[sessionId]));
+  return lines
+    ? { title: 'Start a new session?', denyLabel: "Don't start", denyMessage: undefined, hints: { allow: 'start', deny: "don't start" } }
+    : {};
+}
+
 /** Open and answerable: the offer with its picker. */
 function StartSessionOffer(props: StartSessionProps) {
   const state = useStartWith(props.sessionId, props.data);
+  const own = useCoordinatorOffer(props.sessionId);
   return (
     <PermissionCard
       {...props}
       p={startSessionPresentation(
         props.data,
-        { startWith: { workflowId: state.workflowId } },
+        { startWith: { workflowId: state.workflowId }, ...own },
         <StartWithPicker state={state} docked={!!props.docked} />,
       )}
     />
@@ -351,11 +361,44 @@ function StartSessionPrompt(props: StartSessionProps) {
   const verdict = useStore((s) =>
     resolution ? startVerdict(data, resolution, [...s.workflows, ...s.sharedWorkflows]) : undefined,
   );
-  if (resolution) return <PermissionCard {...props} p={startSessionPresentation(data, { verdict })} />;
+  const own = useCoordinatorOffer(sessionId);
+  if (resolution) {
+    const no = resolution === 'deny' && own.denyLabel ? 'Not started' : verdict;
+    return <PermissionCard {...props} p={startSessionPresentation(data, { ...own, verdict: no })} />;
+  }
   if (!canAnswer || !canCreate || held) {
     return <PermissionCard {...props} p={startSessionPresentation(data, { readOnly: true })} />;
   }
   return <StartSessionOffer {...props} />;
+}
+
+const MESSAGE_SESSION_TOOL = 'mcp__lines__message_session';
+const STOP_SESSION_TOOL = 'mcp__lines__stop_session';
+
+/** The coordinator asks before it stops work, or writes into a session on its own account: about that session by its name. */
+function LinesToolPrompt(props: StartSessionProps) {
+  const { input, toolName } = props.data;
+  const id = typeof input.session === 'string' ? input.session : '';
+  const name = useStore((s) => s.sessions[id]?.name) ?? 'that session';
+  const p: ReturnType<typeof toolPresentation> =
+    toolName === STOP_SESSION_TOOL
+      ? {
+          title: `Stop ${name}?`,
+          allowLabel: 'Stop it',
+          denyLabel: 'Keep it running',
+          hints: { allow: 'stop it', deny: 'keep it running' },
+          verdict: props.resolution === 'allow' ? 'Stopped' : props.resolution === 'deny' ? 'Kept running' : undefined,
+          body: <div className={askStyles.desc}>It is in the middle of something. Its changes so far stay in your files.</div>,
+        }
+      : {
+          title: `Write to ${name}?`,
+          allowLabel: 'Send',
+          denyLabel: "Don't send",
+          hints: { allow: 'send', deny: "don't send" },
+          verdict: props.resolution === 'allow' ? 'Sent' : props.resolution === 'deny' ? 'Not sent' : undefined,
+          body: <div className={askStyles.handoff}>{typeof input.text === 'string' ? input.text : ''}</div>,
+        };
+  return <PermissionCard {...props} p={p} />;
 }
 
 const workflowToolTitles = (
@@ -1955,6 +1998,10 @@ export function PermissionPrompt({
         docked={docked}
       />
     );
+  }
+
+  if (data.toolName === MESSAGE_SESSION_TOOL || data.toolName === STOP_SESSION_TOOL) {
+    return <LinesToolPrompt sessionId={sessionId} data={data} resolution={resolution} resolvedTs={resolvedTs} docked={docked} />;
   }
 
   const p = toolPresentation(data, agent);

@@ -57,6 +57,8 @@ composer is replaced by a voice dock, and the transcript shows the replies that 
 
 ## Business rules
 
+- From the logo's panel conversation mode is held with the coordinator, whichever session is selected
+  ([lines-coordinator](lines-coordinator.md)).
 - Stop works in two steps: saying "stop" asks for confirmation; "yes"
   or "yes, stop", or the dialog's "Yes, stop", interrupts the agent and then ends the conversation.
   "Keep going" or silence carries on. The dock's Stop button skips the confirmation and does the same

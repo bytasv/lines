@@ -1,4 +1,6 @@
 import type {
+  LinesEventData,
+  MessageVia,
   Actor,
   Attachment,
   ContextCompactData,
@@ -125,6 +127,10 @@ export type TranscriptItem =
       voice?: boolean;
       /** ms epoch, for the hover detail on an authored bubble. */
       ts: number;
+      /** Sent by the coordinator: in its own words, or passing on the user's. */
+      via?: MessageVia;
+      /** The coordinator's own turn: these sessions came to rest, and it was waiting for them. */
+      watch?: string[];
     }
   /** A queued prompt released into the running turn ("Send now"). Human-authored
    *  like `user`, but it opens no turn and is not a rewind anchor. */
@@ -137,6 +143,7 @@ export type TranscriptItem =
       /** Spoken in conversation mode. */
       voice?: boolean;
       ts: number;
+      via?: MessageVia;
     }
   | {
       kind: 'assistant';
@@ -172,6 +179,7 @@ export type TranscriptItem =
   | ContextCompactItem
   | ProviderSwitchItem
   | { kind: 'parallel-overlap'; key: string; data: ParallelOverlapData }
+  | { kind: 'lines'; key: string; data: LinesEventData }
   | TaskItem;
 
 /**
@@ -448,6 +456,8 @@ export function buildTranscript(
           actor?: Actor;
           step?: StepPromptInfo;
           voice?: boolean;
+          via?: MessageVia;
+          watch?: string[];
         };
         items.push({
           kind: 'user',
@@ -457,8 +467,10 @@ export function buildTranscript(
           attachments: data.attachments,
           mentions: data.mentions,
           actor: data.actor,
+          ...(data.watch ? { watch: data.watch } : {}),
           ...(data.step ? { step: data.step } : {}),
           ...(data.voice ? { voice: true } : {}),
+          ...(data.via ? { via: data.via } : {}),
           ts: event.ts,
         });
         break;
@@ -478,6 +490,7 @@ export function buildTranscript(
           mentions?: PromptMention[];
           actor?: Actor;
           voice?: boolean;
+          via?: MessageVia;
         };
         // A plan approved with comments: the note it delivers says how many.
         const approvalComments = approvalCommentCount(data.text ?? '');
@@ -494,6 +507,7 @@ export function buildTranscript(
           mentions: data.mentions,
           actor: data.actor,
           ...(data.voice ? { voice: true } : {}),
+          ...(data.via ? { via: data.via } : {}),
           ts: event.ts,
         });
         break;
@@ -599,6 +613,11 @@ export function buildTranscript(
         items.push({ kind: 'parallel-overlap', key: `po${event.seq}`, data });
         break;
       }
+      case 'lines':
+        // Like an interjection it breaks the group, and nothing else: it opens no turn.
+        main.openGroup = null;
+        items.push({ kind: 'lines', key: `l${event.seq}`, data: event.data as LinesEventData });
+        break;
       case 'context-compact': {
         const data = event.data as ContextCompactData;
         // An auto-compaction only ever emits 'done', so a 'done' with nothing open
@@ -1032,7 +1051,9 @@ function reuseItem(old: TranscriptItem, next: TranscriptItem): TranscriptItem {
         o.ts === next.ts &&
         o.attachments === next.attachments &&
         o.mentions === next.mentions &&
-        o.actor === next.actor
+        o.actor === next.actor &&
+        o.via === next.via &&
+        o.watch === next.watch
         ? o
         : next;
     }
@@ -1041,7 +1062,8 @@ function reuseItem(old: TranscriptItem, next: TranscriptItem): TranscriptItem {
       return o.text === next.text &&
         o.ts === next.ts &&
         o.mentions === next.mentions &&
-        o.actor === next.actor
+        o.actor === next.actor &&
+        o.via === next.via
         ? o
         : next;
     }
@@ -1055,6 +1077,8 @@ function reuseItem(old: TranscriptItem, next: TranscriptItem): TranscriptItem {
       }
       return o;
     }
+    case 'lines':
+      return (old as typeof next).data === next.data ? old : next;
     case 'parallel-overlap': {
       const o = old as typeof next;
       return o.data.siblingId === next.data.siblingId && o.data.files.join('\n') === next.data.files.join('\n')
@@ -1220,6 +1244,7 @@ export function foldAgentTurns(items: TranscriptItem[]): TranscriptItem[] {
       it.kind === 'provider-switch' ||
       // A warning for the user: folded into the turn it would go unseen.
       it.kind === 'parallel-overlap' ||
+      it.kind === 'lines' ||
       (it.kind === 'permission' && it.data.toolName === 'ExitPlanMode') ||
       // A question's card is the question and, once answered, its decision log:
       // the tool row it replaces was a boundary, so the card is one too.

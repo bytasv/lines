@@ -1,0 +1,95 @@
+/* The conversation with Lines, and its field, in the inbox's panel. Under the desktop's
+   popover (Inbox.module.css) and in a phone's inbox (Phone.module.css). */
+
+.talk {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  flex: 0 1 500px;
+  width: 432px;
+  max-width: calc(100vw - 24px);
+  min-height: 0;
+}
+
+.talk[data-phone] {
+  flex: 1;
+  width: auto;
+  max-width: none;
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 8px 0;
+}
+
+.head > button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 6px;
+  color: var(--composer-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.head > button:hover {
+  color: var(--composer-text);
+  background: var(--composer-quiet-hover);
+}
+
+.talk[data-phone] .head > button {
+  height: 34px;
+  font-size: 13px;
+}
+
+.count {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  background: var(--mantine-color-yellow-5);
+  color: #1a1a1a;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 16px;
+  text-align: center;
+}
+
+.talk .wait {
+  margin: auto;
+  font-size: 12px;
+  color: var(--composer-faint);
+}
+
+.move {
+  flex: none;
+  padding: 6px 10px 0;
+}
+
+/* Its edges are the rows' edges above it. */
+.foot {
+  flex: none;
+  box-sizing: border-box;
+  width: 432px;
+  max-width: calc(100vw - 24px);
+  padding: 6px;
+}
+
+.foot[data-phone] {
+  width: auto;
+  max-width: none;
+  padding: 6px 14px calc(var(--lines-phone-bottom, 10px) + 14px);
+}

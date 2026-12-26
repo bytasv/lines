@@ -107,6 +107,6 @@ describe('prompt paths carry an actor', () => {
   test('the workflow engine threads it down to the prompt call', () => {
     const WORKFLOWS = fs.readFileSync(path.resolve(import.meta.dirname, 'workflows.ts'), 'utf8');
     // iterateStep is the one that sends a person's literal text.
-    assert.match(WORKFLOWS, /this\.sessions\.prompt\(sessionId, text, 'workflow', attachments, \[\], actor, stepInfo\)/);
+    assert.match(WORKFLOWS, /this\.sessions\.prompt\(sessionId, text, 'workflow', attachments, \[\], actor, stepInfo, undefined, via\)/);
   });
 });
