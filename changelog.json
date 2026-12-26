@@ -1096,5 +1096,14 @@
       ]
     }
   ],
-  "desktopPending": []
+  "desktopPending": [
+    {
+      "text": "GPT no longer stops to ask each time it changes an existing Kubi design file; deleting or moving one still asks.",
+      "image": "desktop-next-gpt-design-edits.png"
+    },
+    {
+      "text": "Switching a chat between Claude and GPT now hands over your latest messages word for word, so the new model works from what you wrote, not just a summary.",
+      "image": "desktop-next-switch-keeps-messages.png"
+    }
+  ]
 }
