@@ -113,15 +113,20 @@ describe('KubiRunnerManager', () => {
   test('starts once, reports login then running, and stops cleanly with SIGINT', async () => {
     process.env.FAKE_RUNNER = 'ok';
     const seen: string[] = [];
+    // The login URL is cleared once the runner connects, so a poll can miss it:
+    // record what each update showed instead of waiting for it to still be there.
+    const urls: string[] = [];
     const pids = path.join(tmp, 'pids-1.json');
-    const m = new KubiRunnerManager((s) => seen.push(s.state), pids);
+    const m = new KubiRunnerManager((s) => {
+      seen.push(s.state);
+      if (s.loginUrl) urls.push(s.loginUrl);
+    }, pids);
     const first = m.start(tmp, opts);
     assert.equal(first.state, 'starting');
     assert.equal(m.start(tmp, opts).pid, first.pid, 'a second start is a no-op');
     assert.equal(JSON.parse(fs.readFileSync(pids, 'utf8'))[tmp], first.pid);
-    const login = await waitFor(() => m.status(tmp), (s) => s.loginCode === 'WXYZ-1234');
-    assert.equal(login.loginUrl, 'http://localhost:3002/connect?code=WXYZ-1234');
     await waitFor(() => m.status(tmp), (s) => s.state === 'running');
+    assert.ok(urls.includes('http://localhost:3002/connect?code=WXYZ-1234'), JSON.stringify(urls));
     m.stop(tmp);
     const stopped = await waitFor(() => m.status(tmp), (s) => s.state === 'stopped');
     assert.equal(stopped.pid, undefined);
