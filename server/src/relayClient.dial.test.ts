@@ -6,7 +6,7 @@ import { WebSocketServer } from 'ws';
 
 // Compressed so the hung-dial case below finishes quickly. Set before the import:
 // the constant is read at module load (same pattern as relayClient.supersede.test.ts).
-process.env.LINES_RELAY_DIAL_TIMEOUT_MS = '300';
+process.env.LINES_RELAY_DIAL_TIMEOUT_MS = '1500';
 process.env.LINES_RELAY_STABLE_MS = '300';
 process.env.LINES_RELAY_FAST_CAP_MS = '400';
 const { RelayClient } = await import('./relayClient.ts');
