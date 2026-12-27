@@ -62,6 +62,7 @@ export const ROOT_VARIABLES: Record<string, string> = {
   '--lines-hover': 'rgba(255, 255, 255, 0.045)',
   '--lines-selected': 'rgba(255, 255, 255, 0.075)',
   '--lines-hairline': '#262626',
+  '--lines-pane-line': 'rgba(0, 0, 0, 0.38)',
   '--lines-popover': '#242424',
   '--lines-rail-edge': 'rgba(255, 255, 255, 0.045)',
   '--lines-rail-shadow': 'linear-gradient(90deg, rgba(0, 0, 0, 0.36) 0%, rgba(0, 0, 0, 0.14) 30%, rgba(0, 0, 0, 0) 100%)',

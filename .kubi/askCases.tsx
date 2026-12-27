@@ -299,7 +299,6 @@ const COMMENTS: PlanComment[] = [
 
 export const PLAN_CASES = {
   plan: { data: plan('plan') },
-  planFull: { data: plan('planFull') },
   planComments: { data: plan('planComments') },
   planGuest: { data: plan('planGuest'), guest: true },
   planApproved: { data: plan('planApproved', { resolvedBy: 'user' }), resolution: 'allow', resolvedTs: AT, planComments: 2 },

@@ -30,6 +30,7 @@ import type {
   ParallelSession,
   PermissionRequestData,
   PermissionRisk,
+  PlanApprovedData,
   PlanChatEventData,
   PermissionResolutionSource,
   PlanAllowAllScope,
@@ -251,6 +252,30 @@ export const PLAN_DESIGN_WRITE_DENY =
 function approvedPlanMode(meta: Pick<SessionMeta, 'permissionMode' | 'permissionCeiling'>): PermissionMode {
   if (meta.permissionCeiling) return meta.permissionCeiling;
   return meta.permissionMode === 'plan' ? 'auto' : meta.permissionMode;
+}
+
+/** What a workflow plan step's agent hears once its plan is approved: the next step implements it. */
+const PLAN_STEP_APPROVED =
+  'The user approved this plan. Do not implement anything now — end your turn. ' +
+  'The workflow will proceed to the next step.';
+
+/**
+ * How the session's current workflow step finishes with its plan: a step in plan mode
+ * is done once the plan is approved, and the next one implements it. `running` while
+ * its turn may still be live, `parked` once it waits for approval, null when an
+ * approved plan is implemented right here.
+ */
+function planStepState(meta: Pick<SessionMeta, 'workflow' | 'permissionMode'> | undefined): 'running' | 'parked' | null {
+  const wf = meta?.workflow;
+  if (!wf || (wf.stepPermissionMode ?? meta.permissionMode) !== 'plan') return null;
+  const status = wf.stepStatuses[wf.stepIndex];
+  return status === 'running' ? 'running' : status === 'waiting-approval' ? 'parked' : null;
+}
+
+/** The turn running now is the plan step's last: its settle, and only its, advances the workflow. */
+function advanceWhenStepSettles(meta: SessionMeta) {
+  meta.workflow!.advanceOnComplete = true;
+  meta.workflow!.advanceOnCompleteStep = meta.workflow!.stepIndex;
 }
 
 /**
@@ -1310,6 +1335,45 @@ function exitPlanRequestId(events: TranscriptEvent[], livePendingIds: string[]):
 }
 
 /**
+ * Why a plan whose card was already answered cannot be approved now, or null when it
+ * can: the newest plan, answered with a message, in a session still planning with it.
+ */
+function planApprovalRefusal(
+  meta: SessionMeta,
+  events: TranscriptEvent[],
+  requestId: string,
+  answer: PermissionRequestData,
+): string | null {
+  if (answer.resolution === 'allow') return 'That plan is already approved.';
+  let at = -1;
+  for (let i = events.length - 1; i >= 0 && at < 0; i--) {
+    const event = events[i];
+    if (event.kind === 'plan-approved') {
+      if ((event.data as PlanApprovedData).requestId === requestId) return 'That plan is already approved.';
+    } else if (event.kind === 'workflow') {
+      // Its step was approved or left: what runs now works from it already.
+      const marker = (event.data as { event?: string }).event;
+      if (marker === 'approved' || marker === 'started' || marker === 'workflow-done') {
+        return 'The workflow has already moved past that plan.';
+      }
+    } else if (event.kind === 'permission') {
+      const data = event.data as PermissionRequestData;
+      if (data.toolName !== 'ExitPlanMode') continue;
+      if (data.requestId !== requestId) return 'There is a newer plan. Approve that one instead.';
+      at = i;
+    }
+  }
+  if (at < 0) return 'That plan is no longer there.';
+  if (answer.resolution !== 'deny' || answer.denyMessage?.startsWith(DECLINE_PLAN_MESSAGE)) {
+    return 'That plan was declined or has expired. Ask for it again.';
+  }
+  if (meta.permissionMode !== 'plan') return 'This session has left plan mode. Ask for the plan again.';
+  if (meta.planDesign) return 'Settle the design first, then approve its plan.';
+  if (meta.workflow?.advancing) return 'The workflow is already moving to its next step.';
+  return null;
+}
+
+/**
  * Framing for a mid-turn gesture replayed by a Retry. The gesture reached the
  * dead query, not the model, so the re-sent prompt has to say why it is arriving
  * on its own rather than as an answer to a card.
@@ -1978,7 +2042,7 @@ export class SessionManager {
    * codex path — a Claude plan step advances off its turn settling, and a codex
    * turn has already settled by the time the card is answered.
    */
-  onPlanApproved?: (sessionId: string, stepIndex: number) => void;
+  onPlanApproved?: (sessionId: string, stepIndex: number, note?: { text: string; actor?: Actor }) => void;
 
   constructor(
     private store: Store,
@@ -6175,10 +6239,9 @@ export class SessionManager {
     if (original.toolName === 'ExitPlanMode' && allow) {
       const wf = meta.workflow;
       const stepRunning = !!wf && wf.stepStatuses[wf.stepIndex] === 'running';
-      if (stepRunning && (wf!.stepPermissionMode ?? meta.permissionMode) === 'plan') {
+      if (planStepState(meta) === 'running') {
         // Configured plan step: advance the workflow instead of implementing in place.
-        wf!.advanceOnComplete = true;
-        wf!.advanceOnCompleteStep = wf!.stepIndex; // only this step's settle may consume it
+        advanceWhenStepSettles(meta);
         this.upsert(meta);
         text =
           'I approved your plan (the session was interrupted before the approval reached you). ' +
@@ -6802,11 +6865,7 @@ export class SessionManager {
     const original = this.findPermissionRequest(sessionId, requestId);
     const meta0 = this.sessions.get(sessionId);
     const planStepGate =
-      allow &&
-      original?.toolName === 'ExitPlanMode' &&
-      !!meta0?.workflow &&
-      meta0.workflow.stepStatuses[meta0.workflow.stepIndex] === 'running' &&
-      (meta0.workflow.stepPermissionMode ?? meta0.permissionMode) === 'plan';
+      allow && original?.toolName === 'ExitPlanMode' && planStepState(meta0) === 'running';
 
     // The recorded 'allow' of a gated plan step is the user's decision, not the
     // SDK's answer (the tool itself is denied below) — resolvedBy says which.
@@ -6865,14 +6924,12 @@ export class SessionManager {
 
     if (planStepGate) {
       meta0!.planDesign = undefined;
-      meta0!.workflow!.advanceOnComplete = true;
-      meta0!.workflow!.advanceOnCompleteStep = meta0!.workflow!.stepIndex;
+      advanceWhenStepSettles(meta0!);
       this.upsert(meta0!);
       resolve({
         allow: false,
         denyMessage:
-          'The user approved this plan. Do not implement anything now — end your turn. ' +
-          'The workflow will proceed to the next step.' +
+          PLAN_STEP_APPROVED +
           // Folded into the gate message rather than interjected: this turn is
           // ending so the workflow can advance, and a pushed message would land
           // in a turn with nothing left to steer. The next step reads them here.
@@ -6951,30 +7008,118 @@ export class SessionManager {
       ]
         .filter(Boolean)
         .join('\n\n');
-      if (meta && this.canInterject(sessionId)) {
-        this.emitEvent(sessionId, 'interject', {
-          text,
-          ...(actor ? { actor } : {}),
-        } satisfies InterjectData);
-        // No upsert: unlike "Send now" this removes nothing from the queue, so
-        // there is no meta change for a broadcast to carry.
-        this.pushIntoLiveTurn(meta, text);
-      } else if (meta) {
-        // The turn has already settled, or the worker link is down —
-        // `canInterject` refuses either. Staged as an ordinary queued prompt (the
-        // shape userPrompt uses) rather than dropped: the comments arrive as the
-        // next turn instead of vanishing. `queuePaused` is left alone, so a
-        // guest's held queue stays held.
-        (meta.queued ??= []).push({
-          id: randomUUID(),
-          ts: Date.now(),
-          text,
-          ...(actor ? { actor } : {}),
-        });
-        this.upsert(meta);
-        this.maybeFlush(sessionId);
-      }
+      if (meta) this.deliverApprovalNote(meta, text, actor);
     }
+  }
+
+  /**
+   * Approve the session's latest plan. While its card still waits this is that
+   * card's own approval. Otherwise the user has answered it with a message, the
+   * agent has replied, and the plan is approved now: only the newest one, still kept
+   * in planning, and only while the session is still where it was proposed.
+   *
+   * `prompt` is what the caller sends to have the plan implemented. There is none
+   * when the card or a workflow step took the approval over.
+   */
+  approvePlan(
+    sessionId: string,
+    requestId: string,
+    comments: PlanComment[],
+    actor?: Actor,
+    /** The caller may prompt this session: approving now sends one, an open card needs none. */
+    mayPrompt = true,
+  ): { ok: true; prompt?: string } | { ok: false; reason: string } {
+    const meta = this.sessions.get(sessionId);
+    if (!meta) return { ok: false, reason: 'That session is gone.' };
+    if (this.findPermissionRequest(sessionId, requestId)?.toolName !== 'ExitPlanMode') {
+      return { ok: false, reason: 'That plan is no longer there.' };
+    }
+    const answer = this.findPermissionResolution(sessionId, requestId);
+    if (!answer) {
+      this.resolvePermission(
+        sessionId, requestId, true, undefined, undefined, undefined, undefined, 'user', actor, comments,
+      );
+      return { ok: true };
+    }
+
+    const events = this.store.loadTranscript(sessionId);
+    const refusal = planApprovalRefusal(meta, events, requestId, answer);
+    if (refusal) return { ok: false, reason: refusal };
+    // A mode pushed under an open request leaves the turn spinning (see setPermissionMode).
+    if (this.live.get(sessionId)?.pendingPermissions.size) {
+      return { ok: false, reason: 'Answer the open request first, then approve the plan.' };
+    }
+    const step = planStepState(meta);
+    if (step === 'parked' && isSessionInterruptible(meta.status)) {
+      return { ok: false, reason: 'Wait for the context compaction to finish, then approve the plan.' };
+    }
+    if (!step && !mayPrompt) return { ok: false, reason: 'You cannot approve this plan now: it needs a message to the agent.' };
+
+    this.judgeDenials.delete(sessionId);
+    this.emitEvent(sessionId, 'plan-approved', {
+      requestId,
+      ...(actor ? { actor } : {}),
+    } satisfies PlanApprovedData);
+    this.logResolution(sessionId, 'ExitPlanMode', 'allow', step ? 'workflow-advance' : 'user', actor);
+
+    const notes = formatPlanComments(comments, 'approve');
+    if (step === 'parked') {
+      this.onPlanApproved?.(
+        sessionId,
+        meta.workflow!.stepIndex,
+        notes ? { text: `${PLAN_STEP_APPROVED}\n\n${notes}`, ...(actor ? { actor } : {}) } : undefined,
+      );
+      return { ok: true };
+    }
+    if (step === 'running') {
+      advanceWhenStepSettles(meta);
+      this.upsert(meta);
+      if (!isSessionActive(meta.status)) {
+        // Marked running with no turn in flight: a turn has to settle for it to advance.
+        this.prompt(sessionId, [PLAN_STEP_APPROVED, notes].filter(Boolean).join('\n\n'), 'workflow', [], [], actor);
+      } else if (notes) {
+        // Into the turn that is answering. Not told to end it: a message that misses
+        // this turn reaches the next step, which has to implement the plan.
+        this.deliverApprovalNote(meta, notes, actor);
+      }
+      return { ok: true };
+    }
+
+    const wf = meta.workflow;
+    const stepStatus = wf?.stepStatuses[wf.stepIndex];
+    const stepMode = stepStatus === 'running' || stepStatus === 'waiting-approval' ? wf!.stepPermissionMode : undefined;
+    this.setPermissionMode(sessionId, stepMode ?? approvedPlanMode(meta));
+    const planPath = planChatPlanFile(events, requestId);
+    const file = planPath && isPlanPath(planPath, this.rootsFor(meta)) ? planPath : null;
+    return {
+      ok: true,
+      prompt: [
+        file
+          ? `I approve the plan. Re-read ${file} first, it may have changed since you proposed it, then proceed with the implementation now.`
+          : 'I approve the plan. Proceed with the implementation now.',
+        notes,
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+    };
+  }
+
+  /** The comments of an approved plan: into the running turn, or queued for the next when it takes none. */
+  private deliverApprovalNote(meta: SessionMeta, text: string, actor?: Actor) {
+    if (this.canInterject(meta.id)) {
+      this.emitEvent(meta.id, 'interject', { text, ...(actor ? { actor } : {}) } satisfies InterjectData);
+      // No upsert: unlike "Send now" this removes nothing from the queue, so
+      // there is no meta change for a broadcast to carry.
+      this.pushIntoLiveTurn(meta, text);
+      return;
+    }
+    // The turn has already settled, or the worker link is down — `canInterject`
+    // refuses either. Staged as an ordinary queued prompt (the shape userPrompt
+    // uses) rather than dropped: the comments arrive as the next turn instead of
+    // vanishing. `queuePaused` is left alone, so a guest's held queue stays held.
+    (meta.queued ??= []).push({ id: randomUUID(), ts: Date.now(), text, ...(actor ? { actor } : {}) });
+    this.upsert(meta);
+    this.maybeFlush(meta.id);
   }
 
   // ---------------------------------------------------------------------

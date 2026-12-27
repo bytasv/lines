@@ -447,7 +447,6 @@ function Shell() {
           style={isPhone ? undefined : { padding: '0 8px 8px var(--lines-card-gap)' }}
         >
           <Box
-            id={isPhone ? undefined : 'lines-session-card'}
             className={isPhone ? phone.card : 'lines-shell-card'}
             data-first-tab-active={(!isPhone && firstTabActive) || undefined}
             // The rail's tab reaches over the card's corner: what sits there keeps clear of it (index.css).

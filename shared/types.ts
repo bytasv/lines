@@ -199,6 +199,12 @@ export interface BridgeInfo {
    * only; absent from a bridge older than this field, which cannot either.
    */
   designPreviews?: boolean;
+  /**
+   * Whether this bridge takes `approvePlan`: approving a plan after a message has
+   * already answered its card. Absent from a bridge older than this field, which
+   * cannot, so a client then offers Approve only while the card is pending.
+   */
+  planApproval?: boolean;
 }
 
 export type ClaudeCliState = 'ok' | 'missing' | 'outdated';
@@ -1856,6 +1862,8 @@ export interface TranscriptEvent {
    *                 (see PlanChatEventData). Its own kind and never 'user', for
    *                 the reason 'interject' is: a 'user' event opens a turn, and a
    *                 side question runs on a fork, outside every turn.
+   * - 'plan-approved': a plan approved after a message had already answered its
+   *                 card (see PlanApprovedData)
    * - 'parallel-overlap': another running session edited the same files (see
    *                 ParallelOverlapData)
    * - 'reply-suggestions': short replies the user can tap instead of typing, for
@@ -1874,6 +1882,7 @@ export interface TranscriptEvent {
     | 'provider-switch'
     | 'goal'
     | 'plan-chat'
+    | 'plan-approved'
     | 'parallel-overlap'
     | 'reply-suggestions'
     | 'lines';
@@ -1952,6 +1961,18 @@ export interface PlanChatEventData {
   /** Answer only, with `planEdited`: the plan file that was changed. */
   planPath?: string;
   at: number;
+}
+
+/**
+ * A plan approved once its request was no longer waiting: the user had answered it
+ * with a message ("keep planning") and approved the plan afterwards. An event of its
+ * own, not a second resolution: the request already has one, and lookups rely on that.
+ */
+export interface PlanApprovedData {
+  /** The ExitPlanMode permission request the plan was proposed with. */
+  requestId: string;
+  /** Who approved it. Absent for the owner. */
+  actor?: Actor;
 }
 
 /**
@@ -2171,7 +2192,16 @@ export interface PermissionRequestData {
  * gestures read identically to the model.
  */
 export const KEEP_PLANNING_MESSAGE =
+  'The user has not approved the plan yet — stay in plan mode. If their message is a question, answer it and leave the plan as it is. Change the plan only when they ask for a change, and call ExitPlanMode again only after changing it.';
+
+/** What KEEP_PLANNING_MESSAGE said before: still in saved transcripts, and sent by older clients. */
+export const LEGACY_KEEP_PLANNING_MESSAGE =
   'The user is not ready to proceed — stay in plan mode and refine the plan based on their next message.';
+
+/** Whether a deny reason is a "keep planning", in today's wording or the one before it. */
+export function isKeepPlanningReason(denyMessage: string): boolean {
+  return denyMessage.startsWith(KEEP_PLANNING_MESSAGE) || denyMessage.startsWith(LEGACY_KEEP_PLANNING_MESSAGE);
+}
 
 /**
  * Deny reason for a plan-mode call rejected by `planModeRejectWrites` instead of
@@ -3084,6 +3114,9 @@ export const MESSAGE_AUTHZ: Record<ClientMessage['type'], MessageAuthz> = {
   setPlanDesign: { needs: 'session', cap: 'setPermissionMode' },
   settlePlanDesign: { needs: 'session', cap: 'setPermissionMode' },
   clearPlanAllowAll: { needs: 'session', cap: 'setPermissionMode' },
+  // The same decision as answering the plan's card, made after a message answered
+  // it. It also sends a prompt; the handler checks the prompt cap before that.
+  approvePlan: { needs: 'session', cap: 'approvePermissions' },
 
   // --- watching a session. `cap: null` = any grant, including View only.
   loadTranscript: { needs: 'session', cap: null },
@@ -3529,6 +3562,12 @@ export type ClientMessage =
       text: string;
       quote?: string;
     }
+  /**
+   * Approve the session's latest plan, whether its card still waits or a message
+   * has already answered it as "keep planning". Only for a bridge that reports
+   * `BridgeInfo.planApproval`. `planComments` as on `permissionResponse`.
+   */
+  | { type: 'approvePlan'; sessionId: string; requestId: string; planComments?: PlanComment[] }
   /** Abort the in-flight side question on a plan card, if any. */
   | { type: 'planChatCancel'; sessionId: string; requestId: string }
   | { type: 'workflowApprove'; sessionId: string; stepIndex: number }

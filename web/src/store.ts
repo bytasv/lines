@@ -96,6 +96,8 @@ import {
   shouldClaimSelection,
   type MachineSlice,
 } from './lib/machines';
+import { planQuoteSessionIds, prunePlanQuotes } from './lib/planQuote';
+import { paneSessionIds, prunePanes } from './lib/sessionPane';
 
 /**
  * The `access` block a guest's `hello` carries. Named here rather than inlined so
@@ -207,7 +209,6 @@ const VOICE_TRANSLATE_KEY = 'lines.voiceTranslate';
 const CONVERSATION_SETTINGS_KEY = 'lines.conversation';
 const DRAFTS_KEY = 'lines.drafts';
 const PLAN_COMMENTS_KEY = 'lines.planComments';
-const PLAN_CHAT_DRAFTS_KEY = 'lines.planChatDrafts';
 
 export type SidebarMode = 'sessions' | 'files';
 
@@ -581,60 +582,6 @@ function withoutStalePlanChatPartials(events: TranscriptEvent[]): TranscriptEven
     if (d.role !== 'partial') return true;
     return !settled.has(d.askId) && newestPartial.get(d.askId) === i;
   });
-}
-
-// ---------------------------------------------------------------------------
-// Plan side-chat drafts — the unsent question in a plan card's side chat, kept
-// for the reason plan comments are: the card remounts freely. Same keying.
-// ---------------------------------------------------------------------------
-
-type PlanChatDraftStore = Record<string, Record<string, string>>;
-
-function loadPlanChatDrafts(): PlanChatDraftStore {
-  try {
-    const raw = localStorage.getItem(PLAN_CHAT_DRAFTS_KEY);
-    const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
-    const out: PlanChatDraftStore = {};
-    for (const [sessionId, byRequest] of Object.entries(parsed)) {
-      if (!byRequest || typeof byRequest !== 'object') continue;
-      for (const [requestId, text] of Object.entries(byRequest as Record<string, unknown>)) {
-        if (typeof text === 'string' && text) (out[sessionId] ??= {})[requestId] = text;
-      }
-    }
-    return out;
-  } catch {
-    return {};
-  }
-}
-
-/** The unsent side-chat question for one plan card, or ''. */
-export function readPlanChatDraft(sessionId: string, requestId: string): string {
-  return loadPlanChatDrafts()[sessionId]?.[requestId] ?? '';
-}
-
-/** Persist a card's unsent question; an empty one removes the entry. */
-export function writePlanChatDraft(sessionId: string, requestId: string, text: string) {
-  const all = loadPlanChatDrafts();
-  if (text) (all[sessionId] ??= {})[requestId] = text;
-  else {
-    delete all[sessionId]?.[requestId];
-    if (all[sessionId] && Object.keys(all[sessionId]).length === 0) delete all[sessionId];
-  }
-  localStorage.setItem(PLAN_CHAT_DRAFTS_KEY, JSON.stringify(all));
-}
-
-/** Delete exactly the named sessions' side-chat drafts. Same rule as pruneDrafts. */
-function prunePlanChatDrafts(doomedSessionIds: Set<string>) {
-  if (doomedSessionIds.size === 0) return;
-  const all = loadPlanChatDrafts();
-  let changed = false;
-  for (const id of doomedSessionIds) {
-    if (all[id]) {
-      delete all[id];
-      changed = true;
-    }
-  }
-  if (changed) localStorage.setItem(PLAN_CHAT_DRAFTS_KEY, JSON.stringify(all));
 }
 
 // ---------------------------------------------------------------------------
@@ -1478,11 +1425,11 @@ interface UiState {
   sidebarMode: SidebarMode;
   /** Desktop: the projects panel is hidden, the rail and the tabs kept. Per device, never synced. */
   projectsHidden: boolean;
-  /** The session whose Design pane is on screen (KubiSplit, while mounted). */
+  /** The session whose pane is open on screen, its plan or its design (PaneSplit, while open). */
   designSession: string | null;
   /** The session whose design covers the display (lib/fullPreview.ts); clearing it leaves Preview. In memory. */
   previewSession: string | null;
-  /** Sessions whose chat is hidden beside their Design pane. In memory: forgotten when the pane closes. */
+  /** Sessions whose chat is hidden beside their open pane. In memory: forgotten when the pane closes. */
   chatHidden: Record<string, true>;
   /** What ⌘\ hid last, until something is shown by hand. */
   panelsHid: HidPanels | null;
@@ -1897,7 +1844,7 @@ export function sessionAhead(
 /**
  * Whether the user is looking at the selected session, rather than having it
  * selected: on a phone it can sit under the list or the inbox, or aside from it, and
- * on a desktop its chat can be hidden beside the Design pane, or under its Preview.
+ * on a desktop its chat can be hidden beside its open pane, or under a Preview.
  */
 export function sessionInFront(
   state: Pick<UiState, 'phoneView' | 'inboxOpen' | 'designSession' | 'chatHidden' | 'previewSession'>,
@@ -3677,14 +3624,15 @@ export const useStore = create<UiState>((set, get) => {
         // which nothing can recover. See prunableDraftIds for the exact rule.
         const live = new Set(Object.keys(incoming));
         const doomed = prunableDraftIds({
-          draftIds: draftSessionIds(),
+          draftIds: [...new Set([...draftSessionIds(), ...paneSessionIds(), ...planQuoteSessionIds()])],
           sessionMachine: get().sessionMachine,
           deviceId: from,
           live,
         });
         pruneDrafts(new Set(doomed));
         prunePlanComments(new Set(doomed));
-        prunePlanChatDrafts(new Set(doomed));
+        prunePlanQuotes(new Set(doomed));
+        prunePanes(doomed);
         void pruneDraftAttachments(new Set(doomed));
         // Owner connections only: a guest's hello carries no account-wide field,
         // and adopting somebody else's machine id here would stamp this user's

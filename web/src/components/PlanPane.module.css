@@ -1,0 +1,89 @@
+/* A session's plan, beside the chat or over it on a phone (PlanPane.tsx). */
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  touch-action: pan-y pinch-zoom;
+  overscroll-behavior: contain;
+}
+
+.column {
+  box-sizing: border-box;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 20px 28px 32px;
+}
+
+.version {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--mantine-color-dimmed);
+}
+
+.version:hover,
+.version[data-expanded] {
+  color: var(--mantine-color-text);
+  background: var(--lines-hover);
+}
+
+.version[data-phone] {
+  height: 44px;
+  padding: 0 10px;
+  font-size: 13px;
+  background: none;
+}
+
+/* A plan's title can be a whole line: it ends in an ellipsis, its state is always read. */
+.versions {
+  max-width: min(420px, calc(100vw - 24px));
+}
+
+.versionRow {
+  min-width: 0;
+}
+
+.versions .versionLabel {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.versionTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Over the chat, on the phone shell's own surfaces. */
+.screen {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--lines-chrome);
+}
+
+.sheet {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 16px 16px 0 0;
+  background: var(--lines-card);
+}
+
+.sheet .column {
+  padding: 16px 18px 28px;
+}
+
+.dock {
+  flex-shrink: 0;
+  margin-bottom: 8px;
+}

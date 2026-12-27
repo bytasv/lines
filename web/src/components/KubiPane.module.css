@@ -21,65 +21,6 @@
   width: min(440px, 100% - 48px);
 }
 
-/* The conversation's edge (PanelEdge; its line and handles are .lines-panel-edge
-   in index.css). Above the Kubi frame, which KubiHosts draws over the pane from
-   outside the card, so the pill and the folded tab can reach over its border. */
-.edge {
-  position: relative;
-  z-index: 2;
-  flex: 0 0 var(--lines-card-gap);
-  /* Beside the canvas, not the controls over it. */
-  margin-top: 44px;
-}
-
-/* Its hover line starts below the canvas's rounded corner. */
-.edge:global(.lines-panel-edge)::before {
-  top: 12px;
-}
-
-.split {
-  display: flex;
-  height: 100%;
-}
-
-.column {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-/* As tall as the title row beside it, its content on the title's centre line. */
-.controls {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-shrink: 0;
-  box-sizing: border-box;
-  height: 44px;
-  padding: 2px var(--mantine-spacing-md) 0;
-}
-
-/* The canvas's own edge. KubiHosts draws the editor over the slot inside it. */
-.sheet {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  overflow: hidden;
-  border-top: 1px solid var(--mantine-color-default-border);
-}
-
-/* It starts where the canvas under it does, so the switch stands on the canvas's left line. */
-.column[data-beside-chat] .controls {
-  margin-left: calc(var(--lines-card-gap) / -2);
-  padding-left: 0;
-}
-
-.switch {
-  display: flex;
-  flex-shrink: 0;
-}
-
 /* Only what the user would act on, or is waiting for. */
 .says {
   display: flex;
@@ -189,13 +130,6 @@
 
 .moreActions button:hover {
   text-decoration: underline;
-}
-
-/* The left border lies under the edge's line, in the middle of the gap. */
-.column[data-beside-chat] .sheet {
-  margin-left: calc(var(--lines-card-gap) / -2);
-  border-left: 1px solid var(--mantine-color-default-border);
-  border-top-left-radius: 12px;
 }
 
 /* First-time "use this repo's real components" bar, above the canvas. */
@@ -682,4 +616,9 @@
 /* The one being photographed stands before the other sessions'. */
 .worker ~ :global([data-testid='kubi-host'][data-picturing]) {
   z-index: 2 !important;
+}
+
+.switch {
+  display: flex;
+  flex-shrink: 0;
 }

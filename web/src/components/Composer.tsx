@@ -5,6 +5,7 @@ import {
   Badge,
   Box,
   Button,
+  CloseButton,
   Drawer,
   Group,
   Loader,
@@ -107,6 +108,8 @@ import { FileDropPanel, FileDropScrim } from './FileDrop';
 import styles from './Composer.module.css';
 import { KubiNoteChips, KubiSelectionChip, useKubiOrigin } from './KubiPane';
 import { attachedKubiSelection, dismissKubiSelection, kubiSelectionMention, useKubiSelection } from '../lib/kubiSelection';
+import { settlePlanDesign } from '../lib/planActions';
+import { planQuote, setPlanQuote, usePlanQuote, withPlanQuote } from '../lib/planQuote';
 import { addKubiNote, foldKubiNotes, kubiNotes, takeKubiNotes, useKubiNotes } from '../lib/kubiNotes';
 
 /**
@@ -141,7 +144,10 @@ function sendPromptMessage(
       : value.ranges;
   // Bake the @mention expansions into the text (so workflow-first-prompt and
   // offline queueing see it too); `mentions` rides along display-only.
-  const expanded = buildExpandedPrompt(folded ? folded.text : value.text.trim(), mentions);
+  // The passage of the plan it is about ("Ask" in the plan), read at send time too.
+  const quote = planQuote(sessionId);
+  if (quote) setPlanQuote(sessionId, null);
+  const expanded = withPlanQuote(quote, buildExpandedPrompt(folded ? folded.text : value.text.trim(), mentions));
   const wireMentions = uniqueMentions(mentions).map(({ kind, id, label, detail }) => ({
     kind,
     id,
@@ -160,11 +166,23 @@ function sendPromptMessage(
     mentions: wireMentions.length ? wireMentions : undefined,
     // Kept only if the server queues this prompt, so the queue row can be
     // re-opened in a composer with its pills instead of the expanded text.
-    // Not for folded notes: the sent text is no longer what the composer held.
-    draft: value.ranges.length && !folded ? value : undefined,
+    // Not for folded notes or a quoted plan: the sent text is no longer what the composer held.
+    draft: value.ranges.length && !folded && !quote ? value : undefined,
     // "Do this after": hold until the turn settles instead of steering into it.
     queue: opts?.queue || undefined,
   });
+}
+
+/** The passage of the plan the next message is about, over the prompt; × leaves it out. */
+function PlanQuoteChip({ sessionId }: { sessionId: string }) {
+  const quote = usePlanQuote(sessionId);
+  if (!quote) return null;
+  return (
+    <div className={styles.planQuote} data-testid="plan-quote">
+      <div className={styles.planQuoteText}>{quote}</div>
+      <CloseButton size="xs" aria-label="Remove the quoted passage" onClick={() => setPlanQuote(sessionId, null)} />
+    </div>
+  );
 }
 
 /** Square attachment preview; images get a zoom-icon overlay on hover, a remove X on all. */
@@ -353,10 +371,13 @@ function EffortMeter({ level }: { level: number }) {
 export function Composer({
   session,
   onEmptyChange,
+  settleBeside,
 }: {
   session: SessionMeta;
   /** Told whether there is anything here to send, at mount and whenever that changes. */
   onEmptyChange?: (empty: boolean) => void;
+  /** The Design pane is open beside this chat: Settle plan is under it, not here. */
+  settleBeside?: boolean;
 }) {
   const isPhone = useIsPhone();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -862,14 +883,14 @@ export function Composer({
   const designOffered =
     canSetMode && session.permissionMode === 'plan' && (designing || kubiOrigin !== null);
   const setPlanDesign = (on: boolean) => send({ type: 'setPlanDesign', sessionId: session.id, on });
-  const settlePlanDesign = () => send({ type: 'settlePlanDesign', sessionId: session.id });
-  const designControl = !designOffered ? null : designing ? (
+  const settle = () => settlePlanDesign(session.id);
+  const designControl = !designOffered || (designing && settleBeside) ? null : designing ? (
     <Tooltip label="Designing in Kubi: app code stays read-only. Settle to have the agent write the plan for the chosen design.">
       <Button
         size="compact-xs"
         variant="light"
         leftSection={<IconBrush size={12} />}
-        onClick={settlePlanDesign}
+        onClick={settle}
         aria-label="Settle plan"
       >
         Settle plan
@@ -957,7 +978,7 @@ export function Composer({
             <Menu.Divider />
             <Menu.Item
               leftSection={<IconBrush size={14} />}
-              onClick={designing ? settlePlanDesign : () => setPlanDesign(true)}
+              onClick={designing ? settle : () => setPlanDesign(true)}
             >
               <Text size="sm">{designing ? 'Settle plan' : 'Design in Kubi'}</Text>
               <Text size="xs" c="dimmed">
@@ -1432,6 +1453,7 @@ export function Composer({
           onClear={() => send({ type: 'clearGoal', sessionId: session.id })}
         />
       )}
+      <PlanQuoteChip sessionId={session.id} />
       <KubiNoteChips sessionId={session.id} />
       <KubiSelectionChip sessionId={session.id} onAddNote={canAddNote ? addNote : undefined} />
       {!isPhone && (attachments.length > 0 || pendingFiles.length > 0) && (

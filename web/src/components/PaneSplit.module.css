@@ -1,0 +1,99 @@
+/* A session's chat and the pane beside it (PaneSplit.tsx): the plan or the Kubi design. */
+
+.split {
+  display: flex;
+  height: 100%;
+}
+
+/* The chat's edge (PanelEdge; its pill is .lines-panel-edge in index.css). Above the
+   Kubi frame, which KubiHosts draws over the pane from outside the card, so the pill
+   can reach over its border. */
+.edge {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 var(--lines-card-gap);
+  /* Beside the sheet, not the controls over it. */
+  margin-top: 44px;
+}
+
+/* The keyboard's focus line starts below the sheet's rounded corner. */
+.edge:global(.lines-panel-edge)::before {
+  top: 12px;
+}
+
+.column {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* As tall as the title row beside it, its content on the title's centre line. */
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  height: 44px;
+  padding: 2px var(--mantine-spacing-md) 0;
+}
+
+/* The pane's content over its footer. KubiHosts draws the editor over the slot in it. */
+.sheet {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-top: 1px solid var(--lines-pane-line);
+}
+
+/* It starts where the sheet under it does, so the switches stand on the sheet's left line. */
+.column[data-beside-chat] .controls {
+  margin-left: calc(var(--lines-card-gap) / -2);
+  padding-left: 0;
+}
+
+/* The left border lies in the middle of the gap, under the edge. */
+.column[data-beside-chat] .sheet {
+  margin-left: calc(var(--lines-card-gap) / -2);
+  border-left: 1px solid var(--lines-pane-line);
+  border-top-left-radius: 12px;
+}
+
+.toggles {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+/* What the pane asks for, under it. The same on a phone, under the whole screen. */
+.footer {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 8px;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0 var(--mantine-spacing-md);
+  border-top: 1px solid var(--lines-pane-line);
+}
+
+.footer[data-phone] {
+  padding: 10px 14px;
+}
+
+.says {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--mantine-color-dimmed);
+}
+
+.footer[data-phone] .says {
+  font-size: 13px;
+}

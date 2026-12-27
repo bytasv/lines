@@ -58,10 +58,9 @@ export const AskAnswered = { args: { sessionId: ASK_ANSWERED_SESSION.id, askStat
 export const PermissionPending = { args: { sessionId: RELEASE_SESSION.id, askState: 'permission' } };
 export const PermissionAnswered = { args: { sessionId: RELEASE_SESSION.id, askState: 'permissionDone' } };
 /**
- * A plan waiting, then approved. It opens full screen by itself where the page has focus, so the story
- * opens and closes it: from then on it stays the card in the transcript.
+ * A plan waiting, then approved. It opens beside the chat by itself where the page has focus.
  */
 export const PlanPending = {
-  args: { sessionId: PLAN_SESSION.id, askState: 'planCard', frameHeight: 744, press: ['Full screen', 'Exit focus'] },
+  args: { sessionId: PLAN_SESSION.id, askState: 'planCard', frameHeight: 744 },
 };
 export const PlanAnswered = { args: { sessionId: PLAN_SESSION.id, askState: 'planDone' } };

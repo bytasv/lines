@@ -8,6 +8,7 @@ import type {
   GoalMarkerData,
   ParallelOverlapData,
   PermissionRequestData,
+  PlanApprovedData,
   PlanChatEventData,
   PromptMention,
   ProviderSwitchData,
@@ -419,9 +420,14 @@ export function buildTranscript(
     // Mirrors the server's withoutCompactSpans, including its bound — the next
     // 'user' event closes an orphan span, so a crash mid-compaction can't swallow
     // the rest of the transcript.
-    // 'plan-chat' is exempt: it belongs to a plan card, not to the compaction,
-    // and must neither be swallowed nor close the span.
-    if (openCompact && event.kind !== 'context-compact' && event.kind !== 'plan-chat') {
+    // 'plan-chat' and 'plan-approved' are exempt: they belong to a plan card, not to
+    // the compaction, and must neither be swallowed nor close the span.
+    if (
+      openCompact &&
+      event.kind !== 'context-compact' &&
+      event.kind !== 'plan-chat' &&
+      event.kind !== 'plan-approved'
+    ) {
       // A failed `result` is the turn dying mid-compaction — the server has already
       // abandoned the span (the result is emitted before the abandon event that
       // would close it), so let it through rather than swallowing the only failure
@@ -571,6 +577,16 @@ export function buildTranscript(
           (entry) => !(entry.role === 'partial' && entry.askId === data.askId),
         );
         card.planChat = [...kept, data];
+        break;
+      }
+      case 'plan-approved': {
+        // Approved after a message had answered the card: the approval is what came of it.
+        const data = event.data as PlanApprovedData;
+        const card = permissionItems.get(data.requestId);
+        if (!card) break;
+        card.resolution = 'allow';
+        card.resolvedTs = event.ts;
+        card.data = { ...card.data, resolvedBy: 'user', resolvedActor: data.actor, denyMessage: undefined };
         break;
       }
       case 'turn-summary': {

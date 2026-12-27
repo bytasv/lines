@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Menu } from '@mantine/core';
 import { useClipboard } from '@mantine/hooks';
-import { IconCheck, IconCopy, IconDots, IconLayoutBoard, IconPencil, IconShare } from '@tabler/icons-react';
+import { IconCheck, IconCopy, IconDots, IconFileText, IconLayoutBoard, IconPencil, IconShare } from '@tabler/icons-react';
 import { findWorktree, isLinesSession } from '@lines/shared';
 import { useCanOnSession } from '../lib/can';
 import { turnCostLabel } from '../lib/format';
 import { openDesigns } from '../lib/kubiPreview';
+import { openPlan } from '../lib/sessionPane';
 import { SHARING_ENABLED } from '../lib/shares';
+import { useSessionPlans } from '../lib/useSessionPlans';
 import { useSessionTabLabels } from '../lib/useSessionTabLabels';
 import { sessionAhead, useStore } from '../store';
 import { useDesignsOffered } from './DesignPreview';
@@ -32,6 +34,7 @@ export function SessionBar() {
   const { projectLabelOf, machineNameOf, awayOf } = useSessionTabLabels();
   const designs = useDesignsOffered(id);
   const unseen = session?.unseenDesigns?.length ?? 0;
+  const plan = useSessionPlans(id).at(-1);
   const [renaming, setRenaming] = useState(false);
   useEffect(() => setRenaming(false), [id]);
   if (!id) return null;
@@ -58,6 +61,16 @@ export function SessionBar() {
       meta={meta.join(' · ')}
     >
       <PresenceStack sessionId={id} />
+      {plan && (
+        <PhoneIconButton
+          label={plan.state === 'waiting' ? 'Plan, waiting for you' : 'Plan'}
+          onClick={() => openPlan(id)}
+        >
+          <UnseenMark on={plan.state === 'waiting'}>
+            <IconFileText size={18} />
+          </UnseenMark>
+        </PhoneIconButton>
+      )}
       {designs && (
         <PhoneIconButton label={withUnseen('Designs', unseen)} onClick={() => openDesigns({ sessionId: id, all: true })}>
           <UnseenMark on={unseen > 0}>

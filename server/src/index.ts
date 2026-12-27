@@ -1288,7 +1288,7 @@ function buildHello(
   if (access.scope !== 'owner') {
     return {
       type: 'hello',
-      bridge: { version: BRIDGE_VERSION, appProtocol: APP_PROTOCOL_VERSION },
+      bridge: { version: BRIDGE_VERSION, appProtocol: APP_PROTOCOL_VERSION, planApproval: true },
       sessions,
       // Only the library entries this guest can launch or needs for visible runs.
       ...guestLibrary(ctx, access, sessions),
@@ -1356,6 +1356,7 @@ function buildHello(
       version: BRIDGE_VERSION,
       appProtocol: APP_PROTOCOL_VERSION,
       designPreviews: kubiDesignEnabled() && hasDesktopShell(),
+      planApproval: true,
     },
     // Owner-only, like everything else below it: whoever this bridge stamps its
     // own writes as. The client prefers it over its Clerk id so a step it
@@ -2204,6 +2205,30 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
       // in a turn still running as a design one: wait for the next turn instead.
       const meta = sessions.get(msg.sessionId);
       sessions.userPrompt(msg.sessionId, text, [], [], { actor, queue: !!meta && isCodexSession(meta) });
+      break;
+    }
+    case 'approvePlan': {
+      const mayPrompt =
+        authorizeMessage({ type: 'prompt', sessionId: msg.sessionId, text: '' }, access).ok &&
+        !access.caps.promptNeedsApproval;
+      const result = sessions.approvePlan(
+        msg.sessionId,
+        msg.requestId,
+        mayPrompt ? normalizePlanComments(msg.planComments) : [],
+        actor,
+        mayPrompt,
+      );
+      if (!result.ok) {
+        ws.send(
+          JSON.stringify({ type: 'error', sessionId: msg.sessionId, message: result.reason } satisfies ServerMessage),
+        );
+        break;
+      }
+      if (!result.prompt) break;
+      // Sent as settlePlanDesign's prompt is: into a parked step, else as a prompt.
+      if (workflows.iterateIfWaiting(msg.sessionId, result.prompt, [], actor)) break;
+      const meta = sessions.get(msg.sessionId);
+      sessions.userPrompt(msg.sessionId, result.prompt, [], [], { actor, queue: !!meta && isCodexSession(meta) });
       break;
     }
     case 'permissionResponse': {

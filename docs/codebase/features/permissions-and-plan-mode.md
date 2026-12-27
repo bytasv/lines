@@ -107,7 +107,7 @@ deliverable is written and reviewed.
 - A `file` request over the WebSocket, when the resolved path falls outside every
   project/session root but inside a plan directory
 - Composer send while a plan-review card is open; "Keep planning" button on the plan card
-- Selecting text inside `PlanApproval`'s rendered plan (inline card or focus mode) —
+- Selecting text inside the plan pane's rendered plan (desktop pane or phone screen) —
   the floating comment icon, its overlay, and the comment list underneath
 - Hovering a highlighted (commented) passage in the plan body, or a row in the comment list
 - `permissionResponse`'s `planComments` field, consumed only on an `ExitPlanMode` resolution
@@ -292,9 +292,9 @@ deliverable is written and reviewed.
   `mcp__<server>__` prefix) *starts with* a read verb (`read`/`list`/`get`/`search`/`view`) — an
   anchored check, unlike auto mode's looser substring match, so a write like
   `submit_diff_review` (contains "view") is not mistaken for a read
-- `PlanApproval` — the plan card + focus modal; owns `expanded` (collapsed/open)
-  independently of `focus`. Desktop focus mode portals into the session card; phone is full screen.
-  Dismissals are kept in a module-level set keyed by `requestId`, so they survive a tab switch.
+- `PermissionPrompt` (`PendingPlan`, `PlanLog`) — the plan card in the chat: title, preview, Open plan
+  and Approve while it waits; a collapsed log row once answered. The full plan is `PlanPane` beside the
+  chat on desktop, or over the chat on a phone (see Plan pane below).
 - `withPlanFileText(data, planWrite)` — on the permission *request* event only, fills
   `data.input.plan` from the turn's last plan-file write when the inline argument is empty, and
   always sets `data.input.planPath` to that write's path when one is known (independent of which
@@ -345,7 +345,7 @@ deliverable is written and reviewed.
   session id *and* `requestId`, so comments belong to the plan round they were written against
 - `CommentablePlan` — wraps a rendered plan copy with select-to-comment (an `ActionIcon` at the
   selection, an overlay `Textarea`) and the highlight paint/hover-bubble machinery; rendered once
-  for the inline card and once for focus mode, each its own instance. Selection capture
+  for each mounted plan copy (the desktop pane, the phone screen), each its own instance. Selection capture
   listens on the document (not the plan wrapper), so a drag released outside the text still
   surfaces the icon
 - `locateQuotes(root, comments)` / `flattenText(root)` — best-effort re-location of each comment's
@@ -654,7 +654,7 @@ Settle sends a prompt asking for the plan that implements the chosen design; the
 steers like any other.
 
 While designing, every prompt carries a design note that the transcript does not show, and a plan
-card does not open full screen by itself (its inline card and maximize button stay). In a workflow
+does not open beside the chat by itself (its card and the Plan toggle stay). In a workflow
 plan step, a reply parks the step rather than advancing it; see
 [workflow-step-lifecycle](workflow-step-lifecycle.md).
 
@@ -782,7 +782,7 @@ session-wide value instead of finding nothing. It resolves that write's text via
 `resolution`/`denyMessage` onto the already-built item, so the stitched text and path survive.
 
 `PlanApproval` renders open (`expanded = true`) while pending; once `resolution` is set it
-collapses and closes focus mode. The header is a click target (chevron + collapsed headline)
+collapses to its log row. The header is a click target (chevron + collapsed headline)
 that re-expands the card at any time. Whenever the card is open (`expanded || focus`), it calls
 `useFileContent(planPath, reloadKey)` against the bridge's `/file` route; a false→true
 transition of "open" bumps `reloadKey` so reopening always refetches. The captured `plan` text
@@ -926,12 +926,39 @@ note in a small bubble with the same edit/delete actions the list row has.
 
 Hover only highlights. Neither hovering a list row nor a highlighted passage scrolls the plan;
 clicking a list row scrolls its passage into view (nearest edge, so an already-visible passage
-doesn't jolt), and only in the copy the user is looking at — the focus-mode copy when focus mode
-is open, otherwise the inline one.
+doesn't jolt), and only in the copy the user is looking at — the plan pane on a desktop, the full-screen
+plan on a phone.
 
-### Plan side-chat
+### Plan pane
 
-On a phone the chat takes over the whole focus body and hides the plan and approve footer; `← Plan` returns to the card (see [mobile-client](mobile-client.md)). A phone's pending permission is docked above the composer rather than in the transcript (see [mobile-client](mobile-client.md)); leaving the session leaves it pending.
+The plan opens beside the chat, the way the Design pane does, and the chat stays one tree whether the
+pane is open or not. Two toggles sit where Design's is: **Plan** shows once the session has a plan and
+opens the latest; **Design** keeps its own rule. Pressing the open one closes it, pressing the other
+switches straight over. The pane's footer holds the decision: **Approve** for a waiting plan, with
+**Send N comments** when comments exist; **Settle plan** under the Design canvas while the session is
+designing. Typing a message keeps planning, so there is no Keep planning button.
+
+- **Versions.** A "Latest" menu lists the session's plans, newest first, as Waiting, Approved, Replaced
+  or Declined. Older ones are read-only with "Back to latest". Only the latest re-reads its plan file.
+- **Auto-open.** A newly arrived plan opens by itself only on a desktop, in a focused window, outside
+  Design mode, and if the user has never closed a plan in that session (`lib/planFocus.ts`). Opening one
+  by hand does not turn auto-open back on. Approving closes the pane without counting as a close.
+- **Saved state.** The open pane (plan or design) and the "user closed a plan" flag are kept per session
+  in this browser, so they survive a reload and a session switch.
+- **Approve later.** A plan answered with a message ("keep planning") can still be approved, when the
+  bridge reports `BridgeInfo.planApproval` (`approvePlan` message). The server accepts only the newest
+  such plan, in plan mode and not Design mode. A parked workflow plan step advances rather than
+  implementing in place. Without the flag the web app offers Approve only while the card is pending.
+- **Ask.** Selecting a passage and pressing Ask attaches it as a quote above the session composer; it
+  goes with the next message. Comment works as before.
+- **Phone.** Nothing opens by itself. A waiting plan is docked above the composer with Open plan and
+  Approve; the full-screen plan has Reply, which returns to the message box.
+
+### Plan side-chat (legacy)
+
+The web app no longer asks side questions: questions go to the session's chat instead. The server
+side below stays for older clients, and questions asked before the change are read in a read-only list
+on their plan's card. The rest of this section describes that server path.
 
 A question about a pending ExitPlanMode card is answered by a side query on the bridge, not by the
 live turn. The web client sends `planChatAsk` (text, optional highlighted quote). `index.ts` checks
@@ -967,7 +994,7 @@ Progress is streamed as `'plan-chat'` events with role `partial`: the whole text
 tool or thinking phase, at most every 100 ms. Partials are broadcast only and never written to the
 transcript. The final `answer` (or `error`) is the one saved record, so reloads and other viewers
 see the same history. The transcript builder attaches all of these to the permission item for the
-card; the chat pane is `PlanChat`.
+card; older side-chat questions are read in `PlanChat`, which is read only.
 
 Resolving the card by any path aborts an in-flight question (the hook sits in `emitEvent`) and
 drops the card's fork entry. A question still open after a restart is closed with an error the
@@ -1256,26 +1283,21 @@ next time the card is touched.
   route previously confined to project/session roots, scoped to plan directories only, and to the
   owner (a guest's resolve never takes the plans exception).
 - A resolved plan card renders collapsed by default but is always reopenable — the plan markdown
-  and Focus mode are never permanently hidden.
+  and the plan pane are never permanently hidden.
 - Action buttons (`Approve plan & start`, `Keep planning`) never render once a request is
-  resolved, in the inline card or the focus modal — there is no live `requestId` left to
-  answer.
-- Focus mode opens read-only for a resolved plan (just "Exit focus (Esc)").
-- Focus mode on desktop fills only the session card (`.lines-shell-card`), never the window: the machine
-  rail, projects panel and session tab strip stay visible and clickable, and Esc or "Exit focus" closes it.
-  The card portal is a DOM target lookup with a fallback to the document body if the card is missing.
-  On a phone it stays full screen. Modals opened from inside focus mode (Monaco diff, UI proposal) still
-  cover the whole window.
-- A plan whose focus mode the user closed (Esc, "Exit focus", Approve, Keep planning) stays closed when
-  its tab is switched away and back, and on window refocus. Opening focus again (the maximize icon or a side-chat
-  question) clears the dismissal.
+  resolved, in the chat card or the pane — there is no live `requestId` left to answer.
+- The plan pane shows a resolved plan read-only.
+- The plan pane fills only the session card beside the chat, never the window: the machine rail,
+  projects panel and session tab strip stay visible. On a phone the plan is full screen.
+- A plan the user closed stays closed for that session, across reloads and session switches, and new
+  plans then do not open by themselves. Opening one by hand (the Plan toggle, Open plan) does not clear it.
 - When the harness passes no inline `plan` argument, the card shows the turn's last plan-file
   write instead of rendering empty; an `Edit`-revised plan shows the final text, not the pre-edit
   version.
 - A plan card whose only source is a plan file (no inline argument, and no same-turn write to
   stitch the text from) is still live: `hasPlan` is true whenever `planPath` is known, so the
   chevron and Focus button work and the live read supplies the text.
-- Opening a plan card (expand or Focus) re-reads its plan file from disk; the resolved card's
+- Opening a plan card (expand or Open plan) re-reads its plan file from disk; the resolved card's
   text is therefore live, not frozen at whatever was captured at approval time — a plan card
   genuinely reflects the most recent plan, even across several "keep planning" rounds in later
   turns.
@@ -1475,9 +1497,9 @@ next time the card is touched.
 - The plan-file text tracking is turn-scoped for text stitching (`lastPlanWrite`) but the path
   also has a session-wide fallback (`sessionPlanWrite`, never reset) — only consulted when the
   turn-scoped write is absent, so it can't override a genuine same-turn write.
-- `expanded` and `focus` (focus mode) are independent pieces of state; resolving a request forces
-  both closed via an effect keyed only on `resolution`, so manually re-expanding an
-  already-resolved card does not get fought by that effect.
+- `expanded` (the chat card) and the plan pane are independent; resolving a request collapses the card
+  via an effect keyed only on `resolution`, so manually re-expanding an already-resolved card does not
+  get fought by that effect.
 - The card's live read means a resolved card no longer necessarily shows the exact text the user
   approved — the "updated since approval" hint is the mitigation, not a guarantee of a faithful
   approval record.

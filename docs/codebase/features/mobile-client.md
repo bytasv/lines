@@ -112,6 +112,11 @@ A pending permission is docked above the composer, between the queue and the com
 same `PermissionPrompt` component and the same buttons as the transcript's card, so there is one
 approval path. The transcript row is empty on a phone while the dock shows it.
 
+A waiting plan is docked the same way, with Open plan and Approve. A Plan button in the top bar, beside
+Designs, opens the full-screen plan (with a dot while one waits); its footer has Reply, which returns to
+the message box, and Approve. Designs open full screen with Reply and Settle plan under them. Nothing
+opens by itself on a phone.
+
 - The newest unanswered request is docked, with "N more" when others wait. Conversation mode
   answers the newest, so a spoken "yes" always means the card in sight.
 - A long command scrolls inside the card, and the buttons stay in view.
@@ -165,6 +170,7 @@ sessions layer shows that machine's bar and its two steps (connect, load), in pl
   `showLayer`, `openMachine`, `closeOtherSessionTabs`
 - `web/src/components/Sidebar.tsx` — the sessions layer's list (the phone branch)
 - `web/src/components/PermissionPrompt.tsx` — the docked card (`docked`)
+- `web/src/components/PlanPane.tsx` — the phone's full-screen plan and the docked plan card
 - `web/src/components/Transcript.tsx` — message actions by tap, the progress hairline
 - `web/src/components/SettingsModal.tsx`, `web/src/components/docs/DocsPage.tsx` — the phone bar
 - `web/src/lib/layout.ts` — `useIsPhone` (read on the first render), `isPhoneNow`, `bannerPlace`

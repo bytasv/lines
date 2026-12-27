@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActionIcon, Badge, Button, Group, Loader, Stack, Text, Tooltip } from '@mantine/core';
 import {
   IconAlertTriangle,
@@ -20,7 +20,7 @@ import {
 } from '@lines/shared';
 import { useStore } from '../store';
 import { skippableFailedStep, turnCostLabel } from '../lib/format';
-import { useIsPhone } from '../lib/layout';
+import { isPhoneDevice, useIsPhone } from '../lib/layout';
 import { useStepResolver } from '../lib/useStepResolver';
 import { send } from '../ws';
 import { Transcript } from './Transcript';
@@ -41,11 +41,27 @@ import { SessionNotice } from './SessionNotice';
 import { SettingsModal } from './SettingsModal';
 import { ShareSessionModal } from './ShareModal';
 import { useDesignsOffered } from './DesignPreview';
-import { DesignToggle, KubiSplit, useKubiOrigin } from './KubiPane';
+import { DesignPane, DesignToggle, useKubiOrigin } from './KubiPane';
+import { PaneSplit, PaneToggles } from './PaneSplit';
+import { PhonePlan, PlanDock, PlanPane, PlanToggle } from './PlanPane';
 import { UnseenMark, withUnseen } from './UnseenMark';
 import { designPaneAvailable, showsDesignToggle } from '../lib/kubiEmbed';
 import { openDesigns } from '../lib/kubiPreview';
+import { useKubiHost } from '../lib/kubiHosts';
 import { useKubiRequests } from '../lib/kubiRequests';
+import { closePane, dismissPlan } from '../lib/planActions';
+import { shouldAutoOpenPlan } from '../lib/planFocus';
+import {
+  notePlanShown,
+  openPlan,
+  planClosed,
+  planShown,
+  setPaneView,
+  takeExpectedPlan,
+  usePaneView,
+} from '../lib/sessionPane';
+import type { SessionPlan } from '../lib/sessionPlans';
+import { useSessionPlans } from '../lib/useSessionPlans';
 import { MachineDot } from './MachineDot';
 import { PresenceStack } from './PresenceStack';
 import { linkedMachineHealth } from '../lib/machineHealth';
@@ -119,24 +135,23 @@ function TranscriptLoading({
   );
 }
 
-const designOpenKey = (sessionId: string) => `lines.designPane.${sessionId}`;
-
-/** Whether the Design pane was left open in this session (this browser). */
-function readDesignOpen(sessionId: string): boolean {
-  try {
-    return localStorage.getItem(designOpenKey(sessionId)) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function writeDesignOpen(sessionId: string, open: boolean): void {
-  try {
-    if (open) localStorage.setItem(designOpenKey(sessionId), '1');
-    else localStorage.removeItem(designOpenKey(sessionId));
-  } catch {
-    /* not kept: the pane opens closed after a reload */
-  }
+/** Opens a plan that has just arrived beside the chat, when it may (lib/planFocus.ts). */
+function usePlanAutoOpen(sessionId: string, latest: SessionPlan | undefined, designing: boolean) {
+  const arrived = latest?.pending ? latest.requestId : null;
+  useEffect(() => {
+    if (!arrived) return;
+    const open = () => {
+      const gate = { phone: isPhoneDevice(), tabFocused: document.hasFocus(), designing };
+      if (planShown(sessionId, arrived) || !shouldAutoOpenPlan({ ...gate, closed: false })) return;
+      // Settled from the open Design pane: the plan is what was asked for there.
+      const asked = takeExpectedPlan(sessionId);
+      if (shouldAutoOpenPlan({ ...gate, closed: planClosed(sessionId) && !asked })) openPlan(sessionId);
+    };
+    open();
+    // It came while the user was in another window: it opens when they are back.
+    window.addEventListener('focus', open);
+    return () => window.removeEventListener('focus', open);
+  }, [sessionId, arrived, designing]);
 }
 
 export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string; onEditWorkflows: () => void }) {
@@ -189,20 +204,17 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
   const [composerEmpty, setComposerEmpty] = useState(false);
   const sending = useStore((s) => (s.sendingPrompts[sessionId]?.length ?? 0) > 0);
   const offlineQueued = useStore((s) => s.queuedPrompts.some((q) => q.sessionId === sessionId));
-  // The Design pane (KubiPane): open or closed per session, kept across reloads.
-  // Read for the session being rendered, never carried over from the last one:
-  // the pane mounts fresh per session (keyed), so the guard's baseline is
-  // always this session's.
+  // The pane beside the chat, the plan or the design: kept per session, across reloads (lib/sessionPane.ts).
   const kubi = useKubiOrigin();
-  const [designState, setDesignState] = useState(() => ({ sessionId, open: readDesignOpen(sessionId) }));
-  const designOpen = designState.sessionId === sessionId ? designState.open : readDesignOpen(sessionId);
-  const setDesignOpen = useCallback(
-    (open: boolean) => {
-      writeDesignOpen(sessionId, open);
-      setDesignState({ sessionId, open });
-    },
-    [sessionId],
-  );
+  const view = usePaneView(sessionId);
+  const plans = useSessionPlans(sessionId);
+  const latestPlan = plans.at(-1);
+  usePlanAutoOpen(sessionId, latestPlan, session?.permissionMode === 'plan' && session.planDesign === true);
+  const planOpen = !isPhone && view === 'plan' && !!latestPlan;
+  const latestPlanId = latestPlan?.requestId;
+  useEffect(() => {
+    if (planOpen && latestPlanId) notePlanShown(sessionId, latestPlanId);
+  }, [planOpen, latestPlanId, sessionId]);
   // canRename already folds in read-only sessions, and is the `manageSessions`
   // cap a guest has only with Full access: theirs is the owner's document.
   const designAvailable = !!session && designPaneAvailable({ kubiOrigin: kubi, isPhone, canManage: canRename });
@@ -212,12 +224,15 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
   // claims the request (lib/kubiRequests.ts). Without the pane nothing claims it,
   // and the bridge tells the agent so.
   const designRequested = useKubiRequests(sessionId).length > 0;
+  // Its editor may still run behind an open plan, and answers from there.
+  const designBehind = !!useKubiHost(sessionId) && planOpen;
   useEffect(() => {
-    if (designRequested && designAvailable) setDesignOpen(true);
-  }, [designRequested, designAvailable, setDesignOpen]);
+    if (designRequested && designAvailable && !designBehind) setPaneView(sessionId, 'design');
+  }, [designRequested, designAvailable, designBehind, sessionId]);
 
   if (!session) return null;
-  const paneOpen = designOpen && designAvailable;
+  const designOpen = view === 'design' && designAvailable && !!kubi;
+  const paneOpen = planOpen || designOpen;
   // Nothing has happened here yet: offer the workflows in place of the empty
   // transcript. Stays up while a picked workflow waits for its first prompt.
   const showPicker =
@@ -305,7 +320,11 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
   // there is no storage to record a grant in a local install.
   const canShare = !access && SHARING_ENABLED && !lines;
   const unseenDesigns = session.unseenDesigns?.length ?? 0;
-  const closedToggle = !paneOpen && designAvailable && showsDesignToggle(session);
+  const planToggle = !isPhone && latestPlan && <PlanToggle open={false} onClick={() => openPlan(sessionId)} />;
+  const designToggle = designAvailable && showsDesignToggle(session) && (
+    <DesignToggle open={false} unseen={unseenDesigns} onClick={() => setPaneView(sessionId, 'design')} />
+  );
+  const closedToggles = !paneOpen && !!(planToggle || designToggle);
   // One row, the pane open or closed. One line at any width: the name side shrinks and
   // ellipsizes, the trailing actions never wrap under it. It shares the transcript's
   // column; the right margin puts the last word or icon, not its button's box, on its edge.
@@ -319,7 +338,7 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
       <Group gap="xs" wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
         {titleLeft}
       </Group>
-      <Group gap="xs" wrap="nowrap" mr={closedToggle ? -7 : canShare ? -4 : undefined} style={{ flexShrink: 0 }}>
+      <Group gap="xs" wrap="nowrap" mr={closedToggles ? -7 : canShare ? -4 : undefined} style={{ flexShrink: 0 }}>
         <PresenceStack sessionId={sessionId} />
         {/* Not beside the pane, where the row is narrow; the composer still shows the session
             cost. A workflow has its figures in the step row. */}
@@ -358,8 +377,13 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
             </ActionIcon>
           </Tooltip>
         )}
-        {/* Last, where the pane will start. Open, the switch heads the pane's own row (KubiSplit). */}
-        {closedToggle && <DesignToggle open={false} unseen={unseenDesigns} onClick={() => setDesignOpen(true)} />}
+        {/* Last, where the pane will start. Open, the switches head the pane's own row. */}
+        {closedToggles && (
+          <PaneToggles>
+            {planToggle}
+            {designToggle}
+          </PaneToggles>
+        )}
       </Group>
     </Group>
   );
@@ -496,11 +520,12 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
     <SendingMessages session={session} />
     {workflow && session.workflow && <PackagePanel key={session.id+'/'+workflow.id} session={session} workflow={workflow} />}
     {isPhone && <PermissionDock sessionId={sessionId} events={events} />}
+    {isPhone && <PlanDock sessionId={sessionId} plan={latestPlan} events={events} />}
     {/* A read-only session keeps its composer: it shows why and offers the dev copy. */}
     {inConversation && !session.readOnly ? (
       <ConversationPanel session={session} />
     ) : (
-      <Composer session={session} onEmptyChange={setComposerEmpty} />
+      <Composer session={session} onEmptyChange={setComposerEmpty} settleBeside={designOpen} />
     )}
     </>
   );
@@ -515,32 +540,31 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
     />
   );
 
-  if (paneOpen && kubi) {
-    return (
-      <>
-        <KubiSplit
-          key={sessionId}
-          session={session}
-          origin={kubi}
-          title={titleRow}
-          conversation={conversation}
-          onClose={() => setDesignOpen(false)}
-        />
-        {shareModal}
-        {connectionsModal}
-      </>
-    );
-  }
+  const pane = planOpen ? (
+    <PlanPane
+      key="plan"
+      session={session}
+      plans={plans}
+      designToggle={designToggle}
+      onClose={() => dismissPlan(sessionId)}
+    />
+  ) : designOpen ? (
+    // Keyed: the pane mounts fresh per session, so its save guard's baseline is always this session's.
+    <DesignPane
+      key={`design-${sessionId}`}
+      session={session}
+      origin={kubi}
+      planToggle={planToggle}
+      onClose={() => closePane(sessionId)}
+    />
+  ) : null;
 
   return (
-    // Stable hooks (session-view, transcript, composer, question-card) for the
-    // Design pane's capture of the real UI: a selector to capture, and the layer
-    // names Kubi gives the parts.
-    <Stack gap={0} h="100%" data-testid="session-view">
-      {!isPhone && titleRow}
-      {conversation}
+    <>
+      <PaneSplit sessionId={sessionId} title={!isPhone && titleRow} conversation={conversation} pane={pane} />
+      {isPhone && latestPlan && <PhonePlan session={session} plans={plans} />}
       {shareModal}
       {connectionsModal}
-    </Stack>
+    </>
   );
 }

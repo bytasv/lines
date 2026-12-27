@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.108",
+      "date": "2026-12-27",
+      "items": [
+        {
+          "text": "Plans now open beside the chat instead of covering it: ask about them in the same chat, approve when you are ready, and once you close one, plans stop opening by themselves in that session (approving after a question needs desktop app 0.2.111 or newer).",
+          "image": "web-0.1.108-plan-beside-chat.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.107",
       "date": "2026-12-27",
       "items": [

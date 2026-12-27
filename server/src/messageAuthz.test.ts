@@ -145,6 +145,13 @@ describe('MESSAGE_AUTHZ', () => {
     }
   });
 
+  test('approving a plan later rides the cap that answers its card', () => {
+    assert.deepEqual(MESSAGE_AUTHZ.approvePlan, { needs: 'session', cap: 'approvePermissions' });
+    assert.equal(authorizeMessage(msg('approvePlan'), guest('view')).ok, false);
+    assert.equal(authorizeMessage(msg('approvePlan'), guest('prompt')).ok, false);
+    assert.equal(authorizeMessage(msg('approvePlan'), guest('collaborator')).ok, true);
+  });
+
   test('archive, complete and delete need Full access, not collaborator', () => {
     const lifecycle = ['archiveSession', 'unarchiveSession', 'renameSession', 'completeSession', 'deleteSession'] as const;
     assert.deepEqual(MESSAGE_AUTHZ.archiveSession, { needs: 'session', cap: 'manageSessions' });

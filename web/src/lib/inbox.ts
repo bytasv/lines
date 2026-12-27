@@ -7,7 +7,7 @@
  */
 import {
   isSessionMuted,
-  KEEP_PLANNING_MESSAGE,
+  isKeepPlanningReason,
   PLAN_REPLY_MARKER,
   type PermissionRequestData,
   type PlanChatEventData,
@@ -166,7 +166,7 @@ export function planEdited(events: readonly TranscriptEvent[] | undefined, reque
 function wordsIn(denyMessage: string | undefined): string | null {
   const at = denyMessage?.indexOf(PLAN_REPLY_MARKER) ?? -1;
   const words = at >= 0 ? denyMessage!.slice(at + PLAN_REPLY_MARKER.length) : denyMessage;
-  const canned = !words || words === KEEP_PLANNING_MESSAGE || words === CONTINUE_HERE_MESSAGE;
+  const canned = !words || isKeepPlanningReason(words) || words === CONTINUE_HERE_MESSAGE;
   return canned ? null : words.trim() || null;
 }
 

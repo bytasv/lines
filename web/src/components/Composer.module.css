@@ -187,6 +187,30 @@
   min-width: 0;
 }
 
+/* A passage of the plan the next message is about */
+
+.planQuote {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 0 6px;
+}
+
+.planQuoteText {
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  padding-left: 7px;
+  border-left: 2px solid var(--composer-border);
+  font-size: 11px;
+  line-height: 15px;
+  overflow-wrap: anywhere;
+  color: var(--composer-muted);
+}
+
 /* Attachments */
 
 .attachments {

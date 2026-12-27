@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from 'react';
 
 /**
  * An icon with the violet dot on its corner while there are designs the user has not
- * had on screen (`SessionMeta.unseenDesigns`). The icon is cut away around the dot, as
+ * had on screen (`SessionMeta.unseenDesigns`), or a plan that waits for them. The icon is cut away around the dot, as
  * the rail's tab does it, so whatever is behind the icon shows there.
  */
 export function UnseenMark({ on, children }: { on: boolean; children: ReactNode }) {

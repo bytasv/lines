@@ -31,11 +31,14 @@ import {
 } from '../lib/kubiPreview';
 import { useIsCoarse, useIsPhone } from '../lib/layout';
 import { usePageFocused } from '../lib/pageFocus';
+import { replyInChat, settlePlanDesign, useDesignSettles } from '../lib/planActions';
 import { usePictureZoom } from '../lib/usePictureZoom';
 import { sessionInFront, useStore } from '../store';
 import { send } from '../ws';
+import cs from './Composer.module.css';
 import styles from './DesignPreview.module.css';
 import { useKubiOrigin } from './KubiPane';
+import { PaneFooter } from './PaneSplit';
 import { PHONE_PALETTE, PhoneBar, PhoneIconButton } from './PhoneBar';
 
 /** Whether pictures of this session's designs are offered on this screen. */
@@ -219,6 +222,7 @@ function Slide({
 }
 
 function Viewer({ sessionId, all, frameId }: OpenDesigns) {
+  const settles = useDesignSettles(sessionId);
   const turn = useDesignTurn(sessionId);
   const { pictures, status, ask, current: upToDate, source } = useDesignPictures(sessionId, turn, all);
   const shown = useMemo(
@@ -374,6 +378,28 @@ function Viewer({ sessionId, all, frameId }: OpenDesigns) {
           {choice}
         </footer>
       )}
+      {settles && (
+        <PaneFooter says="Happy with the design?" phone>
+          <UnstyledButton
+            className={cs.ghostButton}
+            onClick={() => {
+              closeDesigns();
+              replyInChat(sessionId);
+            }}
+          >
+            Reply
+          </UnstyledButton>
+          <UnstyledButton
+            className={cs.primaryButton}
+            onClick={() => {
+              settlePlanDesign(sessionId);
+              closeDesigns();
+            }}
+          >
+            Settle plan
+          </UnstyledButton>
+        </PaneFooter>
+      )}
     </>
   );
 }
@@ -403,6 +429,8 @@ export function DesignViewer() {
       onClose={closeDesigns}
       fullScreen
       lockScroll={false}
+      // Reply puts the focus in the message box itself.
+      returnFocus={false}
       transitionProps={{ transition: 'fade', duration: 160 }}
       classNames={{ content: `${PHONE_PALETTE} ${styles.viewer}` }}
     >

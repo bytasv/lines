@@ -2865,6 +2865,20 @@ export class WorkflowEngine {
   }
 
   /**
+   * Approve a parked plan step whose plan carries comments: they go into the step's
+   * own conversation first, so its output has them, and that turn's end advances.
+   */
+  approveWithNote(sessionId: string, stepIndex: number, note: string, actor?: Actor) {
+    const meta = this.sessions.get(sessionId);
+    if (meta?.workflow?.stepIndex !== stepIndex) return;
+    if (!this.iterateIfWaiting(sessionId, note, [], actor)) return;
+    // After the iteration, which drops any approval stamped before it.
+    meta.workflow.advanceOnComplete = true;
+    meta.workflow.advanceOnCompleteStep = stepIndex;
+    this.sessions.persistMeta(sessionId);
+  }
+
+  /**
    * "Mark as completed" from the stepper. A parked step takes the same path as
    * Approve. A still-running step flags `advanceOnComplete` here and then stops
    * the turn, so the advance happens only once that turn settles; advancing under

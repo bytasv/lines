@@ -101,7 +101,7 @@
   margin-inline: auto;
 }
 
-/* The session's title row (SessionView, KubiSplit). The line under it, a workflow's
+/* The session's title row (SessionView). The line under it, a workflow's
    or the transcript's reading line, starts 44px from the top of the card. */
 .lines-session-title {
   box-sizing: content-box;
@@ -154,18 +154,6 @@
   padding-bottom: 0;
 }
 
-/* Plan focus mode on desktop portals into the session card and fills only it:
-   overlay and inner pinned to the card instead of the window, and the content
-   takes the card's own surface so it reads as the card. */
-#lines-session-card .mantine-Modal-overlay,
-#lines-session-card .mantine-Modal-inner {
-  position: absolute;
-}
-
-.lines-plan-focus .mantine-Modal-content {
-  background: var(--lines-card);
-}
-
 @keyframes status-pulse {
   0% {
     box-shadow: 0 0 0 0 var(--status-pulse-color);
@@ -210,6 +198,8 @@
   --lines-hover: rgba(255, 255, 255, 0.045);
   --lines-selected: rgba(255, 255, 255, 0.075);
   --lines-hairline: #262626;
+  /* An open pane's lines (PaneSplit.module.css): the composer's own outline, a dark groove. */
+  --lines-pane-line: rgba(0, 0, 0, 0.38);
   --lines-popover: #242424;
   /* Where the rail meets the panel: a faint line and a short shadow off it. */
   --lines-rail-edge: rgba(255, 255, 255, 0.045);
@@ -223,6 +213,7 @@
   --lines-hover: rgba(0, 0, 0, 0.045);
   --lines-selected: rgba(0, 0, 0, 0.07);
   --lines-hairline: #e2e2e2;
+  --lines-pane-line: var(--mantine-color-default-border);
   --lines-popover: #ffffff;
   --lines-rail-edge: rgba(0, 0, 0, 0.06);
   --lines-rail-shadow: linear-gradient(90deg, rgba(0, 0, 0, 0.07) 0%, rgba(0, 0, 0, 0.025) 30%, rgba(0, 0, 0, 0) 100%);
@@ -288,10 +279,10 @@
 }
 
 /* An open panel's edge (PanelEdge.tsx): the projects panel's, in the gap before
-   the card (SidebarEdge.tsx), and the conversation's, beside the Design pane
-   (KubiPane.tsx). The pointer on it lights a 1px line at once, and resting there
-   brings up a round pill on the line; pressed, the line takes the accent. A
-   placement class positions the edge and makes it var(--lines-card-gap) wide. */
+   the card (SidebarEdge.tsx), and the conversation's, beside its open pane
+   (PaneSplit.tsx). The pointer resting on it brings up a round pill; the edge has a
+   1px line of its own only for the keyboard's focus. A placement class positions
+   the edge and makes it var(--lines-card-gap) wide. */
 .lines-panel-edge {
   cursor: pointer;
   outline: none;
@@ -318,16 +309,11 @@
   width: 1px;
   background: var(--mantine-color-default-border);
   opacity: 0;
-  transition: opacity 80ms ease, background 150ms ease;
+  transition: opacity 80ms ease;
 }
 
-.lines-panel-edge[data-hover]::before,
 .lines-panel-edge:focus-visible::before {
   opacity: 1;
-}
-
-.lines-panel-edge[data-pressed]::before {
-  background: var(--mantine-color-blue-5);
 }
 
 /* A round pill centred on the line, in the rail's colour, its edge line all the

@@ -72,7 +72,8 @@ import { readAppTokens } from '../lib/appTokens';
 import { readCapture } from '../lib/captureBytes';
 import { mintKubiToken } from '../lib/clerk';
 import { isPreviewing } from '../lib/fullPreview';
-import { MOD, overlayOpen } from '../lib/platform';
+import { settlePlanDesign, useDesignSettles } from '../lib/planActions';
+import { overlayOpen } from '../lib/platform';
 import {
   isFromKubi,
   isKubiChromeShortcut,
@@ -144,7 +145,7 @@ import { listShares, SHARES_CHANGED_EVENT, SHARING_ENABLED } from '../lib/shares
 import { fullGuestEmails, membersAfter, membersDiff, readSentMembers, writeSentMembers } from '../lib/kubiMembers';
 import composer from './Composer.module.css';
 import classes from './KubiPane.module.css';
-import { PanelEdge } from './PanelEdge';
+import { PaneColumn, PaneFooter, PaneSplit, PaneToggles } from './PaneSplit';
 import { UnseenMark, withUnseen } from './UnseenMark';
 import { DROP_MOTION } from './WorkflowLine';
 
@@ -152,9 +153,6 @@ import { DROP_MOTION } from './WorkflowLine';
 const FLUSH_TIMEOUT_MS = 5000;
 /** Quiet time after a save-state change before the files are re-checked. */
 const GUARD_RECHECK_MS = 800;
-export const CONVERSATION_DEFAULT_PX = 372;
-const CONVERSATION_MIN_PX = 300;
-const PANE_MIN_PX = 360;
 
 /**
  * The Kubi origin: `VITE_KUBI_URL` when set, else (dev server only) whatever
@@ -2262,45 +2260,6 @@ export function KubiFrame({
 }
 
 /**
- * The edge between the conversation and the pane: the shared panel edge
- * (PanelEdge), the same control as the projects panel's. A click hides the
- * conversation, a drag resizes it, and letting go far enough left hides it. Its
- * hover line lies on the canvas's own left border (`.sheet`).
- */
-export function DesignEdge({
-  width,
-  onWidth,
-  onHide,
-  containerRef,
-}: {
-  width: number;
-  onWidth: (px: number) => void;
-  onHide: () => void;
-  containerRef: React.RefObject<HTMLDivElement | null>;
-}) {
-  /** The widest the conversation may be: the pane keeps its minimum. Unknown before the body is laid out. */
-  const maxWidth = () => {
-    const body = containerRef.current;
-    return body ? Math.max(CONVERSATION_MIN_PX, body.clientWidth - PANE_MIN_PX) : null;
-  };
-  const clamp = (w: number) =>
-    Math.round(Math.min(Math.max(w, CONVERSATION_MIN_PX), maxWidth() ?? Number.POSITIVE_INFINITY));
-  return (
-    <PanelEdge
-      className={classes.edge}
-      width={width}
-      min={CONVERSATION_MIN_PX}
-      // For assistive tech only, so read as the body stands at this render.
-      max={maxWidth() ?? width}
-      label={`Conversation edge: click to hide the chat (${MOD}\\ hides both side panels), drag to resize`}
-      testId="design-edge"
-      onResize={(w) => onWidth(clamp(w))}
-      onHide={onHide}
-    />
-  );
-}
-
-/**
  * The Design switch: it ends the chat's title row while the pane is closed, and heads the
  * pane's row while it is open. Pressing it then closes the pane once Kubi confirms its save.
  */
@@ -2399,22 +2358,31 @@ function ExitPreview() {
   );
 }
 
+/** Under a design being made in Design mode: what turns it into a plan. */
+function DesignFooter({ sessionId }: { sessionId: string }) {
+  return (
+    <PaneFooter says="Happy with the design?">
+      <UnstyledButton className={composer.primaryButton} onClick={() => settlePlanDesign(sessionId)}>
+        Settle plan
+      </UnstyledButton>
+    </PaneFooter>
+  );
+}
+
 /**
- * The open pane's whole session card: the conversation under its title | edge |
- * the pane, its switch and Kubi's controls over the canvas.
+ * The Design pane: its switch and Kubi's controls over the canvas, and Settle plan
+ * under it in Design mode. Goes beside the chat in a PaneSplit.
  */
-export function KubiSplit({
+export function DesignPane({
   session,
   origin,
-  title,
-  conversation,
+  planToggle,
   onClose,
 }: {
   session: SessionMeta;
   origin: string;
-  /** The chat's title row, the one it has with the pane closed. Goes with the chat when that is hidden. */
-  title: React.ReactNode;
-  conversation: React.ReactNode;
+  /** The Plan switch, before this pane's own, when the session has a plan. */
+  planToggle?: React.ReactNode;
   onClose: () => void;
 }) {
   // The editor itself lives in the session's host (KubiHosts), drawn over `slot`.
@@ -2426,26 +2394,13 @@ export function KubiSplit({
   }, [sessionId, origin, slot]);
   const design = useKubiHostDesign(sessionId) as KubiDesign | undefined;
   useFullPreview(sessionId, design);
-  const [width, setWidth] = useState(CONVERSATION_DEFAULT_PX);
-  // Per session, and it outlives a switch away and back; closing the pane forgets it.
-  const chatShown = !useStore((s) => s.chatHidden[sessionId]);
-  const setChatHidden = useStore((s) => s.setChatHidden);
-  // On screen from here until unmounted: what ⌘\ hides, and whose alerts count as unseen.
-  useLayoutEffect(() => {
-    const { setDesignSession } = useStore.getState();
-    setDesignSession(sessionId);
-    return () => {
-      if (useStore.getState().designSession === sessionId) setDesignSession(null);
-    };
-  }, [sessionId]);
+  const settles = useDesignSettles(sessionId);
   const [closing, setClosing] = useState(false);
   // A close that timed out or failed leaves "Not saved" up; the next press closes anyway.
   const [closeAnyway, setCloseAnyway] = useState(false);
-  const bodyRef = useRef<HTMLDivElement | null>(null);
 
   const closed = () => {
     closeKubiHost(sessionId);
-    setChatHidden(sessionId, false);
     onClose();
   };
   const close = async () => {
@@ -2464,39 +2419,52 @@ export function KubiSplit({
   };
 
   return (
-    <div ref={bodyRef} className={classes.split}>
-      {chatShown && (
+    <PaneColumn
+      sessionId={sessionId}
+      controls={
         <>
-          <Stack gap={0} h="100%" style={{ width, flexShrink: 0, minWidth: 0 }}>
-            {title}
-            {conversation}
-          </Stack>
-          <DesignEdge
-            width={width}
-            onWidth={setWidth}
-            onHide={() => setChatHidden(sessionId, true)}
-            containerRef={bodyRef}
-          />
-        </>
-      )}
-      <div key="pane" className={classes.column} data-beside-chat={chatShown || undefined}>
-        <div className={classes.controls}>
-          <Tooltip
-            label={closeAnyway ? 'Kubi did not confirm the save. Click to close anyway.' : 'Close Design'}
-            withArrow
-          >
-            <span className={classes.switch}>
-              <DesignToggle open closing={closing} onClick={() => void close()} />
-            </span>
-          </Tooltip>
+          <PaneToggles>
+            {planToggle}
+            <Tooltip
+              label={closeAnyway ? 'Kubi did not confirm the save. Click to close anyway.' : 'Close Design'}
+              withArrow
+            >
+              <span className={classes.switch}>
+                <DesignToggle open closing={closing} onClick={() => void close()} />
+              </span>
+            </Tooltip>
+          </PaneToggles>
           {design && <KubiHeaderControls design={design} />}
-        </div>
-        {/* Mounted through every toggle: a new slot would re-attach the editor. */}
-        <div className={classes.sheet}>
-          <div ref={setSlot} className={classes.pane} data-testid="kubi-slot" />
-        </div>
-      </div>
-    </div>
+        </>
+      }
+      footer={settles && <DesignFooter sessionId={sessionId} />}
+    >
+      <div ref={setSlot} className={classes.pane} data-testid="kubi-slot" />
+    </PaneColumn>
+  );
+}
+
+/** A chat with its Design pane open, on its own: for the islands and the landing pictures (.kubi). */
+export function KubiSplit({
+  session,
+  origin,
+  title,
+  conversation,
+  onClose,
+}: {
+  session: SessionMeta;
+  origin: string;
+  title: React.ReactNode;
+  conversation: React.ReactNode;
+  onClose: () => void;
+}) {
+  return (
+    <PaneSplit
+      sessionId={session.id}
+      title={title}
+      conversation={conversation}
+      pane={<DesignPane session={session} origin={origin} onClose={onClose} />}
+    />
   );
 }
 
@@ -2595,6 +2563,7 @@ function KubiHostFrame({
   const sessionId = session.id;
   const visible = !!slot;
   const besideChat = !useStore((s) => s.chatHidden[sessionId]);
+  const footed = useDesignSettles(sessionId);
   const design = useKubiDesign(session, origin, visible);
   useLayoutEffect(() => publishKubiDesign(sessionId, design));
 
@@ -2656,8 +2625,9 @@ function KubiHostFrame({
         display: 'flex',
         flexDirection: 'column',
         // Fixed over the session card, which cannot clip it: the card's own corner (index.css),
-        // and, beside the chat, the inside of the canvas's (`.sheet`).
-        borderBottomRightRadius: previewing ? 0 : 12,
+        // unless the pane's footer has it, and, beside the chat, the inside of the canvas's
+        // (`.sheet`, PaneSplit.module.css).
+        borderBottomRightRadius: previewing || footed ? 0 : 12,
         borderTopLeftRadius: besideChat && !previewing ? 11 : undefined,
         overflow: 'hidden',
         // Previewing: over the app's own layers, under Mantine's modals (200).

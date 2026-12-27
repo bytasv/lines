@@ -144,7 +144,6 @@ export const DockedFlagged = { args: { ask: 'flagged', phone: true } };
 export const PlanCard = { args: { ask: 'plan' } };
 export const PlanCardComments = { args: { ask: 'planComments' } };
 export const PlanCardGuest = { args: { ask: 'planGuest' } };
-export const PlanFullScreen = { args: { ask: 'planFull', frameHeight: 620, press: ['Full screen'] } };
 export const PlanLogApproved = { args: { ask: 'planApproved' } };
 export const PlanLogKept = { args: { ask: 'planKept' } };
 export const PlanLogDeclined = { args: { ask: 'planDeclined' } };

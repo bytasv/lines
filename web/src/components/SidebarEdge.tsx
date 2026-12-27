@@ -5,9 +5,7 @@ import { PanelEdge } from './PanelEdge';
  * The open projects panel's edge, in the gap between the panel and the session
  * card, the window's full height. A click hides the panel, a drag resizes it,
  * and letting go far enough left hides it: the shared panel edge (PanelEdge),
- * the same control as the one between the conversation and the Design pane. Its
- * line shows only while the pointer is on it, since the gap already separates
- * the panel from the card.
+ * the same control as the one between the conversation and its open pane.
  */
 export function SidebarEdge({
   width,

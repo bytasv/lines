@@ -649,9 +649,11 @@ export function buildUserContext(
   });
 
   const workflows = new WorkflowEngine(store, sessions, broadcast, userId, sync);
-  // Codex only: a plan step's turn is already settled when its card is answered,
-  // so the advance has to be asked for rather than fall out of the settle.
-  sessions.onPlanApproved = (sessionId, stepIndex) => workflows.approve(sessionId, stepIndex);
+  // A plan step whose turn is already settled when its plan is approved (codex's
+  // card, or a plan approved after a question about it): the advance has to be
+  // asked for rather than fall out of the settle.
+  sessions.onPlanApproved = (sessionId, stepIndex, note) =>
+    note ? workflows.approveWithNote(sessionId, stepIndex, note.text, note.actor) : workflows.approve(sessionId, stepIndex);
   // Registered after WorkflowEngine, so a settle reaches the workflow first.
   const goals = new GoalEngine(sessions);
   // Step goals are judged by the same model and prompt as session goals.

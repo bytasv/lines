@@ -4,7 +4,7 @@ Covers: `kubi-design-pane`.
 
 ## Purpose
 
-A session can open a Design pane beside its chat: a Kubi document, framed inside Lines, where the
+A session can open a Design pane beside its chat, in the same layout as its Plan pane (see [permissions-and-plan-mode](permissions-and-plan-mode.md#plan-pane)): Plan and Design are two toggles, and the open one is kept per session. Designing shows a Settle plan footer under the canvas: a Kubi document, framed inside Lines, where the
 session's agent draws, reads and changes designs built from the repo's own components. Design
 work stays in Kubi; code changes only when the user asks to sync. The pane is live wherever
 the web build has `VITE_KUBI_URL`, production included.
@@ -64,7 +64,7 @@ the web build has `VITE_KUBI_URL`, production included.
 
 ## Entry points
 
-- Design toggle and pane: `web/src/components/SessionView.tsx` (`KubiSplit`, `DesignToggle`).
+- Design toggle and pane: `web/src/components/SessionView.tsx`, `web/src/components/KubiPane.tsx` (`DesignPane`, `DesignToggle`), laid out by `web/src/components/PaneSplit.tsx`, which the Plan pane shares.
 - Agent tools: `render_design`, `read_design`, `capture_ui`, `delete_design`, `list_components`,
   `copy_island`, `set_island_props` (`server/src/mcpWorkflowTools.ts`, see
   [workflow-mcp-tools](workflow-mcp-tools.md)).

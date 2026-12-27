@@ -8,8 +8,8 @@ import {
 } from 'react';
 import { IconArrowsHorizontal, IconChevronLeft } from '@tabler/icons-react';
 
-/** How long the pointer rests on an open edge before its pill shows (the line shows at once). */
-const HOVER_DELAY_MS = 400;
+/** How long the pointer rests on an open edge before its pill shows. */
+const HOVER_DELAY_MS = 100;
 /** Pointer travel that turns a press into a drag rather than a click. */
 const DRAG_THRESHOLD_PX = 3;
 /** One arrow-key press of keyboard resizing. */
@@ -18,7 +18,7 @@ const NUDGE_PX = 16;
 /**
  * The vertical edge of an open panel that hides away to its left: the projects
  * panel (SidebarEdge, in the gap before the session card) and the conversation
- * beside the Design pane (KubiSplit). One control for both things an edge does:
+ * beside an open pane (PaneSplit). One control for both things an edge does:
  *
  * - a click hides the panel;
  * - a press and drag resizes it, and letting go under half its narrowest width
@@ -28,10 +28,10 @@ const NUDGE_PX = 16;
  * rail's tab (RailTab). Hiding on release, not on the way, keeps the edge
  * mounted for the whole press.
  *
- * The pointer on the edge lights a 1px line at once; resting there brings up a
- * round ‹ pill at the pointer, in the rail's own colour with its faint edge line
- * and soft shadow. A press turns it into ↔, the drag, and back into ‹ where
- * letting go would hide.
+ * The pointer resting on the edge brings up a round ‹ pill at the pointer, in the
+ * rail's own colour with its faint edge line and soft shadow. A press turns it into
+ * ↔, the drag, and back into ‹ where letting go would hide. The edge itself draws
+ * no line for the pointer, only for the keyboard's focus.
  *
  * Pointer events with capture, so a drag keeps going over an iframe (the Kubi
  * canvas) instead of stalling where the frame swallows the moves.
@@ -72,9 +72,7 @@ export function PanelEdge({
   testId?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  /** The pointer is on the edge: the hairline. */
-  const [hovered, setHovered] = useState(false);
-  /** It has rested there a moment: the pill. */
+  /** The pointer has rested on the edge a moment: the pill. */
   const [shown, setShown] = useState(false);
   const [pressed, setPressed] = useState(false);
   /** Dragged so far in that letting go hides the panel. */
@@ -141,11 +139,10 @@ export function PanelEdge({
   };
   /**
    * A keyboard resize moves the edge out from under a pointer that did not
-   * move: no leave event comes for that, so the line and the pill would stay up.
+   * move: no leave event comes for that, so the pill would stay up.
    */
   const dropHover = () => {
     clearTimer();
-    setHovered(false);
     setShown(false);
     releaseMarker();
   };
@@ -154,14 +151,12 @@ export function PanelEdge({
     if (press.current) return;
     box.current = ref.current?.getBoundingClientRect() ?? null;
     placeMarker(e.clientY);
-    setHovered(true);
     clearTimer();
     timer.current = setTimeout(() => setShown(true), HOVER_DELAY_MS);
   };
   const onPointerLeave = () => {
     clearTimer();
     if (press.current) return;
-    setHovered(false);
     setShown(false);
   };
 
@@ -186,7 +181,6 @@ export function PanelEdge({
     body.cursor = 'ew-resize';
     body.userSelect = 'none';
     setPressed(true);
-    setHovered(true);
     setShown(true);
   };
   const onPointerMove = (e: ReactPointerEvent) => {
@@ -221,7 +215,7 @@ export function PanelEdge({
       onHide();
       return;
     }
-    // Released over the edge: line and pill stay; anywhere else they go.
+    // Released over the edge: the pill stays; anywhere else it goes.
     const rect = ref.current?.getBoundingClientRect();
     const inside =
       released &&
@@ -230,7 +224,6 @@ export function PanelEdge({
       e.clientX <= rect.right &&
       e.clientY >= rect.top &&
       e.clientY <= rect.bottom;
-    setHovered(inside);
     setShown(inside);
     if (!inside) releaseMarker();
   };
@@ -262,7 +255,6 @@ export function PanelEdge({
       aria-valuemax={max}
       tabIndex={0}
       data-testid={testId}
-      data-hover={hovered || undefined}
       data-shown={shown || undefined}
       data-pressed={pressed || undefined}
       onPointerEnter={onPointerEnter}

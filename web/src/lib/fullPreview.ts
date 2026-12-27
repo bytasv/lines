@@ -17,7 +17,7 @@ export function isPreviewing(design: {
   return design.ready && design.mode === 'preview' && !design.problem && !design.picturing;
 }
 
-/** Whether the selected session's chat is off the screen: under a full-screen Preview, or hidden beside its Design pane. */
+/** Whether the selected session's chat is off the screen: under a full-screen Preview, or hidden beside its open pane. */
 export function chatCovered(state: {
   previewSession: string | null;
   designSession: string | null;

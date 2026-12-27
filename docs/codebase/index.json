@@ -171,7 +171,7 @@
       "id": "permissions-and-plan-mode",
       "name": "Permissions and plan mode",
       "doc": "features/permissions-and-plan-mode.md",
-      "purpose": "What decides whether a tool call runs, who decided it, and how plan mode's deliverable is written and reviewed: mode pickers, resolution provenance, the synced auto-mode allowlist (what an entry covers, and the exact entry \"Always allow\" saves), symlink-aware path checks, files that run code later always asking, plan-file auto-approval, the reopenable plan card, a typed reply counting as \"keep planning\" (or a decline after leaving plan mode), and a mode switch deferred while a plan is pending. Plan side-chat: questions about a pending plan card answered by a forked copy of the conversation, streamed live and saved to the transcript; the fork is read-only except that it may revise the card's own plan file when asked, and the live turn is told to re-read it on resolution. Design mode: a plan sub-mode for designing in Kubi, where the CLI runs in its default mode and Lines' own hooks keep app files read-only.",
+      "purpose": "What decides whether a tool call runs, who decided it, and how plan mode's deliverable is written and reviewed: mode pickers, resolution provenance, the synced auto-mode allowlist (what an entry covers, and the exact entry \"Always allow\" saves), symlink-aware path checks, files that run code later always asking, plan-file auto-approval, the plan card in the chat and the plan pane beside it (toggles, versions, per-session auto-open and saved state, approving a plan after a message answered it), a typed reply counting as \"keep planning\" (or a decline after leaving plan mode), and a mode switch deferred while a plan is pending. Questions about a plan go to the session's chat; the older plan side-chat (a forked, read-only copy of the conversation) remains on the server for older clients. Design mode: a plan sub-mode for designing in Kubi, where the CLI runs in its default mode and Lines' own hooks keep app files read-only.",
       "covers": [
         "permission-mode-selector",
         "permission-resolution-provenance",
@@ -187,7 +187,9 @@
         "plan-side-chat",
         "ai-permission-judge",
         "kubi-design-scaffold-writes",
-        "plan-design-mode"
+        "plan-design-mode",
+        "plan-pane",
+        "plan-approve-later"
       ],
       "entryPoints": [
         "web/src/components/Composer.tsx",
@@ -199,10 +201,12 @@
         "web/src/components/GuardAllowlistSection.tsx",
         "web/src/components/GuardAllowlistReviewModal.tsx",
         "server/src/autoGuard.ts",
-        "Selecting text inside the plan card (PlanApproval / CommentablePlan)",
+        "Selecting text inside the plan pane (CommentablePlan)",
         "permissionResponse.planComments",
         "web/src/components/PlanChat.tsx",
-        "server/src/planSideChat.ts"
+        "server/src/planSideChat.ts",
+        "web/src/components/PlanPane.tsx",
+        "web/src/components/PaneSplit.tsx"
       ],
       "files": [
         "web/src/components/PillSwitch.tsx",
@@ -233,7 +237,14 @@
         "web/src/components/PlanChat.tsx",
         "web/src/lib/planFocus.ts",
         "shared/kubiDesign.ts",
-        "server/src/kubiWriteSafety.ts"
+        "server/src/kubiWriteSafety.ts",
+        "web/src/components/PlanPane.tsx",
+        "web/src/components/PaneSplit.tsx",
+        "web/src/components/CommentablePlan.tsx",
+        "web/src/lib/sessionPlans.ts",
+        "web/src/lib/sessionPane.ts",
+        "web/src/lib/planActions.ts",
+        "web/src/lib/planQuote.ts"
       ],
       "symbols": [
         "PermissionMode",
@@ -261,7 +272,6 @@
         "isPlanFilePath",
         "resolveWorkspacePath",
         "workspaceRoots",
-        "PlanApproval",
         "withPlanFileText",
         "computeDiff",
         "useFileContent",
@@ -345,7 +355,11 @@
         "PlanAllowAllScope",
         "PermissionRequestData.allowAllOffer",
         "permissionResponse.allowAll",
-        "clearPlanAllowAll"
+        "clearPlanAllowAll",
+        "PlanPane",
+        "sessionPlans",
+        "approvePlan",
+        "PlanApprovedData"
       ],
       "tests": [
         "server/src/autoGuard.plan.test.ts",
@@ -5991,7 +6005,7 @@
         "kubi-empty-canvas",
         "kubi-canvas-notes"
       ],
-      "purpose": "A Design pane beside a session's chat, framing a Kubi document: the session's agent draws, reads and changes designs built from the repo's live components (islands), with a staged preparing splash, a ⋮ menu for panels, pages, Sync to code and live components, and the runner connected by the bridge. A phone gets pictures of the designs instead of the pane. Empty documents show Lines' own empty state; canvas notes collect comments on layers into one message. Designs the user has not seen yet mark the session (a violet dot on the Design button and in the lists).",
+      "purpose": "A Design pane beside a session's chat, laid out with the Plan pane (two toggles, Settle plan footer), framing a Kubi document: the session's agent draws, reads and changes designs built from the repo's live components (islands), with a staged preparing splash, a ⋮ menu for panels, pages, Sync to code and live components, and the runner connected by the bridge. A phone gets pictures of the designs instead of the pane. Empty documents show Lines' own empty state; canvas notes collect comments on layers into one message. Designs the user has not seen yet mark the session (a violet dot on the Design button and in the lists).",
       "entryPoints": [
         "web/src/components/SessionView.tsx",
         "web/src/components/KubiPane.tsx",
