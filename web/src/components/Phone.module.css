@@ -427,6 +427,31 @@
   color: var(--mantine-color-red-text);
 }
 
+/* As the notice above, but nothing went wrong: no red. */
+.push {
+  flex: none;
+  padding: 0 6px 2px 14px;
+  display: flex;
+  align-items: center;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--composer-muted);
+}
+
+.pushText {
+  flex: 1;
+  min-width: 0;
+}
+
+.pushOn {
+  flex: none;
+  height: 36px;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--phone-strong);
+}
+
 .label {
   padding: 14px 8px 6px;
   font-size: 11px;

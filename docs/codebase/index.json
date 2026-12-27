@@ -5462,11 +5462,14 @@
       "files": [
         "web/public/sw.js",
         "web/src/lib/push.ts",
+        "web/src/lib/pushPrompt.ts",
+        "web/src/lib/usePushPrompt.ts",
         "web/src/lib/alerts.ts",
         "web/src/lib/machines.ts",
         "web/src/store.ts",
         "web/src/ws.ts",
         "web/src/components/NotificationsSection.tsx",
+        "web/src/components/PhoneBar.tsx",
         "server/src/pushNotifier.ts",
         "server/src/store.ts",
         "server/src/userContext.ts",
@@ -5488,6 +5491,8 @@
         "closeGuestSockets",
         "isAllowedPushEndpoint",
         "parseRegistration",
+        "pushPrompt",
+        "PushNotice",
         "ensurePushSubscription",
         "getVapidKeys",
         "removePushSubscription",
@@ -5498,6 +5503,7 @@
         "WorkflowState.iteratedStep"
       ],
       "tests": [
+        "server/src/pushPrompt.test.ts",
         "server/src/pushNotifier.test.ts",
         "server/src/machineMerge.test.ts",
         "server/src/messageAuthz.test.ts"
@@ -5519,7 +5525,8 @@
         "push only reaches iOS/iPadOS from the home-screen app (display-mode: standalone), iOS 16.4+, with the permission prompt triggered by a tap; Settings shows an Add to Home Screen hint otherwise",
         "sw.js's push handler always calls showNotification, even on unparseable payload data, because iOS may revoke a subscription that receives a push with no visible notification",
         "a bridge restart's in-memory last-seen-status map starts empty, so a session that settles immediately after restart does not push — accepted, to avoid a duplicate push on the next real transition",
-        "only a workflow step's first clean park alerts: once iteratedStep equals stepIndex (the user replied into the park) later parks of that step are silent; a Retry of a failed turn does not set it, the next step's first park alerts again, and failed parks, waiting-permission and the final done alert as before; a Stop on a not-yet-iterated step still alerts since Stop does not set interruptedAt"
+        "only a workflow step's first clean park alerts: once iteratedStep equals stepIndex (the user replied into the park) later parks of that step are silent; a Retry of a failed turn does not set it, the next step's first park alerts again, and failed parks, waiting-permission and the final done alert as before; a Stop on a not-yet-iterated step still alerts since Stop does not set interruptedAt",
+        "alerts is synced but notification permission and the push subscription are per browser and per web address: alerts on with permission never asked shows a \"Turn on\" prompt (pushPrompt returns ask), a refusal reads as blocked, and an iOS Safari tab outside the home-screen app reads as home-screen whatever the permission says"
       ],
       "architecturalRules": [
         "sw.js handles only push and notificationclick — no fetch handler, no cache — which is what keeps the pre-existing no-service-worker reasoning intact: with no fetch handler a worker can never serve a stale bundle against a newer bridge",

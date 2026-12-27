@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.107",
+      "date": "2026-12-27",
+      "items": [
+        {
+          "text": "If your phone stopped getting notifications after the move to heylines.com, Lines now tells you they are off on that device, and one tap on “Turn on” asks to allow them again.",
+          "image": "web-0.1.107-notifications-off.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.106",
       "date": "2026-12-27",
       "items": [

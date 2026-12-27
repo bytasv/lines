@@ -123,12 +123,15 @@ export function SettingsSwitchRow({
   checked,
   onChange,
   disabled,
+  children,
 }: {
   label: ReactNode;
   description?: ReactNode;
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
+  /** As on {@link SettingsRow}. */
+  children?: ReactNode;
 }) {
   const id = useId();
   return (
@@ -146,6 +149,8 @@ export function SettingsSwitchRow({
           aria-describedby={description ? `${id}-description` : undefined}
         />
       }
-    />
+    >
+      {children}
+    </SettingsRow>
   );
 }

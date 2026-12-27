@@ -24,6 +24,7 @@ import {
   PhoneBar,
   PhoneIconButton,
   PhoneNotice,
+  PushNotice,
   StatusLine,
   StatusMark,
 } from './PhoneBar';
@@ -156,6 +157,7 @@ function List({ root }: { root: React.RefObject<HTMLElement | null> }) {
         </Menu>
       </PhoneBar>
       <PhoneNotice />
+      <PushNotice />
       <div className={styles.scroll} hidden={talking}>
         <Section label="Needs you">{news(waiting)}</Section>
         <Section label="Finished">{news(finished)}</Section>

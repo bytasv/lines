@@ -114,6 +114,7 @@ import {
   PhoneBar,
   PhoneIconButton,
   PhoneNotice,
+  PushNotice,
   StatusLine,
 } from './PhoneBar';
 import { OpenProjectButton, OpenProjectItems, ProjectActionsMenu } from './ProjectTabs';
@@ -1898,6 +1899,7 @@ export function Sidebar({
           </Menu>
         </PhoneBar>
         <PhoneNotice />
+        <PushNotice />
         <div className={`${PHONE_PALETTE} ${phone.scroll} ${phone.sessions}`}>
           {empty ??
             (!searching ? sessionList : searchQuery ? searchResults : <SearchPlaceholder scope={searchScope} />)}

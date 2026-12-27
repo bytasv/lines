@@ -248,7 +248,8 @@ be tried in WebKit for iOS: on an iPhone, or in a `WKWebView` built with Mac Cat
 - The desktop-update pill shows on a phone only for a staged update. An available update, whose
   only action is the macOS download page, stays hidden there.
 - Installable, with a push-only service worker (`web/public/sw.js`). See
-  [web-push-notifications](web-push-notifications.md).
+  [web-push-notifications](web-push-notifications.md). Where alerts are on but this device was never
+  asked, the sessions list and inbox show a dismissible notice with a "Turn on" button.
 
 ## Architectural rules
 

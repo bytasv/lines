@@ -1,9 +1,11 @@
 import type { ComponentPropsWithRef, CSSProperties, ReactNode } from 'react';
 import { Loader, UnstyledButton } from '@mantine/core';
-import { IconChevronLeft, IconEdit } from '@tabler/icons-react';
+import { useLocalStorage } from '@mantine/hooks';
+import { IconChevronLeft, IconEdit, IconX } from '@tabler/icons-react';
 import type { SessionMeta } from '@lines/shared';
 import { useCan } from '../lib/can';
 import { formatAgo, sessionActivityAt, sessionRowMeta, sessionStatusDetail } from '../lib/format';
+import { usePushPrompt } from '../lib/usePushPrompt';
 import { useStore } from '../store';
 import cs from './Composer.module.css';
 import styles from './Phone.module.css';
@@ -114,6 +116,33 @@ export function PhoneNotice() {
   return (
     <div className={styles.notice} role="alert" onClick={() => setActionError(null)}>
       {error}
+    </div>
+  );
+}
+
+/**
+ * Alerts are on, but this device was never asked to show notifications: the switch is
+ * synced, the permission is not. Dismissed once, it stays away on this device.
+ */
+export function PushNotice() {
+  const prompt = usePushPrompt();
+  const setAlertsEnabled = useStore((s) => s.setAlertsEnabled);
+  const [dismissed, setDismissed] = useLocalStorage({
+    key: 'lines.pushNoticeDismissed',
+    defaultValue: false,
+    getInitialValueInEffect: false,
+  });
+  if (prompt !== 'ask' || dismissed) return null;
+  return (
+    <div className={`${PHONE_PALETTE} ${styles.push}`} role="status">
+      <span className={styles.pushText}>Notifications are off on this device</span>
+      {/* iOS asks only from within the tap itself. */}
+      <UnstyledButton className={styles.pushOn} onClick={() => void setAlertsEnabled(true)}>
+        Turn on
+      </UnstyledButton>
+      <PhoneIconButton label="Dismiss" onClick={() => setDismissed(true)}>
+        <IconX size={14} stroke={2} />
+      </PhoneIconButton>
     </div>
   );
 }

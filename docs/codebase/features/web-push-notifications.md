@@ -14,12 +14,17 @@ iOS 16.4+, the app added to the home screen, and a permission prompt granted fro
 ## Entry points
 
 - Settings → Alerts, turned on. The permission prompt and the push subscription both start there.
+- The phone's sessions list and inbox show a notice while Alerts is on but this device has no
+  permission yet, with a "Turn on" button and a dismiss kept per device.
 - `web/public/sw.js`'s `push` and `notificationclick` handlers — fire with no page open at all.
 
 ## Files
 
 - `web/public/sw.js` — the service worker: `push` shows the notification, `notificationclick`
   focuses or opens the app and posts `openSession` to it
+- `web/src/lib/pushPrompt.ts` — `pushPrompt`, the one rule for what this device still needs before
+  it can notify (`null`, `home-screen`, `ask` or `blocked`); free of browser globals
+- `web/src/lib/usePushPrompt.ts` — `usePushPrompt`, the rule applied to this browser's state
 - `web/src/lib/push.ts` — `registerServiceWorker`, `ensurePushSubscription`, `getVapidKeys`,
   `removePushSubscription`, `isIos`/`isStandalone`
 - `web/src/lib/alerts.ts` — `notify()`'s service-worker path (falls back to the page-level
@@ -30,7 +35,8 @@ iOS 16.4+, the app added to the home screen, and a permission prompt granted fro
   or guest; `openSessionFromAlert`; a `hello` from a push-capable machine re-sends `registerPush`
 - `web/src/ws.ts` — `sendToMachine(deviceId, msg)`, the one way to reach a non-primary owned
   machine outside the normal session-routed `send()`
-- `web/src/components/NotificationsSection.tsx` — the Alerts pane, including the "Add to Home Screen" hint on iOS outside standalone
+- `web/src/components/NotificationsSection.tsx` — the Alerts pane, including the "Add to Home Screen" hint on iOS outside standalone and the "Turn on" button when permission was never asked
+- `web/src/components/PhoneBar.tsx` — `PushNotice`, the phone's dismissible notice for the same state
 - `server/src/pushNotifier.ts` — `PushNotifier`: owner and guest registration storage, the endpoint
   allowlist, the guest reach check, and the actual send
 - `server/src/store.ts` — `loadPushSubscriptions`/`savePushSubscriptions`
@@ -123,6 +129,7 @@ iOS 16.4+, the app added to the home screen, and a permission prompt granted fro
 
 ## Tests
 
+- `server/src/pushPrompt.test.ts` — `pushPrompt` for each state: alerts off, granted, never asked, refused, iOS Safari tab outside the home screen, browser without push
 - `server/src/pushNotifier.test.ts` — `isAlertTransition` on every case above; the endpoint
   allowlist against http, IP literals, ports, userinfo and unlisted hosts; `register`/`unregister`
   upsert/remove semantics, including an identical re-register costing no write; a malformed row on
@@ -186,6 +193,14 @@ iOS 16.4+, the app added to the home screen, and a permission prompt granted fro
 - An older bridge never sets `iteratedStep`, so its iteration parks still alert, with the new text.
 - **Tag-based dedupe.** A push and an in-page alert for the same session both use
   `tag: sessionId`, so on one device they collapse into a single notification instead of stacking.
+- **Alerts is synced, permission is not.** The Alerts switch travels with the user's settings, but
+  notification permission and the push subscription belong to one browser on one web address. On a
+  new device, or after the web address changes (the move to heylines.com lost every subscription),
+  Alerts reads on while nobody has been asked. Settings and the phone then say so and offer "Turn on"
+  instead of saying notifications are blocked. Only a refusal reads as blocked, and iOS never asks
+  again after one, so that state can only be changed in iOS Settings.
+- **A change of web address drops every subscription.** Push subscriptions and permission are
+  tied to the origin, so a new address needs a fresh subscription from each device.
 - **Version skew.** The owner and guest `hello` carry `pushAvailable: true`; the client only sends
   `registerPush` to a machine that said so, rather than to every bridge unconditionally — an older
   bridge would otherwise answer the unknown message type with a visible `error` on every `hello`.
