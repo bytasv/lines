@@ -182,6 +182,7 @@
         "plan-comments",
         "plan-mode-reads",
         "plan-mode-write-rejection",
+        "plan-allow-all",
         "plan-mode-ai-read-check",
         "plan-side-chat",
         "ai-permission-judge",
@@ -337,7 +338,14 @@
         "shouldAutoOpenPlanFocus",
         "picksKubiDesign",
         "kubiWriteSafety",
-        "contentAfterPatch"
+        "contentAfterPatch",
+        "coveredByAllowAll",
+        "planAllowAllActive",
+        "PlanAllowAll",
+        "PlanAllowAllScope",
+        "PermissionRequestData.allowAllOffer",
+        "permissionResponse.allowAll",
+        "clearPlanAllowAll"
       ],
       "tests": [
         "server/src/autoGuard.plan.test.ts",
@@ -356,7 +364,9 @@
         "server/src/sessions.planDesign.test.ts",
         "server/src/planFocus.test.ts",
         "server/src/kubiWriteSafety.test.ts",
-        "server/src/sessions.kubiScaffold.test.ts"
+        "server/src/sessions.kubiScaffold.test.ts",
+        "server/src/autoGuard.allowAll.test.ts",
+        "server/src/sessions.allowAll.test.ts"
       ],
       "businessRules": [
         "desktop plan focus mode fills only the session card (rail, projects panel and tab strip stay usable); phone plan focus stays full screen; a plan whose focus mode the user closed stays closed across tab switches and window refocus until focus is reopened by the user",
@@ -435,7 +445,9 @@
         "a question card does not take keyboard focus while an iframe has focus, in every mode",
         "the allow button's colour is the bridge's risk fact (destructive red, caution amber, plain otherwise); it only colours and never changes the decision",
         "A follow-up answer after \"Design it in Kubi first\" also turns Design mode on (picksKubiDesign matches any answer naming Kubi); \"Skip, implement\" does not.",
-        "the coordinator’s own work asks for every change, and its cards offer no always-allow; messages it sends into other sessions are never read as the user’s words for the permission judge"
+        "the coordinator’s own work asks for every change, and its cards offer no always-allow; messages it sends into other sessions are never read as the user’s words for the permission judge",
+        "plan-mode \"Allow all\" (step or session) covers only guard-clean Bash, Monitor and file calls: never deletes, pushes, non-read gh calls, installs, credential or persistent-file targets, MCP, Lines or always-ask tools; a step grant ends when the next step starts",
+        "in plan mode a file write under a temp directory is unknown rather than a write, so the AI judge may approve it; a write into the project stays a write and still asks"
       ],
       "architecturalRules": [
         "single shared PERMISSION_MODES list — no component defines its own label/description array; PERMISSION_MODE_SEGMENTS is a three-item, independently-ordered subset (plan, auto, bypassPermissions) built by mapping over that subset, not by filtering PERMISSION_MODES",

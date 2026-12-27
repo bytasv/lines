@@ -51,6 +51,7 @@ import {
   hasEstimatedSpend,
   isLinesSession,
   isSessionInterruptible,
+  planAllowAllActive,
   providerForModel,
   providerSwitchBlock,
   rootsForCwd,
@@ -889,6 +890,23 @@ export function Composer({
     </Tooltip>
   );
 
+  // A plan-mode "Allow all" given on a permission card, kept in sight while it holds.
+  const allowAll = canSetMode ? planAllowAllActive(session) : null;
+  const clearAllowAll = () => send({ type: 'clearPlanAllowAll', sessionId: session.id });
+  const allowAllControl = allowAll && (
+    <Tooltip label={`You allowed all in this ${allowAll.scope}: plan mode runs covered calls without asking. Click to ask again.`}>
+      <Button
+        size="compact-xs"
+        variant="default"
+        rightSection={<IconX size={12} />}
+        onClick={clearAllowAll}
+        aria-label={`Stop allowing all in this ${allowAll.scope}`}
+      >
+        Allowing all · {allowAll.scope}
+      </Button>
+    </Tooltip>
+  );
+
   // The pills' compact twin: the same three modes, with the description each
   // pill carries in its tooltip spelled out under the label instead.
   const modeDot = (value: PermissionMode) => (
@@ -946,6 +964,17 @@ export function Composer({
                 {designing
                   ? 'Leave Design mode and have the agent write the plan for the chosen design.'
                   : 'Plan sub-mode: design on the canvas with no question or plan cards.'}
+              </Text>
+            </Menu.Item>
+          </>
+        )}
+        {allowAll && (
+          <>
+            <Menu.Divider />
+            <Menu.Item leftSection={<IconX size={14} />} onClick={clearAllowAll}>
+              <Text size="sm">Allowing all · {allowAll.scope}</Text>
+              <Text size="xs" c="dimmed">
+                Plan mode runs covered calls without asking. Tap to ask again.
               </Text>
             </Menu.Item>
           </>
@@ -1671,6 +1700,7 @@ export function Composer({
                 </Tooltip>
               )}
               {designControl}
+              {allowAllControl}
               {modelMenu}
               {effortMenu}
               {routingBadge}

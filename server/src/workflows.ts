@@ -2042,6 +2042,8 @@ export class WorkflowEngine {
     // A manual model/effort change paused routing for the step it was made in;
     // a new step starts routed again.
     if (entry) meta.routingPaused = undefined;
+    // So does an "Allow all" given for one step: a Retry keeps it, a new step asks again.
+    if (entry && meta.planAllowAll?.scope === 'step') meta.planAllowAll = undefined;
     // Clear any stale waiting-approval status before the async model/mode setup below.
     this.sessions.setStatus(sessionId, 'running');
     this.marker(sessionId, {

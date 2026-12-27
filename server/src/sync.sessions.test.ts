@@ -207,8 +207,9 @@ test('a local-only field never leaves the machine, and the live meta keeps it', 
   const sync = client();
 
   // The limit a foreign recipe run puts on what an approved plan resumes in is
-  // this machine's own record (adoptSynced never takes it from a row either).
-  const live = { ...meta('a'), permissionCeiling: 'default' } as SessionMeta;
+  // this machine's own record (adoptSynced never takes it from a row either), and
+  // so is an "Allow all" given on it.
+  const live = { ...meta('a'), permissionCeiling: 'default', planAllowAll: { scope: 'session' } } as SessionMeta;
   sync.pushSession(live);
   await flush(DEBOUNCE_WAIT_MS);
 
@@ -217,6 +218,8 @@ test('a local-only field never leaves the machine, and the live meta keeps it', 
   assert.equal(row.id, 'a');
   assert.equal('permissionCeiling' in row, false);
   assert.equal(live.permissionCeiling, 'default');
+  assert.equal('planAllowAll' in row, false);
+  assert.deepEqual(live.planAllowAll, { scope: 'session' });
 });
 
 test('a sidebar group membership travels with the session row', async (t) => {

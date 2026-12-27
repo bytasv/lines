@@ -1149,6 +1149,43 @@ export function judgeExcluded(toolName: string, input: Record<string, unknown>, 
   return !isRealInside(roots, filePath) && sensitiveOutsidePath(filePath);
 }
 
+/** Scratch directories, for file tools; TEMP_PATH is the same idea for shell words. */
+function tempRoots(): string[] {
+  return ['/tmp', os.tmpdir()];
+}
+
+/** A `git push` in any spelling (`git -C dir push`); a `git stash push` only asks once more than it must. */
+const GIT_PUSH = /\bgit\b.*\bpush\b/;
+
+/** True when one command (through ruleText) pushes, or runs a gh call that isn't a recognised read. */
+function publishes(text: string): boolean {
+  if (GIT_PUSH.test(text)) return true;
+  // Commas and brackets split too, for an argument list inside a script the line feeds to an interpreter.
+  const words = shellWords(text.replace(/[,[\]]/g, ' '));
+  return words.some((word, i) => path.basename(word) === 'gh' && !ghReadOnly(commandArgs(words, i)));
+}
+
+/**
+ * What a plan-mode "Allow all" grant covers: shell commands and file tools the
+ * auto-mode guard finds nothing wrong with, scratch directories included. Never
+ * credentials or files that run code later (judgeExcluded), deletes, pushes or
+ * GitHub changes, nor MCP, always-ask and unknown tools. No allowlist is
+ * consulted, so a saved entry cannot disarm a rule here.
+ *
+ * What an inline script does in its own code is not seen, only what its text
+ * matches.
+ */
+export function coveredByAllowAll(toolName: string, input: Record<string, unknown>, roots: string[]): boolean {
+  const shell = toolName === 'Bash' || toolName === 'Monitor';
+  if (!shell && !FILE_TOOLS.has(toolName)) return false;
+  const subject = String((shell ? input.command : (input.file_path ?? input.notebook_path)) ?? '');
+  if (!subject.trim() || judgeExcluded(toolName, input, roots)) return false;
+  if (assessToolCall(toolName, input, [...roots, ...tempRoots()], []).dangerous) return false;
+  if (!shell) return true;
+  if (commandDeletes(subject)) return false;
+  return !(maskedCommands(subject) ?? chainedCommands(subject).map(ruleText)).some(publishes);
+}
+
 /** Name fragments that mark an unknown (MCP) tool as a read in auto mode. */
 const MCP_READ_TOOL_PATTERN = /read|list|get|search|view/i;
 
@@ -2183,15 +2220,26 @@ export function isSafePlanModeRead(
  * Plan mode's verdict on any call isSafePlanModeRead didn't pass: a recognised
  * write, which `planModeRejectWrites` rejects without asking, or unknown, which
  * always reaches the user. Rejecting only what is recognised is the point — a
- * call the classifier merely can't place is usually research.
+ * call the classifier merely can't place is usually research. A file written
+ * under a temp directory is unknown, as it is for Bash (writesOnlyTemp), unless
+ * the project itself (`roots`) lives there.
  */
 export function planModeVerdict(
   toolName: string,
   input: Record<string, unknown>,
   allowlist: GuardAllowEntry[],
+  roots: string[] = [],
 ): PlanModeVerdict {
   if (toolName === 'Bash' || toolName === 'Monitor') return classifyPlanBash(String(input.command ?? ''), allowlist);
-  if (PLAN_WRITE_TOOLS.has(toolName)) return { kind: 'write', reason: `\`${toolName}\` edits a file outside the plan` };
+  if (PLAN_WRITE_TOOLS.has(toolName)) {
+    const filePath = String(input.file_path ?? input.notebook_path ?? '');
+    // Named inside the project but linked out to a temp directory is still a project path.
+    const inProject = isRealInside(roots, filePath) || roots.some((root) => isInside(root, path.resolve(filePath)));
+    if (filePath && !inProject && isRealInside(tempRoots(), filePath)) {
+      return { kind: 'unknown', reason: `\`${toolName}\` writes under a temp directory` };
+    }
+    return { kind: 'write', reason: `\`${toolName}\` edits a file outside the plan` };
+  }
   if (toolName.startsWith('mcp__')) {
     const name = toolName.split('__').slice(2).join('__');
     return MCP_WRITE_VERB_FIRST.test(name)

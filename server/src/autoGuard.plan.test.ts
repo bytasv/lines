@@ -414,6 +414,14 @@ test('plan mode rejects recognised writes by tool, and leaves the rest to the us
   assert.equal(planModeVerdict('CronCreate', {}, []).kind, 'unknown');
 });
 
+test('a file written under a temp directory is unknown, unless the project lives there', () => {
+  const file = { file_path: '/tmp/lines-scratch/a.mjs' };
+  assert.equal(planModeVerdict('Write', file, [], roots).kind, 'unknown');
+  assert.equal(planModeVerdict('Write', file, [], ['/tmp/lines-scratch']).kind, 'write');
+  assert.equal(planModeVerdict('Write', { file_path: '/tmp/../etc/hosts' }, [], roots).kind, 'write');
+  assert.equal(planModeVerdict('Write', {}, [], roots).kind, 'write');
+});
+
 test('an empty command is not read-only', () => {
   assert.equal(isReadOnlyBash('  '), false);
 });

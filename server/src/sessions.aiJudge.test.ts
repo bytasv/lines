@@ -279,12 +279,24 @@ test('Plan: a recognised write never reaches the judge', async () => {
   assert.equal(h.s1().status, 'waiting-permission');
 });
 
-test('Plan: an unknown command goes to the judge with the read-only rule', async () => {
+test('Plan: an unknown command goes to the judge with the plan-mode rule', async () => {
   const h = harness({ mode: 'plan' });
   await h.sessions.handleWorkerRpc(call('Bash', { command: 'node -e "console.log(1)"' }));
 
   assert.equal(h.asked.length, 1);
-  assert.match(h.asked[0].systemPrompt, /only read-only actions are safe/);
+  assert.match(h.asked[0].systemPrompt, /would change project files, git/);
+});
+
+test('Plan: a scratch file goes to the judge, a project edit does not', async () => {
+  const h = harness({ mode: 'plan' });
+  await h.sessions.handleWorkerRpc(call('Write', { file_path: '/tmp/lines-judge/a.mjs', content: 'x' }));
+  assert.equal(h.asked.length, 1);
+  assert.equal(h.cards()[0].resolvedBy, 'ai-judge');
+
+  void h.sessions.handleWorkerRpc(call('Write', { file_path: path.join(h.cwd, 'a.ts'), content: 'x' }));
+  await settle();
+  assert.equal(h.asked.length, 1);
+  assert.equal(h.s1().status, 'waiting-permission');
 });
 
 test('Plan: a flagged Kubi design write goes to the judge as design, and an unsure one asks with its reason', async () => {
@@ -296,7 +308,7 @@ test('Plan: a flagged Kubi design write goes to the judge as design, and an unsu
     await settle();
     assert.equal(h.asked.length, 1);
     assert.match(h.asked[0].systemPrompt, /Kubi design folder/);
-    assert.doesNotMatch(h.asked[0].systemPrompt, /only read-only actions are safe/);
+    assert.doesNotMatch(h.asked[0].systemPrompt, /would change project files, git/);
     const card = h.cards().at(-1)!;
     assert.match(card.askReason ?? '', /wasn't sure: it reads globalThis/);
   } finally {

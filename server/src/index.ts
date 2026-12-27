@@ -2187,6 +2187,9 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
     case 'setPlanDesign':
       sessions.setPlanDesign(msg.sessionId, msg.on === true);
       break;
+    case 'clearPlanAllowAll':
+      sessions.clearPlanAllowAll(msg.sessionId);
+      break;
     case 'settlePlanDesign': {
       const text = sessions.settlePlanDesign(msg.sessionId);
       // The settle prompt is model-visible input: only for someone who could have
@@ -2248,6 +2251,7 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
         mayPrompt ? normalizePlanComments(msg.planComments) : [],
         extras.allowAsRead,
         msg.startWith,
+        extras.allowAll,
       );
       break;
     }

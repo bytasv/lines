@@ -41,6 +41,11 @@ export function resolutionNote(
       ? 'blocked by AI judge'
       : `approved automatically — AI judge${data.guardReason ? `: ${data.guardReason}` : ''}`;
   }
+  // The scope rides along on a call that never raised a card; a card a grant closed has none.
+  if (data.resolvedBy === 'allow-all') {
+    const scope = data.guardReason === 'step' || data.guardReason === 'session' ? data.guardReason : 'step or session';
+    return `approved automatically — you allowed all in this ${scope}`;
+  }
   return data.resolvedBy ? SOURCE_NOTE[data.resolvedBy] : undefined;
 }
 

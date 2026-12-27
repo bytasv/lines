@@ -797,6 +797,7 @@
 /* A line of their own, so the choice itself stays together under them. */
 .extras {
   display: flex;
+  flex-wrap: wrap;
   flex: 1 0 100%;
   justify-content: flex-end;
 }

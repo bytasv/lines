@@ -135,8 +135,8 @@ describe('MESSAGE_AUTHZ', () => {
     assert.equal(authorizeMessage(msg('setPermissionMode'), guest('full')).ok, true);
   });
 
-  test('Design mode and Settle plan ride the permission-mode cap', () => {
-    for (const type of ['setPlanDesign', 'settlePlanDesign'] as const) {
+  test('Design mode, Settle plan and revoking "Allow all" ride the permission-mode cap', () => {
+    for (const type of ['setPlanDesign', 'settlePlanDesign', 'clearPlanAllowAll'] as const) {
       assert.deepEqual(MESSAGE_AUTHZ[type], { needs: 'session', cap: 'setPermissionMode' });
       for (const preset of ['view', 'prompt', 'collaborator'] as const) {
         assert.equal(authorizeMessage(msg(type), guest(preset)).ok, false, `${type} ${preset}`);

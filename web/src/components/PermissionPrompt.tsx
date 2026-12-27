@@ -2063,7 +2063,8 @@ interface Decision {
  * The decisions a card offers, in the order they show (and are numbered). Each
  * appears only where it always has: "Always allow" and "Allow as read" write
  * the host's allowlist, so never for a guest; "Always allow" only when the
- * guard flagged the call and an entry can cover it.
+ * guard flagged the call and an entry can cover it. "Allow all" is the owner's
+ * too, for the scopes the bridge put on the card.
  */
 function decisionsFor(
   sessionId: string,
@@ -2106,6 +2107,16 @@ function decisionsFor(
       description: `Allow now, and treat every "${data.planRead.prefix} …" command as read-only in plan mode`,
       run: () =>
         send({ type: 'permissionResponse', sessionId, requestId: data.requestId, allow: true, allowAsRead: true }),
+    });
+  }
+  for (const scope of guest ? [] : (data.allowAllOffer ?? [])) {
+    out.push({
+      key: `all-${scope}`,
+      label: `Allow all in ${scope}`,
+      description:
+        'Stops asking in plan mode, project edits included. Deletes, pushes, installs and credentials still ask.',
+      run: () =>
+        send({ type: 'permissionResponse', sessionId, requestId: data.requestId, allow: true, allowAll: scope }),
     });
   }
   out.push({

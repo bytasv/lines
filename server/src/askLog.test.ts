@@ -45,6 +45,14 @@ describe('askLog', () => {
       resolutionNote({ resolvedBy: 'ai-judge', resolution: 'allow', guardReason: 'read-only' }),
       'approved automatically — AI judge: read-only',
     );
+    assert.equal(
+      resolutionNote({ resolvedBy: 'allow-all', resolution: 'allow', guardReason: 'step' }),
+      'approved automatically — you allowed all in this step',
+    );
+    assert.equal(
+      resolutionNote({ resolvedBy: 'allow-all', resolution: 'allow' }),
+      'approved automatically — you allowed all in this step or session',
+    );
   });
 
   test('answersFromResult recovers an old transcript’s answers in question order', () => {

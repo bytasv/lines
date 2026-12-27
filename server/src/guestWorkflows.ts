@@ -1,5 +1,6 @@
 import path from 'node:path';
 import type {
+  PlanAllowAllScope,
   ClientMessage,
   InlineStep,
   PermissionMode,
@@ -115,17 +116,18 @@ export function clampPermissionMode(ctx: UserContext, access: SocketAccess, mode
  * Approving or denying the card is what `approvePermissions` grants. What an
  * answer can *also* write is not an answer at all but a setting, and it is the
  * owner's: `alwaysAllow` widens this machine's allowlist for every future
- * session, and `allowAsRead` records a plan-mode read rule the same way. A
- * guest clicking either gets the one-off approval and nothing more.
+ * session, `allowAsRead` records a plan-mode read rule the same way, and
+ * `allowAll` stops the session asking. A guest clicking any of them gets the one-off approval and nothing more.
  */
 export function permissionAnswerFor(
   access: SocketAccess,
-  msg: { alwaysAllow?: boolean; allowAsRead?: boolean },
-): { alwaysAllow: boolean; allowAsRead: boolean } {
+  msg: { alwaysAllow?: boolean; allowAsRead?: boolean; allowAll?: PlanAllowAllScope },
+): { alwaysAllow: boolean; allowAsRead: boolean; allowAll?: PlanAllowAllScope } {
   const owner = access.scope === 'owner';
   return {
     alwaysAllow: owner && msg.alwaysAllow === true,
     allowAsRead: owner && msg.allowAsRead === true,
+    ...(owner && (msg.allowAll === 'step' || msg.allowAll === 'session') ? { allowAll: msg.allowAll } : {}),
   };
 }
 

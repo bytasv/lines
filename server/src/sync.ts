@@ -214,14 +214,15 @@ function truncate(reason: string): string {
 
 /**
  * A session as storage receives it: without the fields that are this machine's
- * own record. `permissionCeiling` is one — a foreign recipe run's limit on what
+ * own record. `planAllowAll` is one, permission given on this machine only;
+ * `permissionCeiling` is another — a foreign recipe run's limit on what
  * an approved plan resumes in, which `adoptSynced` never takes from a row — so
  * it does not leave the machine either. Stripped on the copy that is sent, never
  * on the live meta, which keeps it.
  */
 function sessionForSync(meta: SessionMeta): SessionMeta {
-  if (meta.permissionCeiling === undefined) return meta;
-  const { permissionCeiling: _local, ...rest } = meta;
+  if (meta.permissionCeiling === undefined && meta.planAllowAll === undefined) return meta;
+  const { permissionCeiling: _ceiling, planAllowAll: _allowAll, ...rest } = meta;
   return rest;
 }
 

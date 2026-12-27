@@ -1563,6 +1563,14 @@ export interface SessionMeta {
    */
   planDesign?: boolean;
   /**
+   * "Allow all" from a plan-mode permission card: calls the bridge finds covered
+   * (`coveredByAllowAll`) run without a card, for one workflow step or the whole
+   * session. In force only in plan mode (see {@link planAllowAllActive}); a
+   * session grant stays through other modes and works again back in plan. This
+   * machine's own record: neither sent to storage nor taken from a synced row.
+   */
+  planAllowAll?: PlanAllowAll;
+  /**
    * The most an approved plan may resume this session in. Legacy: older foreign
    * recipe runs set it to `default` when {@link FOREIGN_RECIPE_MODES} excluded
    * `auto`; new runs no longer write it, since plan approval resumes in `auto`,
@@ -2013,6 +2021,21 @@ export interface FileSnapshotData {
   before: string | null;
 }
 
+/** How far an "Allow all" click reaches. */
+export type PlanAllowAllScope = 'step' | 'session';
+
+/** An "Allow all" grant; a step's names the step it was given in. */
+export type PlanAllowAll = { scope: 'session' } | { scope: 'step'; stepIndex: number };
+
+/** The "Allow all" grant in force right now: plan mode, and for a step grant still the same step. */
+export function planAllowAllActive(
+  meta: Pick<SessionMeta, 'permissionMode' | 'planAllowAll' | 'workflow'> | undefined,
+): PlanAllowAll | null {
+  const grant = meta?.planAllowAll;
+  if (!grant || meta.permissionMode !== 'plan') return null;
+  return grant.scope === 'session' || meta.workflow?.stepIndex === grant.stepIndex ? grant : null;
+}
+
 /**
  * How a permission resolution came about. Recorded so "did a human decide this?"
  * is answerable from the transcript alone — 'user' and 'plan-reply' are the only
@@ -2026,6 +2049,8 @@ export type PermissionResolutionSource =
   | 'plan-ai-read'
   /** The AI permission judge (`aiPermissionJudge`) allowed or denied the call. */
   | 'ai-judge'
+  /** Covered by an "Allow all" the user gave for the step or session (`planAllowAll`). */
+  | 'allow-all'
   | 'recovery'
   | 'workflow-advance'
   | 'interrupt-expire'
@@ -2073,7 +2098,8 @@ export interface PermissionRequestData {
    * `plan-readonly` rejection: what made the call count as a write. On a
    * `plan-ai-read` approval: why Claude Haiku judged the command read-only.
    * On an `ai-judge` resolution: the AI permission judge's reason for its
-   * allow or deny.
+   * allow or deny. On an `allow-all` one: which grant covered it, `step` or
+   * `session`.
    */
   guardReason?: string;
   /**
@@ -2085,6 +2111,11 @@ export interface PermissionRequestData {
    * before this field existed.
    */
   alwaysAllowEntry?: GuardAllowEntry | null;
+  /**
+   * Plan mode only: the "Allow all" scopes this card may offer, decided by the
+   * bridge when the card is raised. A click naming any other scope is ignored.
+   */
+  allowAllOffer?: PlanAllowAllScope[];
   /**
    * What is known about the call's risk (see PermissionRisk). `null`: nothing.
    * Absent: a card from a bridge that does not say.
@@ -3052,6 +3083,7 @@ export const MESSAGE_AUTHZ: Record<ClientMessage['type'], MessageAuthz> = {
   // also sends a prompt; the handler checks the prompt cap before sending it.
   setPlanDesign: { needs: 'session', cap: 'setPermissionMode' },
   settlePlanDesign: { needs: 'session', cap: 'setPermissionMode' },
+  clearPlanAllowAll: { needs: 'session', cap: 'setPermissionMode' },
 
   // --- watching a session. `cap: null` = any grant, including View only.
   loadTranscript: { needs: 'session', cap: null },
@@ -3439,6 +3471,8 @@ export type ClientMessage =
   | { type: 'setPlanDesign'; sessionId: string; on: boolean }
   /** Leave Design mode and ask the agent to write the plan for the chosen design. */
   | { type: 'settlePlanDesign'; sessionId: string }
+  /** Withdraw a plan-mode "Allow all": covered calls ask again. */
+  | { type: 'clearPlanAllowAll'; sessionId: string }
   /** Ask-mode routing answer for the held turn: `accept` switches to the
    *  suggestion first, otherwise the turn is sent on its current settings. */
   | { type: 'routingChoice'; sessionId: string; accept: boolean }
@@ -3462,6 +3496,11 @@ export type ClientMessage =
        * plan-mode read so the same command no longer asks.
        */
       allowAsRead?: boolean;
+      /**
+       * Allow, and stop asking about covered plan-mode calls for the step or the
+       * session. Honoured only for a scope in the card's `allowAllOffer`.
+       */
+      allowAll?: PlanAllowAllScope;
       /**
        * ExitPlanMode only: notes the user attached to passages of the plan. On an
        * approval they ride into the running turn as an interjection; on a deny the

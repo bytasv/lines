@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.106",
+      "date": "2026-12-27",
+      "items": [
+        {
+          "text": "Tired of approving every call in Plan mode? Pick “Allow all” on the card for the current workflow step or the whole session; deleting files and pushing still ask (needs desktop app 0.2.110 or newer).",
+          "image": "web-0.1.106-plan-allow-all.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.105",
       "date": "2026-12-26",
       "items": [

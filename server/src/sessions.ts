@@ -32,6 +32,7 @@ import type {
   PermissionRisk,
   PlanChatEventData,
   PermissionResolutionSource,
+  PlanAllowAllScope,
   PlanComment,
   PromptAttachment,
   PromptMention,
@@ -77,6 +78,7 @@ import {
   keepPlanningReason,
   mcpToolDeletes,
   PLAN_REPLY_MARKER,
+  planAllowAllActive,
   planModeRejectMessage,
   normalizeCodexNotification,
   picksKubiDesign,
@@ -127,6 +129,7 @@ import {
   alwaysAllowEntryFor,
   assessToolCall,
   commandDeletes,
+  coveredByAllowAll,
   isPlanPath,
   isSafePlanModeRead,
   planModeVerdict,
@@ -2212,6 +2215,8 @@ export class SessionManager {
     // The ceiling a foreign recipe run set is this machine's own record; a row
     // can neither lift it nor bring one (see SessionMeta.permissionCeiling).
     meta.permissionCeiling = cur?.permissionCeiling;
+    // Likewise "Allow all": only a click on this machine gives or withdraws it.
+    meta.planAllowAll = cur?.planAllowAll;
     // The goal's condition becomes prompt text here, so a remote row can neither
     // create nor alter one: the local goal stands, whatever the row says.
     meta.goal = cur?.goal;
@@ -6631,6 +6636,14 @@ export class SessionManager {
     this.pushSdkModeWhenFree(sessionId);
   }
 
+  /** Withdraw a plan-mode "Allow all" (the composer's button): covered calls ask again. */
+  clearPlanAllowAll(sessionId: string) {
+    const meta = this.sessions.get(sessionId);
+    if (!meta?.planAllowAll) return;
+    meta.planAllowAll = undefined;
+    this.upsert(meta);
+  }
+
   /**
    * "Settle plan": leave Design mode for plain plan mode. Returns the prompt
    * that asks for the plan, for the caller to send through the normal prompt
@@ -6707,6 +6720,8 @@ export class SessionManager {
     allowAsRead?: boolean,
     /** `start_session` only: the workflow (null: a chat) picked on the card. */
     startWith?: unknown,
+    /** "Allow all" for the step or session; ignored unless the card offered it. */
+    allowAll?: PlanAllowAllScope,
   ) {
     // What the client may change about the call it approves: nothing, except the
     // answers to a question card and the pick on a new-session card. Rebuilt from the bridge's own record of the
@@ -6744,6 +6759,7 @@ export class SessionManager {
         console.log('[guard] plan-mode read allowlisted:', prefix);
       }
     }
+    const granted = allow && !!allowAll && this.grantAllowAll(sessionId, requestId, asked, allowAll);
     // "Keep planning" after the pill was moved off plan while the card was up:
     // the button means stay in plan, so the pill follows it. Meta only — the
     // switch was deferred, so the CLI never left plan mode.
@@ -6866,6 +6882,7 @@ export class SessionManager {
     }
 
     resolve({ allow, updatedInput, denyMessage, answers });
+    if (granted) this.resolveCoveredCards(sessionId);
 
     // "Design it in Kubi first" on the opening question: switch to Design mode.
     // The SDK mode follows once this answer has gone out (flushModeAfterAnswer),
@@ -8852,8 +8869,10 @@ export class SessionManager {
             'machine when evaluated in Node (process, file system, network, child processes, eval) ' +
             'is unsafe.'
           : ctx.mode === 'plan'
-            ? ' The session is in plan mode: only read-only actions are safe; anything that could ' +
-              'create, modify or delete files or change any state is unsafe.'
+            ? ' The session is in plan mode: judge whether the call would change project files, git, a ' +
+              'remote or system state; if it would, it is unsafe. Scratch files under a temp directory, ' +
+              'in-memory builds, local preview servers and headless browsers that serve the request are ' +
+              'safe. Uncertainty about incidental caches is not a reason to answer null.'
             : '') +
         ' Answer with JSON only, no prose and no code fence: ' +
         '{"safe":true|false|null,"reason":"<one short sentence>"}',
@@ -9079,7 +9098,7 @@ export class SessionManager {
     // Codex's plan mode is a read-only sandbox already: whatever reaches the
     // permission handlers is an escalation, never research to tell apart.
     if (isCodexSession(meta)) return { kind: 'write', reason: '' };
-    const verdict = planModeVerdict(toolName, input, this.guard.list());
+    const verdict = planModeVerdict(toolName, input, this.guard.list(), this.rootsFor(meta));
     return verdict.kind === 'read' ? null : verdict;
   }
 
@@ -9099,6 +9118,59 @@ export class SessionManager {
     if (planDesignActive(meta)) return PLAN_DESIGN_WRITE_DENY;
     if (this.store.loadSettings()?.planModeRejectWrites !== true) return null;
     return planModeRejectMessage(check.reason);
+  }
+
+  /**
+   * The "Allow all" scopes a session can be given right now: none outside plan
+   * mode, for codex (whatever reaches the handlers there is a sandbox
+   * escalation), the coordinator, or a foreign recipe run with a ceiling.
+   */
+  private allowAllScopes(meta: SessionMeta | undefined): PlanAllowAllScope[] {
+    if (meta?.permissionMode !== 'plan' || isCodexSession(meta) || isLinesSession(meta) || meta.permissionCeiling) {
+      return [];
+    }
+    const wf = meta.workflow;
+    const planStep = wf?.stepStatuses[wf.stepIndex] === 'running' && (wf.stepPermissionMode ?? 'plan') === 'plan';
+    return planStep ? ['step', 'session'] : ['session'];
+  }
+
+  /** The scope of the "Allow all" grant that covers this call, or null when it must take its usual path. */
+  private allowAllApplies(
+    meta: SessionMeta | undefined,
+    toolName: string,
+    input: Record<string, unknown>,
+    roots: string[],
+  ): PlanAllowAllScope | null {
+    const grant = planAllowAllActive(meta);
+    if (!grant || !this.allowAllScopes(meta).length || !coveredByAllowAll(toolName, input, roots)) return null;
+    return grant.scope;
+  }
+
+  /** Store the grant an "Allow all" click asks for; false when its card did not offer that scope or is already answered. */
+  private grantAllowAll(
+    sessionId: string,
+    requestId: string,
+    asked: PermissionRequestData | null,
+    scope: PlanAllowAllScope,
+  ): boolean {
+    const meta = this.sessions.get(sessionId);
+    if (!meta || !asked?.allowAllOffer?.includes(scope) || !this.allowAllScopes(meta).includes(scope)) return false;
+    if (this.findPermissionResolution(sessionId, requestId)) return false;
+    meta.planAllowAll = scope === 'step' ? { scope, stepIndex: meta.workflow!.stepIndex } : { scope };
+    this.upsert(meta);
+    return true;
+  }
+
+  /** Answer the session's other open cards that a grant just given covers. A card that offered no "Allow all" stays. */
+  private resolveCoveredCards(sessionId: string) {
+    const meta = this.sessions.get(sessionId);
+    if (!meta) return;
+    const roots = this.rootsFor(meta);
+    for (const id of [...(this.live.get(sessionId)?.pendingPermissions.keys() ?? [])]) {
+      const card = this.findPermissionRequest(sessionId, id);
+      if (!card?.allowAllOffer?.length || !this.allowAllApplies(meta, card.toolName, card.input, roots)) continue;
+      this.resolvePermission(sessionId, id, true, undefined, undefined, undefined, false, 'allow-all');
+    }
   }
 
   /**
@@ -9276,6 +9348,14 @@ export class SessionManager {
           permissionDecisionReason: rejection,
         },
       };
+    }
+    // "Allow all": after the rejection, so read-only plan mode and Design mode
+    // still win. A flagged .kubi write keeps its own path.
+    const allowAll = hookKubi ? null : this.allowAllApplies(meta, toolName, toolInput, roots);
+    if (allowAll) {
+      this.recordAutoAllow(sessionId, toolName, toolInput, resend, { resolvedBy: 'allow-all', reason: allowAll });
+      if (!resend) this.logResolution(sessionId, toolName, 'allow', 'allow-all');
+      return { continue: true, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' } };
     }
     if (
       planCheck?.kind === 'unknown' &&
@@ -9509,6 +9589,19 @@ export class SessionManager {
     // here, and an always-ask tool has no planCheck. A card already on screen
     // (skipEmit) is left to the user rather than resolved behind it.
     const planMeta = this.sessions.get(sessionId);
+
+    // The user's "Allow all", as in handlePreToolUse, ahead of either AI opinion.
+    const planRoots = planMeta ? this.rootsFor(planMeta) : [];
+    const allowedByGrant = (): PermissionResult | null => {
+      const scope = skipEmit || kubiFlag ? null : this.allowAllApplies(planMeta, toolName, input, planRoots);
+      if (!scope) return null;
+      this.recordAutoAllow(sessionId, toolName, input, resend, { resolvedBy: 'allow-all', reason: scope, requestId });
+      if (!resend) this.logResolution(sessionId, toolName, 'allow', 'allow-all');
+      return { behavior: 'allow', updatedInput: input };
+    };
+    const granted = allowedByGrant();
+    if (granted) return granted;
+
     if (
       !skipEmit &&
       planCheck?.kind === 'unknown' &&
@@ -9600,6 +9693,10 @@ export class SessionManager {
       );
     }
 
+    // Again: "Allow all" may have been clicked on another card while a judge was deciding.
+    const grantedSince = allowedByGrant();
+    if (grantedSince) return grantedSince;
+
     const answer = await this.askPermission(
       sessionId,
       requestId,
@@ -9624,6 +9721,8 @@ export class SessionManager {
         input,
         doubt: !!(guardReason || planRead || judgeDoubt || kubiFlag || (vetting && vetting.level !== 'known')),
       }),
+      // Only on a card whose own call the grant would cover.
+      !kubiFlag && coveredByAllowAll(toolName, input, planRoots) ? this.allowAllScopes(this.sessions.get(sessionId)) : [],
     );
     const finalInput = answer.updatedInput ?? input;
     return answer.allow
@@ -9650,6 +9749,8 @@ export class SessionManager {
     askReason?: string,
     /** What the card warns about (permissionRiskOf). */
     risk: PermissionRisk | null = null,
+    /** The "Allow all" scopes the card offers. */
+    allowAllOffer: PlanAllowAllScope[] = [],
   ): Promise<PermissionAnswer> {
     const state = this.liveState(sessionId);
     if (!skipEmit) {
@@ -9663,6 +9764,7 @@ export class SessionManager {
         ...(elicitation ? { elicitation } : {}),
         ...(vetting ? { vetting } : {}),
         ...(planRead ? { planRead } : {}),
+        ...(allowAllOffer.length ? { allowAllOffer } : {}),
         // What "Always allow" would save, decided here and recorded with the card,
         // so the user sees the exact entry before clicking and resolvePermission
         // saves that entry and no other. An elicitation is not a tool call.

@@ -359,7 +359,7 @@ describe('a guest’s own workflow', () => {
 describe('what a guest’s permission answer may also write', () => {
   test('a guest’s Always allow and Allow as read are dropped: they are the host’s settings', () => {
     for (const guest of [sessionGuest, machineGuest, fullMachine]) {
-      assert.deepEqual(permissionAnswerFor(guest, { alwaysAllow: true, allowAsRead: true }), {
+      assert.deepEqual(permissionAnswerFor(guest, { alwaysAllow: true, allowAsRead: true, allowAll: 'session' }), {
         alwaysAllow: false,
         allowAsRead: false,
       });
@@ -372,6 +372,8 @@ describe('what a guest’s permission answer may also write', () => {
       allowAsRead: true,
     });
     assert.deepEqual(permissionAnswerFor(OWNER_ACCESS, {}), { alwaysAllow: false, allowAsRead: false });
+    assert.equal(permissionAnswerFor(OWNER_ACCESS, { allowAll: 'step' }).allowAll, 'step');
+    assert.equal('allowAll' in permissionAnswerFor(OWNER_ACCESS, { allowAll: 'machine' as never }), false);
   });
 });
 

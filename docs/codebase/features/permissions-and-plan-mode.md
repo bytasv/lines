@@ -1,7 +1,7 @@
 # Permissions and plan mode
 
 Covers: `permission-mode-selector`, `permission-resolution-provenance`, `guard-allowlist`,
-`plan-file-auto-approve`, `plan-mode-reads`, `plan-mode-write-rejection`, `plan-review-card`,
+`plan-file-auto-approve`, `plan-mode-reads`, `plan-mode-write-rejection`, `plan-allow-all`, `plan-review-card`,
 `plan-reply-keeps-planning`, `plan-comments`, `plan-side-chat`, `ai-permission-judge`,
 `kubi-design-scaffold-writes`.
 
@@ -568,8 +568,10 @@ widening since they share the same resolver.
 With `UserUiSettings.planModeRejectWrites === true`, a plan-mode call that the read-only branch
 above didn't approve *and* that `planModeVerdict` recognises as a write is denied automatically
 instead of parking on a card. `planModeVerdict` is `classifyPlanBash` for `Bash`; a write for
-`Edit`/`Write`/`MultiEdit`/`NotebookEdit` and for an `mcp__*` tool whose own name starts with a
-change verb (`create`, `save`, `delete`, `use`, …); unknown for everything else. An unknown call
+`Edit`/`Write`/`MultiEdit`/`NotebookEdit` (unknown rather than a write when the file lands under a
+temp directory and not in the project, as Bash temp-only writes already are) and for an `mcp__*` tool
+whose own name starts with a change verb (`create`, `save`, `delete`, `use`, …); unknown for
+everything else. An unknown call
 is never rejected: with the setting on the hook returns `permissionDecision: 'ask'` (so a
 `settings.json` allow can't pass it silently) and the card carries `planRead` (the reason, plus
 the `Bash` prefix). Codex sessions keep rejecting every non-read plan-mode call. The check lives
@@ -694,6 +696,27 @@ Residual risk: the command text is written by the model and can contain text aim
 strict and only unknown commands reach it, but a wrong approval is still possible. The setting's
 description says so.
 
+### Allow all in plan mode
+
+A plan-mode card that asks about a call the grant would cover offers "Allow all in step" and "Allow
+all in session" beside Deny and Allow. The bridge decides the offer (`allowAllOffer` on the card):
+never for codex, a coordinator session, or a session with a `permissionCeiling`; `step` only while a
+workflow plan step is running. A click is honoured only for a scope the card offered. It stores
+`planAllowAll` on this machine, then answers the session's other open cards that the grant covers.
+
+A grant applies only in plan mode, so it is inert in other modes and works again on return. A step
+grant applies only while the workflow's step index still matches; it is cleared when a different step
+starts, and survives a Retry of the same step. A session grant lasts until revoked. Neither crosses to
+storage nor is taken from a synced row. The composer shows the active grant with a revoke control, and
+the phone mode menu has the same entry.
+
+Coverage (`coveredByAllowAll`) is built from the guard, with no allowlist consulted: Bash, Monitor and
+file tools only, and only calls the guard does not flag, which keeps scratch files under a temp
+directory and project edits. Not covered: credential or persistent-file targets, `rm`/deletes, `git
+push`, a `gh` call that is not a recognised read, MCP, Lines, always-ask and unknown tools. The grant
+runs ahead of the AI judge, and after plan-mode write rejection and Design mode refusals, which still win.
+Inline scripts are judged by their text, not by what their code does.
+
 ### AI permission judge
 
 Off unless `UserUiSettings.aiPermissionJudge === true` (Settings → Sessions, "Let an AI judge decide
@@ -723,8 +746,11 @@ tools (`AskUserQuestion`, `ExitPlanMode`), MCP elicitations, `add_mcp_connection
 Lines MCP write tools, writes to files that run code later (hooks, settings, git hooks and config,
 MCP config, shell startup files), credential paths, sessions with a `permissionCeiling` (a recipe's
 run), codex sessions (their approval path differs), and a card already on screen. In plan mode a
-call the plan check recognises as a write is also excluded, so the judge can never approve a write;
-its prompt additionally says only read-only actions are safe.
+call the plan check recognises as a write is also excluded, so the judge can never approve a write.
+Its plan-mode prompt asks whether the call would change project files, git, a remote or system state;
+scratch files under a temp directory and in-memory builds, local preview servers and headless browsers
+serving the request are safe. A file write under a temp directory therefore reaches the judge in plan
+mode, where a project edit does not.
 
 Only `safe` verdicts are cached per bridge process, keyed by mode, working directory, tool and
 stable input JSON, with the same cap as the plan read check. An `unsafe` verdict is never cached,
@@ -982,6 +1008,13 @@ next time the card is touched.
   answers; Manual and Plan behaviour; each hard rule never asked; resend replays the recorded
   resolution; only `safe` cached.
 
+- `server/src/autoGuard.allowAll.test.ts` — what "Allow all" covers (scratch and project writes, inline
+  `node -`/`python3 -` scripts) and what it never does (deletes, pushes, `gh` changes, installs,
+  credential and hook paths, symlinks out of temp, MCP and Lines tools).
+- `server/src/sessions.allowAll.test.ts` — step grant ends at the next step and survives Retry; session
+  grant inert outside plan and kept across a restart; plan approval and questions still ask; other
+  covered cards resolve and uncovered ones stay; unoffered scopes ignored; no offer for codex, ceiling or
+  coordinator; reject-writes and Design mode still win; grant beats a judge decision made meanwhile.
 - `server/src/autoGuard.plan.test.ts` — the hook returns `permissionDecision: 'ask'` for both
   `ALWAYS_ASK_TOOLS` in every `PermissionMode`, including `bypassPermissions`; under
   `bypassPermissions` the hook allows a `Bash` call the guard would otherwise prompt for but
@@ -1337,7 +1370,10 @@ next time the card is touched.
 
 - The AI permission judge (`aiPermissionJudge`) is opt-in. A call goes to the judge only when no hard rule applies. Its `safe` verdict allows the call without a card, `unsafe` denies it with the reason, `unsure` (`{"safe":null,"reason":…}`) raises the card with that reason as its `askReason`, and anything else raises the card.
 - Three consecutive AI-judge denials in a session pause the judge for that session. A user answer to any card, or a judge allow, resets the count.
-- In plan mode the AI judge never approves a call the plan check recognises as a write.
+- In plan mode the AI judge never approves a call the plan check recognises as a write. A write under
+  a temp directory is not such a write, so the judge may approve it.
+- An "Allow all" grant covers only the calls described under "Allow all in plan mode"; a card offers a
+  scope only when its own call is covered, and a click for any other scope is ignored.
 - Judge-decided calls are recorded with `resolvedBy: 'ai-judge'` (allow or deny). A resend replays the recorded answer and emits no new event.
 - Design mode exists on a plan session with Kubi enabled, on Claude and codex alike. Leaving plan mode
   clears it.

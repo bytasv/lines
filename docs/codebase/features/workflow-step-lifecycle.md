@@ -293,6 +293,12 @@ hides a pending permission card or leaves a stale failure kind behind.
 Not undone by the re-open: side effects of the premature park that already fired (an
 `autoAdvance` advance, the "Step i of n finished" push, an Approve clicked in the gap).
 
+### A plan-mode "Allow all" lasts one step
+
+An "Allow all in step" grant given on a plan-mode card is cleared when the next step starts, and kept
+when the same step is retried. A session-wide grant is not affected by step changes. See
+[permissions-and-plan-mode](permissions-and-plan-mode.md#allow-all-in-plan-mode).
+
 ### A closed query is dead
 
 The step boundary closes the previous conversation's query. The worker tags each query with a
