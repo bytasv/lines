@@ -94,8 +94,10 @@ function bridge(opts: { shell?: boolean; shoot?: (shot: KubiPreviewShot) => Prom
 type Bridge = ReturnType<typeof bridge>;
 
 /** Lets what was started run as far as it can. */
+// Lets the bridge's file writes and reads finish, not only its promise chains: those are real I/O
+// turns of the event loop, which a run of microtasks alone does not wait for under load.
 const tick = async () => {
-  for (let i = 0; i < 20; i++) await Promise.resolve();
+  for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
 };
 
 const frame = (id: string, extra: object = {}) => ({ id, name: `Name of ${id}`, width: 390, height: 844, layers: [id], failed: [], ...extra });
