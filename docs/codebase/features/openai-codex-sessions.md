@@ -131,6 +131,16 @@ the transport was.
   reserved for a provider-reported figure. See [usage-and-cost](usage-and-cost.md) for the
   estimator, the marker, and why the estimation gate reads `capabilitiesFor(provider).cost`
   rather than "did this particular result carry a cost".
+- Attachments reach codex as paths, not bytes. Images go as `localImage` input items, which
+  codex reads itself (a bad file is reported inside the turn and the turn goes on). Codex has no
+  input type for a PDF, so the prompt names the staged file's path and the model reads it with a
+  tool. Text files and SVG are inlined as text, as on the Claude path. The paths are resolved only
+  on the codex branch; the SDK-shaped message stays as it is.
+- Sandbox and approval policy are sent on every `turn/start`. A thread outlives a mode change, so
+  a session that started in Bypass and moved to Default would otherwise keep full access. Network
+  access stays off.
+- Extra project folders are `writableRoots` of the workspace-write sandbox, next to the working
+  directory, so Accept edits writes there without a card.
 - A stopped codex turn settles as stopped, never as a failure with a Retry.
 - A session-scoped helper query (auto-name, turn summary, step consolidation, provider-switch
   hand-off) prefers that session's own provider — a codex session is titled by codex, a Claude
@@ -167,6 +177,20 @@ the transport was.
   current worker holds no binding for (see [session-rewind](session-rewind.md)) — the caller
   names the thread explicitly rather than the worker guessing at one.
 
+## Known gaps
+
+Recorded, not fixed. Each is a `todo` test in `providerParity.test.ts`.
+
+- Images returned by MCP tools are stored as JSON text (`toolResultFor` in `shared/codex.ts`).
+- Codex's own plan and checklist updates (`turn/plan/updated`) are not drawn, so a GPT turn shows
+  no task checklist.
+- Lines does not configure codex to read `CLAUDE.md`. Codex is expected to read only `AGENTS.md`;
+  this is unconfirmed.
+- A changed "Compress responses" setting reaches only a new or resumed thread, because codex
+  instructions bind when the thread starts.
+
+Intentional differences, not gaps: reported cost, the plan side chat, and Lines workflow writes.
+
 ## Tests
 
 - `server/src/openaiAuth.test.ts` — the device-code flow, including the exact poll body, the
@@ -194,6 +218,13 @@ the transport was.
   null `runtimeStatus` a working server reports.
 - `server/src/sessions.switchProvider.test.ts` — `switchProvider` as the deliberate way past
   `setModel`'s refusal; see [cross-provider-model-switching](cross-provider-model-switching.md).
+- `server/src/providerParity.test.ts` — the same gesture on a Claude and a GPT session, compared
+  at the push: attachments, queue, Retry, workflow step 0, notes, folders, effort, compression,
+  and a permission mode changed between turns.
+- `server/src/workerCodex.turn.test.ts` — the worker's real `turn/start` against a fake `codex`
+  app-server: image input, the policy on a thread that changes mode, and writable folders.
+- `server/src/store.test.ts` — `attachmentPath` finds a staged file and refuses a missing one or
+  a name with a directory in it.
 
 ## Related decisions
 

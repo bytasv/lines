@@ -4,7 +4,9 @@
 
 Carry image attachments the user sends alongside a workflow's task description into
 step 0's prompt — staged to disk, written into the transcript `user` event, and sent to
-the model as an image block — the same as any ordinary chat prompt.
+the model as an image block — the same as any ordinary chat prompt. On a Claude session the image is sent as an image block;
+on a GPT session it is sent as a `localImage` input item (see
+[openai-codex-sessions](openai-codex-sessions.md)).
 
 ## Entry points
 
@@ -42,8 +44,8 @@ mechanism.
 
 ## Tests
 
-None. The fix is argument threading (no new logic); see the feature's implementation notes
-for why no test was added.
+`server/src/providerParity.test.ts` runs a workflow's task prompt with an image on both
+providers and checks that step 0's first prompt carries it.
 
 ## Business rules
 

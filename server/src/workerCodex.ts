@@ -71,6 +71,8 @@ export type CodexPushOptions = z.infer<typeof CodexPushOptions>;
 
 const CodexPushMessage = z.object({
   text: z.string(),
+  /** Paths of the prompt's images, which the app-server reads itself. */
+  images: z.array(z.string()).optional(),
   /** Deliver into the turn already running (`turn/steer`) instead of starting a
    *  new one. The bridge sets it for an interjection. */
   steer: z.boolean().optional(),
@@ -636,7 +638,15 @@ export function pushCodex(
     void runCompaction(sessionId, options, turnSink);
     return;
   }
-  void runTurn(sessionId, options, message.text, turnSink, message.steer === true, message.clientId);
+  void runTurn(
+    sessionId,
+    options,
+    message.text,
+    message.images ?? [],
+    turnSink,
+    message.steer === true,
+    message.clientId,
+  );
 }
 
 /**
@@ -672,10 +682,39 @@ async function runCompaction(sessionId: string, options: CodexPushOptions, turnS
   }
 }
 
+/** One prompt as codex's `UserInput` items: its images, then its text. An
+ *  image-only prompt has no text item. Exported for its tests. */
+export function turnInput(text: string, images: string[]): Record<string, unknown>[] {
+  return [
+    ...images.map((path) => ({ type: 'localImage', path })),
+    ...(text || !images.length ? [{ type: 'text', text, text_elements: [] }] : []),
+  ];
+}
+
+/** `sandboxMode` as the policy object `turn/start` takes. Network stays off,
+ *  codex's own default. */
+function sandboxPolicy(options: CodexPushOptions): Record<string, unknown> {
+  switch (options.sandboxMode) {
+    case 'danger-full-access':
+      return { type: 'dangerFullAccess' };
+    case 'read-only':
+      return { type: 'readOnly', networkAccess: false };
+    case 'workspace-write':
+      return {
+        type: 'workspaceWrite',
+        writableRoots: [options.workingDirectory, ...(options.additionalDirectories ?? [])],
+        networkAccess: false,
+        excludeTmpdirEnvVar: false,
+        excludeSlashTmp: false,
+      };
+  }
+}
+
 async function runTurn(
   sessionId: string,
   options: CodexPushOptions,
   input: string,
+  images: string[],
   turnSink: CodexSink,
   steer: boolean,
   clientId?: string,
@@ -715,9 +754,14 @@ async function runTurn(
 
     await app.request('turn/start', {
       threadId: state.threadId,
-      input: [{ type: 'text', text: input, text_elements: [] }],
-      // Per turn, not per thread: a resumed thread carries whatever mode it last
-      // ran in, so leaving this off would strand a session in Plan mode.
+      input: turnInput(input, images),
+      // Per turn, not per thread: the thread is bound once and outlives a mode
+      // change, so without these a session that began in Bypass would keep full
+      // access after the user left it.
+      approvalPolicy: options.approvalPolicy,
+      sandboxPolicy: sandboxPolicy(options),
+      // Same for the collaboration mode: a resumed thread carries whatever mode
+      // it last ran in, so leaving this off would strand a session in Plan mode.
       ...(options.collaborationMode
         ? {
             collaborationMode: await applyModePreset(

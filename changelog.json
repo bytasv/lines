@@ -1194,5 +1194,14 @@
       ]
     }
   ],
-  "desktopPending": []
+  "desktopPending": [
+    {
+      "text": "GPT now sees the images and PDFs you attach; before, they were left out without a word.",
+      "image": "desktop-next-gpt-attachments.png"
+    },
+    {
+      "text": "When you change the permission mode in a GPT chat, it now applies from your next message; before, a chat started in Full Auto kept full access after you switched to Assist.",
+      "image": "desktop-next-gpt-mode-change.png"
+    }
+  ]
 }

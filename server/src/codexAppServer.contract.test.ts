@@ -185,3 +185,23 @@ test('the question shape the AskUserQuestion card is built from still holds', ()
   assert.ok(read('v2/ToolRequestUserInputAnswer.ts').includes('answers'), 'the answer lost its list');
   assert.ok(read('v2/ToolRequestUserInputResponse.ts').includes('answers'), 'the response lost its map');
 });
+
+test('a prompt can still carry an image by path', () => {
+  assert.match(read('v2/UserInput.ts'), /"type": "localImage",[^}]*\bpath: string/);
+});
+
+test('a turn still takes its own sandbox and approval policy', () => {
+  // Losing either strands a running thread in the mode it started in, so a
+  // session that left Bypass would keep full access.
+  const params = read('v2/TurnStartParams.ts');
+  for (const field of ['approvalPolicy', 'sandboxPolicy']) {
+    assert.ok(params.includes(`${field}?:`), `TurnStartParams no longer takes ${field}`);
+  }
+  const policy = read('v2/SandboxPolicy.ts');
+  for (const type of ['dangerFullAccess', 'readOnly', 'workspaceWrite']) {
+    assert.ok(policy.includes(`"type": "${type}"`), `SandboxPolicy no longer has ${type}`);
+  }
+  for (const field of ['writableRoots', 'networkAccess', 'excludeTmpdirEnvVar', 'excludeSlashTmp']) {
+    assert.ok(policy.includes(field), `SandboxPolicy no longer carries ${field}`);
+  }
+});

@@ -84,6 +84,21 @@ test('a shared root is read for what this store lacks, and never written', () =>
   assert.ok(fs.existsSync(shared.file('s1')));
 });
 
+test('attachmentPath names a staged file, in the shared root too, and nothing outside it', () => {
+  const shared = tmpStore();
+  const theirs = shared.store.saveAttachment('s1', 'a.png', Buffer.from('theirs').toString('base64'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lines-store-'));
+  const store = createStore(root, { sharedRoot: shared.root });
+  const ours = store.saveAttachment('s1', 'b.png', Buffer.from('ours').toString('base64'));
+
+  assert.equal(fs.readFileSync(store.attachmentPath('s1', ours)!, 'utf8'), 'ours');
+  assert.equal(fs.readFileSync(store.attachmentPath('s1', theirs)!, 'utf8'), 'theirs');
+  assert.equal(store.attachmentPath('s1', 'gone.png'), null);
+  assert.equal(store.attachmentPath('s2', ours), null);
+  assert.equal(store.attachmentPath('s2', `../s1/${ours}`), null);
+  assert.equal(store.attachmentPath('../s1', ours), null);
+});
+
 test('hasTranscript answers from the file size, shared root included', () => {
   const shared = tmpStore();
   shared.store.appendTranscript('theirs', ev(0));

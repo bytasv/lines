@@ -404,9 +404,8 @@ export function localSessionName(prompt: string): string {
 
 /**
  * The prompt text out of an SDK-shaped user message, for the codex push — which
- * takes a string rather than content blocks. Non-text blocks (staged image
- * attachments) are dropped: `codex exec --image` takes a path on disk, and Lines
- * stages attachments as base64.
+ * takes a string rather than content blocks. Image and document blocks are left
+ * out here; `pushCodexTurn` sends those as paths to the staged files instead.
  */
 export function promptTextOf(message: Record<string, unknown>): string {
   const content = (message as { message?: { content?: unknown } }).message?.content;
@@ -1969,11 +1968,11 @@ export class SessionManager {
   private turnCompleteListeners: TurnCompleteListener[] = [];
   private stepRoutingFor: StepRoutingProvider | null = null;
   /**
-   * Ask-mode routing: the SDK-shaped message of a turn held until the user
-   * answers `routingChoice`. Bridge memory only — a restart loses it, and
+   * Ask-mode routing: the SDK-shaped message of a turn, and its attachment refs,
+   * held until the user answers `routingChoice`. Bridge memory only — a restart loses it, and
    * reconcile then demotes the orphaned `running` turn the usual way.
    */
-  private heldTurns = new Map<string, Record<string, unknown>>();
+  private heldTurns = new Map<string, { message: Record<string, unknown>; attachments?: Attachment[] }>();
   /** Sessions whose next turn is a retry (Retry button, or a step retried with
    *  feedback) — one routing signal, consumed by the push. */
   private retryHints = new Set<string>();
@@ -2954,13 +2953,13 @@ export class SessionManager {
    * The serializable options one codex turn runs with — the `codex exec` mirror
    * of {@link buildQueryOptions}.
    *
-   * Everything here binds at `startThread`/`resumeThread`, i.e. at the start of
-   * the turn, so a mid-turn model or mode change cannot affect a running one; the
-   * bridge applies it to the next push instead.
+   * Built fresh for every push, so a mid-turn model or mode change cannot affect
+   * a running turn; it applies to the next one. The worker sends the sandbox, the
+   * approval policy and the collaboration mode with each turn, while
+   * `developerInstructions` binds only when the thread starts or resumes.
    *
-   * `networkAccessEnabled: true` is for parity: a Claude session can reach the
-   * network, and with no approval prompt to explain it, a silent `npm install` or
-   * `git fetch` failure is worse than the access.
+   * Network access inside the sandbox stays off, which is codex's own default: a
+   * command that needs it has to escalate, and that raises a permission card.
    */
   private buildCodexOptions(meta: SessionMeta): Record<string, unknown> {
     const cli = codexCliStatus();
@@ -3236,7 +3235,7 @@ export class SessionManager {
   private async pushTurn(
     meta: SessionMeta,
     message: Record<string, unknown>,
-    opts: { intoLiveTurn?: boolean; route?: TurnRouteHint } = {},
+    opts: { intoLiveTurn?: boolean; route?: TurnRouteHint; attachments?: Attachment[] } = {},
   ) {
     // Smart routing, before either engine's push: an interjection joins a turn
     // already running and is never routed. Resolved synchronously, so a session
@@ -3244,7 +3243,7 @@ export class SessionManager {
     if (opts.route && !opts.intoLiveTurn) {
       const rule = this.routingRuleFor(meta);
       if (rule) {
-        const outcome = await this.routeTurn(meta, message, rule.rule, opts.route, rule.stepName);
+        const outcome = await this.routeTurn(meta, message, rule.rule, opts.route, rule.stepName, opts.attachments);
         if (outcome !== 'push') return;
       }
     }
@@ -3255,7 +3254,7 @@ export class SessionManager {
     // re-broadcast `authStatus { loggedIn: false }`, which force-opens the Claude
     // login modal at a user who never asked for one.
     if (isCodexSession(meta)) {
-      this.pushCodexTurn(meta, message, opts.intoLiveTurn === true);
+      this.pushCodexTurn(meta, message, opts.intoLiveTurn === true, opts.attachments);
       return;
     }
 
@@ -3309,14 +3308,16 @@ export class SessionManager {
    * hosted user can be told to install.
    *
    * `message` arrives SDK-shaped (that is what every caller builds); the text is
-   * flattened out of it here because `codex exec` takes a prompt, not content
-   * blocks. Image attachments are dropped: codex takes image *paths* and Lines
-   * stages attachments as base64.
+   * flattened out of it here because codex takes a prompt, not SDK content blocks.
+   * `attachments` are the same turn's staged files: images go as paths, which codex
+   * reads itself. It has no input type for a PDF, so the prompt names where the
+   * file is. Text files are already inlined in the message.
    */
   private pushCodexTurn(
     meta: SessionMeta,
     message: Record<string, unknown>,
     intoLiveTurn = false,
+    attachments: Attachment[] = [],
   ) {
     const cliRefusal = codexCliRefusalMessage();
     if (cliRefusal) {
@@ -3330,13 +3331,23 @@ export class SessionManager {
       return;
     }
     if (!intoLiveTurn) this.liveState(meta.id).codexDesignTurn = planDesignActive(meta);
+    const text = [promptTextOf(message)];
+    const images: string[] = [];
+    for (const att of attachments) {
+      if (att.kind !== 'image' && att.kind !== 'document') continue;
+      const file = this.store.attachmentPath(meta.id, att.url.split('/').pop()!);
+      if (!file) continue;
+      if (att.kind === 'image') images.push(file);
+      else text.push(`Attached file "${att.name}" is saved at ${file}. Read it from there.`);
+    }
     this.worker.push(
       meta.id,
       // `steer: true` delivers into the turn already running rather than starting
       // one — the codex equivalent of joining a live query, and what makes Send
       // now work here.
       {
-        text: promptTextOf(message),
+        text: text.filter(Boolean).join('\n\n'),
+        ...(images.length ? { images } : {}),
         ...(intoLiveTurn ? { steer: true } : {}),
         // The pending steer's id, echoed back on codex's `userMessage` item.
         ...(intoLiveTurn && typeof message.uuid === 'string' ? { clientId: message.uuid } : {}),
@@ -3370,6 +3381,7 @@ export class SessionManager {
     rule: RoutingRule,
     hint: TurnRouteHint,
     stepName?: string,
+    attachments?: Attachment[],
   ): Promise<'push' | 'held' | 'dropped'> {
     const startedAt = meta.turnStartedAt;
     const pick = await this.decideTurn({
@@ -3397,7 +3409,7 @@ export class SessionManager {
       at: Date.now(),
     };
     if (this.store.loadSettings()?.smartRouting?.mode === 'ask') {
-      this.heldTurns.set(meta.id, message);
+      this.heldTurns.set(meta.id, { message, attachments });
       meta.routingSuggestion = routed;
       this.upsert(meta);
       return 'held';
@@ -3439,7 +3451,7 @@ export class SessionManager {
     this.heldTurns.delete(sessionId);
     if (accept && suggestion) this.applyRouting(meta, { ...suggestion, at: Date.now() });
     else this.upsert(meta);
-    this.pushTurnSafely(meta, held);
+    this.pushTurnSafely(meta, held.message, { attachments: held.attachments });
   }
 
   /** Pause or resume routing for one session (the composer's badge). */
@@ -3472,7 +3484,7 @@ export class SessionManager {
   private pushTurnSafely(
     meta: SessionMeta,
     message: Record<string, unknown>,
-    opts: { intoLiveTurn?: boolean; route?: TurnRouteHint } = {},
+    opts: { intoLiveTurn?: boolean; route?: TurnRouteHint; attachments?: Attachment[] } = {},
   ) {
     void this.pushTurn(meta, message, opts).catch((err) => {
       console.error(`[session ${meta.id}] push failed:`, err);
@@ -3843,11 +3855,15 @@ export class SessionManager {
     }
     const state = this.live.get(sessionId)?.recovery;
     if (state) state.resent = true;
-    this.pushTurnSafely(meta, {
-      type: 'user',
-      message: { role: 'user', content: this.promptContent(last.text, last.attachments, false, planDesignPromptFor(meta), this.overlapSent.get(sessionId), last) },
-      parent_tool_use_id: null,
-    });
+    this.pushTurnSafely(
+      meta,
+      {
+        type: 'user',
+        message: { role: 'user', content: this.promptContent(last.text, last.attachments, false, planDesignPromptFor(meta), this.overlapSent.get(sessionId), last) },
+        parent_tool_use_id: null,
+      },
+      { attachments: last.stored },
+    );
   }
 
   /** Tell the client what the turn being re-driven is waiting for. */
@@ -4775,7 +4791,15 @@ export class SessionManager {
    *  bookkeeping (see permissions-and-plan-mode.md). */
   lastPromptForRetry(
     sessionId: string,
-  ): ({ text: string; source: TurnSource; attachments: PromptAttachment[] } & ViaFields) | null {
+  ):
+    | ({
+        text: string;
+        source: TurnSource;
+        attachments: PromptAttachment[];
+        /** The same attachments as the refs already on disk, for a re-push that must not stage them again. */
+        stored: Attachment[];
+      } & ViaFields)
+    | null {
     // A compaction emits no 'user' event, so stripping changes nothing here —
     // applied anyway so the invariant is "turn scans never see compact spans".
     const events = withoutCompactSpans(this.store.loadTranscript(sessionId));
@@ -4798,6 +4822,7 @@ export class SessionManager {
         text: hint ? `${gesture}\n\n${hint}` : gesture,
         source: data?.source ?? 'user',
         attachments: [],
+        stored: [],
         ...viaOf(found),
       };
     }
@@ -4811,6 +4836,7 @@ export class SessionManager {
       text: hint ? `${text}\n\n${hint}` : text,
       source: data.source ?? 'user',
       attachments,
+      stored: data.attachments ?? [],
       ...viaOf(data),
     };
   }
@@ -5208,7 +5234,7 @@ export class SessionManager {
     this.pushTurnSafely(
       meta,
       { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null },
-      { route: { source, lastTurnFailed, retryWithFeedback } },
+      { route: { source, lastTurnFailed, retryWithFeedback }, attachments: stored },
     );
   }
 
@@ -6672,9 +6698,9 @@ export class SessionManager {
     if (mode !== 'plan') meta.planDesign = undefined;
     this.upsert(meta);
     if (planEffortMoves && !isCodexSession(meta)) this.markQueryStale(sessionId);
-    // Codex binds its sandbox at thread creation, so there is nothing live to
-    // tell — the next push carries the new mode in its thread options. Same
-    // reasoning as setModel, and the worker drops the message either way.
+    // Codex takes its sandbox and approval policy with each turn, so there is
+    // nothing live to tell: the next push carries the new mode. The worker drops
+    // the message either way.
     if (isCodexSession(meta)) return;
     // A plan card is waiting on the user: record the pick only. Pushing a mode to
     // the CLI while its ExitPlanMode permission request is pending left the turn

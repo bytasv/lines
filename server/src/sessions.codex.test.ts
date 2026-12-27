@@ -992,3 +992,110 @@ test('designing runs codex in its Default mode, read-only, and its reply is no p
   await endTurn('t2', '1. Move the header');
   assert.equal(planCards(), 1, 'and that turn ends on a plan to approve');
 });
+
+const PNG = { name: 'shot.png', mediaType: 'image/png', data: Buffer.from('png-bytes').toString('base64') };
+const PDF = { name: 'spec.pdf', mediaType: 'application/pdf', data: Buffer.from('%PDF-1.7').toString('base64') };
+
+/** The contents of the image files a codex push names. */
+const imagesOf = (push: { message: unknown }) =>
+  ((push.message as { images?: string[] }).images ?? []).map((file) => fs.readFileSync(file, 'utf8'));
+
+const completeTurn = (h: ReturnType<typeof harness>, id: string) =>
+  h.sessions.handleWorkerEvent('s1', notify('turn/completed', { turn: { id, status: 'completed' } }));
+
+test('an attached image reaches codex as a path to the stored file, the text unchanged', async () => {
+  process.env.LINES_CODEX_PATH = FAKE_CODEX;
+  await refreshCodex();
+  const h = harness();
+  h.sessions.prompt('s1', 'what does it say', 'user', [PNG]);
+  await settle();
+  assert.deepEqual(imagesOf(h.pushes[0]!), ['png-bytes']);
+  assert.equal((h.pushes[0]!.message as { text: string }).text, 'what does it say');
+});
+
+test('an image with no text still pushes', async () => {
+  process.env.LINES_CODEX_PATH = FAKE_CODEX;
+  await refreshCodex();
+  const h = harness();
+  h.sessions.prompt('s1', '', 'user', [PNG]);
+  await settle();
+  assert.deepEqual(imagesOf(h.pushes[0]!), ['png-bytes']);
+  assert.equal((h.pushes[0]!.message as { text: string }).text, '');
+});
+
+test('an attached PDF is named by path in the prompt', async () => {
+  process.env.LINES_CODEX_PATH = FAKE_CODEX;
+  await refreshCodex();
+  const h = harness();
+  h.sessions.prompt('s1', 'first heading?', 'user', [PDF]);
+  await settle();
+  const message = h.pushes[0]!.message as { text: string };
+  const found = /^first heading\?\n\nAttached file "spec\.pdf" is saved at (.+)\. Read it from there\.$/.exec(message.text);
+  assert.ok(found, message.text);
+  assert.equal(fs.readFileSync(found[1]!, 'utf8'), '%PDF-1.7');
+  assert.equal('images' in message, false);
+});
+
+test('an image queued behind a running turn is still there when it is sent', async () => {
+  process.env.LINES_CODEX_PATH = FAKE_CODEX;
+  await refreshCodex();
+  const h = harness();
+  h.sessions.prompt('s1', 'first');
+  await settle();
+  h.sessions.userPrompt('s1', 'and this one', [PNG]);
+  await settle();
+  assert.equal(h.pushes.length, 1, 'queued, not steered');
+  completeTurn(h, 't1');
+  await settle();
+  assert.equal(h.pushes.length, 2);
+  assert.deepEqual(imagesOf(h.pushes[1]!), ['png-bytes']);
+});
+
+test('Retry sends the image again', async () => {
+  process.env.LINES_CODEX_PATH = FAKE_CODEX;
+  await refreshCodex();
+  const h = harness();
+  h.sessions.prompt('s1', 'look', 'user', [PNG]);
+  await settle();
+  h.sessions.failTurn('s1', 'boom');
+  h.sessions.retryTurn('s1');
+  await settle();
+  assert.equal(h.pushes.length, 2);
+  assert.deepEqual(imagesOf(h.pushes[1]!), ['png-bytes']);
+});
+
+test('a silent re-push sends the image again without storing a second copy', async () => {
+  process.env.LINES_CODEX_PATH = FAKE_CODEX;
+  await refreshCodex();
+  const h = harness();
+  h.sessions.prompt('s1', 'look', 'user', [PNG]);
+  await settle();
+  const inner = h.sessions as unknown as {
+    liveState: (id: string) => { recovery?: unknown };
+    repushTurnSilently: (id: string, ctx: { epoch: number; turnStartedAt?: number }) => void;
+  };
+  inner.liveState('s1').recovery = { kind: 'auth', attempts: {}, epoch: 1 };
+  inner.repushTurnSilently('s1', { epoch: 1, turnStartedAt: h.sessions.get('s1')!.turnStartedAt });
+  await settle();
+  assert.equal(h.pushes.length, 2);
+  assert.deepEqual(h.pushes[1]!.message, h.pushes[0]!.message);
+});
+
+test('a turn held by ask-mode routing keeps its image', async () => {
+  process.env.LINES_CODEX_PATH = FAKE_CODEX;
+  await refreshCodex();
+  const h = harness();
+  h.store.saveSettings({
+    smartRouting: {
+      mode: 'ask',
+      rules: { openai: { rule: 'r', models: ['gpt-6.1-terra'], efforts: ['low', 'high'] } },
+    },
+  });
+  h.sessions.decideTurn = async () => ({ effort: { level: 'low', confidence: 1 } });
+  h.sessions.prompt('s1', 'look', 'user', [PNG]);
+  await settle();
+  assert.equal(h.pushes.length, 0, 'held');
+  h.sessions.routingChoice('s1', true);
+  await settle();
+  assert.deepEqual(imagesOf(h.pushes[0]!), ['png-bytes']);
+});

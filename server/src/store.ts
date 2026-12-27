@@ -748,18 +748,26 @@ export function createStore(root: string, options: { sharedRoot?: string } = {})
       return file;
     },
 
-    /** Read a previously staged attachment back to base64; null if the file is gone. */
-    loadAttachmentBase64(sessionId: string, file: string): string | null {
+    /** Where a previously staged attachment is on disk; null if the file is gone. */
+    attachmentPath(sessionId: string, file: string): string | null {
       // `file` is a basename this store minted; anything with a directory in it is not.
       if (!isValidStoreId(sessionId) || path.basename(file) !== file) return null;
       for (const root of SHARED_ATTACHMENTS ? [ATTACHMENTS, SHARED_ATTACHMENTS] : [ATTACHMENTS]) {
-        try {
-          return fs.readFileSync(path.join(root, sessionId, file)).toString('base64');
-        } catch {
-          // try the next root
-        }
+        const full = path.join(root, sessionId, file);
+        if (fs.statSync(full, { throwIfNoEntry: false })?.isFile()) return full;
       }
       return null;
+    },
+
+    /** Read a previously staged attachment back to base64; null if the file is gone. */
+    loadAttachmentBase64(sessionId: string, file: string): string | null {
+      const full = this.attachmentPath(sessionId, file);
+      if (!full) return null;
+      try {
+        return fs.readFileSync(full).toString('base64');
+      } catch {
+        return null;
+      }
     },
 
     loadAuth(): StoredAuth | null {

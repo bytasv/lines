@@ -72,7 +72,9 @@
         "server/src/sessions.autoName.test.ts",
         "server/src/sessions.switchProvider.test.ts",
         "server/src/mcpWorkflowTools.test.ts",
-        "server/src/shellCommand.test.ts"
+        "server/src/shellCommand.test.ts",
+        "server/src/providerParity.test.ts",
+        "server/src/workerCodex.turn.test.ts"
       ],
       "businessRules": [
         "$CODEX_HOME/auth.json is the only store of OpenAI secrets; Lines writes it exactly once at login and never again, because OpenAI rotates the refresh token on every refresh",
@@ -87,7 +89,10 @@
         "a session-scoped helper query (autoName, summarizeTurn, consolidateStepOutput) prefers that session's own provider and falls back to the other when the preferred one is absent or answers null; a helper with no session (the MCP judge) stays Claude-first",
         "auto-naming never strands a session on 'New session': a null or thrown helper answer still writes a localSessionName(prompt) fallback title, and the session retries on its next prompt until a real summary lands",
         "every helper query (auto-name, turn summary, step consolidation, provider-switch hand-off) runs in an empty scratch directory (helperCwd()), never the session's own cwd, so a project's auto-memory or AGENTS.md cannot leak into an answer meant to describe one narrow thing",
-        "a changed codex binary on disk replaces the app-server child once no codex turn is running, and the bridge re-probes its version"
+        "a changed codex binary on disk replaces the app-server child once no codex turn is running, and the bridge re-probes its version",
+        "attachments reach codex as paths: images as localImage input items that codex reads itself, a PDF as a line in the prompt naming its staged file, text files and SVG inlined as text; the SDK-shaped message is unchanged, and the paths are resolved only on the codex branch",
+        "sandbox and approval policy are sent on every turn/start, not only when a thread starts or resumes, so a mode change reaches a running thread; networkAccess stays off",
+        "extra project folders are writableRoots of the workspace-write sandbox alongside the working directory, so Accept edits can write to them without a card"
       ],
       "architecturalRules": [
         "codex notifications are normalized into Claude SDK message shapes on the bridge, not given a transcript kind of their own — the settle pass and every turn scan are keyed to those shapes",
@@ -2205,7 +2210,9 @@
         "runStep",
         "SessionManager.prompt"
       ],
-      "tests": [],
+      "tests": [
+        "server/src/providerParity.test.ts"
+      ],
       "businessRules": [
         "attachments ride the entry step (step 0) only; later steps do not re-carry the original file",
         "a non-fresh later step inherits the image for free via the live conversation; a freshStart step gets only the compact previous/diff hand-off, never the original attachment",
