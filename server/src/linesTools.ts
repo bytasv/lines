@@ -9,10 +9,12 @@
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import {
+  DEFAULT_MODELS,
   findProject,
   findWorktree,
   isLinesSession,
   isSessionActive,
+  resolveModelId,
   type LinesEventData,
   type Project,
   type SessionMeta,
@@ -20,6 +22,7 @@ import {
 import { sessionLink } from './parallelSessions.ts';
 import type { JsonSchemaNode, McpToolResult, McpToolSpec } from './workerProtocol.ts';
 import type { UserContext } from './userContext.ts';
+import { defaultSessionModel } from './workflowCommands.ts';
 
 /** Messages one turn sends without a card. */
 export const LINES_MESSAGES_MAX = 10;
@@ -48,7 +51,7 @@ export const COORDINATOR_TOOLS: McpToolSpec[] = [
   {
     name: 'list_sessions',
     description:
-      'Every session on this computer that is running or was used in the last week: its project, what it is doing, what it waits on, the end of its last reply, the uncommitted files it edited and which other sessions edited them too.',
+      'Every session on this computer that is running or was used in the last week: its project, its model, what it is doing, what it waits on, the end of its last reply, the uncommitted files it edited and which other sessions edited them too. Also the open projects and the models that can run here.',
     readOnly: true,
     inputSchema: { type: 'object', properties: {} },
   },
@@ -124,6 +127,13 @@ export const START_PROJECT: JsonSchemaNode = {
   description: 'The project to start it in: its path or its folder name, from list_sessions. Not needed while only one is open.',
 };
 
+/** And which model, when the user cares. Refused in `startSessionForLines`, before a session exists. */
+export const START_MODEL: JsonSchemaNode = {
+  type: 'string',
+  description:
+    'Only when the user named a model or an agent for this session ("with GPT", "on Sonnet"): its id, from the models in list_sessions. Leave it out otherwise: the session then starts on their own default. A workflow ignores it, since each of its steps names its own.',
+};
+
 const NAMES = new Map(COORDINATOR_TOOLS.map((t) => [t.name, t] as const));
 
 /** Which rule of linesGate a tool falls under, or null for one that is not the coordinator's own. */
@@ -177,6 +187,19 @@ function stateOf(ctx: UserContext, s: SessionMeta): string {
   return s.status === 'running' ? 'running' : 'between two turns';
 }
 
+/** The models a session can start on here, and why the others cannot. */
+function modelsHere(ctx: UserContext) {
+  const usual = defaultSessionModel(ctx);
+  const runs: { id: string; name: string; for?: string; default?: true }[] = [];
+  const missing = new Set<string>();
+  for (const { id, label, description } of DEFAULT_MODELS) {
+    const why = ctx.sessions.modelMissing(id)?.reason;
+    if (why) missing.add(why);
+    else runs.push({ id, name: label, ...(description ? { for: description } : {}), ...(id === usual ? { default: true as const } : {}) });
+  }
+  return { models: runs, ...(missing.size ? { otherModelsNeed: [...missing] } : {}) };
+}
+
 async function listSessions(ctx: UserContext): Promise<McpToolResult> {
   const since = Date.now() - LISTED_FOR_MS;
   const usedAt = (s: SessionMeta) => s.updatedAt ?? s.createdAt;
@@ -208,6 +231,7 @@ async function listSessions(ctx: UserContext): Promise<McpToolResult> {
       link: sessionLink(s.id),
       project: project ? projectName(project) : s.cwd,
       ...(findWorktree(projects, s.cwd) ? { worktree: s.cwd } : {}),
+      model: resolveModelId(s.model),
       state: stateOf(ctx, s),
       lastUsed: new Date(usedAt(s)).toISOString(),
       lastReply: tail(ctx.sessions.lastAssistantText(s.id).trim(), REPLY_CHARS),
@@ -224,6 +248,7 @@ async function listSessions(ctx: UserContext): Promise<McpToolResult> {
   return ok({
     sessions: rows,
     projects: projects.map((p) => ({ name: projectName(p), path: p.path })),
+    ...modelsHere(ctx),
     note:
       `${MATERIAL} Files changed from a shell command are not tracked.` +
       (all.length > listed.length ? ` ${all.length - listed.length} older ones are left out.` : ''),

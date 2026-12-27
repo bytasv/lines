@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent 
 import { Textarea, Tooltip, UnstyledButton } from '@mantine/core';
 import { IconArrowUp, IconSend } from '@tabler/icons-react';
 import { isSessionInterruptible, type AskUserQuestionInput, type PermissionRequestData, type SessionMeta } from '@lines/shared';
+import { holdsAsked } from '../lib/asked';
 import { openRequest } from '../lib/inbox';
 import { linesActivity } from '../lib/lines';
 import { appendTranscript, useVoiceDictation } from '../lib/useVoiceDictation';
@@ -17,6 +18,9 @@ import styles from './LinesField.module.css';
 
 /** One line, before its words have wrapped. */
 const LINE_PX = { desktop: 30, phone: 33 };
+/** How many lines it grows to. Words that came with a link are all in sight, however many they need. */
+const LINES_MAX = 6;
+const ASKED_LINES_MAX = 18;
 
 /** Words written while Lines has a card up answer that card, as they would in an inbox row. */
 function sayTo(session: SessionMeta, ask: PermissionRequestData | null, words: string): boolean {
@@ -86,6 +90,15 @@ export function LinesField({
     if (focus) field.current?.focus({ preventScroll: true });
   }, [focus]);
 
+  // Words put into the draft from elsewhere while this is up, as the composer hears of them.
+  useEffect(() => {
+    const restored = (event: Event) => {
+      if ((event as CustomEvent<{ sessionId: string }>).detail.sessionId === id) setValue(readDraft(id).text);
+    };
+    window.addEventListener('lines:prompt-restored', restored);
+    return () => window.removeEventListener('lines:prompt-restored', restored);
+  }, [id]);
+
   // Once it has wrapped it stays so until it is empty: wider, the same words would fit
   // on one line again, and the buttons would jump back and forth with each letter.
   useLayoutEffect(() => {
@@ -141,7 +154,7 @@ export function LinesField({
           variant="unstyled"
           autosize
           minRows={1}
-          maxRows={6}
+          maxRows={holdsAsked(shown) ? ASKED_LINES_MAX : LINES_MAX}
           aria-label="Ask Lines"
           placeholder={
             listening

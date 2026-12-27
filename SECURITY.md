@@ -76,6 +76,25 @@ surfaces most worth your attention:
   when their signature fails, and a remote allowlist or MCP list is only ever
   staged for the user to accept. A path that makes storage-written content run,
   or that widens what it may do (permission mode, allowlist), is in scope.
+- **The Design pane** — [Kubi](https://kubi.design), a separate service, runs in
+  a sandboxed frame inside the app, on an origin of its own. The two exchange
+  only messages, each checked against the other's exact origin and window, and
+  the frame cannot navigate the app. What the user designs with is served by the
+  user's own machine: `kubi-connect` builds the repo's components and serves them
+  on a loopback port, under a random token, to Kubi's origin alone. Anything
+  that lets Kubi's page, or another origin, drive a session, answer a permission,
+  read a transcript or a file, or that hands the Clerk token meant for Kubi to
+  anybody else, is in scope. So is a way for a guest without full access to reach
+  the design, or for another page to read the components from that port. By
+  design, and not findings: `kubi-connect` is fetched from npm and runs the
+  repo's own `.kubi/` definitions in Node, as any build of that repo would, and
+  an agent's design calls change the open document without a permission card.
+- **Words from a link** — the landing page is on the relay's host, which the app
+  does not trust, and hands the app what was typed there in a URL fragment.
+  Anybody can write such a link. The app puts the words into Lines' field, whole
+  and cleaned of invisible characters, and never sends them, runs them as a
+  command, or places them under something that has the keyboard. A link that gets
+  a prompt sent, or hides part of it, is in scope.
 - **Permission and approval enforcement** — a path that executes a tool call the
   user did not approve, or that escapes the configured permission mode or guard
   allowlist.

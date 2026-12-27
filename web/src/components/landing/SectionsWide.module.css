@@ -1,0 +1,469 @@
+/* The landing page after its story, on a computer (SectionsWide.tsx). Hairlines throughout: what belongs
+   together is one panel with lines in it. --k is how wide the page is, of 1440: columns, pictures and
+   drawings go by it, and words do not. Those have the app's own sizes, as the words in the drawings do:
+   xl for a part of the page, md for a thing in it, sm for what is said of it. */
+
+.sections {
+  --art: var(--k);
+  position: relative;
+  z-index: 2;
+  max-width: 1440px;
+  margin: 0 auto;
+  box-sizing: border-box;
+  padding: 96px var(--gutter) 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 96px;
+}
+
+/* ── Parts ────────────────────────────────────────────────────────────────── */
+
+/* The story's own columns: its clock, and what it was told in. */
+.sections > section {
+  display: grid;
+  grid-template-columns: calc(236px * var(--k)) minmax(0, 1fr);
+  /* Clear of the header. */
+  scroll-margin-top: 88px;
+}
+
+.about {
+  position: sticky;
+  top: 88px;
+  align-self: start;
+  padding-right: calc(32px * var(--k));
+}
+
+.about > h2 {
+  font-size: var(--mantine-font-size-xl);
+  line-height: 1.3;
+  letter-spacing: -0.017em;
+  text-wrap: balance;
+}
+
+.about > p {
+  margin-top: 8px;
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.55;
+  color: var(--dim);
+  text-wrap: pretty;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 1px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--faint);
+  box-shadow: 0 0 0 1px var(--faint);
+}
+
+.tiles > article {
+  min-width: 0;
+  padding: 16px 0 28px;
+  background: var(--panel);
+}
+
+.tiles > article > :last-child {
+  padding: 14px calc(36px * var(--k)) 0;
+}
+
+.tiles > article > :last-child > h3 {
+  font-size: var(--mantine-font-size-md);
+  line-height: 1.4;
+  letter-spacing: -0.006em;
+}
+
+.tiles > article > :last-child > p {
+  max-width: 420px;
+  margin-top: 3px;
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.55;
+  color: var(--dim);
+  text-wrap: pretty;
+}
+
+.tiles > article > [data-wide]:last-child > p {
+  max-width: 540px;
+}
+
+.sections p a {
+  color: var(--text);
+  text-decoration-color: var(--line);
+  text-underline-offset: 4px;
+}
+
+.sections p a:hover {
+  color: var(--bright);
+  text-decoration-color: currentColor;
+}
+
+/* ── The small things ─────────────────────────────────────────────────────── */
+
+/* Picture and words side by side, changing sides, with a line from each to the next. The words stand alone
+   beside a large picture, so they are a size up from the ones on a tile. */
+.turns {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: calc(64px * var(--k));
+}
+
+.turns > article {
+  position: relative;
+  height: calc(360px * var(--k));
+  display: grid;
+  grid-template-columns: calc(560px * var(--k)) 1fr;
+  gap: calc(88px * var(--k));
+  align-items: center;
+}
+
+.turns > article:nth-of-type(even) {
+  grid-template-columns: 1fr calc(560px * var(--k));
+}
+
+.turns > article:nth-of-type(even) > :first-child {
+  order: 1;
+}
+
+.turns h3 {
+  font-size: var(--mantine-font-size-lg);
+  line-height: 1.3;
+  letter-spacing: -0.012em;
+  text-wrap: balance;
+}
+
+.turns p {
+  max-width: 360px;
+  margin-top: 6px;
+  font-size: var(--mantine-font-size-md);
+  line-height: 1.55;
+  color: var(--dim);
+  text-wrap: pretty;
+}
+
+/* ── Your data ────────────────────────────────────────────────────────────── */
+
+.data {
+  display: grid;
+  grid-template-columns: calc(272px * var(--k)) 112px minmax(0, 1fr);
+}
+
+.data > svg {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1.25;
+}
+
+.machine,
+.data > ul {
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--faint);
+}
+
+.machine {
+  padding: 26px calc(28px * var(--k));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.machine > strong {
+  margin: 14px 0 8px;
+  font-size: var(--mantine-font-size-md);
+  letter-spacing: -0.006em;
+}
+
+.machine > span:not(:first-child) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--mantine-font-size-sm);
+  line-height: 26px;
+}
+
+.machine > small {
+  margin: auto 0 6px;
+  font-size: var(--mantine-font-size-sm);
+  color: var(--dim);
+}
+
+.machine li {
+  font-size: var(--mantine-font-size-sm);
+  line-height: 26px;
+}
+
+.data > ul > li {
+  position: relative;
+  height: 104px;
+  box-sizing: border-box;
+  padding: 0 calc(30px * var(--k));
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.data > ul > li > strong {
+  font-size: var(--mantine-font-size-md);
+  letter-spacing: -0.006em;
+}
+
+.data > ul > li > p {
+  max-width: 480px;
+  margin-top: 3px;
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.55;
+  color: var(--dim);
+  text-wrap: pretty;
+}
+
+.data > ul > li + li {
+  box-shadow: 0 -1px 0 var(--faint);
+}
+
+/* The lock on the line that is encrypted. */
+.data > ul > li > span {
+  position: absolute;
+  top: 50%;
+  left: -26px;
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--ground);
+  color: var(--bright);
+}
+
+.links {
+  margin-top: 20px;
+  display: flex;
+  gap: 24px;
+  font-size: var(--mantine-font-size-sm);
+}
+
+.sections .links > a {
+  color: var(--dim);
+}
+
+.sections .links > a:hover {
+  color: var(--bright);
+}
+
+/* ── Compared ─────────────────────────────────────────────────────────────── */
+
+/* A table, and the last way a card of its own that stands out of it, above and below. */
+.ways {
+  --rise: 28px;
+  --hair: light-dark(#ebebeb, #383838);
+  position: relative;
+  display: grid;
+  grid-template-columns: calc(206px * var(--k)) 1fr 1fr 1.16fr;
+  grid-template-rows: auto repeat(6, minmax(46px, auto)) minmax(56px, auto) auto;
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.45;
+}
+
+.ways::before,
+.ways::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.ways::before {
+  grid-area: 1 / 1 / 9 / 5;
+  top: var(--rise);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--faint);
+}
+
+.ways::after {
+  grid-area: 1 / 4 / 10 / 5;
+  border-radius: 18px;
+  background: linear-gradient(light-dark(#ffffff, #282828), light-dark(#ffffff, #1f1f1f));
+  box-shadow:
+    inset 0 0 0 1px light-dark(#b9b9b9, #5c5c5c),
+    0 40px 90px -30px var(--shade);
+}
+
+/* The rows are only there for whoever hears it read. */
+.ways > [role='table'],
+.ways [role='row'] {
+  display: contents;
+}
+
+.ways [role='row'] > *,
+.free,
+.go {
+  position: relative;
+  z-index: 1;
+}
+
+/* One line each, with a hairline over it. */
+.ways [role='row'] + [role='row'] > * {
+  padding: 8px 12px 8px 22px;
+  display: flex;
+  align-items: center;
+  border-top: 1px solid var(--faint);
+  color: var(--dim);
+  text-wrap: balance;
+}
+
+.ways [role='row'] + [role='row'] > :first-child {
+  padding: 8px 0 8px calc(28px * var(--k));
+  color: var(--bright);
+}
+
+/* Inside the card's own edge. */
+.ways [role='row'] + [role='row'] > :last-child {
+  margin-inline: 1px;
+  padding-inline: 21px 12px;
+  border-top-color: var(--hair);
+  color: var(--bright);
+}
+
+/* Who each is for. */
+.ways [role='row']:last-child > :not(:first-child, :last-child) {
+  color: var(--text);
+}
+
+.ways [role='columnheader'] {
+  min-width: 0;
+  padding: calc(var(--rise) + 28px) 16px 24px 22px;
+  font-weight: 400;
+}
+
+.ways [role='columnheader'] > h3 {
+  margin-top: 20px;
+  font-size: var(--mantine-font-size-md);
+  letter-spacing: -0.006em;
+}
+
+.ways [role='columnheader'] > p {
+  margin-top: 3px;
+  line-height: 1.5;
+  color: var(--dim);
+  text-wrap: pretty;
+}
+
+.free {
+  grid-column: 1 / 4;
+  padding: 28px calc(72px * var(--k)) 0 calc(28px * var(--k));
+}
+
+.free > h3 {
+  font-size: var(--mantine-font-size-md);
+  letter-spacing: -0.006em;
+}
+
+.free > p {
+  max-width: 510px;
+  margin-top: 3px;
+  line-height: 1.55;
+  color: var(--dim);
+  text-wrap: pretty;
+}
+
+.go {
+  margin-inline: 1px;
+  padding: 24px 21px;
+  display: grid;
+  align-items: center;
+  border-top: 1px solid var(--hair);
+}
+
+/* ── How to start ─────────────────────────────────────────────────────────── */
+
+.start {
+  position: relative;
+  display: grid;
+  gap: 24px;
+}
+
+/* The line all of them are on. */
+.start::before {
+  content: '';
+  position: absolute;
+  top: 15px;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(to right, var(--line) 70%, transparent);
+}
+
+.start > li {
+  position: relative;
+}
+
+.start > li > span {
+  width: 32px;
+  height: 32px;
+  box-sizing: border-box;
+  margin-bottom: 14px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--ground);
+  box-shadow: 0 0 0 8px var(--ground);
+}
+
+.start strong {
+  font-size: var(--mantine-font-size-md);
+  letter-spacing: -0.006em;
+}
+
+.start p {
+  max-width: 270px;
+  margin-top: 3px;
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.55;
+  color: var(--dim);
+  text-wrap: pretty;
+}
+
+/* ── The end ──────────────────────────────────────────────────────────────── */
+
+/* The last words in the corner of the logo, on the page's second column. */
+.last {
+  position: relative;
+  min-height: 452px;
+  box-sizing: border-box;
+  padding: 72px 0 0 calc(236px * var(--k));
+}
+
+.last > svg {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  max-width: 100%;
+}
+
+.foot {
+  margin-top: -32px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  font-size: var(--mantine-font-size-sm);
+  color: var(--dim);
+}
+
+.foot > span {
+  margin-right: auto;
+}
+
+.foot > a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.foot > a:hover {
+  color: var(--bright);
+}

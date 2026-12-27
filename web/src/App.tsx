@@ -34,10 +34,13 @@ import { McpConnectionsReviewModal } from './components/McpConnectionsReviewModa
 import { MemoryReviewModal } from './components/MemoryReviewModal';
 import { FilePalette } from './components/FilePalette';
 import { DocsPage } from './components/docs/DocsPage';
+import { mayHandOver, noteHandedOver, pendingAsked } from './lib/asked';
 import { useIsPhone } from './lib/layout';
-import { isDesktop, overlayOpen } from './lib/platform';
+import { linesOn } from './lib/lines';
+import { dialogOpen, isDesktop, overlayOpen } from './lib/platform';
 import { usePageFocused } from './lib/pageFocus';
 import { isIos } from './lib/push';
+import { useSplashState } from './lib/splash';
 import { send } from './ws';
 import phone from './components/Phone.module.css';
 
@@ -523,6 +526,7 @@ function Shell() {
       )}
       <AckSession on={sessionOnScreen} />
       <AckSession on={linesOnScreen} />
+      <AskedHandover />
       {/* Design panes outlive the session view, so switching sessions never interrupts them. */}
       <KubiHosts />
       <WorkflowEditor
@@ -558,5 +562,50 @@ function AckSession({ on }: { on: typeof sessionOnScreen | typeof linesOnScreen 
   useEffect(() => {
     if (seen && linked) send({ type: 'ackSession', sessionId: seen });
   }, [seen, linked]);
+  return null;
+}
+
+/** How often a dialog in the way is looked for again: most of them are no part of the store. */
+const DIALOG_POLL_MS = 300;
+
+/**
+ * Puts what was asked on the landing page into Lines' field, once, and opens the panel on it.
+ * Never sent from here, and not before nothing is over the app: lib/asked.ts has the rules,
+ * and why they are rules.
+ */
+function AskedHandover() {
+  const [asked, setAsked] = useState(() => pendingAsked() !== null);
+  // Until then "What's new" may be up in it, over an app that is mounted already.
+  const splash = useSplashState() !== 'hidden';
+  const lines = useStore((s) => {
+    if (!asked) return null;
+    const own = linesOn(s.sessions, s.sessionMachine, s.primaryDeviceId ?? '');
+    const clear = mayHandOver({
+      splash,
+      dialog: false,
+      preview: s.previewSession !== null,
+      project: s.activeProject !== null,
+      lines: own !== null,
+      card: own?.status === 'waiting-permission',
+    });
+    return clear ? own!.id : null;
+  });
+  useEffect(() => {
+    if (!lines) return;
+    const handOver = () => {
+      const words = pendingAsked();
+      if (words && dialogOpen()) return;
+      clearInterval(timer);
+      setAsked(false);
+      if (!words) return;
+      noteHandedOver(words);
+      const { restorePrompt, showSession } = useStore.getState();
+      restorePrompt({ type: 'prompt', sessionId: lines, text: words });
+      showSession(lines);
+    };
+    const timer = setInterval(handOver, DIALOG_POLL_MS);
+    handOver();
+    return () => clearInterval(timer);
+  }, [lines]);
   return null;
 }

@@ -1,0 +1,534 @@
+/* What the landing page's story is shown with (pictures.tsx). Colours come from the page around it
+   (site.module.css); hue is a status, or Kubi's blue on what is picked on its canvas. */
+
+.mark {
+  display: inline-flex;
+  flex: none;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+
+.mark > img {
+  display: block;
+  width: auto;
+}
+
+/* ── A session ────────────────────────────────────────────────────────────── */
+
+.name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 22px;
+  font-size: var(--mantine-font-size-md);
+  color: var(--bright);
+  white-space: nowrap;
+}
+
+.name > b {
+  font-weight: 600;
+}
+
+.status {
+  width: 12px;
+  display: grid;
+  place-items: center;
+}
+
+.status :global(.status-dot) {
+  width: 9px;
+  height: 9px;
+}
+
+.card {
+  height: 84px;
+  box-sizing: border-box;
+  padding: 18px 18px 0;
+  border-radius: 14px;
+  background: var(--raised);
+  /* --hit: a word from Lines has just come in. */
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--bright) calc(var(--hit, 0) * 70%), var(--edge)),
+    0 20px 44px -24px var(--shade);
+}
+
+.card[data-waits] {
+  box-shadow:
+    0 0 0 1px var(--mantine-color-yellow-6),
+    0 20px 44px -24px var(--shade);
+}
+
+.card > .name {
+  font-size: var(--mantine-font-size-lg);
+}
+
+.card small {
+  flex: 1;
+  font-size: var(--mantine-font-size-sm);
+  color: var(--dim);
+}
+
+.card > p,
+.file > p {
+  margin: 5px 0 0 22px;
+  line-height: 21px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+/* On a phone's page there is less room: no kind of job, and tighter. */
+[data-narrow] .card {
+  height: 66px;
+  padding: 12px 14px 0;
+  border-radius: 13px;
+}
+
+[data-narrow] .card > .name {
+  height: 20px;
+  font-size: 15px;
+}
+
+[data-narrow] .card small {
+  font-size: 0;
+}
+
+[data-narrow] .card > p {
+  margin-top: 2px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+/* ── The file two of them are in ──────────────────────────────────────────── */
+
+.file {
+  height: 116px;
+  box-sizing: border-box;
+  padding: 15px 16px 0;
+  border-radius: 14px;
+  background: var(--raised);
+  box-shadow:
+    0 0 0 1px var(--mantine-color-yellow-6),
+    0 20px 44px -24px var(--shade);
+  transition: box-shadow 300ms ease;
+}
+
+.file[data-settled] {
+  box-shadow:
+    0 0 0 1px var(--mantine-color-green-6),
+    0 20px 44px -24px var(--shade);
+}
+
+.file > p {
+  margin: 2px 0 0 28px;
+}
+
+.file > span {
+  height: 28px;
+  margin-top: 9px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px light-dark(#dcdcdc, #444444);
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.file > span[data-on] {
+  box-shadow: none;
+  font-weight: 400;
+  color: var(--dim);
+}
+
+/* ── The canvas ───────────────────────────────────────────────────────────── */
+
+.boards {
+  position: absolute;
+  display: grid;
+}
+
+/* A design being drawn, by --drawn from 0 to 1: its frame, then its parts one after another (Juno.module.css). */
+.frame {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  opacity: clamp(0, calc(var(--drawn, 1) * 14), 1);
+  transition: opacity 300ms ease;
+}
+
+.frame[data-dim] {
+  opacity: 0.32;
+}
+
+.frame > span {
+  font-size: 11px;
+  line-height: 14px;
+  color: light-dark(#8a8a8a, #7f7f7f);
+  white-space: nowrap;
+}
+
+.sheet {
+  overflow: hidden;
+  border-radius: 8px;
+  outline: 1.5px solid rgb(48 144 254 / clamp(0, calc((1 - var(--drawn, 1)) * 12), 1));
+  box-shadow: 0 0 0 1px light-dark(#e3e3e3, transparent);
+}
+
+.frame[data-picked] > .sheet {
+  outline: 1.5px solid #3090fe;
+}
+
+.frame[data-picked] > span {
+  color: #3090fe;
+}
+
+.frame > small {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  translate: -50% 0;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: #3090fe;
+  color: #ffffff;
+  font-size: 10px;
+  line-height: 15px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.link {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  fill: none;
+  stroke: #3090fe;
+  stroke-width: 2;
+  opacity: clamp(0, calc(var(--link, 1) * 12), 1);
+}
+
+.link rect {
+  stroke-width: 1.5;
+}
+
+.link circle {
+  fill: #ffffff;
+}
+
+.linkLine {
+  stroke-dasharray: 1;
+  stroke-dashoffset: calc(1 - var(--link, 1));
+}
+
+.linkHead {
+  fill: #3090fe;
+  stroke: none;
+  opacity: clamp(0, calc(var(--link, 1) * 10 - 9), 1);
+}
+
+/* ── The app's window ─────────────────────────────────────────────────────── */
+
+.window {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: inherit;
+  /* The app's own chrome, until its picture is there. */
+  background: var(--lines-chrome);
+}
+
+.window > img {
+  position: absolute;
+  inset: 0;
+}
+
+/* Over a design being played. */
+.bar {
+  width: max-content;
+  height: 36px;
+  padding: 0 10px 0 7px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border-radius: 10px;
+  background: #262626;
+  box-shadow:
+    0 0 0 1px #3a3a3a,
+    0 4px 16px rgba(0, 0, 0, 0.28);
+  color: #999999;
+  font-size: var(--mantine-font-size-xs);
+  line-height: 16px;
+}
+
+.bar > i {
+  width: 10px;
+  height: 18px;
+  background: radial-gradient(circle, #6b6b6b 1.25px, transparent 1.5px) 0 0 / 5px 6px;
+}
+
+.bar > span {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: #d4d4d4;
+  transition: opacity 200ms ease;
+}
+
+.bar > span[data-off] {
+  opacity: 0.3;
+}
+
+.bar > span[data-on] {
+  width: 24px;
+  height: 24px;
+  justify-content: center;
+  margin: 0 -3px;
+  border-radius: 6px;
+  background: #3a3a3a;
+}
+
+.bar > hr {
+  width: 1px;
+  height: 20px;
+  margin: 0;
+  border: 0;
+  background: #3a3a3a;
+}
+
+/* ── A phone ──────────────────────────────────────────────────────────────── */
+
+.phone {
+  position: relative;
+  box-sizing: border-box;
+  width: 410px;
+  height: 864px;
+  padding: 10px;
+  border-radius: 58px;
+  background: #050505;
+  box-shadow:
+    inset 0 0 0 1px #3a3a3a,
+    0 32px 80px -16px var(--shade);
+}
+
+.phone > div {
+  --lines-phone-bottom: 24px;
+  position: relative;
+  height: 844px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  border-radius: 48px;
+  background: var(--lines-chrome);
+  color: var(--text);
+}
+
+.statusBar {
+  flex: none;
+  height: 50px;
+  box-sizing: border-box;
+  padding: 17px 30px 0 44px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 16px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--bright);
+}
+
+/* Its camera. */
+.statusBar > i {
+  position: absolute;
+  top: 11px;
+  left: 50%;
+  width: 120px;
+  height: 34px;
+  margin-left: -60px;
+  border-radius: 17px;
+  background: #000000;
+}
+
+.statusBar > :last-child {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.statusBar [data-signal] {
+  width: 18px;
+  height: 11px;
+  background: currentColor;
+  clip-path: polygon(0 65%, 17% 65%, 17% 100%, 28% 100%, 28% 42%, 45% 42%, 45% 100%, 56% 100%, 56% 20%, 73% 20%, 73% 100%, 83% 100%, 83% 0, 100% 0, 100% 100%, 0 100%);
+}
+
+.statusBar [data-battery] {
+  width: 25px;
+  height: 12px;
+  box-sizing: border-box;
+  padding: 1.5px;
+  border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+  border-radius: 4px;
+  background: linear-gradient(90deg, currentColor 74%, transparent 74%) content-box;
+}
+
+.phoneBar {
+  flex: none;
+  height: 48px;
+  padding: 0 13px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--dim);
+}
+
+.phoneBar > span {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.075));
+  color: var(--bright);
+}
+
+.phoneBar > div {
+  flex: 1;
+  padding-left: 5px;
+}
+
+.phoneBar :is(b, small) {
+  display: block;
+}
+
+.phoneBar b {
+  font-size: 14px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--bright);
+}
+
+.phoneBar small {
+  font-size: 11px;
+  line-height: 14px;
+}
+
+.homeBar {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  width: 138px;
+  height: 5px;
+  margin-left: -69px;
+  border-radius: 3px;
+  background: var(--bright);
+  opacity: 0.75;
+}
+
+/* A finger that shows where to tap is not in the way of one that does. */
+.touch {
+  position: absolute;
+  z-index: 20;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgba(150, 150, 150, 0.45);
+  box-shadow:
+    0 0 0 1.5px rgba(255, 255, 255, 0.75),
+    0 4px 16px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+.push {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 20px;
+  background: light-dark(#ffffff, #2f2f2f);
+  box-shadow: 0 0 0 1px light-dark(#e5e5e5, transparent);
+  color: var(--bright);
+  font-size: 14px;
+  line-height: 19px;
+}
+
+.push > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+
+.push strong {
+  display: block;
+  font-weight: 600;
+}
+
+.push span span {
+  display: block;
+  color: light-dark(#5a5a5a, #bababa);
+}
+
+.push small {
+  align-self: flex-start;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+/* ── What came of it ──────────────────────────────────────────────────────── */
+
+.browser {
+  height: 100%;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #0f0f11;
+}
+
+.browser > div:first-child {
+  height: 44px;
+  box-sizing: border-box;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--edge);
+  background: var(--raised);
+}
+
+.browser > div:first-child > i {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: light-dark(#dcdcdc, #3f3f3f);
+}
+
+.browser > div:first-child > span {
+  width: 300px;
+  height: 26px;
+  margin: 0 auto;
+  translate: -28px 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 8px;
+  background: light-dark(#f3f3f3, #2a2a2a);
+  color: var(--dim);
+  font-size: var(--mantine-font-size-sm);
+}
+
+.pointer {
+  display: block;
+  color: #ffffff;
+  stroke: #141414;
+  stroke-width: 1.3;
+  paint-order: stroke;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.45));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .frame,
+  .file,
+  .bar > span {
+    transition: none;
+  }
+}

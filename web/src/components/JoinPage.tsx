@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { SignedIn, SignedOut, SignIn, useAuth } from '@clerk/clerk-react';
+import { SignedIn, SignedOut, useAuth } from '@clerk/clerk-react';
 import { Alert, Avatar, Button, Group, Loader, Stack, Text, Title } from '@mantine/core';
 import { PRESET_COPY, invitePreview, type InvitePreview } from '../lib/shares';
 import { setStorageTokenProvider } from '../lib/storage';
@@ -10,6 +10,7 @@ import { desktopJoinUrl } from '../lib/joinLink';
 import { isDesktop } from '../lib/platform';
 import { LOCAL_SHELL } from '../lib/localShell';
 import { setTokenProvider } from '../ws';
+import { Entrance, WayIn } from './Entrance';
 import { GateHint, GateShell } from './GateShell';
 
 /**
@@ -22,6 +23,7 @@ import { GateHint, GateShell } from './GateShell';
  */
 export function JoinPage() {
   const { code = '' } = useParams();
+  const here = `/join/${code}`;
 
   // Belt and braces on the auth round trip: sessionStorage survives a redirect
   // that drops the path, and Clerk is also told to come back here. OAuth
@@ -38,23 +40,25 @@ export function JoinPage() {
   return (
     <>
       <SignedOut>
-        <GateShell>
-          <Stack align="center" gap="md" maw={420}>
-            <Title order={4}>You’ve been invited to collaborate on Lines</Title>
-            <GateHint>
-              Sign in or create an account to see the invitation. Lines runs coding agents on your
-              own computer — an invite lets you work on somebody else’s.
-            </GateHint>
-            {/* Every route back here, because a provider that drops one still has
-                the others (and sessionStorage above). */}
-            <SignIn
-              routing="virtual"
-              signUpUrl={`/join/${code}`}
-              forceRedirectUrl={`/join/${code}`}
-              fallbackRedirectUrl={`/join/${code}`}
-            />
-          </Stack>
-        </GateShell>
+        <Entrance says="You’re invited." asks="First, who are you?">
+          {() => (
+            <>
+              <Text c="dimmed" maw={560} mt={16}>
+                Sign in or create an account to see the invitation. Lines runs coding agents on your own computer, and
+                an invite lets you work on somebody else’s.
+              </Text>
+              {/* Every route back here, because a provider that drops one still has
+                  the others (and sessionStorage above). */}
+              <WayIn
+                routing="virtual"
+                forceRedirectUrl={here}
+                signUpForceRedirectUrl={here}
+                fallbackRedirectUrl={here}
+                signUpFallbackRedirectUrl={here}
+              />
+            </>
+          )}
+        </Entrance>
       </SignedOut>
       <SignedIn>
         <JoinPreview code={code} />

@@ -19,7 +19,15 @@ import type {
   WorkflowDef,
   WorkflowStep,
 } from '@lines/shared';
-import { DEFAULT_MODEL, findWorktree, formatTimestamp, isStepRef, resolveModelId } from '@lines/shared';
+import {
+  DEFAULT_MODEL,
+  DEFAULT_MODELS,
+  findWorktree,
+  formatTimestamp,
+  isKnownModel,
+  isStepRef,
+  resolveModelId,
+} from '@lines/shared';
 import { sessionLink } from './parallelSessions.ts';
 import { ItemTrust, ownSigningKey, syncKeyFingerprint } from './syncSignature.ts';
 import type { UserContext } from './userContext.ts';
@@ -183,32 +191,51 @@ export function startSessionFrom(
   return { session, workflow: wf };
 }
 
+/** The model the user's new sessions start on. */
+export function defaultSessionModel(ctx: UserContext): string {
+  return resolveModelId(ctx.store.loadSettings()?.newSessionDefaults?.model ?? DEFAULT_MODEL);
+}
+
+/** The model a call names, by id or by its name in the picker, once it can run here. Throws what is in the way. */
+function namedModel(ctx: UserContext, ref: string): string {
+  const wanted = ref.toLowerCase();
+  const id = DEFAULT_MODELS.find((m) => m.label.toLowerCase() === wanted)?.id ?? resolveModelId(wanted);
+  if (!isKnownModel(id)) throw new Error(`there is no model "${ref}". list_sessions has the ones that run here.`);
+  const missing = ctx.sessions.modelMissing(id);
+  if (missing) throw new Error(`${DEFAULT_MODELS.find((m) => m.id === id)!.label} cannot run here. ${missing.reason}`);
+  return id;
+}
+
 /**
  * Start a session for the coordinator: in the project it named, on the user's own
- * defaults for new sessions rather than on its own settings. Its prompt is an agent's
- * words and goes in as that (see ViaFields). As synchronous as {@link startSessionFrom},
- * for the same reason.
+ * defaults for new sessions rather than on its own settings, or on the model it named
+ * because the user did. Its prompt is an agent's words and goes in as that (see
+ * ViaFields). As synchronous as {@link startSessionFrom}, for the same reason.
  */
 export function startSessionForLines(
   ctx: UserContext,
   linesId: string,
-  { title, prompt, workflow, cwd }: { title: string; prompt: string; workflow?: string; cwd: string },
+  { title, prompt, workflow, cwd, model }: { title: string; prompt: string; workflow?: string; cwd: string; model?: string },
 ): { session: SessionMeta; workflow?: WorkflowDef } {
   const wf = workflow ? findRunnableWorkflow(ctx, workflow) : undefined;
   if (workflow && !wf) throw new Error(`no single workflow matches "${workflow}".`);
   if (wf) assertWorkflowRunnable(ctx, wf.id);
   if (prompt.startsWith('/')) throw new Error('its prompt cannot start with "/": it could run as a command.');
+  // A workflow's steps name their own models, so one named beside it says nothing.
+  const named = model && !wf ? namedModel(ctx, model) : undefined;
   const defaults = ctx.store.loadSettings()?.newSessionDefaults;
   const { asked, ask } = ctx.sessions.linesAsk(linesId);
   const via = { via: 'lines' as const, ...(asked && ask ? { viaAsk: ask } : {}) };
   const session = ctx.sessions.createSession({
     name: title,
     cwd,
-    model: resolveModelId(defaults?.model ?? DEFAULT_MODEL),
+    model: named ?? defaultSessionModel(ctx),
     permissionMode: defaults?.permissionMode ?? 'default',
     reasoningEffort: defaults?.reasoningEffort,
     nameAuto: false,
   });
+  // Named by the user: routing leaves it alone, as it does one picked by hand.
+  if (named) ctx.sessions.pauseRoutingForManualChange(session.id);
   if (wf) {
     try {
       ctx.workflows.attach(session.id, wf.id);

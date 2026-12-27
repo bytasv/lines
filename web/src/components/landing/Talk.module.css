@@ -1,0 +1,278 @@
+/* The conversation with Lines on the landing page (Talk.tsx): what the app's own stylesheets leave to its
+   Transcript. Sizes are the transcript's. */
+
+/* The panel the logo opens (Inbox.module.css), as tall as the column it stands in. */
+.panel.panel {
+  width: 434px;
+  height: 560px;
+  max-height: none;
+  border-radius: 14px;
+  box-shadow: none;
+}
+
+.panel > .talk {
+  flex: 1;
+}
+
+/* All of what it is in, or all that is left of it. */
+.phone {
+  flex: 1;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* No screen under it, and so no room to keep for a phone's home bar. */
+.phone[data-bare] {
+  --lines-phone-bottom: -10px;
+}
+
+.talk {
+  color: var(--composer-text);
+}
+
+/* Its buttons are only drawn. */
+.head > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 7px;
+  color: var(--composer-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.talk[data-phone] .head > span {
+  height: 34px;
+  font-size: 13px;
+}
+
+/* ── What was said ────────────────────────────────────────────────────────── */
+
+/* How far it has been read: to the end. */
+.read {
+  flex: none;
+  height: 3px;
+  margin: 0 16px;
+  border-radius: 1.5px;
+  background: var(--mantine-color-text);
+}
+
+/* From the top while it all fits, and by its last words once it does not. `clip`, not `hidden`: that would
+   scroll, and Safari then stays where it was as more is said. */
+.rows {
+  flex: 1;
+  min-height: 0;
+  overflow: clip;
+  display: flex;
+  flex-direction: column-reverse;
+}
+
+.rows > div {
+  margin-bottom: auto;
+  padding: 28px 16px 16px;
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.5;
+}
+
+.rows code {
+  font-family: var(--mantine-font-family-monospace);
+}
+
+.you {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.you > div {
+  max-width: 80%;
+  box-sizing: border-box;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--mantine-color-default-hover);
+}
+
+/* You, as the app draws somebody without a picture. */
+.you > span {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--mantine-color-teal-6);
+  color: #ffffff;
+  font-size: 10px;
+  line-height: 1;
+  font-weight: 600;
+}
+
+* + .you {
+  margin-top: 24px;
+}
+
+.did {
+  height: 24px;
+  margin-top: 46px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--mantine-color-dimmed);
+}
+
+/* On a phone there is no row of actions under a message, which a pointer brings up. */
+.talk[data-phone] .did {
+  margin-top: 12px;
+}
+
+.did > span:nth-child(2) {
+  flex: 1;
+}
+
+.did > small,
+.price {
+  font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-dimmed);
+}
+
+.price {
+  display: block;
+  margin-top: 12px;
+  text-align: right;
+}
+
+.says {
+  margin-top: 12px;
+}
+
+.says > p {
+  margin: 0;
+}
+
+.says > ol {
+  margin: 0 0 8px;
+  padding-left: 18px;
+  list-style: decimal;
+}
+
+.says li + li {
+  margin-top: 2px;
+}
+
+.says[data-aloud] {
+  padding-left: 26px;
+}
+
+/* Smaller, round a session: what it waits for, and what it was waited for. */
+.small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--mantine-font-size-xs);
+  line-height: 1.5;
+  color: var(--mantine-color-dimmed);
+}
+
+.request {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.woken {
+  margin-top: 24px;
+}
+
+/* ── The card a session is stopped on ─────────────────────────────────────── */
+
+.asks.asks {
+  gap: 4px;
+  padding: 9px 8px 6px;
+  border-radius: 12px;
+}
+
+.asks > :first-child > span {
+  font-size: 14px;
+  line-height: 19px;
+}
+
+.command {
+  margin: 8px 6px 4px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--composer-sunken);
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--composer-text);
+}
+
+.command > i {
+  font-style: normal;
+  color: var(--composer-faint);
+}
+
+.reason {
+  padding: 8px 6px 0;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--composer-text);
+}
+
+.answers {
+  padding: 12px 6px 6px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.answers > span {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+/* ── The field ────────────────────────────────────────────────────────────── */
+
+.field.field {
+  position: relative;
+  cursor: default;
+}
+
+.field > [data-empty] {
+  color: var(--composer-muted);
+}
+
+.field > span {
+  white-space: pre-wrap;
+}
+
+/* Gone from it once they are on their way into the conversation, and out of their way what is beside them. */
+.field > .words {
+  opacity: var(--typed, 1);
+}
+
+.field > :last-child {
+  opacity: var(--beside, 1);
+}
+
+/* The words on one line, in the room there is for one beside the buttons: only to be measured. */
+.field > .line {
+  position: absolute;
+  left: 50px;
+  right: 82px;
+  overflow: hidden;
+  visibility: hidden;
+  white-space: pre;
+  font-size: 14px;
+}
+
+.field[data-phone] > .line {
+  font-size: 16px;
+  right: 92px;
+}

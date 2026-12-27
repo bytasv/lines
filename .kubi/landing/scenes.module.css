@@ -1,0 +1,304 @@
+/* Around the app's own parts in the landing page's pictures (scenes.tsx). */
+
+.stage {
+  position: relative;
+  overflow: hidden;
+  /* The containing block of what the app places by the window. */
+  transform: translateZ(0);
+}
+
+/* ── The window ───────────────────────────────────────────────────────────── */
+
+/* The shell's own columns, laid out without its router. */
+.window {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  overflow: hidden;
+  background: var(--lines-chrome);
+}
+
+.window :global(.lines-shell-navbar) {
+  position: relative;
+  flex: none;
+  height: 100%;
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.tabs {
+  flex: none;
+  height: 54px;
+  display: flex;
+  flex-direction: column;
+}
+
+.slot {
+  flex: 1;
+  min-height: 0;
+  padding: 0 8px 8px var(--lines-card-gap);
+}
+
+/* Kubi inside Lines: Lines' own background, rulers on two sides, the dock at the foot. */
+.canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--mantine-color-body);
+}
+
+.canvas > span {
+  position: absolute;
+  background: light-dark(#f3f3f3, #262626);
+}
+
+.canvas > span[data-side='top'] {
+  inset: 0 0 auto;
+  height: 20px;
+}
+
+.canvas > span[data-side='left'] {
+  inset: 20px auto 0 0;
+  width: 20px;
+}
+
+.canvas > div {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  border: 1px solid light-dark(#dddddd, #3a3a3a);
+  border-radius: 12px;
+  background: light-dark(#ffffff, #262626);
+  color: light-dark(#4f4f4f, #bababa);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+}
+
+.canvas > div > span {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+}
+
+.canvas > div > span[data-on] {
+  background: #3090fe;
+  color: #ffffff;
+}
+
+/* ── The small things ─────────────────────────────────────────────────────── */
+
+.picture {
+  /* What the page gives its own cards (landing/site.module.css). */
+  --bright: var(--mantine-color-bright);
+  --text: var(--mantine-color-text);
+  --dim: var(--mantine-color-dimmed);
+  --edge: light-dark(#e5e5e5, #2f2f2f);
+  --raised: light-dark(#ffffff, var(--mantine-color-dark-7));
+  --shade: light-dark(rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.7));
+  --line: light-dark(#cbcbcb, #434343);
+  --rim: light-dark(#dddddd, #363636);
+  position: relative;
+  width: 560px;
+  height: 360px;
+  font-size: var(--mantine-font-size-md);
+  line-height: 1.55;
+}
+
+/* Shadows and a phone's foot reach past the picture's own box: the page takes this back (Shown.tsx). */
+.bleed {
+  padding: 40px;
+}
+
+.picture[data-phone] {
+  width: 344px;
+  height: 260px;
+  overflow: hidden;
+}
+
+/* In a picture there is nothing to keep clear of, */
+.picture :global(.lines-transcript-column.lines-transcript-column) {
+  width: 100%;
+  margin-inline: 0;
+}
+
+/* nor to scroll, which the app shows along the top of a chat, */
+.picture :has(> [data-progress-fill]) {
+  display: none !important;
+}
+
+/* nor a pointer, which brings up a row of actions under a message. */
+.chat [style*='1.75rem'] {
+  height: 6px !important;
+}
+
+.chat {
+  height: 100%;
+  margin-inline: -15px;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Said on the page's own colour, not on a session's white card. */
+[data-mantine-color-scheme='light'] .chat {
+  --mantine-color-default-hover: #ececec;
+}
+
+.services {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.services[data-phone] {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.services b {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+}
+
+/* As under a pointer. */
+.services [data-on='true'] {
+  background: var(--mantine-color-default-hover);
+}
+
+.logo {
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-content: center;
+}
+
+.logo > svg {
+  color: var(--dim);
+}
+
+[data-mantine-color-scheme='light'] .logo > [data-on='dark'],
+[data-mantine-color-scheme='dark'] .logo > [data-on='light'] {
+  display: none;
+}
+
+.line {
+  position: absolute;
+  inset: 0;
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1.25;
+}
+
+/* A screen inside the phone's case. */
+.screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--lines-chrome);
+}
+
+/* Two phones: one coming up into the picture, one hanging down into it. */
+.rises {
+  border-radius: 58px;
+  mask-image: linear-gradient(#000 420px, transparent 566px);
+}
+
+.hangs {
+  border-radius: 58px;
+  mask-image: linear-gradient(transparent 250px, #000 316px);
+}
+
+/* The phone's own clock, by the day in the story. */
+:is(.rises, .hangs) :global(.kubi-phone-status) > span:first-child {
+  font-size: 0;
+}
+
+:is(.rises, .hangs) :global(.kubi-phone-status) > span:first-child::before {
+  content: '10:10';
+  font-size: 16px;
+}
+
+/* A canvas with a design on it, and the session beside it in front. */
+.board {
+  padding: 14px 16px 0;
+  box-sizing: border-box;
+  border-radius: 14px;
+  background: light-dark(#f3f3f3, #1b1b1b);
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+
+.board > span:first-child {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 11px;
+  line-height: 14px;
+  color: light-dark(#8a8a8a, #7f7f7f);
+}
+
+.session {
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  background: var(--lines-card);
+  box-shadow:
+    0 0 0 1px var(--rim),
+    0 30px 60px -24px var(--shade);
+}
+
+.session > header {
+  height: 40px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--rim);
+  color: var(--dim);
+}
+
+.session > header > b {
+  flex: 1;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+  color: var(--bright);
+}
+
+.session > .chat {
+  flex: 1;
+  min-height: 0;
+  margin-inline: 0;
+}
+
+.peer {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
+}
+
+.peer > span {
+  position: absolute;
+  top: 8px;
+  left: 12px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  color: #ffffff;
+  white-space: nowrap;
+}

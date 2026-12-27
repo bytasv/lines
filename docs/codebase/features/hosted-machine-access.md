@@ -513,6 +513,10 @@ ordinary backoff still applies.
    it calls `register` again on a timer (and on demand, from "Get a new code") to keep a valid
    code on screen, which only works because re-registering an *unclaimed* device is a repeat, not
    a conflict — see [desktop-app](desktop-app.md).
+The landing page hands over words the same way: `…/sign-in#ask=<words>`. `web/src/lib/asked.ts` reads
+`ask` and leaves `pair` and `enroll` in the fragment; `main.tsx` keeps the words in `sessionStorage`
+for a day before the first render. A fragment is never sent to a server, and the words are never sent
+by the app on their own.
 2. The signed-in user enters that code in the web app — typed by hand, or handed over: the
    desktop app opens its own window (or the system browser) with `#pair=<code>`, which
    `takePairCodeFromUrl` (`e2ee.ts`) stashes in `sessionStorage` (15-minute TTL) at module load because the

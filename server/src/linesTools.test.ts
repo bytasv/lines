@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import type { WorkflowDef } from '@lines/shared';
-import { linesKit } from './linesTestKit.ts';
+import { fakeClis, linesKit } from './linesTestKit.ts';
 import { LINES_MESSAGES_MAX, LINES_STARTS_MAX, projectFor } from './linesTools.ts';
 import { codexToolManifest, createMcpDispatcher, linesToolManifest, type McpToolSession } from './mcpWorkflowTools.ts';
 
@@ -128,6 +128,33 @@ describe('the tools', () => {
     assert.deepEqual(data.projects.map((p: { name: string }) => p.name), ['web', 'api']);
   });
 
+  test('it says which model each session is on, and which ones can run here', async () => {
+    const claude = ['claude-opus-5-6', 'claude-fable-5-2', 'claude-sonnet-5-6', 'claude-haiku-5-5'];
+    const h = linesKit({
+      // Retired since: it runs on what took its place.
+      sessions: [{ id: 's1', model: 'gpt-6-sol' }],
+      settings: { newSessionDefaults: { model: 'claude-sonnet-5-6', permissionMode: 'auto' } },
+    });
+    const { data } = await h.tool('list_sessions');
+    assert.equal(data.sessions[0].model, 'gpt-6.2-sol');
+    assert.deepEqual(data.models.map((m: { id: string }) => m.id), claude);
+    assert.deepEqual(data.models.filter((m: { default?: true }) => m.default).map((m: { id: string }) => m.id), ['claude-sonnet-5-6']);
+    assert.deepEqual(data.otherModelsNeed, ['No OpenAI account is connected. Connect one in Settings → Account.']);
+
+    const both = (await linesKit({ openai: true }).tool('list_sessions')).data;
+    assert.ok(both.models.some((m: { id: string }) => m.id === 'gpt-6.2-sol'));
+    assert.equal(both.otherModelsNeed, undefined);
+
+    fakeClis({ codex: null });
+    try {
+      const without = (await linesKit({ openai: true }).tool('list_sessions')).data;
+      assert.deepEqual(without.models.map((m: { id: string }) => m.id), claude);
+      assert.match(without.otherModelsNeed[0], /Codex CLI is not installed/);
+    } finally {
+      fakeClis();
+    }
+  });
+
   test('one that never ran here is not listed', async () => {
     const h = linesKit();
     h.sessions.adoptSynced({ id: 'far', name: 'far', cwd: h.web, model: 'claude-opus-5-6', permissionMode: 'default', status: 'idle', createdAt: Date.now(), updatedAt: Date.now() });
@@ -219,6 +246,52 @@ describe('starting sessions', () => {
     assert.equal(h.data(child.id, 'user')[0]!.via, 'lines');
   });
 
+  const SHIP = {
+    id: '',
+    name: 'Ship',
+    steps: [{ name: 'Build', promptTemplate: '{task}', model: 'claude-haiku-5-5', permissionMode: 'auto', autoAdvance: false, freshStart: false }],
+  } as WorkflowDef;
+  const answer = (result: Awaited<ReturnType<typeof start>>) => (result.content[0] as { text: string }).text;
+
+  test('it starts on the model the user named, and says so', async () => {
+    const h = linesKit({ openai: true });
+    h.say('redesign the onboarding with GPT');
+    const result = await start(h, { title: 'Onboarding', prompt: 'Redesign it', project: 'web', model: 'gpt-6.2-sol' });
+    assert.equal(JSON.parse(answer(result)).model, 'gpt-6.2-sol');
+    assert.equal(h.sessions.list().find((s) => s.name === 'Onboarding')!.model, 'gpt-6.2-sol');
+  });
+
+  test('a model that cannot run here starts nothing, and it hears why', async () => {
+    const h = linesKit();
+    h.say('with GPT');
+    const refused = await start(h, { title: 'A', prompt: 'B', project: 'web', model: 'gpt-6.2-sol' });
+    assert.ok(refused.isError);
+    assert.match(answer(refused), /not started: GPT-6\.2 Sol cannot run here\. No OpenAI account is connected/);
+    assert.equal(h.sessions.list().length, 1);
+  });
+
+  test('a workflow picked on the card leaves the named model aside', async () => {
+    const h = linesKit({ openai: true });
+    const wf = h.workflows.save(SHIP);
+    let pick: string | undefined;
+    const call = createMcpDispatcher(
+      h.ctx,
+      {
+        sessionId: h.lines.id,
+        approve: async (_tool: string, input: Record<string, unknown>) => ({ allow: true, input: { ...input, workflow: pick } }),
+      } as unknown as McpToolSession,
+      { allowWrites: false, allowNoCard: true },
+    );
+    // Woken by itself, so it asks before it starts anything.
+    h.sessions.wakeLines(h.lines.id, 'done', [], new Set());
+    const args = { prompt: 'B', project: 'web', model: 'gpt-6.2-sol' };
+    pick = wf.id;
+    const shipped = JSON.parse(answer(await call('start_session', { ...args, title: 'Picked' })));
+    assert.deepEqual([shipped.workflow, shipped.model], ['Ship', 'claude-haiku-5-5']);
+    pick = undefined;
+    assert.equal(JSON.parse(answer(await call('start_session', { ...args, title: 'Chat' }))).model, 'gpt-6.2-sol');
+  });
+
   test('without a known project nothing is started', async () => {
     const h = linesKit();
     h.say('go');
@@ -237,10 +310,14 @@ describe('who has the tools', () => {
     assert.ok(!names(linesToolManifest({ kubi: true })).includes('message_session'));
     assert.ok(names(codexToolManifest({ kubi: false, coordinator: true })).includes('message_session'));
     assert.ok(!names(codexToolManifest({ kubi: false })).includes('message_session'));
-    const project = (m: ReturnType<typeof linesToolManifest>) =>
-      m.tools.find((t) => t.name === 'start_session')!.inputSchema.properties!.project;
-    assert.ok(project(linesToolManifest({ kubi: false, role: 'lines' })));
-    assert.equal(project(linesToolManifest({ kubi: false })), undefined);
+    for (const own of ['project', 'model']) {
+      const has = (m: ReturnType<typeof linesToolManifest>) =>
+        own in m.tools.find((t) => t.name === 'start_session')!.inputSchema.properties!;
+      assert.ok(has(linesToolManifest({ kubi: false, role: 'lines' })), own);
+      assert.ok(has(codexToolManifest({ kubi: false, coordinator: true })), own);
+      assert.ok(!has(linesToolManifest({ kubi: false })), own);
+      assert.ok(!has(codexToolManifest({ kubi: false })), own);
+    }
   });
 
   test('another session is refused them, however it calls', async () => {

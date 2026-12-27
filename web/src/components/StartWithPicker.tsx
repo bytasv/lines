@@ -69,7 +69,16 @@ export function useStartWith(sessionId: string, data: PermissionRequestData) {
   return { own, foreign, all, held, recent, selected, workflowId, pick: setPicked };
 }
 
-export function StartWithPicker({ state, docked }: { state: ReturnType<typeof useStartWith>; docked?: boolean }) {
+export function StartWithPicker({
+  state,
+  docked,
+  chatNote = 'Same settings',
+}: {
+  state: ReturnType<typeof useStartWith>;
+  docked?: boolean;
+  /** What a chat would start on. */
+  chatNote?: string;
+}) {
   const { own, foreign, all, held, recent, selected, workflowId, pick } = state;
   const [browsing, setBrowsing] = useState(false);
   return (
@@ -89,7 +98,7 @@ export function StartWithPicker({ state, docked }: { state: ReturnType<typeof us
       onPick={(_, def) => pick(def.id)}
       isDisabled={held}
       label="Start with"
-      chatNote="Same settings"
+      chatNote={chatNote}
       recentCols={COLS}
       // Docked on a phone, the whole card scrolls already.
       browseHeight={docked ? undefined : BROWSE_HEIGHT}

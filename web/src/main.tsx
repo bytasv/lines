@@ -3,9 +3,9 @@ import './lib/captureMode';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import { createPortal } from 'react-dom';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { MantineProvider } from '@mantine/core';
-import { ClerkProvider, SignIn, useAuth, useUser } from '@clerk/clerk-react';
+import { ClerkProvider, useAuth, useUser } from '@clerk/clerk-react';
 import '@mantine/core/styles.css';
 import './index.css';
 import { theme } from './theme';
@@ -51,16 +51,17 @@ import {
   takeHostDeviceIdFromUrl,
   takePairCodeFromUrl,
 } from './lib/e2ee';
+import { keepAsked, readAsked } from './lib/asked';
 import { registerServiceWorker } from './lib/push';
 import { reloadOnMissingChunk } from './lib/chunkReload';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ConnectMachine, ConnectMachineError } from './components/ConnectMachine';
 import { ChooseMachine } from './components/ChooseMachine';
 import { ConnectingMachine } from './components/ConnectingMachine';
-import { GateShell } from './components/GateShell';
 import { IncomingInvites } from './components/IncomingInvites';
 import { JoinPage } from './components/JoinPage';
 import { LandingPage } from './components/LandingPage';
+import { SignInPage } from './components/SignInPage';
 import { WhatsNew } from './components/WhatsNew';
 import { markSeen, pendingWhatsNew, type WhatsNew as WhatsNewNotes } from './lib/whatsNew';
 import {
@@ -427,7 +428,7 @@ function AppWhenReady() {
 
 /**
  * Lets the boot splash go after the first commit if no screen claimed it: the
- * landing page, /welcome, /join. A passive effect runs after every
+ * landing page, /welcome, /join, /sign-in. A passive effect runs after every
  * layout effect in the commit, so any claim has landed by then.
  */
 function SplashSettle() {
@@ -447,17 +448,6 @@ function Home() {
   const { isLoaded, isSignedIn } = useAuth();
   if (!isLoaded) return splashSkippedAtBoot ? <LandingPage /> : <SplashStep step="signin" text={stepText('signin')} />;
   return isSignedIn ? <AuthedConnect /> : <LandingPage />;
-}
-
-/** `/sign-in`: Clerk's sign-in, or straight on to the app when already signed in. */
-function SignInPage() {
-  const { isLoaded, isSignedIn } = useAuth();
-  if (isLoaded && isSignedIn) return <Navigate to="/" replace />;
-  return (
-    <GateShell>
-      <SignIn routing="path" path="/sign-in" forceRedirectUrl="/" />
-    </GateShell>
-  );
 }
 
 /**
@@ -521,6 +511,12 @@ takeHostDeviceIdFromUrl();
 // and an enrollment code the desktop shell handed over have to outlive sign-in.
 takePairCodeFromUrl();
 stashEnrollCodeFromUrl();
+// And what was asked on the landing page, for Lines' field (App.tsx, AskedHandover).
+const asked = readAsked(location.hash);
+if (asked) {
+  if (asked.words) keepAsked(asked.words);
+  history.replaceState(null, '', location.pathname + location.search + asked.rest);
+}
 // Dev only: the same answer for a plain browser tab on the dev machine, which a
 // relayed bridge would otherwise treat like a phone.
 void learnHostDeviceIdFromDevServer();

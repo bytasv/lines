@@ -1,0 +1,715 @@
+/* The drawings on the landing page after its story (drawings.tsx). Hairlines, and the only white is in
+   words and in passing lights. Colours come from the page (site.module.css): --ink is what a
+   drawing is about, --line what is around that. */
+
+/* Drawn for a page of 1440, and at --art of that where there is less room (SectionsWide, SectionsNarrow). */
+.art {
+  position: relative;
+  overflow: hidden;
+  zoom: var(--art, 1);
+}
+
+/* Each one is on a bit of the story's canvas, that goes out towards the edges. */
+.art::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, var(--dot-near) 0.9px, transparent 1.3px) 50% 50% / 16px 16px;
+  mask-image: radial-gradient(ellipse 60% 66% at 50% 50%, #000 20%, transparent);
+}
+
+.art > svg {
+  position: relative;
+  display: block;
+  mask-image: linear-gradient(to right, transparent, #000 36px calc(100% - 36px), transparent);
+}
+
+:is(.art > svg, .logo, .thread) {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+:is(.art > svg, .logo, .thread) [data-ink] {
+  stroke: var(--ink);
+}
+
+/* Behind the pictures it joins. */
+.thread {
+  position: absolute;
+  top: 0;
+  left: 0;
+  zoom: var(--art, 1);
+}
+
+/* The logo comes out of the page above and goes out of it to the right. */
+.logo {
+  mask-image: linear-gradient(transparent, #000 60%), linear-gradient(to left, transparent, #000 55%);
+  mask-composite: intersect;
+}
+
+/* A light on its way along a line: a short stretch of it, once in a while. */
+:is(.art > svg, .logo, .thread) .beam {
+  stroke: var(--bright);
+  stroke-width: 1.5;
+  stroke-linecap: butt;
+  stroke-dasharray: 9 100;
+  stroke-dashoffset: 9;
+  animation: beam 7s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+@keyframes beam {
+  0% {
+    stroke-dashoffset: 9;
+  }
+  40%,
+  100% {
+    stroke-dashoffset: -100;
+  }
+}
+
+/* ── What lines and words are made of ─────────────────────────────────────── */
+
+.bars {
+  fill: light-dark(#dadada, #3a3a3a);
+  stroke: none;
+}
+
+.dot,
+.joint {
+  fill: var(--ink);
+  stroke: none;
+}
+
+.light {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+
+.dot[data-tone] {
+  fill: var(--tone);
+}
+
+[data-tone='blue'] {
+  --tone: var(--mantine-color-blue-5);
+}
+
+[data-tone='green'] {
+  --tone: var(--mantine-color-green-6);
+}
+
+[data-tone='yellow'] {
+  --tone: var(--mantine-color-yellow-6);
+}
+
+[data-tone='red'] {
+  --tone: var(--mantine-color-red-6);
+}
+
+.at {
+  position: absolute;
+}
+
+.at[data-middle] {
+  translate: -50% -50%;
+}
+
+.at small,
+.at code {
+  font-size: var(--mantine-font-size-xs);
+  line-height: 15px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.at code {
+  font-family: var(--mantine-font-family-monospace);
+}
+
+.at strong {
+  font-size: var(--mantine-font-size-sm);
+  line-height: 17px;
+  white-space: nowrap;
+}
+
+/* A few words on a card of their own. */
+.chip {
+  height: 28px;
+  padding: 0 11px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 8px;
+  background: var(--chip);
+  box-shadow: 0 0 0 1px var(--rim);
+  font-size: var(--mantine-font-size-sm);
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.chip > svg {
+  color: var(--ink);
+}
+
+/* The one thing to press. */
+.button {
+  height: 28px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 8px;
+  background: light-dark(#262626, #cfcfcf);
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+  color: light-dark(#ffffff, #141414);
+  white-space: nowrap;
+}
+
+/* ── You do not have to watch ─────────────────────────────────────────────── */
+
+/* The inbox. */
+.list {
+  border-radius: 10px;
+  background: var(--chip);
+  box-shadow: 0 0 0 1px var(--rim);
+}
+
+.list > p {
+  height: 30px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--mantine-font-size-xs);
+}
+
+.list > p > b {
+  font-weight: 600;
+  color: var(--mantine-color-yellow-6);
+}
+
+.list kbd {
+  margin-left: auto;
+  font-family: inherit;
+}
+
+.list > div {
+  height: 44px;
+  box-sizing: border-box;
+  padding: 0 10px 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-top: 1px solid var(--rim);
+}
+
+.list > div > span {
+  flex: 1;
+  margin-left: 4px;
+}
+
+:is(.list, .alert > div) > :is(strong, small),
+.list > div > span > :is(strong, small) {
+  display: block;
+}
+
+.list > div > b {
+  height: 22px;
+  padding: 0 8px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--rim);
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 500;
+  color: var(--text);
+}
+
+/* The phone. */
+.phone {
+  height: 260px;
+  box-sizing: border-box;
+  padding-top: 24px;
+  border: 1.25px solid var(--ink);
+  border-radius: 30px;
+  background: light-dark(#fdfdfd, #131313);
+  font-size: 30px;
+  line-height: 1;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  text-align: center;
+  color: var(--text);
+  mask-image: linear-gradient(#000 90px, transparent 172px);
+}
+
+.alert {
+  height: 46px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 13px;
+  background: light-dark(#ffffff, #242424);
+  box-shadow: 0 0 0 1px var(--rim);
+}
+
+.alert > div {
+  flex: 1;
+}
+
+.second > .alert {
+  background: light-dark(#ffffff, #1b1b1b);
+}
+
+.second > .alert > * {
+  opacity: 0.55;
+}
+
+.buzz > path {
+  opacity: 0.4;
+  animation: buzz 3s ease-in-out infinite;
+}
+
+.buzz > path:nth-child(2) {
+  animation-delay: 0.14s;
+}
+
+.buzz > path:nth-child(3) {
+  animation-delay: 0.28s;
+}
+
+@keyframes buzz {
+  0%,
+  50%,
+  100% {
+    opacity: 0.25;
+  }
+  18% {
+    opacity: 1;
+  }
+}
+
+/* The goal. */
+.art .end {
+  fill: var(--panel);
+  stroke: var(--mantine-color-green-6);
+}
+
+.done {
+  display: block;
+  color: var(--mantine-color-green-6);
+}
+
+.count {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--text);
+  white-space: nowrap;
+}
+
+/* The voice: the ribbon breathes. */
+.voice {
+  transform-origin: 50% 50%;
+  animation: voice 2.4s ease-in-out infinite alternate;
+}
+
+@keyframes voice {
+  from {
+    transform: scaleY(1);
+  }
+  45% {
+    transform: scaleY(0.62);
+  }
+  70% {
+    transform: scaleY(0.86);
+  }
+  to {
+    transform: scaleY(0.5);
+  }
+}
+
+/* ── Every agent, your way of working ─────────────────────────────────────── */
+
+/* A step, and an agent on its own. */
+.station {
+  position: relative;
+  width: 32px;
+  height: 32px;
+}
+
+.station > span,
+.agent {
+  width: 32px;
+  height: 32px;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  border: 1.25px solid var(--ink);
+  border-radius: 50%;
+  background: var(--panel);
+  color: var(--bright);
+}
+
+.agent[data-small] {
+  width: 28px;
+  height: 28px;
+  border-color: var(--line);
+  color: var(--dim);
+}
+
+.station > :is(strong, small) {
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+}
+
+.station > strong {
+  top: 37px;
+}
+
+.station > small {
+  top: 54px;
+}
+
+.station[data-plain] > small {
+  top: 38px;
+}
+
+.station[data-waits] > span {
+  border-color: var(--mantine-color-yellow-6);
+  color: var(--mantine-color-yellow-6);
+}
+
+.station[data-later] > span {
+  border-color: var(--line);
+  color: var(--dim);
+}
+
+.station[data-later] > strong {
+  color: var(--dim);
+}
+
+/* A group of agents: its name, and a line as far as it goes. */
+.span {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: var(--mantine-font-size-xs);
+  line-height: 16px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.span::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--rim);
+}
+
+.one {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--mantine-font-size-sm);
+  line-height: 17px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+/* Dotted, as its line is, until it works. */
+.one > span {
+  width: 38px;
+  height: 38px;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  border: 1.25px dashed var(--line);
+  border-radius: 50%;
+  background: var(--panel);
+}
+
+.one > span > i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--line);
+}
+
+.one[data-now] {
+  color: var(--bright);
+}
+
+.one[data-now] > span {
+  border: 1.25px solid var(--ink);
+}
+
+/* On a phone: which work, and which are to come. */
+.agents {
+  padding: 18px 20px 6px;
+}
+
+.agents > div {
+  margin: 12px 0 18px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px 8px;
+}
+
+.agents > div:last-child {
+  margin-bottom: 4px;
+}
+
+/* What is left. */
+.art .ring > circle {
+  stroke: var(--faint);
+  stroke-width: 2.5;
+}
+
+.art .ring > circle[data-ink] {
+  stroke: var(--text);
+}
+
+.legend > p {
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--mantine-font-size-sm);
+}
+
+.legend span {
+  font-variant-numeric: tabular-nums;
+  color: var(--bright);
+}
+
+/* ── What you see is what you ship ────────────────────────────────────────── */
+
+/* One page, twice. */
+.sides {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--mantine-font-size-sm);
+  line-height: 18px;
+  color: var(--text);
+}
+
+.sides > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sides svg {
+  color: var(--dim);
+}
+
+.same {
+  position: relative;
+  overflow: hidden;
+  mask-image: linear-gradient(#000 190px, transparent 276px);
+}
+
+.same > :is(div, input) {
+  position: absolute;
+  inset: 0;
+}
+
+/* The side in Preview: the same page, with what a canvas draws round it and round its parts. */
+.same > .drawn {
+  clip-path: inset(0 calc(100% - var(--at)) 0 0);
+}
+
+.same .picked {
+  position: absolute;
+  inset: 0;
+  height: auto;
+  border-color: #b4b4b4;
+  background:
+    linear-gradient(#b4b4b4 0 0) 0 0 / 5px 5px no-repeat,
+    linear-gradient(#b4b4b4 0 0) 100% 0 / 5px 5px no-repeat;
+  mask-image: none;
+}
+
+.divide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--at);
+  width: 1px;
+  background: #ffffff;
+}
+
+.divide > svg {
+  position: absolute;
+  top: 118px;
+  left: 50%;
+  translate: -50% -50%;
+  box-sizing: content-box;
+  padding: 6px;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #141414;
+}
+
+/* An iPhone wants its finger on the thumb, so that is as wide as one. It goes past both sides by half of
+   itself, which keeps its middle, and with it the pointer, on the line. */
+.same > input {
+  --thumb: 44px;
+  inset: 0 calc(var(--thumb) / -2);
+  width: calc(100% + var(--thumb));
+  height: 100%;
+  margin: 0;
+  appearance: none;
+  opacity: 0;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+
+.same > input::-webkit-slider-runnable-track {
+  height: 100%;
+}
+
+.same > input::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--thumb);
+  height: 100%;
+}
+
+.same > input::-moz-range-thumb {
+  width: var(--thumb);
+  height: 100%;
+  border: 0;
+}
+
+.same:has(> input:focus-visible) > .divide > svg {
+  outline: 2px solid #ffffff;
+  outline-offset: 3px;
+}
+
+/* A design with notes on it. */
+.page {
+  overflow: hidden;
+  border-radius: 6px;
+  mask-image: linear-gradient(#000 90px, transparent 170px);
+}
+
+/* What is picked on a canvas: a hairline round it and its corners. */
+.picked {
+  height: 200px;
+  box-sizing: border-box;
+  border: 1px solid var(--ink);
+  background:
+    linear-gradient(var(--ink) 0 0) 0 0 / 5px 5px no-repeat,
+    linear-gradient(var(--ink) 0 0) 100% 0 / 5px 5px no-repeat;
+  mask-image: linear-gradient(#000 60px, transparent 160px);
+}
+
+.note {
+  height: 28px;
+  padding: 0 11px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  border-radius: 3px 9px 9px;
+  background: light-dark(rgb(255 255 255 / 0.9), rgb(42 42 42 / 0.88));
+  box-shadow:
+    0 0 0 1px light-dark(#d2d2d2, #525252),
+    0 10px 24px -10px var(--shade);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  font-size: var(--mantine-font-size-sm);
+  color: var(--bright);
+}
+
+.note > b {
+  width: 16px;
+  height: 16px;
+  margin-left: -3px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px light-dark(#b9b9b9, #7a7a7a);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+/* A plan. */
+.paper {
+  height: 200px;
+  box-sizing: border-box;
+  padding: 18px 20px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 13px;
+  border-radius: 10px;
+  background: var(--chip);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  mask-image: linear-gradient(#000 100px, transparent 176px);
+}
+
+.paper > i {
+  flex: none;
+  height: 3px;
+  border-radius: 1.5px;
+  background: light-dark(#dadada, #3a3a3a);
+}
+
+.paper > mark {
+  margin: -2px -7px;
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: light-dark(#ececec, #333333);
+  font-size: var(--mantine-font-size-sm);
+  line-height: 17px;
+  color: var(--bright);
+}
+
+/* ── Compared ─────────────────────────────────────────────────────────────── */
+
+/* A way of working, small, and on no canvas. */
+.way {
+  width: 228px;
+  height: 76px;
+}
+
+.way::before {
+  content: none;
+}
+
+.way > svg {
+  mask-image: none;
+}
+
+.whose {
+  display: grid;
+  place-items: center;
+  color: var(--bright);
+}
+
+.whose[data-dim] {
+  opacity: 0.45;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.art > svg, .logo, .thread) .beam {
+    animation: none;
+  }
+
+  .buzz > path,
+  .voice {
+    animation: none;
+  }
+}

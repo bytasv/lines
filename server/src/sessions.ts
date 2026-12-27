@@ -6356,6 +6356,23 @@ export class SessionManager {
   }
 
   /**
+   * What a first turn on this model would be refused for on this machine, or null:
+   * its CLI, or its account. The CLI is as load-bearing as the account: an account
+   * with no `codex` beside it fails exactly the same way. The Claude direction has no
+   * account check to match: that path falls back to the CLI's own ambient login, so
+   * there is no state here that says it cannot run.
+   */
+  modelMissing(model: string): { code: 'cli-missing' | 'not-connected'; reason: string } | null {
+    const openai = providerForModel(resolveModelId(model)) === 'openai';
+    const cli = openai ? codexCliRefusalMessage() : claudeCliRefusalMessage();
+    if (cli) return { code: 'cli-missing', reason: cli };
+    if (openai && !this.openaiAuth?.isLoggedIn()) {
+      return { code: 'not-connected', reason: 'No OpenAI account is connected. Connect one in Settings → Account.' };
+    }
+    return null;
+  }
+
+  /**
    * Move a session that has already run to the other provider, deliberately.
    *
    * `setModel` above refuses this, and stays refusing it — that refusal is a
@@ -6404,30 +6421,12 @@ export class SessionManager {
     }
     const block = providerSwitchBlock(meta);
     if (block) return { ok: false, ...block };
-    // Everything `pushCodexTurn` / `pushTurn` would refuse the *first turn* on,
-    // asked here instead — before anything is dropped. A failed first turn is
-    // harmless on a session that still has its conversation; after the reset it
-    // means the conversation is gone and nothing ran in its place. The CLI probe
-    // is as load-bearing as the account check: an account with no `codex` on the
-    // machine fails exactly the same way.
-    const cliRefusal = to === 'openai' ? codexCliRefusalMessage() : claudeCliRefusalMessage();
-    if (cliRefusal) {
-      return {
-        ok: false,
-        code: 'cli-missing',
-        reason: `${cliRefusal} This session’s conversation is left untouched.`,
-      };
-    }
-    // The Claude direction has no account check to match: that path falls back to
-    // the CLI's own ambient login, so there is no state here that says it cannot run.
-    if (to === 'openai' && !this.openaiAuth?.isLoggedIn()) {
-      return {
-        ok: false,
-        code: 'not-connected',
-        reason:
-          'No OpenAI account is connected. Connect one in Settings → Account, then switch — ' +
-          'this session’s conversation is left untouched.',
-      };
+    // Asked before anything is dropped. A failed first turn is harmless on a
+    // session that still has its conversation; after the reset it means the
+    // conversation is gone and nothing ran in its place.
+    const missing = this.modelMissing(resolved);
+    if (missing) {
+      return { ok: false, code: missing.code, reason: `${missing.reason} This session’s conversation is left untouched.` };
     }
     // Claimed before the first await, exactly as `rewinding` is, and for one more
     // reason: `meta.status` stays idle for the length of the summary query below,

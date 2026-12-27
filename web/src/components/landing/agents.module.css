@@ -1,0 +1,62 @@
+/* The coding agents on the landing page (agents.tsx), the ones to come in grey. */
+
+.row,
+.list {
+  color: light-dark(#757575, #8a8a8a);
+  font-size: var(--mantine-font-size-md);
+}
+
+.row :is(span, small),
+.list span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+:is(.row, .list) > small {
+  font-size: inherit;
+  color: var(--dim);
+}
+
+:is(.row, .list) [data-now] {
+  color: var(--bright);
+}
+
+.row {
+  width: max-content;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  /* No dots behind the names. */
+  background: var(--ground);
+  box-shadow: 0 0 14px 14px var(--ground);
+  white-space: nowrap;
+}
+
+.row > small {
+  margin-right: -6px;
+}
+
+.row > i {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: light-dark(#d2d2d2, #3a3a3a);
+}
+
+.list {
+  margin-top: 32px;
+  font-size: 13px;
+}
+
+.list > p {
+  margin: 7px 0 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px 18px;
+}
+
+.list > p:has([data-now]) {
+  font-size: 15px;
+}

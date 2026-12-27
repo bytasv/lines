@@ -1809,125 +1809,6 @@
   animation: tx-caret 1s step-end infinite;
 }
 
-/* Landing hero word swap (AgentRotator). A block of its own line, with every
-   word stacked in one grid cell and centred on its own: the line height never
-   changes and a short word leaves no gap. Each word wears a gradient in its
-   vendor's own palette (--agent-from/mid/to, set inline).
-
-   The swap runs letter by letter, --agent-stagger apart: the outgoing word
-   dissolves (each letter drifts up, swells and blurs away), then the next one
-   forms from below once the last letter has gone. --i is the letter's index;
-   --agent-enter-delay is set by AgentRotator from the outgoing word's length. */
-.agent-rotator {
-  --agent-stagger: 30ms;
-  --agent-out: 0.3s;
-  --agent-in: 0.35s;
-  --agent-drift: 10s;
-  display: grid;
-  justify-items: center;
-  white-space: nowrap;
-}
-
-.agent-rotator-word {
-  grid-area: 1 / 1;
-  /* What the letters' offsets (--agent-letter-x) are measured from. */
-  position: relative;
-  opacity: 0;
-  visibility: hidden;
-}
-
-.agent-rotator-word.is-active,
-.agent-rotator-word.is-leaving {
-  opacity: 1;
-  visibility: visible;
-}
-
-/* Inline-block, or the letters could not move: transforms skip inline boxes. */
-.agent-rotator-letter {
-  display: inline-block;
-  color: var(--agent-mid);
-}
-
-/* One gradient across the whole word, although every letter is its own box:
-   each paints the word-wide gradient shifted back by its own offset, so it
-   shows just its slice. AgentRotator measures both. Guarded, because clipped
-   text with no clip support would be transparent — the solid colour above is
-   the fallback.
-
-   The gradient is a mirrored band twice the word's width, so it tiles without
-   a seam; at rest the word shows its first half (from → mid → to). agent-drift
-   slides every letter's slice by one whole band per cycle, all in step, so the
-   colour flows slowly through the word and loops invisibly. */
-@supports (-webkit-background-clip: text) or (background-clip: text) {
-  .agent-rotator-letter {
-    background-image: linear-gradient(
-      90deg,
-      var(--agent-from),
-      var(--agent-mid),
-      var(--agent-to),
-      var(--agent-mid),
-      var(--agent-from)
-    );
-    background-size: calc(2 * var(--agent-word-width, 100%)) 100%;
-    background-position: calc(-1 * var(--agent-letter-x, 0px)) 0;
-    background-repeat: repeat-x;
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-  }
-}
-
-@keyframes agent-drift {
-  from {
-    background-position: calc(-1 * var(--agent-letter-x, 0px)) 0;
-  }
-  to {
-    background-position: calc(2 * var(--agent-word-width, 100%) - var(--agent-letter-x, 0px)) 0;
-  }
-}
-
-/* agent-drift rides along with the swap in both lists, under the same name,
-   so it carries on rather than restarting when a word starts to leave. */
-.agent-rotator-word.is-active .agent-rotator-letter {
-  animation:
-    agent-letter-in var(--agent-in)
-      calc(var(--agent-enter-delay, 0ms) + var(--i) * var(--agent-stagger))
-      cubic-bezier(0.2, 0.7, 0.2, 1) both,
-    agent-drift var(--agent-drift) linear infinite;
-}
-
-.agent-rotator-word.is-leaving .agent-rotator-letter {
-  animation:
-    agent-letter-out var(--agent-out) calc(var(--i) * var(--agent-stagger)) ease-in both,
-    agent-drift var(--agent-drift) linear infinite;
-}
-
-@keyframes agent-letter-in {
-  from {
-    opacity: 0;
-    transform: translateY(0.2em) scale(0.85);
-    filter: blur(6px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-    filter: blur(0);
-  }
-}
-
-@keyframes agent-letter-out {
-  from {
-    opacity: 1;
-    transform: none;
-    filter: blur(0);
-  }
-  to {
-    opacity: 0;
-    transform: translateY(-0.2em) scale(1.25);
-    filter: blur(6px);
-  }
-}
-
 /* Scroll-progress fill (Transcript, WorkflowStepper). The palette has no accent,
    so the fill is plain text colour on a border-gray track; while the turn is
    running a slow sheen sweeps across it so the bar reads as live. */
@@ -2062,12 +1943,6 @@
   }
   .tx-reveal > .tx-reveal-inner {
     overflow: visible;
-  }
-  .agent-rotator-word.is-active .agent-rotator-letter {
-    animation: none;
-  }
-  .agent-rotator-word.is-leaving {
-    visibility: hidden;
   }
 }
 

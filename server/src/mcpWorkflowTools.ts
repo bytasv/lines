@@ -64,7 +64,7 @@ import type { CaptureOutcome } from './kubiCapture.ts';
 import type { JsonSchemaNode, McpToolManifest, McpToolResult, McpToolSpec } from './workerProtocol.ts';
 import type { UserContext } from './userContext.ts';
 import { editingAny, sessionLink } from './parallelSessions.ts';
-import { COORDINATOR_TOOLS, isCoordinatorTool, projectFor, runCoordinatorTool, START_PROJECT } from './linesTools.ts';
+import { COORDINATOR_TOOLS, isCoordinatorTool, projectFor, runCoordinatorTool, START_MODEL, START_PROJECT } from './linesTools.ts';
 import * as commands from './workflowCommands.ts';
 
 /** A design's caption. Read off the call by the phone (web lib/kubiPreview.ts), which shows it beside the picture. */
@@ -746,7 +746,7 @@ function forCoordinator(spec: McpToolSpec): McpToolSpec {
     ...spec,
     description:
       'Start a new session on a task, in one of the open projects, with the user\'s own defaults for new sessions. Give it a complete request: it has not seen this conversation.',
-    inputSchema: { ...spec.inputSchema, properties: { ...spec.inputSchema.properties, project: START_PROJECT } },
+    inputSchema: { ...spec.inputSchema, properties: { ...spec.inputSchema.properties, project: START_PROJECT, model: START_MODEL } },
   };
 }
 
@@ -797,6 +797,7 @@ export function codexToolManifest(opts: { kubi: boolean; coordinator?: boolean }
                   properties: {
                     ...t.inputSchema.properties,
                     project: { ...START_PROJECT, description: `Only for Lines, the coordinator. ${START_PROJECT.description}` },
+                    model: { ...START_MODEL, description: `Only for Lines, the coordinator. ${START_MODEL.description}` },
                   },
                 },
               }
@@ -1611,13 +1612,21 @@ export function createMcpDispatcher(
           if (lines) {
             const found = projectFor(ctx.store.loadProjects(), str(args.project).trim());
             if ('error' in found) return fail(found.error);
-            started = commands.startSessionForLines(ctx, lines.sessionId, { title, prompt, workflow, cwd: found.project.path });
+            started = commands.startSessionForLines(ctx, lines.sessionId, {
+              title,
+              prompt,
+              workflow,
+              cwd: found.project.path,
+              model: str(args.model).trim(),
+            });
           } else started = commands.startSessionFrom(ctx, session.sessionId, { title, prompt, workflow });
           return ok({
             id: started.session.id,
             name: started.session.name,
             link: sessionLink(started.session.id),
             workflow: started.workflow?.name ?? null,
+            // The one it named may have been a retired one, or left aside for a workflow's own.
+            ...(lines ? { model: started.session.model } : {}),
           });
         } catch (err) {
           return fail(`The new session was not started: ${err instanceof Error ? err.message : String(err)}`);

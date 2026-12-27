@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useUser } from '@clerk/clerk-react';
 import {
   Alert,
@@ -16,16 +16,20 @@ import {
   Title,
 } from '@mantine/core';
 import { IconAlertCircle } from '@tabler/icons-react';
+import { pendingAsked } from '../lib/asked';
 import { claimDevice } from '../lib/storage';
 import { useDevices } from '../lib/devices';
 import { PRESET_COPY, SHARING_ENABLED, pendingInvites, type PendingInvite } from '../lib/shares';
 import { rememberDeviceId, rememberedDeviceId } from '../lib/storage';
 import { clearPendingPairCode, pendingPairCode } from '../lib/deviceMemory';
 import { acceptInvite } from '../lib/join';
+import { onPageFocus, pageFocused } from '../lib/pageFocus';
+import { AskedWords } from './AskedWords';
 import { JoinWithLink } from './JoinWithLink';
 import { DownloadDesktopApp } from './DownloadDesktopApp';
 import { GateShell } from './GateShell';
 import { PairingDiagram } from './PairingDiagram';
+import { SendToMac, isHandheld } from './SendToMac';
 
 /**
  * Shown when a signed-in user has no machine to connect to — either they have
@@ -50,6 +54,13 @@ export function ConnectMachine() {
   const [code, setCode] = useState(() => pendingPairCode() ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Somebody new pairs in the Mac app's own window, and comes back to this one: it goes on too.
+  useEffect(() => onPageFocus(() => pageFocused() && void refresh()), [refresh]);
+
+  // Not `autoFocus`, which would scroll past what stands above it.
+  const codeField = useRef<HTMLInputElement>(null);
+  useEffect(() => codeField.current?.focus({ preventScroll: true }), [handed]);
 
   const enterDifferentCode = () => {
     clearPendingPairCode();
@@ -91,6 +102,7 @@ export function ConnectMachine() {
     return (
       <GateShell>
         <Stack gap="lg" maw={520} w="100%">
+          <NoComputerYet />
           <PendingInvitations />
           <Card withBorder radius="md" p="lg">
             <Stack gap="md">
@@ -127,6 +139,7 @@ export function ConnectMachine() {
   return (
     <GateShell>
       <Stack gap="lg" maw={680} w="100%">
+        <NoComputerYet />
         <Stack gap={4}>
           <Title order={3}>Connect a machine</Title>
           <Text size="sm" c="dimmed">
@@ -158,6 +171,7 @@ export function ConnectMachine() {
             </List>
 
             <TextInput
+              ref={codeField}
               label="Pairing code"
               placeholder="XXXXXXXX"
               value={code}
@@ -166,7 +180,6 @@ export function ConnectMachine() {
               onChange={(e) => setCode(e.currentTarget.value.toUpperCase())}
               onKeyDown={(e) => e.key === 'Enter' && void submit()}
               disabled={busy}
-              autoFocus
             />
 
             {error && (
@@ -187,6 +200,30 @@ export function ConnectMachine() {
         </Card>
       </Stack>
     </GateShell>
+  );
+}
+
+/**
+ * For somebody with no computer at all: what they asked on the landing page, which waits in
+ * this tab until there is one to ask it on (lib/asked.ts), and on a phone the way to a Mac.
+ */
+function NoComputerYet() {
+  const [asked] = useState(pendingAsked);
+  const [handheld] = useState(isHandheld);
+  const none = useDevices((s) => s.devices?.length === 0);
+  if (!none || (!asked && !handheld)) return null;
+  return (
+    <Stack gap="md">
+      {asked && (
+        <Stack gap={8}>
+          <AskedWords words={asked} phone={handheld} />
+          <Text size="sm" c="dimmed">
+            Kept for you until a computer is connected.
+          </Text>
+        </Stack>
+      )}
+      {handheld && <SendToMac size="md" fullWidth />}
+    </Stack>
   );
 }
 

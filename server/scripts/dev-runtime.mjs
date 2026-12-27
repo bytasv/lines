@@ -13,6 +13,11 @@ const checkout = path.resolve(import.meta.dirname, '../..');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const names = ['worker', 'bridge'];
 const log = (message) => console.log(`[dev-runtime] ${message}`);
+/**
+ * This stack's own data, beside the installed app's. Both processes are told, or they would open the
+ * app's and take over its bridge, while the page looks for them here (web/vite.config.ts, devAppRoot).
+ */
+export const DEV_APP_ROOT = process.env.LINES_APP_ROOT || path.join(os.homedir(), '.lines-app-dev');
 export const pathsFor = (root) => ({
   cache: path.join(root, '.cache/dev-runtime'),
   policy: path.join(root, '.cache/dev-runtime/policy.json'),
@@ -152,7 +157,7 @@ export class Supervisor {
     const child = { process: spawn(process.execPath, [fileURLToPath(new URL('./dev-process.mjs', import.meta.url)), ...command], {
       cwd: path.join(this.root, 'server'), detached: process.platform !== 'win32',
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-      env: { ...process.env, LINES_DEV_SUPERVISED: '1', LINES_DEV_CHECKOUT: this.root,
+      env: { ...process.env, LINES_APP_ROOT: DEV_APP_ROOT, LINES_DEV_SUPERVISED: '1', LINES_DEV_CHECKOUT: this.root,
         LINES_DEV_GENERATION: generation.id, ...this.options.env },
     }), activity: null, at: 0 };
     this.children.set(name, child);
@@ -430,8 +435,7 @@ export class Supervisor {
   }
   async start() {
     if (!this.options.command) {
-      const appRoot = process.env.LINES_APP_ROOT || path.join(os.homedir(), '.lines-app-dev');
-      const runFile = path.join(appRoot, 'run', process.env.LINES_INSTANCE ?? 'default', 'worker.json');
+      const runFile = path.join(DEV_APP_ROOT, 'run', process.env.LINES_INSTANCE ?? 'default', 'worker.json');
       const runtime = readJson(runFile);
       if (legacyRuntimeRunning(this.root) || workerPidRunning(runtime?.pid)) {
         throw new Error('A worker is already running. Stop its stack once sessions are idle before starting the safe runtime.');

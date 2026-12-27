@@ -21,8 +21,8 @@ to guests, and reads every project on the machine.
 
 - `server/src/linesSession.ts`, `server/src/linesTools.ts`, `server/src/linesWatch.ts`
 - `server/src/linesMcpStdio.ts`: codex's stdio front door, which lists its tools only with `--coordinator`
-- `server/src/mcpWorkflowTools.ts`: manifests by role; `start_session` takes `project` for it
-- `server/src/workflowCommands.ts`: `startSessionForLines`
+- `server/src/mcpWorkflowTools.ts`: manifests by role; `start_session` takes `project`, and `model` for it only (the coordinator's own)
+- `server/src/workflowCommands.ts`: `startSessionForLines`, which starts on the user's default model unless the user named one; a named model is refused before a session exists when it cannot run here (unknown, no CLI, no account), and a workflow ignores it since its steps name their own
 - `server/src/guestWorkflows.ts`: `hiddenFromGuests`
 - `web/src/lib/lines.ts`: which session is Lines, what the logo shows, the words around its messages
 - `web/src/components/LinesRows.tsx`: its transcript rows and the "Let Lines sort it out" button

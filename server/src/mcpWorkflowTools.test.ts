@@ -701,6 +701,13 @@ test('start_session returns the new session with its link', async () => {
   assert.deepEqual(out, { id: created!.id, name: 'Fix the footer', link: `/session/${created!.id}`, workflow: null });
 });
 
+test('only the coordinator can name a model: from any other session it changes nothing', async () => {
+  const h = startHarness();
+  const out = json(await h.claude('start_session', { ...OFFER, model: 'claude-haiku-5-5' }));
+  assert.equal(h.started()[0]!.model, h.parent.model);
+  assert.ok(!('model' in out));
+});
+
 test('codex is offered start_session and no other write', () => {
   for (const kubi of [true, false]) {
     const writes = codexToolManifest({ kubi }).tools.filter((t) => !t.readOnly && !t.noCard);

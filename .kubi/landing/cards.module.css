@@ -1,0 +1,73 @@
+/* Around the page's own parts on a shared link's card and in the README (cards.tsx). */
+
+.shared,
+.runs {
+  position: relative;
+  overflow: hidden;
+}
+
+/* The story's canvas, only where there is something to look at. */
+.shared::before,
+.runs::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, var(--dot) 1px, transparent 1.5px) 50% 50% / 20px 20px;
+}
+
+.shared::before {
+  mask-image: linear-gradient(transparent 45%, #000 60%);
+}
+
+.runs {
+  border-radius: 14px;
+}
+
+.says > h1 {
+  font-size: 72px;
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+  white-space: nowrap;
+}
+
+.says > p {
+  margin-top: 18px;
+  font-size: 28px;
+  line-height: 1.3;
+  color: var(--dim);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-size: 30px;
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--bright);
+}
+
+.address {
+  position: absolute;
+  top: 52px;
+  right: 64px;
+  font-size: 24px;
+  line-height: 42px;
+  color: var(--dim);
+}
+
+.ties {
+  position: absolute;
+  inset: 0;
+  fill: none;
+  stroke: light-dark(#bdbdbd, #5a5a5a);
+  stroke-width: 1.5;
+}
+
+.panel {
+  border-radius: 14px;
+  box-shadow:
+    0 0 0 1px var(--edge),
+    0 32px 80px -24px var(--shade);
+}

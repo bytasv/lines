@@ -1,0 +1,160 @@
+/* The end of the landing page (Closing.tsx): the clock's question, and the app's field to answer it in. */
+
+.closing {
+  position: relative;
+}
+
+.closing > div:not(.hey) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.closing > small {
+  display: block;
+  margin-top: 14px;
+  font-size: var(--mantine-font-size-sm);
+  color: var(--dim);
+}
+
+.says {
+  font-size: 44px;
+  line-height: 1.16;
+  letter-spacing: -0.035em;
+}
+
+.says > span {
+  display: block;
+  color: var(--dim);
+}
+
+/* The app's field, a quarter larger. */
+.hey.hey {
+  zoom: 1.25;
+  width: 560px;
+  max-width: 100%;
+  margin: 24px 0 20px;
+  padding-block: 19px;
+}
+
+/* Beside the first line, however many there are. Neither it nor the button makes a line taller than words do. */
+.mark {
+  align-self: start;
+  margin-block: -3px;
+}
+
+.hey > button {
+  margin-block: -6px;
+}
+
+/* What is written, and over it what gives the field its height: they share a cell. */
+.words {
+  display: grid;
+}
+
+.words > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.words > textarea {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  font-family: inherit;
+}
+
+/* What could follow, from where the first words end. */
+.hey .words > span {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--composer-faint);
+  pointer-events: none;
+}
+
+.words > span > i {
+  visibility: hidden;
+  font-style: normal;
+}
+
+/* It waits: a caret of its own, until the real one is there. */
+.words > span > b {
+  display: inline-block;
+  width: 1.2px;
+  height: 17px;
+  margin: 0 2px 0 -0.4px;
+  vertical-align: -3px;
+  background: var(--bright);
+  animation: caret 1.2s steps(1) infinite;
+}
+
+.hey:focus-within .words > span > b {
+  visibility: hidden;
+}
+
+@keyframes caret {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* ── On a phone ───────────────────────────────────────────────────────────── */
+
+.closing[data-phone] {
+  display: grid;
+  gap: 10px;
+}
+
+.closing[data-phone] > small {
+  margin-top: 4px;
+  font-size: 13px;
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* Three lines whatever it says, so that nothing under it moves when it says something else. */
+.says[data-phone] {
+  position: relative;
+  min-height: 110px;
+  padding-left: 56px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  font-size: 32px;
+  line-height: 1.14;
+  text-wrap: balance;
+}
+
+/* The three lines of the logo, from where the part above ends (SectionsNarrow.module.css, gap), down past the
+   words and into the mark in the field. */
+.says[data-phone]::before {
+  --one: linear-gradient(var(--ink), var(--ink));
+  content: '';
+  position: absolute;
+  inset: calc(var(--from, 68px) * -1) auto var(--to, -24px) 0;
+  width: 56px;
+  background:
+    var(--one) 17px 0 / 1.25px 100% no-repeat,
+    var(--one) 27px 0 / 1.25px 100% no-repeat,
+    var(--one) 37px 0 / 1.25px 100% no-repeat;
+  mask-image: linear-gradient(transparent, #000 58% var(--whole, 100%), transparent);
+}
+
+/* As the app has it there. */
+.hey.hey[data-phone] {
+  position: relative;
+  zoom: 1;
+  width: auto;
+  margin: 12px 0 6px;
+  padding-block: 18px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .words > span > b {
+    animation: none;
+  }
+}

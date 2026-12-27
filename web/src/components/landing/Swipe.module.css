@@ -1,0 +1,28 @@
+/* A row that is swiped (Swipe.tsx). */
+
+.row {
+  position: relative;
+  display: flex;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  cursor: grab;
+}
+
+.row::-webkit-scrollbar {
+  display: none;
+}
+
+.row[data-dragged] {
+  scroll-snap-type: none;
+  cursor: grabbing;
+  user-select: none;
+}
+
+/* However hard it is swiped, the next one is next. */
+.row > * {
+  flex: none;
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+}

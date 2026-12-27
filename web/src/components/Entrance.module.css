@@ -1,0 +1,97 @@
+/* The page somebody signs in on (Entrance.tsx): the end of the landing page, whose words stay where they
+   were, which is why they are held from below. Its columns are that page's too: shares of the window up to
+   1440 px, and then no more. */
+
+.page {
+  /* The page's margin, and its second column from there. */
+  --side: max(4.444vw, 50vw - 656px);
+  --column: min(16.389vw, 236px);
+  position: relative;
+  min-height: 100svh;
+  box-sizing: border-box;
+  padding: 80px var(--side) clamp(32px, 10.4svh, 94px) calc(var(--side) + var(--column));
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.brand {
+  position: absolute;
+  top: var(--lines-safe-top);
+  left: var(--side);
+  height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--mantine-font-size-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--bright);
+  text-decoration: none;
+}
+
+.lines {
+  position: absolute;
+  inset: 56px var(--side) 32px;
+  overflow: hidden;
+}
+
+.page > main {
+  position: relative;
+}
+
+/* As tall as Clerk's first step from the start, so that the words do not move when it is there. */
+.way {
+  position: relative;
+  width: 420px;
+  max-width: 100%;
+  min-height: 228px;
+  margin-top: 28px;
+}
+
+[data-testid='asked-words'] + .way {
+  margin-top: 0;
+}
+
+/* In the line "Secured by Clerk" is in, for as long as it is true. */
+.way > p {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  font-size: var(--mantine-font-size-sm);
+  line-height: 20px;
+  color: var(--dim);
+}
+
+.way:not(:has(:global(.cl-formField__identifier))) > p {
+  display: none;
+}
+
+/* ── On a phone ───────────────────────────────────────────────────────────── */
+
+.page[data-phone] {
+  --side: 20px;
+  /* The lines come down from the header. */
+  --from: 150px;
+  padding: 80px 20px max(24px, 10svh);
+  overflow: hidden;
+}
+
+/* With no field to go into, they end with the words. */
+.page[data-phone]:not(:has([data-testid='asked-words'])) {
+  --to: 0;
+  --whole: 80%;
+}
+
+/* And they stop at the header, when there is more under the words than fits. */
+.page[data-phone] > .brand {
+  z-index: 1;
+  padding-right: 12px;
+  background: var(--ground);
+}
+
+.page[data-phone] .way {
+  width: auto;
+  min-height: 246px;
+  margin-top: 16px;
+}

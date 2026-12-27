@@ -1,0 +1,37 @@
+/* A picture of one of the small things (Shown.tsx), on a bit of the story's canvas. */
+
+.wide {
+  position: relative;
+  width: 560px;
+  height: 360px;
+  zoom: var(--art, 1);
+}
+
+.wide::before {
+  content: '';
+  position: absolute;
+  inset: -20px;
+  background: radial-gradient(circle, var(--dot-near) 0.9px, transparent 1.3px) 50% 50% / 16px 16px;
+  mask-image: radial-gradient(ellipse 52% 54% at 50% 50%, #000 30%, transparent);
+}
+
+.wide > img {
+  position: absolute;
+  top: -40px;
+  left: -40px;
+}
+
+/* In from the edges of its card, and out of it to the right. */
+.phone {
+  width: 312px;
+  height: 250px;
+  overflow: hidden;
+  zoom: var(--art, 1);
+}
+
+.phone > img {
+  display: block;
+  width: 309.6px;
+  height: 234px;
+  margin: 16px 0 0 16px;
+}

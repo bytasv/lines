@@ -9,9 +9,32 @@ import { runCoordinatorTool } from './linesTools.ts';
 import { LinesWatcher } from './linesWatch.ts';
 import { SessionManager } from './sessions.ts';
 import { createStore } from './store.ts';
+import { refreshClaudeCli } from './claudeCli.ts';
+import { refreshCodexCli } from './codexCli.ts';
+import type { OpenaiAuthManager } from './openaiAuth.ts';
 import type { UserContext } from './userContext.ts';
 import type { WorkerClient } from './workerClient.ts';
 import { WorkflowEngine } from './workflows.ts';
+
+/**
+ * Both CLIs, made up, whatever this machine has installed: what can run here is part of
+ * what the coordinator is told. `null` takes one away again. As in sessions.switchProvider.test.ts,
+ * each test file has a process of its own, so the env stays in it.
+ */
+const CLI_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'lines-kit-cli-'));
+export function fakeClis(versions: { claude?: string | null; codex?: string | null } = {}) {
+  const { claude = '9.9.9 (Claude Code)', codex = 'codex-cli 99.0.0' } = versions;
+  const put = (name: string, version: string | null) => {
+    const file = path.join(CLI_DIR, version ? name : 'not-installed');
+    if (version) fs.writeFileSync(file, `#!/bin/sh\necho "${version}"\n`, { mode: 0o755 });
+    return file;
+  };
+  process.env.LINES_CLAUDE_PATH = put('claude', claude);
+  process.env.LINES_CODEX_PATH = put('codex', codex);
+  refreshClaudeCli();
+  refreshCodexCli();
+}
+fakeClis();
 
 export type EventData = Record<string, unknown> & { text?: string; via?: string; viaAsk?: string; source?: string; type?: string };
 
@@ -21,7 +44,16 @@ const HISTORY: TranscriptEvent[] = [
   { seq: 2, ts: 3, kind: 'sdk', data: { type: 'result', subtype: 'success' } },
 ];
 
-export function linesKit(opts: { sessions?: (Partial<SessionMeta> & { id: string })[]; settings?: UserUiSettings; root?: string; delayMs?: number } = {}) {
+export function linesKit(
+  opts: {
+    sessions?: (Partial<SessionMeta> & { id: string })[];
+    settings?: UserUiSettings;
+    root?: string;
+    delayMs?: number;
+    /** An OpenAI account is connected. */
+    openai?: boolean;
+  } = {},
+) {
   const root = opts.root ?? fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lines-coordinator-')));
   const [web, api] = ['web', 'api'].map((name) => path.join(root, name)) as [string, string];
   if (!opts.root) {
@@ -49,10 +81,17 @@ export function linesKit(opts: { sessions?: (Partial<SessionMeta> & { id: string
   }
   const broadcasts: ServerMessage[] = [];
   let watcher: LinesWatcher | null = null;
-  const sessions = new SessionManager(store, new GuardAllowlist(store), (msg) => {
-    broadcasts.push(msg);
-    watcher?.observe(msg);
-  });
+  const sessions = new SessionManager(
+    store,
+    new GuardAllowlist(store),
+    (msg) => {
+      broadcasts.push(msg);
+      watcher?.observe(msg);
+    },
+    undefined,
+    undefined,
+    { isLoggedIn: () => !!opts.openai, getStatus: () => ({ loggedIn: !!opts.openai }) } as unknown as OpenaiAuthManager,
+  );
   const pushes: { id: string; text: string; options: Record<string, unknown>; message: Record<string, unknown> }[] = [];
   const interrupts: string[] = [];
   sessions.attachWorker({

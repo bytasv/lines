@@ -3,8 +3,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import type { ServerMessage, StepContent, WorkflowDef } from '@lines/shared';
+import type { ServerMessage, StepContent, UserUiSettings, WorkflowDef } from '@lines/shared';
 import { GuardAllowlist } from './autoGuard.ts';
+import { refreshClaudeCli } from './claudeCli.ts';
+import { refreshCodexCli } from './codexCli.ts';
+import type { OpenaiAuthManager } from './openaiAuth.ts';
 import { SessionManager } from './sessions.ts';
 import { createStore } from './store.ts';
 import type { UserContext } from './userContext.ts';
@@ -301,4 +304,83 @@ test('stepVersionsView falls back to the local cache when storage is offline', a
 
   const versions = await commands.stepVersionsView(h.ctx, USER, step.id);
   assert.deepEqual(versions.map((s) => s.version), [2, 1], 'newest first');
+});
+
+// ---------------------------------------------------------------------------
+// startSessionForLines: the coordinator starts a session, on a model it may name
+// ---------------------------------------------------------------------------
+
+/** Both CLIs made up, so that what can run does not depend on this machine (sessions.switchProvider.test.ts). */
+const CLI_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'lines-cmd-cli-'));
+const CLIS = { LINES_CLAUDE_PATH: ['claude', '9.9.9 (Claude Code)'], LINES_CODEX_PATH: ['codex', 'codex-cli 99.0.0'] } as const;
+for (const [env, [name, version]] of Object.entries(CLIS)) {
+  process.env[env] = path.join(CLI_DIR, name);
+  fs.writeFileSync(process.env[env]!, `#!/bin/sh\necho "${version}"\n`, { mode: 0o755 });
+}
+refreshClaudeCli();
+refreshCodexCli();
+
+/** Settings as the user has them, and an OpenAI account or none. */
+function startKit({ openai = true, routing = false } = {}) {
+  const store = createStore(fs.mkdtempSync(path.join(os.tmpdir(), 'lines-cmd-start-')));
+  store.saveSettings({
+    newSessionDefaults: { model: 'claude-sonnet-5-6', permissionMode: 'auto' },
+    ...(routing ? { smartRouting: { mode: 'auto', rule: 'big work on big models', models: [], efforts: [] } } : {}),
+  } as UserUiSettings);
+  const auth = { isLoggedIn: () => openai, getStatus: () => ({ loggedIn: openai }) } as unknown as OpenaiAuthManager;
+  const sessions = new SessionManager(store, new GuardAllowlist(store), () => {}, undefined, undefined, auth);
+  sessions.attachWorker({ push: () => {}, close: () => {}, setModel: () => {}, setPermissionMode: () => {} } as unknown as WorkerClient);
+  sessions.helper = async () => null;
+  const workflows = new WorkflowEngine(store, sessions, () => {}, USER);
+  const ctx = { userId: USER, store, sessions, workflows } as unknown as UserContext;
+  const start = (over: { model?: string; workflow?: string } = {}) =>
+    commands.startSessionForLines(ctx, 'lines', { title: 'New', prompt: 'Do it', cwd: '/tmp', ...over }).session;
+  return { sessions, workflows, start };
+}
+
+test('a session the coordinator starts is on your default, unless it names a model', () => {
+  const h = startKit();
+  assert.equal(h.start().model, 'claude-sonnet-5-6');
+  assert.equal(h.start({ model: '' }).model, 'claude-sonnet-5-6');
+  assert.equal(h.start({ model: 'gpt-6.2-sol' }).model, 'gpt-6.2-sol');
+  // As the picker writes it, and one that has been retired since.
+  assert.equal(h.start({ model: 'GPT-6.3 Astra' }).model, 'gpt-6.3-astra');
+  assert.equal(h.start({ model: 'gpt-6-sol' }).model, 'gpt-6.2-sol');
+  assert.equal(h.start({ model: 'claude-opus-5' }).model, 'claude-opus-5-6');
+});
+
+test('a model that is unknown or cannot run here is refused before there is a session', () => {
+  const none = startKit({ openai: false });
+  assert.throws(() => none.start({ model: 'gpt-9-nova' }), /no model "gpt-9-nova"/);
+  assert.throws(() => none.start({ model: 'GPT' }), /no model "GPT"/);
+  assert.throws(() => none.start({ model: 'gpt-6.2-sol' }), /GPT-6\.2 Sol cannot run here.*No OpenAI account/);
+  assert.deepEqual(none.sessions.list(), []);
+
+  const h = startKit();
+  const codex = process.env.LINES_CODEX_PATH;
+  process.env.LINES_CODEX_PATH = path.join(CLI_DIR, 'not-installed');
+  refreshCodexCli();
+  try {
+    assert.throws(() => h.start({ model: 'gpt-6.2-sol' }), /Codex CLI is not installed/);
+    assert.deepEqual(h.sessions.list(), []);
+    assert.equal(h.start({ model: 'claude-opus-5-6' }).model, 'claude-opus-5-6');
+  } finally {
+    process.env.LINES_CODEX_PATH = codex;
+    refreshCodexCli();
+  }
+});
+
+test('a workflow’s steps name their own models: one named beside it is left aside', () => {
+  const h = startKit({ openai: false });
+  const wf = h.workflows.save({ id: '', name: 'Ship', steps: [content({ model: 'claude-haiku-5-5', permissionMode: 'auto' })] } as WorkflowDef);
+  // Not even looked at: this one could not run here.
+  assert.equal(h.start({ workflow: wf.id, model: 'gpt-6.2-sol' }).model, 'claude-haiku-5-5');
+});
+
+test('routing leaves a named model alone, as one picked by hand', () => {
+  const routed = startKit({ routing: true });
+  assert.equal(routed.start({ model: 'gpt-6.2-sol' }).routingPaused, true);
+  assert.equal(routed.start().routingPaused, undefined);
+  // With routing off there is nothing to pause.
+  assert.equal(startKit().start({ model: 'gpt-6.2-sol' }).routingPaused, undefined);
 });

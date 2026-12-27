@@ -185,6 +185,10 @@ RUN npm run build:landing -w web
 # Unset or mistyped, every button on the page goes nowhere — fail the image.
 RUN grep -qF "$VITE_APP_URL" web/dist-landing/assets/*.js \
  || { echo "FATAL: VITE_APP_URL is not in the built landing bundle"; exit 1; }
+# Nothing of the app may be served from here, and the first sign of it is its
+# sign-in: one import from the page into the app brings Clerk's library along.
+RUN ! grep -liF clerk web/dist-landing/assets/*.js \
+ || { echo "FATAL: Clerk is in the built landing bundle"; exit 1; }
 
 # ---------- landing (runtime) ----------
 FROM nginx:alpine AS landing

@@ -7,7 +7,7 @@ import { execFileSync, execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import net from 'node:net';
 import http from 'node:http';
-import { buildGeneration, WorkerRunner, BridgeRunner, policyCommand, restartCommand, shutdownRunners, workerPidRunning } from './dev-runtime.mjs';
+import { buildGeneration, DEV_APP_ROOT, WorkerRunner, BridgeRunner, policyCommand, restartCommand, shutdownRunners, workerPidRunning } from './dev-runtime.mjs';
 
 const actualRoot = path.resolve(import.meta.dirname, '../..');
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -37,7 +37,7 @@ import { execFileSync } from 'node:child_process';
     let held = true;
     let activated = false;
     const flags = () => { try { return JSON.parse(fs.readFileSync(${JSON.stringify(path.join(root, 'flags.json'))}, 'utf8')); } catch { return {}; } };
-    const activity = () => ({ready: !flags().unready, blockers: flags().busy ? ['live turn'] : [], relayConnected: true});
+    const activity = () => ({ready: !flags().unready, blockers: flags().busy ? ['live turn'] : [], relayConnected: true, appRoot: process.env.LINES_APP_ROOT});
     process.on('message', message => {
       if (message.action === 'status') return;
       if (message.action === 'prepare' && flags().race) {
@@ -82,6 +82,21 @@ test('generations isolate local sources, shared imports, and MCP helper paths', 
   assert.equal((await buildGeneration(root)).id, second.id);
   const output = execFileSync(process.execPath, ['--import', path.join(actualRoot, 'node_modules/tsx/dist/loader.mjs'), path.join(first.directory, 'server/src/index.ts')], { encoding: 'utf8' });
   assert.equal(output.trim(), '1', 'the runtime must resolve the snapshotted shared package');
+});
+
+test('both processes keep to the dev data root, never the installed app\'s', async (t) => {
+  const { supervisor, bridge } = await running(t);
+  await until(() => supervisor.children.get('worker')?.activity && bridge.children.get('bridge')?.activity, 'activity arrives');
+  assert.equal(supervisor.children.get('worker').activity.appRoot, DEV_APP_ROOT);
+  assert.equal(bridge.children.get('bridge').activity.appRoot, DEV_APP_ROOT);
+
+  // With nothing set, where Vite looks for them too.
+  const { LINES_APP_ROOT: _, ...env } = process.env;
+  const script = path.join(actualRoot, 'server/scripts/dev-runtime.mjs');
+  const root = execFileSync(process.execPath, ['--input-type=module', '-e', `import { DEV_APP_ROOT } from ${JSON.stringify(script)}; process.stdout.write(DEV_APP_ROOT);`], {
+    encoding: 'utf8', env: { ...env, HOME: '/somebody', USERPROFILE: '/somebody' },
+  });
+  assert.equal(root, path.join('/somebody', '.lines-app-dev'));
 });
 
 test('worker guard only trusts pids whose command line is a worker', async (t) => {

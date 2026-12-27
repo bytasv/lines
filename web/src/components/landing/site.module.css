@@ -1,0 +1,51 @@
+/* What the landing page and the pages it leads to share (LandingPage, Entrance). Colours, type and radius
+   are the app's (theme.ts, index.css), and hue is only for status. */
+
+.site {
+  /* Behind everything, what stands on it, what is around that, and the shadow it throws. */
+  --ground: light-dark(#fafafa, var(--mantine-color-dark-9));
+  --raised: light-dark(#ffffff, var(--mantine-color-dark-7));
+  --edge: light-dark(#e5e5e5, #2f2f2f);
+  --shade: light-dark(rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.7));
+  --bright: var(--mantine-color-bright);
+  --text: var(--mantine-color-text);
+  --dim: var(--mantine-color-dimmed);
+  /* The dots of the canvas under it all, under the story and under a drawing. Felt more than seen. */
+  --dot: light-dark(#dfdfdf, #2d2d2d);
+  --dot-near: light-dark(#e2e2e2, #2a2a2a);
+  /* What a drawing is about, what is around that, and what is hardly there. */
+  --ink: light-dark(#6b6b6b, #b4b4b4);
+  --line: light-dark(#cbcbcb, #434343);
+  --faint: light-dark(#e6e6e6, #262626);
+  --panel: light-dark(#ffffff, #181818);
+  --chip: light-dark(#ffffff, #1f1f1f);
+  --rim: light-dark(#dddddd, #363636);
+  background: var(--ground);
+  color: var(--text);
+  font-size: var(--mantine-font-size-md);
+  line-height: 1.5;
+}
+
+/* And past its ends, where a page can be pulled. */
+:root[data-mantine-color-scheme='dark']:has(.site) {
+  background: var(--mantine-color-dark-9);
+}
+
+:root[data-mantine-color-scheme='light']:has(.site) {
+  background: #fafafa;
+}
+
+/* As light as a rule can be: every part of the page, and of the app shown on it, has its own. */
+:where(.site) :where(h1, h2, h3, p, ul, ol) {
+  margin: 0;
+  padding: 0;
+}
+
+:where(.site) :where(ul, ol) {
+  list-style: none;
+}
+
+:where(.site) :where(h1, h2, h3, strong) {
+  font-weight: 600;
+  color: var(--bright);
+}

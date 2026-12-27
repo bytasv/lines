@@ -2,191 +2,133 @@
 
 ## Purpose
 
-The marketing page: shown to signed-out visitors at `/` and to anyone at `/welcome` inside the
-app, and served on its own as a static, keyless build on the apex of a hosted deployment. It sells
-Lines as a web GUI for **coding agents** — Claude Code and Codex today, more later — rather than
-for one provider. The hero cycles through the supported agent names so a visitor sees both at a
-glance, and its subtitle names the phone remote: a push when an agent needs you. The hero's first action is the Mac download, beside Get started, with the facts a visitor
-checks before installing (Apple silicon, notarized by Apple); under it sit the open-source line, a
-GitHub star link and a self-hosted demo loop. Below that the page walks through how it works, the
-feature groups, security, where your data goes, the ways to run it and getting started, most with an
-illustrated card. Getting started closes on two panels: the Mac app and the account. The app itself is monochrome (see
-Architectural rules), and the page follows it.
+The marketing page: shown to signed-out visitors at `/` and to anyone at `/welcome` inside the app,
+and served on its own as a static, keyless build on the apex of a hosted deployment. It sells Lines
+itself: one chat that runs every coding agent on the user's own machine, Claude Code and Codex
+today, more later. A story told by scrolling shows one request starting three sessions, a design
+drawn in Kubi and clicked through before anyone builds it, a conflict Lines settles, a permission
+answered from a phone, and a finished change. Below it: the features, the small things, where data
+goes, the comparison with other ways to run agents, how to start, and a closing field that asks
+what to work on by the reader's own clock.
+
+Every way into the app leads to `/sign-in`, where whatever was asked on the page waits in the field.
 
 ## Entry points
 
-- `web/src/components/LandingPage.tsx` — the page
+- `web/src/components/LandingPage.tsx` — the page, one component for both builds
 - `web/src/landing.tsx`, `web/landing/index.html`, `web/vite.landing.config.ts` — the standalone
-  marketing build (`npm run build:landing -w web`, output `web/dist-landing`)
-- `web/src/components/AgentRotator.tsx` — the animated word in the hero heading
-- `web/src/components/landing/` — the inline-SVG illustrations, one file per section (steps,
-  features, security, ways to run) plus a shared kit and its CSS
-- `PRIVACY.md` (repo root) — the full data inventory the "Where your data goes" section summarises
+  build (`npm run build:landing -w web`, output `web/dist-landing`)
+- `web/src/components/SignInPage.tsx`, `Entrance.tsx` — `/sign-in`, where the page's links lead
+- `web/src/components/landing/` — the parts of the page, one file per part (see Important files)
+- `web/src/lib/asked.ts` — the words carried from the page into the app
+- `PRIVACY.md` (repo root) — the data inventory "Where your data goes" follows, and
+  `web/public/privacy/index.html` is its hand-kept copy
 
 ## Important files
 
-- `web/src/components/LandingPage.module.css` — page chrome: sticky header, hero backdrop, bento
-  grid, illustrated-card layout, scroll reveal, smooth-scroll rule
-- `web/src/index.css` — `.agent-rotator*` classes and the letter in/out and gradient-drift
-  keyframes, next to the other small animations
-- `web/src/theme.ts` — the app-wide monochrome theme the page inherits
-- `web/src/components/ProviderMark.tsx` — exports the Anthropic clay colour the hero gradient uses
-- `web/src/lib/storage.ts` — `DESKTOP_DOWNLOAD_URL`, `_ENABLED`, `_VERSION` and `_HREF`, the
-  build-time download link every download button reads. `DownloadDesktopApp.tsx` is the in-app
-  install card (connect gate, Settings → Devices) and is not used here
-- `web/public/icon-192.png` — the app icon shown on the Mac panel, same art as the DMG's
-- `web/src/components/PairingDiagram.tsx` — diagram text says "your agent runs here"
-- `web/index.html`, `web/landing/index.html` — `<title>`, `<meta name="description">` and the
-  Open Graph / Twitter card tags (both pages carry the same set); `web/index.html` also loads the
-  check that skips the boot splash for landing routes and signed-out visitors
-- `web/public/splash-guard.js` — that check: a classic, synchronous script that runs before first
-  paint and reads the Clerk key from `#lines-splash`'s `data-clerk`. On a build without Clerk it
-  also sets the splash's steps to the three-step start, so the first paint matches. A file rather
-  than an inline script, because the deployed CSP allows scripts from the page's origin only
-- `web/public/og.png` (1200×630 share image) and `web/public/demo.mp4` (hero loop) — static
-  assets, served same-origin from both builds' `publicDir`
-- `deploy/docker/web-nginx.conf` — the `/download` 302 every download button links to
-- `web/src/lib/splash.ts` — `splashSkippedAtBoot`, read by the root route
+- `web/src/components/landing/content.tsx` — every text of the page, once, for both layouts. The
+  list of agents (`NOW`, `NEXT`), the story's beats, the features, the comparison and the start steps
+  all live here
+- `web/src/components/landing/DayWide.tsx`, `DayNarrow.tsx` — the story on a computer and on a phone
+  (the phone is a separate layout, not the computer's shrunk)
+- `web/src/components/landing/crew.ts` — the three sessions and what each says at every step of the
+  story; `Talk.tsx` draws the conversation with Lines with the app's own stylesheets
+- `web/src/components/landing/Juno.tsx`, `JunoPhone.tsx` — the made-up product the story clicks
+  through; it has its own colours, as sample content
+- `web/src/components/landing/scroll.tsx` — progress, layers and easing for the story
+- `web/src/components/landing/clock.ts` — the closing question by the reader's hour, in 12 or 24 hour form
+- `web/src/components/landing/Closing.tsx` — the field at the end; sending it opens `/sign-in`
+- `web/src/components/landing/pictures.tsx`, `drawings.tsx`, `Shown.tsx` — the app's pictures and
+  the drawings; pictures are WebP files in `web/src/assets/landing/`, exported by
+  `node .kubi/landing/export.mjs` from the scenes in `.kubi/landing/`
+- `web/src/components/landing/buttons.tsx` — the download and sign-in buttons, by device
+- `web/src/components/SendToMac.tsx` — "Send it to my Mac" on a phone (share sheet, or the link copied)
+- `web/src/components/landing/site.module.css` — colours and resets shared by the page and the sign-in page
+- `web/src/lib/clerkAppearance.ts` — Clerk's form in the app's colours (sign-in page only)
+- `web/src/lib/storage.ts` — `DESKTOP_DOWNLOAD_URL`, `DESKTOP_DOWNLOAD_ENABLED`, `DESKTOP_DOWNLOAD_HREF`
+- `web/public/splash-guard.js` — skips the boot splash on `/welcome`, `/join/…`, and on `/sign-in`
+  for a visitor who is not signed in
+- `web/index.html`, `web/landing/index.html` — titles, descriptions and link-preview tags
+- `web/public/og.png`, `web/public/manifest.webmanifest` — the share image and the app's description
+- `deploy/docker/web-nginx.conf` — the `/download` 302, and the Content Security Policy of both builds
 
 ## Important symbols
 
-- `AGENTS` — the provider list (`name`, `gradient`, `setupUrl`) in `LandingPage.tsx`; drives the
-  hero rotator, the accessible heading text and the footer install links
-- `AgentRotator` — props `words` (`name` plus a three-colour `gradient`), `intervalMs`
-- `DATA_FLOWS` — the four "Where your data goes" rows in `LandingPage.tsx`
-- `DemoVideo` — the hero loop; `DEMO_VIDEO` and `DEMO_POSTER` name its files
-- `DESKTOP_DOWNLOAD_HREF` — in `lib/storage.ts`: `/download` in production builds, the DMG URL in
-  dev
-- `HeroActions`, `DownloadMacButton`, `DownloadFacts`, `GetStartedPanels` — the download-first
-  hero actions, the shared Mac button, its facts line, and the closing Mac and account panels
+- `LandingPage` — props `appUrl` (set only by the standalone build)
+- `NOW`, `NEXT` — the agents that work and the ones to come (`content.tsx`)
+- `DAY`, `POCKET_DAY`, `TALK` — the story as a computer tells it, as a phone does, and the conversation
+- `Site` — context: the app's origin, this page's own address, and whether the reader is on a handheld
+- `signInHref(app, words?)`, `readAsked(hash)`, `keepAsked`, `mayHandOver(…)` — `asked.ts`
+- `hoursOf`, `clockTime` — `clock.ts`
 
 ## Data flow
 
-`AGENTS` is mapped to a list of names, handed to `AgentRotator`, and mapped again to footer
-anchors. The rotator keeps the current and previous index in state, advances on an interval, and
-marks one word active and one leaving; CSS does the rest. Each word is split into letters so the
-outgoing word dissolves letter by letter and the next forms the same way once it is gone; the
-rotator measures the word width and each letter's offset so every letter paints its slice of one
-word-wide gradient in the vendor's palette, which drifts slowly.
+The page never talks to a server. Its links are plain: `…/sign-in` on the app's origin, `/download`
+for the Mac app, and the repository's own pages. The closing field and the request in the story
+are drawn, not sent.
 
-Section content (feature groups, security cards, ways to run, how-it-works steps) is static data in
-`LandingPage.tsx`, each entry paired with a drawing from `landing/`.
+Words typed on the page go in the fragment of the sign-in link (`#ask=…`). A fragment never reaches
+a server. `/sign-in` reads the fragment and keeps the words in this tab for a day; the app hands
+them to Lines' field once it is safe (see Business rules). Pairing and enrollment codes travel the
+same way and are unaffected (see [hosted-machine-access](hosted-machine-access.md)).
 
 ## Dependencies
 
-Mantine (`VisuallyHidden`, layout), Clerk signed-in/out components for the header action (in-app
-only). The standalone build also uses `subresourceIntegrity` exported from `web/vite.config.ts`.
+Mantine, Tabler icons, and `ProviderMark`/`LinesMark` from the app for the marks. The app-only parts
+are kept out of the standalone build: `Talk`, the sample product and the pictures draw from CSS
+modules and components that hold no store. Clerk's library is loaded only by `/sign-in`, in the
+app. The standalone build fails if the word "clerk" appears in its JavaScript (`deploy/docker/Dockerfile`).
 
 ## Tests
 
-None; the page is presentational.
+- `server/src/asked.test.ts` — the link, the fragment, the length and invisible-character limits,
+  the leading `/`, storage that throws, and the hand-over rules
+- `server/src/landingClock.test.ts` — the question by the hour, and the time in both clock forms
+
+The rest is checked in a browser. The page's own checks live in `.debug-runs/landing` (not in git).
 
 ## Business rules
 
-- The landing page paints immediately, never behind the boot splash. While Clerk is still loading
-  for a visitor judged a guest, the root route renders it directly, at the tree position it keeps
-  once Clerk reports signed out, so it does not remount.
-- Generic claims say "coding agent" or list providers; strings that are truly provider-specific
-  (Claude CLI status, Claude sign-in, SDK internals) stay provider-specific.
-- Supporting another provider in the copy is one new `AGENTS` entry. The list is local to the page
-  on purpose: `shared/providers.ts` is capability data, not marketing copy.
-- The closing panels' footnotes say at least one of Claude Code or Codex must be installed on the
-  paired machine, and point Windows and Linux users at running from source.
-- The phone remote leads: it is the hook every post and the demo video open on, so the hero
-  subtitle names the push to your phone, and the "From anywhere" group is the first feature group,
-  in the first wide tile. Plan & control takes the second wide tile: focus mode, inline plan
-  comments (typed or dictated), Approve or Refine with comments. Then Run agents, Review, Automate. The recipe library stays out of the hero until it has public content.
-- Download first: the hero leads with the Mac download, then Get started; Sign in lives in the
-  header. With no build published the hero falls back to Get started and Sign in, and the account
-  panel spans the closing row alone.
-- "Notarized by Apple" is true only from desktop 0.2.43, so the configured download link must serve
-  the stable `Lines-latest.dmg` alias (or a signed versioned build). The version shows only when
-  the link names one; the alias does not.
-- Privacy copy uses only these lines, or wording that says no more than they do:
-  - "The agent runs on your machine, with your files, git and CLI login. Nothing is executed in
-    the cloud."
-  - "Your repos and full transcripts live on your machine and are never stored on Lines
-    servers." A claim about storage, not transit: the conversation and the code the agent reads
-    go to the model provider, live views cross the relay, and summaries, workflow outputs and
-    queued prompts (which can quote code) sit in storage, as `PRIVACY.md` says.
-  - "Live traffic between your machine and every browser on it, yours or a guest's, is end-to-end
-    encrypted." Guests are included now that a guest's channel is encrypted against the key in
-    their invite link; where the line has room (the "Where your data goes" row) it keeps the
-    caveat that the relay still sees which device connects, when, and how much.
-  - "Session list, workflows and memory sync to Lines storage, in plaintext, so every device sees
-    them. Self-host it if you'd rather own that too." "In plaintext" stays: storage holds them
-    unencrypted today, and the copy names that rather than glossing over it.
-  - "The bridge on your machine dials out to the relay and listens on that machine alone. No port
-    open to your network, no forwarding, no dynamic DNS." Not "no open port": the bridge does
-    listen, on loopback; what it never opens is a port anything else on the network can reach.
-  - "Prompts go to Anthropic or OpenAI under your own account, same as using the CLI directly."
-- Banned anywhere: "your code never leaves your machine" and "transcripts and files never leave
-  your machine" (prompts carry code to the provider, and live views cross the relay),
-  "zero-knowledge", "we can't see anything". Storage holds session metadata, queued prompts,
-  compaction summaries and workflow outputs in plaintext, and the relay sees connection metadata;
-  any new claim has to survive `PRIVACY.md`.
-- "Where your data goes" mirrors `PRIVACY.md`'s headings and links to it on GitHub. A change to
-  what is stored or relayed changes both in the same commit.
-- Shared links carry `?ref=<channel>`; that query string in the nginx access log is the only
-  channel attribution (see [production-deployment](production-deployment.md) and
-  `deploy/README.md`, Growth metrics).
-- Copy says "works with Claude Code and Codex", never anything implying a partnership with or
-  endorsement by Anthropic or OpenAI.
+- The page paints at once, never behind the boot splash. A visitor who is signed in never sees
+  `/sign-in`: they go on to the app.
+- Words from the page are a security boundary. The page is served by the relay's host, which the
+  app does not trust, and anybody can write such a link. So the words are never sent by themselves
+  (only the user's own Enter sends them), are always shown whole (at most 500 characters, no
+  invisible characters, nothing that starts with `/`), and never go under a dialog, a card or the
+  splash.
+- Words wait in the tab for at most a day. A computer that is not yet paired holds them on the
+  connect screen, and a phone is offered "Send it to my Mac".
+- Each story beat and each feature names only what Lines does today. Agents not yet supported are
+  named under "Coming soon" with no logo, in one list (`NEXT`), and nowhere else.
+- The comparison facts were read on the makers' own pages on 27 December 2026 and are read again
+  before each release of the page.
+- "Where your data goes" follows `PRIVACY.md` line for line. A change to what is stored, relayed or
+  sent changes both in the same commit. Banned: "your code never leaves your machine", "zero-knowledge",
+  "we can't see anything". Storage holds session metadata, queued prompts and workflow outputs in
+  plaintext, and the relay sees connection metadata.
+- Shared links carry `?ref=<channel>`, the only channel attribution (access log). "Send it to my Mac"
+  on a phone adds `?ref=phone`.
+- No analytics, tracking script or third-party embed on either build. Measurement is server side only.
+- The page says it works with Claude Code and Codex, and never implies a partnership with or
+  endorsement by Anthropic or OpenAI. Agent marks belong to their makers, and the footer says so.
+- Lines installs neither CLI. The start steps say the reader needs the Claude Code or Codex they
+  have installed, or a plan to sign in with inside Lines.
 
 ## Architectural rules
 
-- `LandingPage` takes an optional `appUrl`. Set (only by `landing.tsx`, from `VITE_APP_URL`), the
-  header action and both call-to-action pairs are plain links to `<appUrl>/sign-in`, replacing the
-  Clerk and router components; unset, the in-app behaviour is unchanged. The standalone entry
-  mounts only Mantine and the page, so the apex never loads Clerk or any key (see
-  [production-deployment](production-deployment.md#origin-separation)). The app host's
-  `/sign-in` route is where those links land; local and dev builds have no apex, so signed-out
-  `/` there still renders the page.
-- The rotating word sits on its own line with every word stacked in one grid cell and centred
-  independently. A short word ("Codex") therefore leaves no gap, and a long one never re-wraps the
-  heading, whatever the viewport. Placing it mid-sentence was tried and rejected: the text around
-  it shifts on each swap.
-- The visible heading is `aria-hidden`; a `VisuallyHidden` sibling carries the full sentence
-  naming every agent, so assistive tech never hears the words cycle.
-- With `prefers-reduced-motion: reduce` the rotator renders the first word and starts no timer,
-  and the CSS disables the animation as a second guard. The interval is cleared on unmount.
-- The hero words use only their vendor's brand colours, as gradients; no sparkles or extra hues.
-- The illustrations are decorative and `aria-hidden`; the card text carries the meaning. They use
-  Mantine colour variables so they follow the colour scheme, and status hues only where a drawing
-  shows a status.
-- The header links are plain `#anchors`; smooth scrolling is scoped to the mounted page and is off
-  under reduced motion.
-- The header is a three-column grid with the action pinned to column 3, so the nav does not move
-  while Clerk resolves the signed-in/out action. That column also holds a GitHub icon link beside
-  the action, in both builds. It is a plain link: a star-count badge would mean a request to
-  GitHub's API from the origin that holds the encryption keys.
-- The header's Download button shows from `md` up only: below that the nav and three actions crowd
-  the row, and a phone cannot install it anyway. The hero carries the download at every width.
-- The download is the one lit button: a soft glow drawn in the text colour, so it inverts with the
-  scheme. Calls to action stack full width on a phone and form one centred row from `xs`.
-- No analytics or tracking script, and no third-party embed (YouTube and similar), on either
-  build. The app's origin holds the end-to-end encryption keys, so any third-party script there
-  is code next to them, and it would break the enforcing CSP. Measurement is server-side only: the
-  access log and the `/download` redirect. Richer analytics would need a marketing site on an
-  origin of its own.
-- The download button links to `/download`, which the serving nginx (web or landing) 302s to
-  `DESKTOP_DOWNLOAD_URL`, so every click is a logged request. The dev server has no such route, so
-  dev builds link straight to the DMG.
-- `DemoVideo` plays muted, looping and inline. Under `prefers-reduced-motion: reduce` it does not
-  autoplay: it shows the poster with controls. It renders nothing if the file fails to load, so a
-  deployment without `demo.mp4` shows no empty frame.
-- `og:image` and `og:url` are absolute (`https://heylines.com/…`), because crawlers resolve
-  nothing; a self-hosted deployment has to edit them.
-- Encryption copy states that end-to-end encryption is on by default: every browser enrols once
-  with a code from the machine, a guest connects with the key in their invite link, and the
-  traffic is carried by the relay but cannot be read or forged. It never claims everything is
-  encrypted or zero-knowledge.
-- The app-wide theme is black, white and gray (`mono` primary as a light/dark virtual colour, a
-  softened neutral dark scheme). Status colours keep their hues but are muted: `theme.ts` re-ramps
-  Mantine's hues on one shared OKLCH lightness curve at lower chroma, with teal and cyan spread
-  apart so done, needs answer and needs approval stay distinct, and gray loses its blue tint. In the
-  dark scheme `index.css` re-points `light`-variant badges to a translucent tint with text in the
-  hue. The old sandstone and slate palettes are gone, and "needs approval" now uses cyan.
+- The standalone build mounts only Mantine and the page. Its `appUrl` makes every call to action a
+  plain link to `<appUrl>/sign-in`. The apex therefore never loads Clerk or any key (see
+  [production-deployment](production-deployment.md#origin-separation)).
+- Story and drawings use one set of parts for both layouts; the text is in `content.tsx` once. Only
+  the layout components differ. A wide window (1100 px and up) gets the stage scaled to the window; a
+  narrower one gets the phone's story and a column of at most 560 px.
+- The story is driven by scroll progress, and with `prefers-reduced-motion: reduce` it shows still
+  pictures one per moment, with no travelling light and no smooth scrolling.
+- Pictures and drawings keep their own size; only words and spacing change between sizes.
+- Every colour is the app's (`theme.ts`, `index.css`): black, white and grey, with hue only for
+  status. Sample product content (`Juno`) may have its own colours.
+- Images are lazy and fetched when near the view; the story's pictures for the next beat are mounted
+  ahead so they are ready when they show.
 
 ## Related decisions
 

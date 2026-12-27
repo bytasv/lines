@@ -4,134 +4,149 @@
 [![GitHub stars](https://img.shields.io/github/stars/bytasv/lines?style=social)](https://github.com/bytasv/lines/stargazers)
 [![Latest release](https://img.shields.io/github/v/release/bytasv/lines)](https://github.com/bytasv/lines/releases)
 
-**A web and phone GUI for Claude Code and Codex. The agent stays on your machine.**
+**One chat runs all your coding agents, on your own machine.**
 
-<!-- Hero GIF goes here once recorded: docs/assets/hero.gif, the phone-driving flow. -->
+Tell Lines what you need. It starts your Claude Code and Codex sessions, sorts things
+out between them, and tells you when one needs you.
 
-A web GUI for coding agents: the Claude Agent SDK / Claude Code CLI and the Codex
-CLI. Run, watch, and steer multiple sessions in parallel from the browser or your
-phone — live token streaming, inline diffs, multi-step workflows, and a reusable
-prompt library — while the agent itself always runs on your own machine, with your
-own filesystem, `git`, and CLI login.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-lines-dark.webp">
+  <img src="docs/assets/readme-lines-light.webp" width="1080" alt="A request to Lines for three things at once, and the three sessions it started: a feature and a database move on Claude, a redesign on GPT.">
+</picture>
 
-Lines works with Claude Code and Codex. It is not affiliated with or endorsed by
-Anthropic or OpenAI.
+Lines works with Claude Code and Codex, under your own accounts. It is not affiliated
+with or endorsed by Anthropic or OpenAI.
 
-## Quick start (hosted, macOS)
+## Quick start (Mac)
 
-1. **Install an agent CLI** on your Mac: [Claude Code](https://docs.claude.com/en/docs/claude-code/setup)
-   or [Codex](https://github.com/openai/codex), and sign in to it.
-2. **Install the desktop app** from [heylines.com](https://heylines.com/?ref=github).
-   The build is signed and notarized by Apple. Drag it to Applications and open it.
-3. **Sign in and pair.** Open Lines from the menu bar, sign in at
-   [heylines.com](https://heylines.com/?ref=github), and enter the pairing code
-   the app shows. Then start sessions from any browser, or add the site to your
-   phone's home screen.
+1. **Have an agent.** Install [Claude Code](https://docs.claude.com/en/docs/claude-code/setup),
+   [Codex](https://github.com/openai/codex) or both. Lines runs the one on your Mac. You do
+   not have to sign in to it there: Lines has a sign-in of its own.
+2. **Install Lines** from [heylines.com](https://heylines.com/?ref=github). It is a menu-bar
+   app for Apple silicon, signed and notarized by Apple. Drag it to Applications and open it.
+3. **Sign in and connect.** Open Lines from the menu bar, sign in, and confirm the pairing
+   code it shows. Then sign in to Claude, OpenAI or both.
+4. **Open a project and ask.** Pick a folder, click the logo, and tell Lines what you need.
+   From then on you can use it from any browser, or add
+   [heylines.com](https://heylines.com/?ref=github) to your phone's Home Screen.
 
-On Windows or Linux there is no desktop app yet: [run it from source](#run-local-dev)
-instead.
+There is no app for Windows or Linux yet: [run Lines from source](#run-it-from-source) there.
+
+## What it does
+
+### You don't have to watch
+
+- **Lines**, the coordinator behind the logo, sees every session on your machine. It starts
+  them, on the agent you name if you name one, passes your words on, waits for them, and
+  settles who finishes a file that two of them edit. It cannot approve anything for you.
+- **Inbox** (⌘J): everything that waits for you, from every machine you have connected.
+  Allow, answer, approve a plan or reply right there.
+- **Goals** keep a session going until a condition is met or its turns run out. A judge
+  checks after every turn.
+- **Notifications** reach your phone when there is a question, a plan or a finished job.
+- **Voice**: dictate a prompt, or talk to a session and hear it answer. Your own machine
+  turns your voice into text.
+
+### Every agent, your way of working
+
+- **Claude Code and Codex side by side**, each on your own account. Pick a model for each
+  session or each step. Move a session to the other provider, and a summary and your latest
+  messages go with it.
+- **Plan, Assist and Full Auto.** Plan changes nothing until you approve the plan. Assist
+  runs what is safe and asks about the rest, by rules on your machine and a list you can
+  extend. Full Auto runs every tool without asking.
+- **Workflows** save how you work as steps, such as plan, build, review and ship. Each has its
+  own prompt, model and mode, and stops where you want to look.
+  [Draft one in a chat](docs/codebase/features/workflow-mcp-tools.md#entry-points), or use
+  the editor. [Package steps](docs/codebase/features/workflow-step-lifecycle.md#package-steps)
+  run a tool on their own.
+- **Recipes** are prompts to share: versioned, with tags and screenshots. Run one by itself,
+  in a workflow, or several as one bundle.
+- **Worktrees** give a session a branch of its own. Two sessions that edit the same file
+  both get a note.
+- **Go back** to any prompt, change it and send it again. A turn that failed or was cut off
+  has a Retry or Continue, and picks up by itself after a restart.
+- **Usage**: what is left of your plans, what each session and step cost, and how full a
+  session's context is, with *Compact now*.
+- **Compress**, one switch in Settings, has agents answer in fewer words.
+- **Connections** add any MCP server once, for both agents.
+
+### What you see is what you ship
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-design-dark.webp">
+  <img src="docs/assets/readme-design-light.webp" width="1080" alt="A session beside a Kubi canvas with four designs of the same page. The picked one is linked to the dialog its button opens.">
+</picture>
+
+- **Design in [Kubi](https://kubi.design) beside the chat.** The agent draws on a canvas with
+  your project's own components. Compare directions, click through one in Preview, and pin
+  notes where something is off. Your code stays as it is until you ask for it.
+- **Mark up the plan**: select any line and say what should change, before a file does.
+- **Diffs instead of raw output**, in a full editor, and one view of everything a session has
+  changed.
+
+### Carry on from anywhere
+
+- **The same tabs** on your computer, on your phone and in any browser. The phone gets designs
+  as pictures to swipe through and pick from.
+- **Several machines** in one window. While agents work, the Mac app keeps yours awake.
+- **Work together**: invite people into one session or a whole machine, to watch, to prompt,
+  to collaborate or with full access. Everything still runs on your machine.
+- **Memory**: your `~/.claude` memory follows you to your other machines, after you have
+  looked at what changed.
+
+The projects panel holds your folders, each with its sessions and files. A project can span
+several folders and repositories. Its `docs/` open in a built-in reader.
 
 ## Where your data goes
 
-The agent runs on your machine. Your repos, full transcripts and CLI logins live
-there and are never stored on Lines servers. Prompts go to Anthropic or OpenAI
-under your own account. Live traffic between your machine and your own devices,
-or the guests you invite, is end-to-end encrypted through the relay. Session
-metadata, workflows and agent memory sync to Lines storage in plaintext so every
-device sees them.
-[PRIVACY.md](PRIVACY.md) lists every field, and the server side can be
-[self-hosted](deploy/README.md#self-hosting).
+The agent runs on your machine. Your repos, full transcripts, and Claude and OpenAI sign-ins
+live there and are never stored on Lines servers. Prompts, and the code the agent reads, go to
+Anthropic or OpenAI under your own account. Live traffic between your machine and your own
+devices, or the guests you invite, is end-to-end encrypted. The session list, workflows and
+agent memory sync to Lines storage in plaintext so every device sees them. Once you design,
+Kubi gets your designs, your name and email, and details of the repo.
 
-Three ways to run it: **locally** (`npm run dev`), as an installable **desktop app**
-(menu-bar, no terminal), or **hosted** — a web app your browser talks to from
-anywhere, while the agent still executes on a machine you paired, not in the cloud.
-
-## Capabilities
-
-- **Sessions & live streaming** — create sessions per project directory, run several
-  in parallel, live status badges (running / needs permission / needs approval /
-  error), token-level streaming into a markdown transcript.
-- **Tool calls, made readable** — every tool call renders as a structured card (not
-  raw JSON); `Edit`/`Write`/`MultiEdit` show +N/−N stats and zoom into a full-screen
-  **Monaco diff editor** with faithful pre-edit snapshots; subagent (`Task`) output
-  nests under its spawning card instead of flattening the transcript.
-- **Permissions, your way** — tool permission requests appear inline with
-  Allow/Deny; an **auto-mode guard allowlist** lets you pre-approve safe patterns
-  (synced across your machines with explicit review, never silently applied); plan
-  review (`ExitPlanMode`) and questions (`AskUserQuestion`) always still ask.
-- **Workflows** combine reusable steps such as planning, implementation, tests and
-  review. [Draft a workflow in chat](docs/codebase/features/workflow-mcp-tools.md#entry-points)
-  or use the editor to set prompts, models, permissions and approval points.
-  [Package steps](docs/codebase/features/workflow-step-lifecycle.md#package-steps)
-  can process an agent response or run a tool on their own.
-- **Recipes** — a shareable prompt library, independent of workflows: publish a
-  versioned prompt (with tags and screenshots), browse everyone's published recipes,
-  and run one standalone, inside an existing workflow, or combine several into a
-  bundle (e.g. "infra + auth + database + payments") that runs as a synthesized
-  workflow.
-- **Model & permission-mode control** — switch models and Agent/Accept-edits/Plan/
-  Bypass mid-session, per session or per workflow step; a retired model id still
-  runs (auto-remapped) with a warning badge to update it.
-- **Usage & cost visibility** — a plan-usage chip (5-hour/weekly windows, spend by
-  model), per-session cost/tokens/duration in the sidebar, and per-step cost in the
-  workflow stepper — so you always know what a session or step is costing.
-- **Context window management** — a live context-occupancy ring in the composer with
-  a breakdown of what's filling it, a near-limit warning, and a manual "Compact now"
-  to summarize and continue instead of hitting the wall mid-turn.
-- **Multi-root, multi-repo projects** — one project tab spans several folders;
-  workflow steps that commit group changes by git work tree, not by project, so a
-  multi-repo change lands as separate, correct commits.
-- **Turn recovery** — every recoverable failure (a crashed query, an `is_error`
-  result, a dead OAuth token, an app restart mid-turn) gets a one-click Retry or an
-  auto-resume banner instead of a dead session.
-- **Docs reader** — an in-app reader for a project's `docs/**`: doc tree, feature
-  cards, full-text search, in-reader cross-links — this README's own docs corpus is
-  built to be read this way.
-- **Agent memory sync** — your `~/.claude` memory (global `CLAUDE.md` + per-project
-  auto-memory) syncs across machines via the storage server, so context follows you
-  rather than living on one disk.
-- **Caveman mode** — [caveman](https://github.com/JuliusBrussee/caveman) token-saving
-  plugin, vendored automatically and enabled per session (default on, level
-  lite/full/ultra); falls back to prompt injection if the plugin can't be cloned.
-- **Persistence** — sessions, workflows, recipes, and JSONL transcripts live in
-  `~/.lines-app/`; transcripts replay on load and sessions resume across restarts.
+[PRIVACY.md](PRIVACY.md) lists all of it, and you can
+[host the server side yourself](deploy/README.md#self-hosting).
 
 ## Ways to run it
 
-| Mode | What it is | Where the agent runs |
+| | What it is | Where the agent runs |
 |---|---|---|
-| **Local dev** | `npm run dev` under Tilt/concurrently, open `localhost` | your machine |
-| **Desktop app** | menu-bar app, no terminal, ships an installer | your machine |
-| **Hosted** | web app reachable from any browser, gated by Clerk sign-in + device pairing | a machine you paired — the hosted side runs only the relay, storage, and static bundle; never your code |
+| **Mac app** | A menu-bar app that keeps the agent side running, no terminal needed | your machine |
+| **From source** | `npm run dev`, then `localhost` in a browser | your machine |
+| **Hosted** | [heylines.com](https://heylines.com/?ref=github) in any browser, signed in and paired with a machine | the machine you paired; the hosted side runs only the relay, storage and static pages |
 
-The hosted deployment's bridge dials **out** to a relay (no inbound port, NAT, or
-dynamic DNS needed on your machine); pairing binds that machine to your account so
-the relay refuses unclaimed or wrongly-claimed connections.
+A paired machine dials **out** to the relay: no inbound port, port forwarding or dynamic DNS.
+Pairing binds it to your account, and the relay refuses connections that are not.
 
-## Requirements
+## Run it from source
 
-- Node 20+
-- Claude Code CLI authenticated on the machine that runs the agent (the Agent SDK
-  bundles the CLI binary and reuses your existing login), or the Codex CLI signed in
-  to an OpenAI account
-- `git` (for vendoring the caveman plugin, and for diff/commit features; optional
-  otherwise)
-
-## Run (local dev)
+You need Node 22, which CI uses (20.11 is the oldest that can work), and `git` for diffs,
+commits and worktrees.
 
 ```sh
 npm install
 npm run dev
 ```
 
-Open http://localhost:5173. The bridge listens on `127.0.0.1:8787`, the worker on
-`127.0.0.1:8788`, and the bridge accepts a browser socket only from a page this
-machine serves. To try it from a phone on the same Wi-Fi, opt in: start it with
-`LINES_BRIDGE_HOST=0.0.0.0` and the page's LAN origin in
-`LINES_BRIDGE_ALLOWED_ORIGINS` (for example `http://192.168.1.20:5173`).
-(`tilt up` shows separate worker and bridge resources with readiness probes.
-Source reloads wait for active turns to finish; stopping Tilt shuts both down
-and cleans up their child processes — see `Tiltfile`.)
+Open http://localhost:5173 and sign in to Claude or OpenAI there. `npm install` brings both
+agents along, so there is nothing else to install. It is a Lines of its own, with its data in
+`~/.lines-app-dev`, and runs beside the Mac app without touching it. The storage server says
+that `DATABASE_URL` is not set and stops, which is fine: nothing here needs it.
+
+The bridge and the worker take any free port on `127.0.0.1`, and the page finds them by
+itself. The bridge accepts a browser only from a page this machine serves. To try it from a
+phone on the same Wi-Fi, opt in: start it with `LINES_BRIDGE_HOST=0.0.0.0` and the page's LAN
+origin in `LINES_BRIDGE_ALLOWED_ORIGINS` (for example `http://192.168.1.20:5173`).
+
+**To reach that machine from heylines.com**, run the menu-bar app from source instead:
+`npm run dev -w desktop`. It shows a pairing code, as the Mac app does. The script needs a
+POSIX shell, such as Git Bash on Windows.
+
+`tilt up` is the other way to run a checkout. It shows worker, bridge, storage and web as
+separate resources, and picks up source changes once running turns are done (see `Tiltfile`).
 
 ## Layout
 
@@ -142,38 +157,37 @@ server/   src/worker.ts        thin worker: owns the SDK queries / CLI children
           src/workerClient.ts  bridge-side worker connection
           src/index.ts,        Node bridge: SessionManager, WorkflowEngine,
           src/sessions.ts, …   RecipeEngine, permissions/guard, persistence
-web/      Vite + React + Mantine SPA: sidebar, transcript, Monaco diffs,
-          workflow stepper/editor, recipe library, docs reader
+web/      Vite + React + Mantine SPA: projects, transcript, Monaco diffs,
+          workflow stepper/editor, inbox, Design pane, docs reader, landing page
 relay/    Outbound-relay for the hosted deployment: pipes frames between a
           bridge (dials out) and a browser (/client) — see docs/codebase/features/hosted-machine-access.md
 storage/  Hosted storage server: Postgres (Prisma) + device pairing, cross-machine
           sync for sessions/workflows/recipes/agent memory
-desktop/  Electron menu-bar shell: supervises bridge+worker as local children,
-          or runs relay-only in hosted mode — see docs/codebase/features/desktop-app.md
+desktop/  Electron menu-bar shell: supervises bridge+worker as local children
+          and pairs the machine — see docs/codebase/features/desktop-app.md
 deploy/   Docker/Traefik compose for the hosted server side (relay+storage+web only;
           the agent never runs on this host) — see docs/codebase/features/production-deployment.md
 ```
 
 Full feature-by-feature documentation lives under `docs/codebase/` (also browsable
-in-app via the docs reader). Start with `docs/codebase/architecture.md` for the
+in the app's docs reader). Start with `docs/codebase/architecture.md` for the
 bridge/worker split, the five deployables, where state lives, and the trust
 boundary; `docs/codebase/feature-index.md` is the per-feature index.
 
 ## Notes
 
-- **Two server processes, always.** The *worker* owns every SDK query — and thus
-  every Claude CLI child process. The *bridge* holds all business logic and can
-  restart freely (tsx watch, crashes, dogfooding edits to its own code) without
-  killing in-flight agent turns: it reconnects to the worker, buffered events replay,
-  and unanswered permission requests are re-delivered. This split holds in every
-  mode — local, desktop, and hosted.
-- Each session holds one long-lived streaming SDK query; interrupts, model switches,
-  and permission-mode switches apply live. Toggling caveman restarts the query
-  (context is preserved via `resume`).
-- Local state lives in `~/.lines-app/{sessions.json,workflows.json,recipes.json,
-  transcripts/*.jsonl}`; the hosted deployment additionally mirrors sessions,
-  workflows, recipes, guard allowlists, and agent memory to Postgres for
-  cross-machine sync, with disk as the SDK-facing source of truth.
+- **Two server processes, always.** The *worker* owns every SDK query, and with it every
+  agent's child process. The *bridge* holds all business logic and can restart freely
+  (source changes, crashes, dogfooding edits to its own code) without killing in-flight
+  agent turns: it reconnects to the worker, buffered events replay, and unanswered
+  permission requests are re-delivered. This split holds in every mode: from source, in the
+  Mac app, and hosted.
+- Each session holds one long-lived streaming query; interrupts, model switches and mode
+  switches apply live.
+- Local state lives in `~/.lines-app/` (a checkout uses `~/.lines-app-dev/`): sessions,
+  workflows, recipes and JSONL transcripts. A signed-in machine also mirrors sessions,
+  workflows, recipes, guard allowlists and agent memory to the storage server for
+  cross-machine sync, with the disk as the source of truth.
 
 ## License
 

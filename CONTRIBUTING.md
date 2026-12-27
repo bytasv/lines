@@ -6,8 +6,10 @@ is offered under.
 
 ## Getting set up
 
-Requirements: Node 20+, `git`, and — for anything that actually runs an agent
-turn — an authenticated Claude Code CLI on the same machine.
+Requirements: Node 22 (what CI uses; 20.11 is the oldest that can work) and
+`git`. For anything that actually runs an agent turn you also need a Claude or
+ChatGPT plan, which you sign in to inside Lines. A login of the `claude` or
+`codex` command line is not used.
 
 ```sh
 npm install
@@ -15,9 +17,16 @@ npm run generate -w storage   # Prisma client; see the note below
 npm run dev
 ```
 
-Open http://localhost:5173. The bridge listens on `:8787`, the worker on `:8788`.
-`tilt up` is the alternative runner and shows bridge and worker as separate
-resources with readiness probes.
+Open http://localhost:5173. The bridge and the worker take any free port and
+publish it under `~/.lines-app-dev/run`, where the page looks it up. That folder
+holds all of the checkout's data, so it runs beside an installed Lines without
+touching it. `tilt up` is the alternative runner: it shows worker, bridge,
+storage and web as separate resources with readiness probes, and keeps to the
+same ports from one start to the next.
+
+The storage server stops at once without a `DATABASE_URL`, and nothing local
+needs it. To work on it, `npm run db:dev` starts a Postgres in Docker and
+migrates it; `.env.example` has the lines that go with it.
 
 **Run `prisma generate` explicitly.** `storage` declares it as a `postinstall`
 script, but many setups (and CI here) run npm with `ignore-scripts` enabled, in

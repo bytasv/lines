@@ -1,0 +1,1566 @@
+/* Juno (Juno.tsx, JunoPhone.tsx): the made-up product's own look, the same in both of the page's schemes.
+   Dark, on neutrals close to the page around it, with one mint for what matters and a few soft tones for
+   what is in the week. */
+
+.juno {
+  --ground: #0f0f11;
+  --text: #ececf1;
+  --soft: #8f8f98;
+  --faint: #5d5d66;
+  --hair: rgba(255, 255, 255, 0.06);
+  --edge: rgba(255, 255, 255, 0.09);
+  --mint: #86e0ba;
+  --on-mint: #0c1b14;
+  --amber: #edb768;
+  --sky: #8caef6;
+  --rose: #ee97aa;
+  --slate: #a3acbf;
+  --settle: cubic-bezier(0.32, 0.72, 0, 1);
+  position: relative;
+  width: 1120px;
+  height: 570px;
+  box-sizing: border-box;
+  overflow: hidden;
+  background:
+    radial-gradient(760px 320px at 82% -14%, rgba(134, 224, 186, 0.13), transparent 70%),
+    radial-gradient(620px 300px at 4% 116%, rgba(140, 174, 246, 0.09), transparent 70%),
+    var(--ground);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+  color-scheme: dark;
+  -webkit-font-smoothing: antialiased;
+}
+
+.juno *,
+.juno *::before,
+.juno *::after {
+  box-sizing: border-box;
+}
+
+.juno :is(h2, h3, p, ul) {
+  margin: 0;
+  padding: 0;
+  color: inherit;
+}
+
+.juno h2 {
+  text-wrap: balance;
+  font-size: 34px;
+  line-height: 40px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+
+.juno h3 {
+  font-size: 16px;
+  line-height: 21px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+}
+
+.juno button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.juno button:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
+
+.juno kbd {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--soft);
+}
+
+/* A raised surface: a little light on its top edge, a deep shadow under it. */
+.glass {
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.03));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 24px 60px -24px rgba(0, 0, 0, 0.9);
+}
+
+/* While it is drawn on a canvas its parts come in one after another, by --drawn from 0 to 1. */
+[data-drawing] .part {
+  --there: clamp(0, calc(var(--drawn, 1) * 9 - var(--part, 1)), 1);
+  opacity: var(--there);
+  translate: 0 calc((1 - var(--there)) * 26px);
+}
+
+/* As a canvas shows it: a line round the page's own parts (drawings.tsx, SameArt). */
+[data-outlined] :is(.views, .search, .event, .card, .set, .card li, .small, .switch, .next) {
+  outline: 1px solid rgb(255 255 255 / 0.42);
+}
+
+/* ── Top ──────────────────────────────────────────────────────────────────── */
+
+/* All of the page but what comes up over it, which it steps back for. */
+.all {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  transition:
+    scale 420ms var(--settle),
+    filter 320ms ease;
+}
+
+.juno[data-behind] .all {
+  scale: 0.985;
+  filter: blur(3px) brightness(0.5);
+}
+
+.top {
+  flex: none;
+  position: relative;
+  height: 58px;
+  padding: 0 20px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.mark {
+  flex: none;
+  position: relative;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  background: linear-gradient(150deg, #b2f3d7, #5fcb9e);
+}
+
+/* Two entries in a day. */
+.mark::before,
+.mark::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--on-mint);
+}
+
+.mark::before {
+  top: 7px;
+  width: 12px;
+}
+
+.mark::after {
+  top: 13px;
+  width: 7px;
+}
+
+.top > b {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.when {
+  margin-left: 14px;
+  padding-left: 20px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  border-left: 1px solid var(--edge);
+  color: var(--soft);
+}
+
+.when b {
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* In the middle whoever joins beside it. */
+.views {
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+  padding: 3px;
+  display: flex;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--soft);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.views > span {
+  height: 26px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  border-radius: 8px;
+}
+
+.views > span[data-on] {
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 2px 6px rgba(0, 0, 0, 0.3);
+  color: var(--text);
+}
+
+.search {
+  width: 168px;
+  height: 32px;
+  padding: 0 6px 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--hair);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--faint);
+  font-size: 13px;
+}
+
+.search > span:last-child {
+  margin-left: auto;
+}
+
+.faces {
+  margin-left: auto;
+  display: flex;
+}
+
+/* A person: two tones of their own and their initial. */
+.face {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: linear-gradient(150deg, var(--from), var(--to));
+  color: rgba(10, 10, 12, 0.82);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.faces > .face {
+  width: 32px;
+  height: 32px;
+  margin-left: -8px;
+  border: 2.5px solid #131316;
+}
+
+.faces > .face[data-new] {
+  animation: pop 520ms var(--settle) backwards;
+}
+
+.faces > .face[data-new] + [data-new] {
+  animation-delay: 110ms;
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    scale: 0.3;
+  }
+}
+
+/* ── The week ─────────────────────────────────────────────────────────────── */
+
+.body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.week {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 14px 0 20px;
+}
+
+.grid {
+  display: flex;
+}
+
+.times {
+  position: relative;
+  flex: none;
+  width: 44px;
+  margin-top: 44px;
+}
+
+.times > span {
+  position: absolute;
+  left: 0;
+  font-size: 11px;
+  line-height: 14px;
+  translate: 0 -7px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.day {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.day:has(.look) {
+  z-index: 3;
+}
+
+.dayName {
+  height: 44px;
+  padding: 2px 0 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--soft);
+  font-size: 13px;
+}
+
+.dayName b {
+  min-width: 20px;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.day[data-today] .dayName b {
+  min-width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--mint);
+  color: var(--on-mint);
+  font-size: 15px;
+}
+
+.slots {
+  position: relative;
+  border-left: 1px solid var(--hair);
+  background: repeating-linear-gradient(to bottom, var(--hair) 0 1px, transparent 1px 44px);
+  cursor: cell;
+}
+
+.off {
+  position: absolute;
+  inset-inline: 0;
+  background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.055) 0 2px, transparent 2px 8px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 420ms ease;
+}
+
+.grid[data-hours] .off {
+  opacity: 1;
+}
+
+/* Where the day is by now. */
+.now {
+  position: absolute;
+  inset-inline: -1px 0;
+  z-index: 2;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--mint);
+  box-shadow: 0 0 14px 1px rgba(134, 224, 186, 0.55);
+  pointer-events: none;
+}
+
+.now::before {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mint);
+}
+
+.juno .event {
+  --tone: var(--slate);
+  position: absolute;
+  left: 4px;
+  right: 6px;
+  padding: 7px 8px 7px 16px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--tone) 17%, #131316);
+  color: color-mix(in srgb, var(--tone) 62%, #ffffff);
+  font-size: 12.5px;
+  line-height: 16px;
+  transition:
+    background 160ms ease,
+    box-shadow 200ms ease,
+    translate 200ms var(--settle);
+}
+
+.event::before {
+  content: '';
+  position: absolute;
+  inset: 6px auto 6px 6px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--tone);
+}
+
+.juno .event[data-short] {
+  padding-block: 6px;
+}
+
+.event b {
+  font-weight: 600;
+}
+
+.event span {
+  opacity: 0.6;
+  font-variant-numeric: tabular-nums;
+}
+
+.juno .event[data-tone='mint'] {
+  --tone: var(--mint);
+}
+
+.juno .event[data-tone='amber'] {
+  --tone: var(--amber);
+}
+
+.juno .event[data-tone='sky'] {
+  --tone: var(--sky);
+}
+
+.juno .event[data-tone='rose'] {
+  --tone: var(--rose);
+}
+
+.juno .event:hover {
+  translate: 0 -1px;
+  background: color-mix(in srgb, var(--tone) 26%, #131316);
+  box-shadow: 0 12px 28px -12px color-mix(in srgb, var(--tone) 45%, transparent);
+}
+
+/* Just put there: full colour, and a glow while it settles. */
+.juno .event[data-new] {
+  background: linear-gradient(170deg, #a9efd1, #74d3aa);
+  color: var(--on-mint);
+  box-shadow: 0 14px 36px -12px rgba(134, 224, 186, 0.6);
+  animation: land 560ms var(--settle) backwards;
+}
+
+.juno .event[data-new]::before {
+  background: var(--on-mint);
+  opacity: 0.5;
+}
+
+@keyframes land {
+  from {
+    opacity: 0;
+    scale: 0.86;
+    translate: 0 14px;
+  }
+}
+
+.look {
+  position: absolute;
+  left: calc(100% + 2px);
+  width: 178px;
+  padding: 13px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: #1d1d21;
+  box-shadow: 0 24px 60px -16px rgba(0, 0, 0, 0.95);
+  font-size: 12.5px;
+  line-height: 18px;
+  animation: rise 260ms var(--settle) backwards;
+}
+
+.look[data-left] {
+  left: auto;
+  right: calc(100% + 4px);
+}
+
+.look b {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.look span {
+  color: var(--soft);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+}
+
+/* ── What is left to set up ───────────────────────────────────────────────── */
+
+.aside {
+  flex: none;
+  width: 318px;
+  padding: 6px 20px 0 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  transition:
+    width 680ms var(--settle),
+    padding 680ms var(--settle),
+    opacity 280ms ease,
+    translate 680ms var(--settle);
+}
+
+.juno[data-open] .aside {
+  width: 0;
+  padding-inline: 0;
+  opacity: 0;
+  translate: 40px 0;
+  pointer-events: none;
+}
+
+.card {
+  flex: none;
+  width: 296px;
+  padding: 16px 16px 14px;
+}
+
+.set {
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+}
+
+.set p {
+  color: var(--soft);
+  font-size: 13px;
+}
+
+/* How far it is, as a ring. */
+.ring {
+  flex: none;
+  position: relative;
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ring svg {
+  position: absolute;
+  inset: 0;
+  rotate: -90deg;
+  fill: none;
+  stroke-width: 4;
+  stroke: rgba(255, 255, 255, 0.09);
+}
+
+.ring circle + circle {
+  stroke: var(--mint);
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  transition: stroke-dashoffset 700ms var(--settle);
+}
+
+.card ul {
+  list-style: none;
+}
+
+.card li {
+  height: 45px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  border-top: 1px solid var(--hair);
+}
+
+.card li > svg {
+  flex: none;
+  color: var(--soft);
+}
+
+.card li > span:not(.check) {
+  flex: 1;
+}
+
+.card li[data-done] > span:not(.check) {
+  color: var(--soft);
+}
+
+.check {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  border-radius: 50%;
+  color: transparent;
+}
+
+.check[data-on] {
+  border-color: var(--mint);
+  background: var(--mint);
+  color: var(--on-mint);
+}
+
+.card .check[data-new] {
+  animation: pop 460ms var(--settle) backwards;
+}
+
+.juno .small {
+  height: 28px;
+  padding: 0 14px;
+  border-radius: 14px;
+  background: #ececf1;
+  color: #111114;
+  font-size: 12.5px;
+  font-weight: 600;
+  transition:
+    background 160ms ease,
+    scale 160ms ease;
+}
+
+.juno .small:hover,
+.juno[data-under='invite'] .small {
+  background: #ffffff;
+  scale: 1.04;
+}
+
+.juno .switch {
+  width: 40px;
+  height: 24px;
+  padding: 3px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.14);
+  transition: background 240ms ease;
+}
+
+.switch > i {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #f4f4f6;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.45);
+  transition: translate 380ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.juno .switch[aria-checked='true'] {
+  background: var(--mint);
+}
+
+.switch[aria-checked='true'] > i {
+  translate: 16px 0;
+}
+
+/* Folds in under the list once everything is done. */
+.finish {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 460ms var(--settle),
+    opacity 320ms ease;
+}
+
+.finish[data-there] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.finish > div {
+  overflow: hidden;
+}
+
+.juno .primary {
+  width: 100%;
+  height: 40px;
+  padding: 0 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #9aeac8, #7ad8b0);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  color: var(--on-mint);
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    filter 160ms ease,
+    background 200ms ease,
+    color 200ms ease;
+}
+
+.juno button.primary:not(:disabled):hover,
+.juno[data-under='send'] [data-spot='send'],
+.juno[data-under='open'] [data-spot='open'] {
+  filter: brightness(1.08);
+}
+
+.juno .primary:disabled {
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: none;
+  color: var(--faint);
+  cursor: default;
+}
+
+.finish .primary {
+  margin-top: 8px;
+}
+
+.next {
+  flex: none;
+  width: 296px;
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.next > i {
+  width: 3px;
+  height: 36px;
+  border-radius: 2px;
+  background: var(--sky);
+}
+
+.next p {
+  color: var(--soft);
+  font-size: 12.5px;
+  line-height: 17px;
+}
+
+.next b {
+  font-weight: 600;
+}
+
+.next .faces {
+  margin-left: auto;
+}
+
+.next .face {
+  width: 26px;
+  height: 26px;
+  border-width: 2px;
+  border-color: #1b1b1e;
+  font-size: 10.5px;
+}
+
+/* ── The invite ───────────────────────────────────────────────────────────── */
+
+.over {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 220ms ease,
+    visibility 0s linear 220ms;
+}
+
+.over[data-on] {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 220ms ease;
+}
+
+.invite {
+  width: 472px;
+  overflow: hidden;
+  border-radius: 20px;
+  background: #1c1c20;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 0 0 1px rgba(0, 0, 0, 0.5),
+    0 50px 120px -20px rgba(0, 0, 0, 0.95);
+  translate: 0 22px;
+  scale: 0.96;
+  transition:
+    translate 460ms var(--settle),
+    scale 460ms var(--settle);
+}
+
+.over[data-on] .invite {
+  translate: 0 0;
+  scale: 1;
+}
+
+.to {
+  height: 58px;
+  padding: 0 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--hair);
+  color: var(--faint);
+  font-size: 15px;
+}
+
+.to > svg {
+  margin-right: 4px;
+  color: var(--soft);
+}
+
+.chip {
+  height: 30px;
+  padding: 0 12px 0 4px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: 15px;
+  background: rgba(134, 224, 186, 0.14);
+  color: var(--mint);
+  font-size: 13px;
+  font-weight: 500;
+  animation: pop 340ms var(--settle) backwards;
+}
+
+.chip .face {
+  width: 22px;
+  height: 22px;
+  font-size: 10px;
+}
+
+/* Where the next name goes. */
+.caret {
+  width: 2px;
+  height: 20px;
+  border-radius: 1px;
+  background: var(--mint);
+  animation: blink 1.1s steps(1) infinite;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.people {
+  padding: 8px;
+}
+
+.people > p {
+  height: 28px;
+  padding: 5px 10px 0;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.juno .person {
+  width: 100%;
+  height: 48px;
+  margin-bottom: 2px;
+  padding: 0 12px 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-radius: 12px;
+  transition: background 140ms ease;
+}
+
+.juno .person:is(:hover, [aria-checked='true']),
+.juno[data-under='lea'] [data-spot='lea'],
+.juno[data-under='omar'] [data-spot='omar'] {
+  background: rgba(255, 255, 255, 0.055);
+}
+
+.person > span:nth-child(2) {
+  flex: 1;
+  line-height: 18px;
+}
+
+.person b {
+  display: block;
+  font-weight: 500;
+}
+
+.person span span {
+  color: var(--soft);
+  font-size: 12.5px;
+}
+
+.send {
+  height: 64px;
+  padding: 0 12px 0 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--hair);
+}
+
+.send > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--soft);
+  font-size: 13px;
+}
+
+.juno .send .primary {
+  width: 156px;
+}
+
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: 64px;
+  z-index: 7;
+  height: 42px;
+  padding: 0 18px 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--edge);
+  border-radius: 21px;
+  background: rgba(38, 38, 43, 0.96);
+  box-shadow: 0 24px 60px -14px rgba(0, 0, 0, 0.95);
+  font-weight: 500;
+  white-space: nowrap;
+  translate: -50% 26px;
+  scale: 0.94;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 260ms ease,
+    translate 520ms var(--settle),
+    scale 520ms var(--settle);
+}
+
+.toast[data-on] {
+  opacity: 1;
+  translate: -50% 0;
+  scale: 1;
+}
+
+.juno .again {
+  position: absolute;
+  right: 22px;
+  bottom: 18px;
+  z-index: 5;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: rgba(38, 38, 43, 0.96);
+  color: var(--soft);
+  font-size: 13px;
+  animation: rise 320ms 520ms var(--settle) backwards;
+}
+
+.juno .again:hover {
+  color: var(--text);
+}
+
+/* ── One question ─────────────────────────────────────────────────────────── */
+
+.ask {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.ask .mark {
+  scale: 1.7;
+  margin-bottom: 34px;
+}
+
+.juno .ask > p {
+  margin-top: 8px;
+  color: var(--soft);
+  font-size: 16px;
+}
+
+.picks {
+  margin: 34px 0 32px;
+  display: flex;
+  gap: 16px;
+}
+
+.pick {
+  width: 238px;
+  padding: 16px;
+  text-align: left;
+}
+
+.pick[data-on] {
+  border-color: var(--mint);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 0 0 4px rgba(134, 224, 186, 0.12),
+    0 24px 60px -20px rgba(134, 224, 186, 0.35);
+}
+
+.pick > div {
+  height: 96px;
+  margin-bottom: 14px;
+}
+
+.pick > span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 600;
+}
+
+.ask .primary {
+  width: 180px;
+}
+
+/* Small pictures of what each would open on. */
+.lineup {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.lineup > span {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.lineup .face {
+  width: 24px;
+  height: 24px;
+  font-size: 10px;
+}
+
+.lineup i {
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.lineup i:last-child {
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  background: var(--mint);
+}
+
+.dots {
+  display: grid;
+  grid-template: repeat(4, 1fr) / repeat(7, 1fr);
+  place-items: center;
+}
+
+.dots > i {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.dots > i[data-on] {
+  background: var(--amber);
+}
+
+/* ── A week to start from ─────────────────────────────────────────────────── */
+
+.from {
+  height: 100%;
+  padding: 0 0 0 64px;
+  display: flex;
+  align-items: center;
+  gap: 60px;
+}
+
+.from > div:first-child {
+  flex: none;
+  width: 336px;
+}
+
+.from > div:first-child > p {
+  text-wrap: balance;
+  margin-top: 10px;
+  color: var(--soft);
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.weeks {
+  margin: 26px 0 26px -14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.weeks > span {
+  height: 54px;
+  padding: 0 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  line-height: 18px;
+}
+
+.weeks > span[data-on] {
+  border-color: var(--edge);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.weeks b {
+  font-weight: 600;
+}
+
+.weeks span span {
+  color: var(--soft);
+  font-size: 12.5px;
+}
+
+.from .primary {
+  width: 180px;
+}
+
+.big {
+  flex: 1;
+  height: 474px;
+  padding: 22px 0 0 22px;
+  border-right: 0;
+  border-radius: 22px 0 0 22px;
+}
+
+/* A week without its words. */
+.mini {
+  height: 100%;
+  display: grid;
+  grid-template: repeat(8, 1fr) / repeat(5, 1fr);
+  gap: 8px;
+}
+
+.mini > i {
+  --tone: var(--slate);
+  position: relative;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--tone) 24%, #141417);
+}
+
+.mini > i::before {
+  content: '';
+  position: absolute;
+  inset: 7px auto 7px 7px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--tone);
+}
+
+.mini > i[data-tone='mint'] {
+  --tone: var(--mint);
+}
+
+.mini > i[data-tone='amber'] {
+  --tone: var(--amber);
+}
+
+.mini > i[data-tone='sky'] {
+  --tone: var(--sky);
+}
+
+.mini > i[data-tone='rose'] {
+  --tone: var(--rose);
+}
+
+.pick .mini {
+  grid-template: repeat(4, 1fr) / repeat(4, 1fr);
+  gap: 5px;
+}
+
+.pick .mini > i {
+  border-radius: 5px;
+}
+
+.pick .mini > i::before {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .juno *,
+  .juno *::before {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ── On a phone (JunoPhone.tsx), on top of all that ───────────────────────── */
+
+.juno.phone {
+  width: 350px;
+  height: 400px;
+  background:
+    radial-gradient(320px 170px at 84% -12%, rgba(134, 224, 186, 0.16), transparent 70%),
+    radial-gradient(260px 150px at 0% 112%, rgba(140, 174, 246, 0.1), transparent 70%),
+    var(--ground);
+}
+
+.phoneTop {
+  flex: none;
+  height: 50px;
+  padding: 0 14px 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.phoneTop > b {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.phoneTop .face {
+  width: 28px;
+  height: 28px;
+  font-size: 11px;
+}
+
+/* ── A day ────────────────────────────────────────────────────────────────── */
+
+.phoneDays {
+  flex: none;
+  padding: 0 10px;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+}
+
+.juno .phoneDays > button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--soft);
+}
+
+.phoneDays b {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  transition: background 160ms ease;
+}
+
+.phoneDays [data-today] b {
+  color: var(--mint);
+}
+
+.phoneDays [aria-pressed='true'] b {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.phoneDays [aria-pressed='true'][data-today] b {
+  background: var(--mint);
+  color: var(--on-mint);
+}
+
+/* What is in it. */
+.phoneDays span {
+  height: 12px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.phoneDays i,
+.phoneAgenda li {
+  --tone: var(--slate);
+}
+
+.phone :is(.phoneDays i, .phoneAgenda li)[data-tone='mint'],
+.phoneDays i[data-new] {
+  --tone: var(--mint);
+}
+
+.phone :is(.phoneDays i, .phoneAgenda li)[data-tone='amber'] {
+  --tone: var(--amber);
+}
+
+.phone :is(.phoneDays i, .phoneAgenda li)[data-tone='sky'] {
+  --tone: var(--sky);
+}
+
+.phone :is(.phoneDays i, .phoneAgenda li)[data-tone='rose'] {
+  --tone: var(--rose);
+}
+
+.phoneDays i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+
+.phoneDays i[data-new] {
+  animation: pop 520ms var(--settle) backwards;
+}
+
+.juno .phoneAgenda {
+  flex: 1;
+  min-height: 0;
+  padding: 6px 16px 0;
+  overflow: hidden;
+  list-style: none;
+}
+
+.phoneAgenda li {
+  height: 37px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.phoneAgenda li > span {
+  width: 36px;
+  color: var(--faint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.phoneAgenda li > i {
+  width: 3px;
+  height: 21px;
+  border-radius: 2px;
+  background: var(--tone);
+}
+
+.phoneAgenda li > b {
+  flex: 1;
+  font-weight: 500;
+}
+
+.phoneAgenda li > small {
+  color: var(--soft);
+  font-size: 12px;
+}
+
+.juno .phoneAgenda .phoneOff {
+  animation: rise 420ms var(--settle) backwards;
+}
+
+.juno .phoneAgenda .phoneAfter,
+.juno .phoneAgenda .phoneAfter ~ li {
+  animation: rise 420ms 240ms var(--settle) backwards;
+}
+
+.phoneAgenda .phoneAfter {
+  margin-top: 8px;
+  border-top: 1px solid var(--hair);
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.phoneOff > i {
+  background: repeating-linear-gradient(rgba(255, 255, 255, 0.3) 0 3px, transparent 3px 6px);
+}
+
+.phoneOff > b {
+  color: var(--soft);
+}
+
+/* ── What is left to set up ───────────────────────────────────────────────── */
+
+.phoneSet {
+  flex: none;
+  padding: 0 12px;
+  display: grid;
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows 620ms var(--settle),
+    opacity 260ms ease;
+}
+
+.phone[data-open] .phoneSet {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+.phoneSet > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.phone .card {
+  width: auto;
+  margin-bottom: 12px;
+  padding: 11px 14px 5px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.phone .set {
+  margin-bottom: 6px;
+}
+
+.phone .card li {
+  height: 42px;
+}
+
+.phone .finish .primary {
+  margin: 6px 0 9px;
+}
+
+/* ── The invite: up from the bottom ───────────────────────────────────────── */
+
+.phone .over {
+  place-items: end stretch;
+}
+
+.phone .invite {
+  width: 100%;
+  border-radius: 20px 20px 0 0;
+  scale: 1;
+  translate: 0 100%;
+}
+
+.phone .over[data-on] .invite {
+  translate: 0 0;
+}
+
+.phone .to {
+  height: 54px;
+  font-size: 14px;
+}
+
+.phone .people {
+  padding: 4px 8px 6px;
+}
+
+.phone .send {
+  height: 60px;
+}
+
+.phone .toast {
+  bottom: 18px;
+}
+
+.juno.phone .again {
+  right: auto;
+  left: 50%;
+  bottom: 16px;
+  translate: -50% 0;
+}
+
+/* ── The other two ────────────────────────────────────────────────────────── */
+
+.juno.phone h2 {
+  font-size: 25px;
+  line-height: 30px;
+}
+
+.juno.phone :is(.primary) {
+  height: 44px;
+}
+
+.phoneAsk {
+  padding: 24px 20px 20px;
+  display: flex;
+  flex-direction: column;
+}
+
+.phoneAsk > .mark {
+  scale: 1.25;
+  margin: 3px 0 18px 3px;
+}
+
+.phonePicks {
+  margin: 18px 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.phonePicks > span {
+  height: 48px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-radius: 14px;
+  box-shadow: none;
+  font-weight: 600;
+}
+
+.phonePicks > span[data-on] {
+  border-color: var(--mint);
+  box-shadow: 0 0 0 3px rgba(134, 224, 186, 0.12);
+}
+
+.phoneFrom {
+  padding: 22px 20px 20px;
+  display: flex;
+  flex-direction: column;
+}
+
+.phoneWeek {
+  flex: 1;
+  min-height: 0;
+  margin-top: 16px;
+  padding: 11px;
+  border-radius: 14px;
+}
+
+.phoneWeek .mini {
+  gap: 4px;
+}
+
+.phoneWeek .mini > i {
+  border-radius: 4px;
+}
+
+.phoneWeek .mini > i::before {
+  display: none;
+}
+
+.phone .weeks {
+  margin: 10px 0 14px;
+}
+
+.phone .weeks > span {
+  height: 46px;
+}

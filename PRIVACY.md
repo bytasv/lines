@@ -1,10 +1,11 @@
 # Where your data goes
 
-Lines is a web GUI for coding agents (Claude Code and Codex). The agent runs on
-your machine, with your files, git and CLI login. Nothing is executed in the
-cloud. The hosted service at heylines.com (formerly linesapp.cloud) relays live
-traffic between your browser and that machine, and keeps a synced copy of some
-metadata so every device you sign in from sees the same sessions.
+Lines runs your coding agents (Claude Code and Codex) from one chat. The agents
+run on your machine, with your files, your terminal and your git. Nothing is
+executed in the cloud. The hosted service at heylines.com (formerly
+linesapp.cloud) relays live traffic between your browser and that machine, and
+keeps a synced copy of some metadata so every device you sign in from sees the
+same sessions.
 
 This page lists what goes where. It covers the hosted service. If you run Lines
 entirely locally (`npm run dev`), none of the hosted rows apply. If you
@@ -17,27 +18,31 @@ for what the relay can and cannot see.
 
 ## Stays on your machine
 
-Stored only on your machine, never on Lines servers. Anything you open in a
-browser reaches it live through the relay (next section), and the agent sends
-what it reads to your model provider (the section after).
+Stored only on your machine, or in your browser where it says so, never on Lines
+servers. Anything you open in a browser reaches it live through the relay, and
+the agent sends what it reads to your model provider. Both have a section below.
 
 | Data | Notes |
 |---|---|
 | Source files, git, terminal, the agent process | Every agent turn runs on the paired machine. |
 | Full transcripts | Kept in `~/.lines-app`. Storage holds session *metadata* only (below). |
-| Claude Code and Codex logins | The Claude login and `$CODEX_HOME/auth.json` stay local. |
+| Claude and OpenAI sign-ins | Lines signs in to each by itself and keeps both under your user in `~/.lines-app` (`auth.json` and `codex/auth.json`), in files only your account on the machine can read. A login of the `claude` or `codex` command line is not used. The code you confirm or paste while signing in from another device passes the relay, encrypted. |
 | MCP header and environment values | The synced MCP list carries header and environment variable *names* only. The values are kept in owner-only files in `~/.lines-app`. (Releases before 2026-10-06 synced stdio environment values; they have been removed from storage, but a key that was ever synced should be rotated.) |
 | Device pairing secret | Generated on the machine. Storage keeps a SHA-256 hash, never the secret. |
 | End-to-end encryption keys | The machine's key and the enrolled-browser list stay in `~/.lines-app`. A browser's private key stays in that browser. |
 | Guest grants | When you share, your machine mints the grant and keeps it in `~/.lines-app`. The token that redeems it travels only in the invite link's fragment, which no server receives. |
-| Voice dictation audio | Transcribed by whisper on your machine. From a phone, the audio reaches the machine through the relay. |
+| What you say, and what you hear | Speech becomes text on your machine, with whisper or, for English, Parakeet. In a conversation your machine also finds your pauses and the end of what you say, and Kokoro speaks the answer there. From a phone, audio passes the relay in both directions, encrypted. Without Kokoro, or in another language than English, a voice of your browser reads the answer, and some browsers have voices that run on their maker's servers. The models are downloaded when you set voice up (see Third-party services). |
+| What you type on the landing page | It stays in your browser until you send it. Then it travels to the app in the part of the address after the `#`, which no server receives, and waits in that browser tab, for a day at most. The app puts it into Lines' field, and it goes to your agent only when you press Enter there. |
+| Kubi's sign-in on this machine | Once you design, `kubi-connect` keeps its token in `~/.config/kubi/connect.json`. |
 | Web Push subscriptions | Held by the bridge on each machine, not synced. |
 
 ## Goes to your model provider
 
 | Data | Notes |
 |---|---|
-| Prompts, and the code context the agent reads | Sent to Anthropic or OpenAI under your own account and their terms, the same as using the CLI directly. Lines adds nothing to this path. What the agent produces can still reach Lines storage as session metadata: compaction summaries, workflow step outputs and queued prompts (below) can quote code. |
+| Prompts, and the code context the agent reads | Sent to Anthropic or OpenAI under your own account and their terms, by the same command line you would use yourself. Lines adds instructions of its own, such as a workflow step's or those of the Compress switch. What the agent produces can still reach Lines storage as session metadata: workflow step outputs and queued prompts (below) can quote code. |
+| Lines' own requests to a model | Small ones, on the same accounts: a session's title, a summary of a turn, suggested replies (a setting turns these off), whether a goal is met, and, if you switch the AI judge on, whether a command is safe to run. The session's own provider is asked first. If it does not answer and you have connected the other one, that one is asked. When you move a session to the other provider, a summary and your latest messages go with it. |
+| Your plan's limits | While you are signed in, your machine asks Anthropic and OpenAI every five minutes how much of your plan is left. |
 
 ## Passes through the Lines relay
 
@@ -57,39 +62,66 @@ current one.
 | Data | Notes |
 |---|---|
 | Account identity | Clerk user id; email, display name and avatar URL cached for sharing. |
-| Session list metadata | Names, absolute `cwd` paths, model, cost and token counts, error messages, **queued prompts**, **context compaction summaries**, **workflow step outputs**, background task descriptions, and file names (attachments, @-mentioned files, untracked files). Summaries, outputs and queued prompts can quote code. |
-| Workflows, steps and recipes | Your own, including every saved version. **Anything you publish is readable by every signed-in user**, as is its run count. |
-| Settings | UI settings, the auto-mode guard allowlist, and the MCP server list (header and environment variable names, never their values). |
+| Session list metadata | Names, absolute `cwd` paths, model, cost and token counts, error messages, **queued prompts** and messages sent into a running turn, the **workflow, its task and its step outputs**, goals and what the judge said of them, background task descriptions, the names of attached and @-mentioned files, the name and avatar of whoever wrote the running prompt, and the Kubi document a session is linked to. Outputs and queued prompts can quote code. |
+| Workflows, steps and recipes | Your own, including every saved version and the files of the packages they run. **Anything you publish is readable by every signed-in user**, as is its run count. |
+| Settings | UI settings, your open tabs (session, project and file names, with a file's absolute path), smart routing rules, the auto-mode guard allowlist, and the MCP server list (addresses, commands and their arguments, and header and environment variable names, never their values). |
 | Agent memory | Allowlisted `~/.claude` files, such as `CLAUDE.md` and per-project memory. |
 | Project path keys | A map from absolute `cwd` paths to project keys. |
-| Paired devices | Device name, platform, last seen, online state, and the pairing secret's hash. |
+| Paired devices | Device name, its icon and colour, platform, last seen, online state, the pairing secret's hash, and the public key your machine signs its data with. |
 | Sharing | Invites (including the invitee's email), grants, the id of the grant your machine minted for each (never the token that redeems it), and your share contacts list. |
+
+A session you delete is marked as deleted, so that your other machines drop it
+too, and its row stays until your account is deleted. The same goes for devices
+you remove and shares you revoke.
+
+## Goes to Kubi, once you design
+
+[Kubi](https://kubi.design) is the canvas in the Design pane, a service of its
+own. Nothing goes there until you open that pane, or an agent designs or looks up
+your components for a design. Closing the pane does not end the connection to your
+components: "Stop" under Live components in its menu does, and so does quitting
+Lines.
+
+| Data | Notes |
+|---|---|
+| Your name and email | They open your Kubi account, or make one, so that you do not sign up there. Somebody you give full access gets one too, by their email, to open the same document. |
+| Your designs | What the agent or you draw, as layers, with a small picture of the page. The document has the session's name, or the project folder's. |
+| Your components | Their names, file paths, properties and the values they are shown with. Their code is not uploaded: your machine builds and serves it, on an address of its own, and Kubi's page in your browser loads it from there. It does run in that page. |
+| The repo and the machine | The repo's path, its remotes (without credentials), the branch and the latest commit, and the machine's name, system and agent versions. `kubi-connect` sends these when it starts and every ten minutes while it runs. |
+
+Your chats are not sent. Neither are notes you pin to a design: they stay in your
+browser until you send them to your own agent. What Kubi keeps is Kubi's to
+delete: unlinking a document in Lines leaves it there.
 
 ## Stored on Cloudflare R2
 
 | Data | Notes |
 |---|---|
-| Recipe screenshots you upload | Kept in a **public-read** bucket. Anyone with an image's URL can load it, whether or not the recipe is published. |
-| Desktop app releases | The DMG and the update feed are served from a separate public bucket. Cloudflare sees the IP address of each download and of each update check the desktop app makes. |
+| Recipe screenshots and workflow covers you upload | Kept in a **public-read** bucket. Anyone with an image's URL can load it, whether or not the recipe or workflow is published. |
+| Desktop app releases | The DMG and the update feed are served from a separate public bucket. Cloudflare sees the IP address of each download and of each update check the desktop app makes, and a random id of the installation with each check. |
 
 ## Third-party services
 
 | Service | What it sees |
 |---|---|
-| Clerk (sign-in) | Your account identity (user id, email, profile) and sign-in sessions. Required by the hosted service, and still required when you self-host storage. The web app turns Clerk's telemetry off. |
+| Clerk (sign-in) | Your account identity (user id, email, profile) and sign-in sessions. Required by the hosted service, and still required when you self-host storage. The web app turns Clerk's telemetry off. When you sign up, Clerk may have Cloudflare check that you are not a bot. |
+| Kubi (design) | As above, only once you design. |
 | Supabase (database hosting) | Hosts the Lines storage database, so it holds everything listed under "Stored on Lines storage". |
 | The VPS provider hosting heylines.com (and the legacy linesapp.cloud) | Runs the relay, the storage server and the web servers, and holds their logs. Like any host, it has access to the machine. |
-| Your browser's push service (Apple, Google, Mozilla or Microsoft) | Only if you turn on push alerts. Each alert carries the session name and a short status ("Task complete", "Needs approval"). The payload is encrypted to your browser; the push service sees when alerts are sent. |
-| TypeSafe (smart routing) | Only if you turn on smart routing in Settings (off by default) and enter your own TypeSafe key. Before each turn, your machine sends that turn's prompt, cut short if it is long, and your routing rule to TypeSafe's API, which picks the model and reasoning effort for the turn. |
+| Your browser's push service (Apple, Google, Mozilla or Microsoft) | Only if you turn on push alerts. Each alert carries the session name and a short status ("Task complete", "Needs permission"). The payload is encrypted to your browser; the push service sees when alerts are sent. |
+| TypeSafe (smart routing) | Only if you turn on smart routing in Settings (off by default) and enter your own TypeSafe key. Before each turn, your machine sends that turn's prompt, cut short if it is long, your routing rule, and the state of the turn (current model and effort, what started it, a workflow step's name) to TypeSafe's API, which picks the model and reasoning effort for the turn. |
+| Hugging Face, GitHub and npm (downloads) | Only when you ask for something that needs them: voice models and the programs that run them, `kubi-connect` when you design, ffmpeg when a workflow renders a film. They see your IP address and what is downloaded. |
 | Cloudflare R2 | As above. |
 | Anthropic or OpenAI | As above, under your own account. |
+| MCP servers you add | Whatever your agent sends them. You choose them under Settings → Connections. |
 
 ## Lines servers
 
 | Data | Notes |
 |---|---|
 | Web access logs | IP address, URL (including any `?ref=` tag), referrer and user agent, written by nginx to the container log and dropped by log rotation. Used only for aggregate visit and download counts. There is no analytics or tracking script on any page. |
-| Connection diagnostics | When a browser was stuck connecting to your machine, it uploads a record of that attempt once the link recovers, or when you press the upload button on the connecting screen: device id, user agent and timed connection events, with tokens redacted. Written to the storage log, not to the database. |
+| Relay log | Which account and device connected, when, for how long, and why a connection was refused. Written to the relay's container log, never what was sent. |
+| Connection diagnostics | When a browser was stuck connecting to your machine, it uploads a record of that attempt once the link recovers, or when you press the upload button on the connecting screen: user id, device id, user agent and timed connection events, with tokens redacted. Written to the storage log, not to the database. |
 | Layout diagnostics | The installed phone app (home-screen mode only) uploads a few viewport measurements (screen and keyboard heights, safe-area insets) to debug layout, at most 20 per page load. Same storage log, same handling. |
 
 ## Self-hosting

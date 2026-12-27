@@ -39,10 +39,12 @@ import {
   DECLINE_PLAN_MESSAGE,
   isKeepPlanningReason,
   PLAN_REPLY_MARKER,
+  resolveModelId,
 } from '@lines/shared';
 import { send } from '../ws';
 import { readPlanComments, useStore } from '../store';
 import { agentLabel } from '../lib/capabilities';
+import { modelName } from '../lib/format';
 import { permissionModeLabel } from '../lib/permissionModes';
 import { useCanOnSession, useIsGuestOnSession, useSessionOwner } from '../lib/can';
 import { appendTranscript, useVoiceDictation } from '../lib/useVoiceDictation';
@@ -303,6 +305,8 @@ function startSessionPresentation(
   data: PermissionRequestData,
   extra: Partial<ReturnType<typeof toolPresentation>> = {},
   picker?: React.ReactNode,
+  /** The model it would run on, or ran on, where the coordinator named one. */
+  model?: string | null,
 ): ReturnType<typeof toolPresentation> {
   const text = (key: string) => (typeof data.input[key] === 'string' ? (data.input[key] as string).trim() : '');
   const reason = text('reason');
@@ -338,17 +342,25 @@ function useCoordinatorOffer(sessionId: string): Partial<ReturnType<typeof toolP
     : {};
 }
 
+/** The model the coordinator named for the session, because the user did. A workflow's steps name their own instead. */
+function useNamedModel({ input, updatedInput }: PermissionRequestData): string | null {
+  const { model, workflow } = updatedInput ?? input;
+  return useStore((s) => (typeof model === 'string' && model && !workflow ? modelName(resolveModelId(model), s.models) : null));
+}
+
 /** Open and answerable: the offer with its picker. */
 function StartSessionOffer(props: StartSessionProps) {
   const state = useStartWith(props.sessionId, props.data);
   const own = useCoordinatorOffer(props.sessionId);
+  // Whatever workflow was suggested: picking the chat card is what starts on it.
+  const named = useNamedModel({ ...props.data, input: { ...props.data.input, workflow: undefined } });
   return (
     <PermissionCard
       {...props}
       p={startSessionPresentation(
         props.data,
         { startWith: { workflowId: state.workflowId }, ...own },
-        <StartWithPicker state={state} docked={!!props.docked} />,
+        <StartWithPicker state={state} docked={!!props.docked} chatNote={named ? `On ${named}` : undefined} />,
       )}
     />
   );
@@ -365,12 +377,13 @@ function StartSessionPrompt(props: StartSessionProps) {
     resolution ? startVerdict(data, resolution, [...s.workflows, ...s.sharedWorkflows]) : undefined,
   );
   const own = useCoordinatorOffer(sessionId);
+  const named = useNamedModel(data);
   if (resolution) {
     const no = resolution === 'deny' && own.denyLabel ? 'Not started' : verdict;
-    return <PermissionCard {...props} p={startSessionPresentation(data, { ...own, verdict: no })} />;
+    return <PermissionCard {...props} p={startSessionPresentation(data, { ...own, verdict: no }, undefined, named)} />;
   }
   if (!canAnswer || !canCreate || held) {
-    return <PermissionCard {...props} p={startSessionPresentation(data, { readOnly: true })} />;
+    return <PermissionCard {...props} p={startSessionPresentation(data, { readOnly: true }, undefined, named)} />;
   }
   return <StartSessionOffer {...props} />;
 }

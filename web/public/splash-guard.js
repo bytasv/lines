@@ -21,8 +21,9 @@
     return;
   }
   var path = location.pathname;
-  var landing =
-    path === '/welcome' || path.indexOf('/join/') === 0 || path.indexOf('/sign-in') === 0;
+  // Pages somebody signed in reads as well. Not /sign-in: it sends them straight on
+  // to the app, so for them the start begins there.
+  var landing = path === '/welcome' || path.indexOf('/join/') === 0;
   var signedIn = /(?:^|; )__client_uat(?:_[^=]*)?=[1-9]/.test(document.cookie);
   if (landing || !signedIn) splash.dataset.state = 'hidden';
 })();

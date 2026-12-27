@@ -1,0 +1,492 @@
+/* The landing page's story: on a computer (DayWide.tsx), then on a phone (DayNarrow.tsx). Its pictures
+   have their own (pictures.module.css), and colours come from the page (site.module.css). */
+
+/* ── A stage that stays while the page goes by ────────────────────────────── */
+
+.story {
+  /* As tall as the window, which a box it is shown in may say it is (--landing-view). */
+  --pin: max(var(--least), var(--landing-view, 100svh));
+  position: relative;
+  height: calc(var(--pin) + var(--scrolls));
+}
+
+.anchor {
+  position: absolute;
+}
+
+/* `clip`, not `hidden`: nothing inside can scroll it. */
+.pin {
+  position: sticky;
+  top: 0;
+  height: var(--pin);
+  overflow: clip;
+}
+
+.stage {
+  position: absolute;
+  transform-origin: 0 0;
+}
+
+/* A canvas under the page: --x and --y are how far it has moved, --zoom how close it is. */
+.dots {
+  position: absolute;
+  inset: calc(var(--above) * -1) -240px calc(var(--below) * -1);
+  background-image: radial-gradient(circle, var(--dot) calc(1px * var(--zoom)), transparent calc(1.5px * var(--zoom)));
+  background-size: calc(20px * var(--zoom)) calc(20px * var(--zoom));
+  background-position: calc(50% + var(--x)) calc(50% + var(--y));
+  /* None behind words: the first ones are in the middle (--hero, 1 to 0), all others along the top. And only
+     around what is looked at: they go out towards the sides, and the foot, where the page goes on without them. */
+  mask-image:
+    linear-gradient(rgb(0 0 0 / var(--hero)) calc(var(--above) + 120px), #000 calc(var(--above) + 230px) calc(100% - 200px), transparent),
+    radial-gradient(
+      ellipse calc(620px * var(--words)) calc(250px * var(--words)) at 50% calc(var(--above) + var(--words-y)),
+      rgb(0 0 0 / calc(1 - var(--hero))) 55%,
+      #000 100%
+    ),
+    linear-gradient(to right, transparent 240px, #000 620px calc(100% - 620px), transparent calc(100% - 240px));
+  mask-composite: intersect;
+}
+
+/* ── Words ────────────────────────────────────────────────────────────────── */
+
+.hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+  text-align: center;
+}
+
+.hero > h1 {
+  font-size: 64px;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+.hero > p {
+  width: 700px;
+  font-size: var(--mantine-font-size-xl);
+  line-height: 1.55;
+  color: var(--dim);
+  text-wrap: pretty;
+}
+
+.hero > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.hero > small {
+  font-size: var(--mantine-font-size-sm);
+  color: var(--dim);
+}
+
+.hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: var(--mantine-font-size-sm);
+  color: var(--dim);
+}
+
+.clock {
+  font-size: 64px;
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  color: var(--bright);
+}
+
+.title {
+  font-size: 28px;
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--bright);
+  text-wrap: balance;
+}
+
+.place,
+.copy {
+  font-size: var(--mantine-font-size-lg);
+  line-height: 1.55;
+  color: var(--dim);
+  text-wrap: pretty;
+}
+
+.place {
+  margin-top: 6px;
+}
+
+.copy {
+  margin-top: 10px;
+}
+
+/* ── Around the pictures ──────────────────────────────────────────────────── */
+
+.win {
+  border-radius: 14px;
+  box-shadow:
+    0 0 0 1px var(--edge),
+    0 32px 80px -24px var(--shade);
+}
+
+/* What was asked, between the field and the bubble it becomes: --sent, 0 to 1. */
+.asked {
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--mantine-color-default-hover) calc(var(--sent) * 100%), transparent);
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.5;
+}
+
+/* Lines, over what it says. */
+.name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 22px;
+  color: var(--bright);
+}
+
+.name > b {
+  font-weight: 600;
+}
+
+/* The lines Lines holds: one to each session, side by side where they leave it, as in its logo. */
+.ties {
+  display: block;
+  overflow: visible;
+  fill: none;
+  stroke: light-dark(#bdbdbd, #5a5a5a);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.ties > [data-to='file'] {
+  stroke: var(--mantine-color-yellow-6);
+  transition: stroke 300ms ease;
+}
+
+.ties > [data-to='file'][data-settled] {
+  stroke: var(--mantine-color-green-6);
+}
+
+/* A word on its way along one of them. */
+.ties > .word {
+  stroke: var(--bright);
+  stroke-width: 2.25;
+  stroke-linecap: butt;
+}
+
+/* Its place in the order, where its line comes in. */
+.order {
+  width: 24px;
+  height: 24px;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  border: 1.25px solid light-dark(#6b6b6b, #b4b4b4);
+  border-radius: 50%;
+  background: var(--ground);
+  color: var(--bright);
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.page {
+  overflow: hidden;
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 1px var(--edge),
+    0 32px 80px -24px var(--shade);
+}
+
+.bar {
+  display: flex;
+  justify-content: center;
+}
+
+/* A press: a ring that opens where the pointer is. */
+.press {
+  display: block;
+  width: 44px;
+  height: 44px;
+  box-sizing: border-box;
+  border: 2px solid rgba(255, 255, 255, 0.75);
+  border-radius: 50%;
+}
+
+.still {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--mantine-font-size-lg);
+  color: var(--dim);
+}
+
+/* ── On a phone ───────────────────────────────────────────────────────────── */
+
+.hello {
+  padding: 40px 20px 20px;
+}
+
+.hello > h1 {
+  font-size: 43px;
+  line-height: 1.04;
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+}
+
+.hello > p {
+  margin-top: 16px;
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--dim);
+  text-wrap: pretty;
+}
+
+.hello > div:not(:last-child) {
+  margin: 24px 0 14px;
+  display: grid;
+  gap: 10px;
+}
+
+.hello > small {
+  display: block;
+  font-size: 13px;
+  color: var(--dim);
+  text-align: center;
+}
+
+.hello > small > span {
+  display: block;
+}
+
+/* Picture and words in the same cell, both held for as long as there is something to scroll: --words is how
+   tall the ones are, --picture the other. */
+.day {
+  --words: 186px;
+  --picture: calc(var(--landing-view, 100svh) - 52px - var(--words));
+  position: relative;
+  display: grid;
+}
+
+/* Two lines more where a phone is as narrow as they come. */
+@media (max-width: 374px) {
+  .day {
+    --words: 214px;
+  }
+}
+
+.held {
+  grid-area: 1 / 1;
+  position: sticky;
+  top: 52px;
+  z-index: 2;
+  height: var(--picture);
+  /* It lets go together with the last words, not before them. */
+  margin-bottom: var(--words);
+  align-self: start;
+  overflow: clip;
+  overflow-clip-margin: 24px;
+  background: var(--ground);
+}
+
+/* What was said is on the page's own colour here, not on a card. */
+[data-mantine-color-scheme='light'] .held {
+  --mantine-color-default-hover: #ececec;
+}
+
+/* Dots under it, where there is something to look at. */
+.held::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, var(--dot) 1px, transparent 1.5px) 50% var(--y, 0) / 20px 20px;
+  mask-image: radial-gradient(ellipse 72% 58% at 50% 50%, #000 35%, transparent);
+}
+
+/* Words go out of sight under it. */
+.held::after {
+  content: '';
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 18px;
+  background: linear-gradient(var(--ground), transparent);
+}
+
+.beats {
+  grid-area: 1 / 1;
+  padding-top: var(--picture);
+  list-style: none;
+}
+
+.beats > li > div {
+  position: sticky;
+  top: calc(52px + var(--picture));
+  height: var(--words);
+  box-sizing: border-box;
+  padding: 18px 20px 0;
+}
+
+.beats p:first-child {
+  display: flex;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--dim);
+}
+
+.beats b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--bright);
+}
+
+.beats h2 {
+  margin-top: 5px;
+  font-size: 25px;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+
+.beats p:last-child {
+  margin-top: 8px;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--dim);
+  text-wrap: pretty;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 26px;
+  font-size: 16px;
+  color: var(--bright);
+}
+
+.held .asked {
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.designs {
+  padding-block: 4px 20px;
+}
+
+/* On a tablet the page ends before the screen does: what goes on past it goes out towards its edge. */
+@media (min-width: 600px) {
+  .designs {
+    mask-image: linear-gradient(to right, transparent, #000 40px calc(100% - 40px), transparent);
+  }
+}
+
+.designs > div > span:first-child {
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.designs > div > div {
+  border-radius: 18px;
+}
+
+.tried {
+  overflow: hidden;
+  border-radius: 20px;
+  box-shadow:
+    0 0 0 1px var(--edge),
+    0 28px 60px -24px var(--shade);
+}
+
+.over {
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--dim);
+}
+
+.over > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* A locked phone: the time, and what it was sent. */
+.lock {
+  display: grid;
+  gap: 30px;
+}
+
+.lock > span {
+  font-size: 84px;
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  text-align: center;
+  color: var(--bright);
+}
+
+.done {
+  padding: 0 14px;
+  list-style: none;
+  border-radius: 13px;
+  background: var(--raised);
+  box-shadow: 0 0 0 1px var(--edge);
+}
+
+.done > li {
+  height: 38px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.done > li + li {
+  border-top: 1px solid var(--edge);
+}
+
+.done b {
+  flex: 1;
+  font-weight: 600;
+  color: var(--bright);
+}
+
+.done small {
+  font-size: 13px;
+  color: var(--dim);
+}
+
+.live {
+  margin-top: 14px;
+  overflow: hidden;
+  border-radius: 16px;
+  box-shadow: 0 0 0 1px var(--edge);
+}
+
+.live > span {
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: var(--raised);
+  font-size: 13px;
+  color: var(--dim);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ties > [data-to='file'] {
+    transition: none;
+  }
+}

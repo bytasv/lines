@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.109",
+      "date": "2026-12-27",
+      "items": [
+        {
+          "text": "When you ask Lines to start a session, you can now say which agent or model it should use, like “with GPT” or “on Sonnet”; if you name none, it uses your default as before (needs desktop app 0.2.113 or newer).",
+          "image": "web-0.1.109-name-the-agent.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.108",
       "date": "2026-12-27",
       "items": [
