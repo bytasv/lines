@@ -3,7 +3,7 @@ import { Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { AppShell, Box, Button, Center, Loader, Modal, Stack, Text, Title } from '@mantine/core';
 import { useHotkeys } from '@mantine/hooks';
 import { IconCloudOff, IconMessageChatbot } from '@tabler/icons-react';
-import { linesOnScreen, sessionOnScreen, useStore } from './store';
+import { linesOnScreen, sessionOnScreen, stripUnits, useStore, visibleTabId } from './store';
 import { inProject } from './lib/machines';
 import { Sidebar } from './components/Sidebar';
 import { SessionView } from './components/SessionView';
@@ -34,6 +34,16 @@ import { McpConnectionsReviewModal } from './components/McpConnectionsReviewModa
 import { MemoryReviewModal } from './components/MemoryReviewModal';
 import { FilePalette } from './components/FilePalette';
 import { DocsPage } from './components/docs/DocsPage';
+import { AssetLightbox } from './components/assets/AssetLightbox';
+import { LibraryPane } from './components/assets/LibraryPane';
+import { PhoneAssets } from './components/assets/PhoneAssets';
+import { PhoneAssetViewer } from './components/assets/PhoneAssetViewer';
+import { LibraryNote } from './components/assets/LibraryNote';
+import { ManageTags } from './components/assets/ManageTags';
+import { openLibraryTab } from './components/assets/shared';
+import { TagDialog } from './components/assets/Tags';
+import { useLibraryTabs } from './components/assets/useLibraryTabs';
+import { GEN_WITHOUT_MACHINE, useGenEnabled, useGenSync } from './lib/gen';
 import { mayHandOver, noteHandedOver, pendingAsked } from './lib/asked';
 import { useIsPhone } from './lib/layout';
 import { linesOn } from './lib/lines';
@@ -88,6 +98,8 @@ function clampSidebar(w: number) {
 }
 
 export function App() {
+  // A local window reads the library through its bridge, once that is there and knows how.
+  useGenSync(useStore((s) => GEN_WITHOUT_MACHINE || (s.connectionStatus === 'connected' && s.bridge?.genAi === true)));
   // Subscribed to as a boolean so the lazy chunk is requested when a preview is
   // opened and not before — mounting the modal unconditionally would fetch
   // Monaco on every boot, which is the thing this split exists to avoid.
@@ -214,12 +226,18 @@ function Shell() {
     setWorkflowEditorOpen(true);
   };
 
+  // The asset library belongs to no project: its panel and its tabs are there without one.
+  const genEnabled = useGenEnabled();
+  const assetsOpen = useStore((s) => s.assetsOpen) && genEnabled;
+  const activeAssetTab = useStore((s) => (isPhone ? null : s.activeAssetTab));
+  useLibraryTabs();
+
   // ⌘B / Ctrl+B shows and hides the projects panel, ⌘\ / Ctrl+\ that and the chat
   // beside an open Design pane together. Desktop only — on a phone it
   // is a layer of its own — and only with something to show.
   // Not ignored in text fields: like ⌘F, it has to work from the composer.
   // Nothing under a full-screen Preview, where the change would go unseen.
-  const canToggleSidebar = !isPhone && hasWorkspace;
+  const canToggleSidebar = !isPhone && (hasWorkspace || assetsOpen);
   useHotkeys(
     [
       ['mod+B', () => canToggleSidebar && !previewing && setProjectsHidden(!projectsHidden), { preventDefault: canToggleSidebar }],
@@ -232,7 +250,7 @@ function Shell() {
     [],
     true,
   );
-  const panelShown = hasWorkspace && !projectsHidden;
+  const panelShown = (hasWorkspace || assetsOpen) && !projectsHidden;
 
   // Browser tab habits for the header strip: ⌘⇧[ / ⌘⇧] step left / right with
   // wrap-around, ⌘1–⌘8 jump by position and ⌘9 to the last tab. The brackets
@@ -274,16 +292,16 @@ function Shell() {
   const openSessionTab = useStore((s) => s.openSessionTab);
   const closeSessionTab = useStore((s) => s.closeSessionTab);
   useEffect(() => {
-    if (selectedSessionId) openSessionTab(selectedSessionId, { preview: true });
+    // Not from under a folder's or an asset's tab, which may have taken the preview's place:
+    // once the session shows again, it has its tab again.
+    if (selectedSessionId && !activeAssetTab) openSessionTab(selectedSessionId, { preview: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedSessionId]);
-  const firstTabActive = useStore(
-    (s) =>
-      s.sessionTabs.length > 0 &&
-      (s.activeFileTab
-        ? s.sessionTabs[0].file === s.activeFileTab
-        : s.sessionTabs[0].id === s.selectedSessionId),
-  );
+  }, [selectedSessionId, activeAssetTab]);
+  // A group stands on the card's edge all along, so the corner is square under a first one too.
+  const firstTabActive = useStore((s) => {
+    const first = stripUnits(s)[0];
+    return !!first && (first.kind === 'group' || first.id === visibleTabId(s));
+  });
   // Desktop: a file tab is active, so the card shows that file.
   const activeFileTab = useStore((s) => (isPhone ? null : s.activeFileTab));
   // A tab whose machine is unreachable: selected, but its session is not here.
@@ -407,7 +425,11 @@ function Shell() {
             <MachineList />
           </PhoneLayer>
           <PhoneLayer level={1} label="Sessions">
-            <MachineConnecting>{sidebar}</MachineConnecting>
+            {/* What it holds is picked on the layer under it. The sessions stay mounted for what they answer. */}
+            {assetsOpen && <PhoneAssets />}
+            <div style={{ display: assetsOpen ? 'none' : 'contents' }}>
+              <MachineConnecting>{sidebar}</MachineConnecting>
+            </div>
           </PhoneLayer>
           <PhoneInbox />
         </>
@@ -434,7 +456,7 @@ function Shell() {
             />
           )}
           {/* What is closed waits at the rail's foot. */}
-          {hasWorkspace && <RailTab projects={projectsHidden} />}
+          {(hasWorkspace || assetsOpen) && <RailTab projects={projectsHidden} />}
         </AppShell.Navbar>
       )}
       <SessionLayer phone={isPhone} className="lines-shell-main">
@@ -456,7 +478,11 @@ function Shell() {
             data-rail-tab={(!isPhone && hasWorkspace && projectsHidden) || undefined}
             h="100%"
           >
-            {!hasWorkspace && !isPhone ? (
+            {activeAssetTab && genEnabled ? (
+              <ErrorBoundary key={activeAssetTab.startsWith('asset:') ? 'asset' : activeAssetTab} title="This tab failed to load">
+                <LibraryPane tabId={activeAssetTab} />
+              </ErrorBoundary>
+            ) : !hasWorkspace && !isPhone ? (
               noWorkspace
             ) : activeFileTab ? (
               // A file tab: its own pane, keyed so switching files remounts the editor
@@ -475,6 +501,7 @@ function Shell() {
             ) : selectedSessionId && selectedSession ? (
               <ErrorBoundary key={selectedSessionId}>
                 <SessionView sessionId={selectedSessionId} onEditWorkflows={() => openWorkflowEditor('workflows')} />
+                {genEnabled && !isPhone && <AssetLightbox />}
               </ErrorBoundary>
             ) : unreachableTab ? (
               // A tab is never closed for being unreachable; it says so instead.
@@ -522,6 +549,14 @@ function Shell() {
         <>
           <PhoneInboxButton />
           <PhoneShellParts />
+          {genEnabled && <PhoneAssetViewer />}
+        </>
+      )}
+      {genEnabled && <TagDialog />}
+      {genEnabled && !isPhone && (
+        <>
+          <ManageTags onOpen={openLibraryTab} />
+          <LibraryNote />
         </>
       )}
       <AckSession on={sessionOnScreen} />

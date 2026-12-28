@@ -29,6 +29,8 @@
 }
 
 .root {
+  /* For what is laid over all of it: an asset being dragged here (gen/AssetDrop). */
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -98,6 +100,34 @@
   width: 1400px;
   height: 1400px;
   animation: composer-spin 3200ms linear infinite;
+}
+
+/* With tabs over the card the light goes around the open one too (ComposerLight.tsx): as tall
+   as both, and cut to their outline rather than to a box. */
+.around {
+  position: absolute;
+  inset: 0 0 auto;
+  pointer-events: none;
+}
+
+.around[data-drop] {
+  visibility: hidden;
+}
+
+.around > .halo,
+.around > .ring {
+  overflow: visible;
+  border-radius: 0;
+}
+
+.cut {
+  position: absolute;
+  inset: 0;
+}
+
+/* It turns around the same place of the card, a tab further down. */
+.around .spinner {
+  top: -600px;
 }
 
 /* Opacity sits on the spinners: the halo and ring fade in and out to 1. The
@@ -468,6 +498,16 @@
   background: var(--composer-quiet-hover);
 }
 
+.picker[data-open] {
+  color: var(--composer-picker-hover);
+  background: var(--composer-quiet-hover);
+}
+
+/* The Gen AI card on a phone's width: a model's whole name counts for more than the room around it. */
+[data-tight] .picker {
+  padding-inline: 6px;
+}
+
 .picker:active:not(:disabled) {
   transform: scale(0.95);
 }
@@ -525,6 +565,17 @@
     box-shadow 160ms ease,
     color 150ms ease,
     transform 120ms ease;
+}
+
+/* With words in it: the Gen AI card's Generate. Its padding is there (gen.css). */
+.send.sendWide,
+[data-phone] .send.sendWide {
+  width: auto;
+}
+
+/* Under the composer's tabs: the first one runs straight down into the card's side. */
+.root[data-tab='chat'] > .wrap > .card {
+  border-top-left-radius: 0;
 }
 
 .send[data-ready] {

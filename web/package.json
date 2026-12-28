@@ -1,6 +1,6 @@
 {
   "name": "@lines/web",
-  "version": "0.1.111",
+  "version": "0.1.115",
   "private": true,
   "license": "AGPL-3.0-only",
   "repository": {
@@ -32,11 +32,13 @@
     "rehype-highlight": "^7.0.2",
     "remark-gfm": "^4.0.1",
     "simple-icons": "^16.39.0",
+    "three": "^0.188.0",
     "zustand": "^5.0.2"
   },
   "devDependencies": {
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "@types/three": "^0.188.0",
     "@vitejs/plugin-react": "^4.3.4",
     "postcss": "^8.4.49",
     "postcss-preset-mantine": "^1.17.0",

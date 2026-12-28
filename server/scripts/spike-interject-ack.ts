@@ -18,7 +18,11 @@
  *   tool  the turn runs `sleep 3` several times; the push lands mid-tool
  *   text  the turn writes a long story with no tools; the push lands mid-text
  *
- * Run:  npx tsx server/scripts/spike-interject-ack.ts <claude|codex> [tool|text|all] [runs]
+ * Run:  npx tsx server/scripts/spike-interject-ack.ts <claude|codex> [tool|text|all] [runs] [none|image|pdf]
+ *
+ * The last argument attaches a file to the steer that shows a random number the
+ * agent has to name, so a right answer proves it read the file and not a guess.
+ * Claude takes `image` and `pdf` as content blocks; codex takes `image` only.
  *
  * Results, 2026-10-10, Claude CLI 2.1.288 / codex-cli 0.156.1, 2 runs per arm:
  *   claude tool  ack 4.2–4.9s after the push, right after the in-flight
@@ -34,6 +38,14 @@
  *   21-character marker reply. (`reactMs` stays null for codex because the
  *   marker arrives split across deltas; `textAfterAckChars` = 21 is the reply.)
  *
+ * Attachments, 2026-12-28, Claude CLI 2.1.325 / codex-cli 0.177.4. The ack kept
+ * the steer's id in every run, and no tool turn was ended:
+ *   claude image  tool 2/2 read, text 1/1 (as a second turn, like plain text)
+ *   claude pdf    tool 0/2: the CLI drops the block, the agent sees no file;
+ *                 text 1/1. The same PDF in an opening prompt is read
+ *   codex  image  text 1/1, tool 3/5. The two misses came before the script
+ *                 logged the answer, so what the agent said there is unknown
+ *
  * What to read off the log (one JSON row per event, `ms` since start):
  *   pushMs     when the steer left this process
  *   ackMs      when the engine's ack arrived (claude replay / codex userMessage item)
@@ -42,22 +54,108 @@
  *   textAfterAckChars  agent text streamed between ack and reaction: ~0 means
  *              the ack marks the real pickup point; large means it fires early
  */
-import { mkdtempSync } from 'node:fs';
+import { randomInt, randomUUID } from 'node:crypto';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { crc32, deflateSync } from 'node:zlib';
 import { query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { claudeCliStatus } from '../src/claudeCli.ts';
 import { codexCliStatus } from '../src/codexCli.ts';
 import { CodexAppServer } from '../src/codexAppServer.ts';
 
 type Scenario = 'tool' | 'text';
+type Attach = 'none' | 'image' | 'pdf';
 
 const PROMPTS: Record<Scenario, string> = {
   tool: 'Run `sleep 3` via the shell five times, one at a time, saying the count after each. Do not stop early.',
   text: 'Write a long, detailed story (at least 1200 words) about a lighthouse keeper. Do not use any tools.',
 };
-const INTERJECTION = 'Stop what you are doing. Reply with exactly INTERJECTION-RECEIVED and nothing else.';
 const MARKER = 'INTERJECTION-RECEIVED';
+const ATTACH = (process.argv[5] ?? 'none') as Attach;
+const CODE = String(randomInt(1000, 10000));
+const INTERJECTION =
+  ATTACH === 'none'
+    ? 'Stop what you are doing. Reply with exactly INTERJECTION-RECEIVED and nothing else.'
+    : 'Stop what you are doing. Reply with exactly INTERJECTION-RECEIVED, a space, the number shown in the attachment, and nothing else.';
+/** The steer's own id; the ack has to carry it back. */
+const STEER_ID = randomUUID();
+
+/** A PNG showing `code` in black block digits on white. */
+function pngOf(code: string): Buffer {
+  const rows: Record<string, string[]> = {
+    0: ['111', '101', '101', '101', '111'],
+    1: ['010', '110', '010', '010', '111'],
+    2: ['111', '001', '111', '100', '111'],
+    3: ['111', '001', '111', '001', '111'],
+    4: ['101', '101', '111', '001', '001'],
+    5: ['111', '100', '111', '001', '111'],
+    6: ['111', '100', '111', '101', '111'],
+    7: ['111', '001', '001', '001', '001'],
+    8: ['111', '101', '111', '101', '111'],
+    9: ['111', '101', '111', '001', '111'],
+  };
+  const scale = 24;
+  const width = (code.length * 4 + 1) * scale;
+  const height = 7 * scale;
+  const raw = Buffer.alloc(height * (width + 1), 255);
+  for (let y = 0; y < height; y++) {
+    raw[y * (width + 1)] = 0; // no filter
+    for (let x = 0; x < width; x++) {
+      const col = Math.floor(x / scale) - 1;
+      const on = col >= 0 && rows[code[Math.floor(col / 4)]]?.[Math.floor(y / scale) - 1]?.[col % 4] === '1';
+      if (on) raw[y * (width + 1) + 1 + x] = 0;
+    }
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc32(body) >>> 0, body.length + 4);
+    return out;
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  head[8] = 8; // 8-bit greyscale
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', head),
+    chunk('IDAT', deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+/** A one-page PDF with `code` as its only text. */
+function pdfOf(code: string): Buffer {
+  const draw = `BT /F1 72 Tf 100 400 Td (${code}) Tj ET`;
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${draw.length} >>\nstream\n${draw}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  let out = '%PDF-1.4\n';
+  const at = objects.map((body, i) => {
+    const offset = out.length;
+    out += `${i + 1} 0 obj\n${body}\nendobj\n`;
+    return offset;
+  });
+  const xref = out.length;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  out += at.map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`).join('');
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out, 'latin1');
+}
+
+function claudeAttachment(): Record<string, unknown>[] {
+  if (ATTACH === 'none') return [];
+  const [type, media_type, data] =
+    ATTACH === 'image' ? ['image', 'image/png', pngOf(CODE)] : ['document', 'application/pdf', pdfOf(CODE)];
+  return [{ type, source: { type: 'base64', media_type, data: (data as Buffer).toString('base64') } }];
+}
 
 interface Verdict {
   engine: string;
@@ -66,6 +164,10 @@ interface Verdict {
   ackMs: number | null;
   reactMs: number | null;
   results: number;
+  /** The ack carried the steer's own id. */
+  ackIdMatches: boolean | null;
+  /** The agent named the attached number; null without an attachment. */
+  readAttachment: boolean | null;
   textBeforeAckChars: number;
   textAfterAckChars: number;
   ackKinds: string[];
@@ -79,6 +181,8 @@ function newVerdict(engine: string, scenario: Scenario): Verdict {
     ackMs: null,
     reactMs: null,
     results: 0,
+    ackIdMatches: null,
+    readAttachment: ATTACH === 'none' ? null : false,
     textBeforeAckChars: 0,
     textAfterAckChars: 0,
     ackKinds: [],
@@ -113,9 +217,9 @@ class AsyncQueue<T> implements AsyncIterable<T> {
 function userMessage(text: string, priority?: 'next'): SDKUserMessage {
   return {
     type: 'user',
-    message: { role: 'user', content: [{ type: 'text', text }] },
+    message: { role: 'user', content: [...(priority ? claudeAttachment() : []), { type: 'text', text }] },
     parent_tool_use_id: null,
-    ...(priority ? { priority } : {}),
+    ...(priority ? { priority, uuid: STEER_ID } : {}),
   } as unknown as SDKUserMessage;
 }
 
@@ -180,13 +284,14 @@ async function runClaude(scenario: Scenario): Promise<Verdict> {
       if (msg.type === 'user') {
         const isReplay = msg.isReplay === true;
         const content = (msg.message as { content?: unknown })?.content;
-        const isInterjection = JSON.stringify(content ?? '').includes('INTERJECTION-RECEIVED and nothing');
+        const isInterjection = JSON.stringify(content ?? '').includes('Stop what you are doing');
         log({ type: 'user', isReplay, isInterjection, tool: JSON.stringify(content ?? '').includes('tool_result') });
         if (isReplay) replays++;
         if (isReplay && isInterjection && v.ackMs === null) {
           v.ackMs = Date.now() - t0;
           v.ackKinds.push('replay');
-          log({ note: 'ACK' });
+          v.ackIdMatches = msg.uuid === STEER_ID;
+          log({ note: 'ACK', uuid: msg.uuid });
         }
         continue;
       }
@@ -194,7 +299,8 @@ async function runClaude(scenario: Scenario): Promise<Verdict> {
         const blocks = ((msg.message as { content?: { type: string; text?: string; name?: string }[] })?.content ?? []);
         const text = blocks.map((b) => (b.type === 'text' ? b.text : `<${b.name ?? b.type}>`)).join(' ');
         if (text.includes(MARKER) && v.reactMs === null) v.reactMs = Date.now() - t0;
-        log({ type: 'assistant', text: text.slice(0, 120) });
+        if (text.includes(`${MARKER} ${CODE}`)) v.readAttachment = true;
+        log({ type: 'assistant', text: text.slice(0, 120), expected: ATTACH === 'none' ? undefined : CODE });
         continue;
       }
       if (msg.type === 'result') {
@@ -224,6 +330,13 @@ async function runCodex(scenario: Scenario): Promise<Verdict> {
     console.log(JSON.stringify({ engine: 'codex', scenario, ms: Date.now() - t0, ...row }));
   log({ note: 'start', version: cli.version });
 
+  if (ATTACH === 'pdf') throw new Error('codex has no PDF input');
+  let imagePath: string | undefined;
+  if (ATTACH === 'image') {
+    imagePath = join(mkdtempSync(join(tmpdir(), 'lines-ack-image-')), 'attachment.png');
+    writeFileSync(imagePath, pngOf(CODE));
+  }
+
   let threadId = '';
   let turnId: string | undefined;
   let pushTimer: NodeJS.Timeout | undefined;
@@ -238,7 +351,11 @@ async function runCodex(scenario: Scenario): Promise<Verdict> {
       .request('turn/steer', {
         threadId,
         expectedTurnId: turnId,
-        input: [{ type: 'text', text: INTERJECTION, text_elements: [] }],
+        clientUserMessageId: STEER_ID,
+        input: [
+          ...(imagePath ? [{ type: 'localImage', path: imagePath }] : []),
+          { type: 'text', text: INTERJECTION, text_elements: [] },
+        ],
       })
       .then((r) => log({ note: 'steer answered', result: r }))
       .catch((e) => log({ note: 'steer failed', error: String(e) }));
@@ -251,7 +368,9 @@ async function runCodex(scenario: Scenario): Promise<Verdict> {
     codexPath: cli.path,
     codexHome,
     onNotification: (method, params) => {
-      const item = params.item as { type?: string; content?: unknown; command?: string } | undefined;
+      const item = params.item as
+        | { type?: string; content?: unknown; command?: string; clientId?: unknown; text?: string }
+        | undefined;
       if (method === 'turn/started') {
         turnId = (params.turn as { id?: string })?.id;
         log({ method, turnId });
@@ -274,12 +393,17 @@ async function runCodex(scenario: Scenario): Promise<Verdict> {
       if (method === 'item/started' || method === 'item/completed') {
         log({ method, itemType: item?.type, command: item?.command });
         const isInterjection =
-          item?.type === 'userMessage' && JSON.stringify(item.content ?? '').includes('nothing else');
+          item?.type === 'userMessage' && JSON.stringify(item.content ?? '').includes('Stop what you are doing');
+        if (item?.type === 'agentMessage' && item.text) {
+          log({ agentMessage: item.text.slice(0, 120), expected: ATTACH === 'none' ? undefined : CODE });
+          if (item.text.includes(`${MARKER} ${CODE}`)) v.readAttachment = true;
+        }
         if (isInterjection) {
           v.ackKinds.push(method);
           if (v.ackMs === null) {
             v.ackMs = Date.now() - t0;
-            log({ note: 'ACK', method });
+            v.ackIdMatches = item?.clientId === STEER_ID;
+            log({ note: 'ACK', method, clientId: item?.clientId });
           }
         }
         return;

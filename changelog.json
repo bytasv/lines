@@ -1,6 +1,50 @@
 {
   "web": [
     {
+      "version": "0.1.115",
+      "date": "2026-12-28",
+      "items": [
+        {
+          "text": "Make pictures, videos, sounds and speech right in a chat: ask your agent or use the new Gen AI tab, see the price before you run it, and find everything in Assets (selected accounts for now; needs desktop app 0.2.115 or newer).",
+          "image": "web-0.1.115-gen-ai.png"
+        },
+        {
+          "text": "Look closer at any picture you open from your project: zoom in with the slider, a pinch or a double-click, then drag to move around it.",
+          "image": "web-0.1.115-zoom-pictures.png"
+        }
+      ]
+    },
+    {
+      "version": "0.1.114",
+      "date": "2026-12-28",
+      "items": [
+        {
+          "text": "Pictures, videos and sounds an agent links in a reply now show as small previews in a strip under it; point at any linked file to see what's inside, or tap it on your phone to open it.",
+          "image": "web-0.1.114-file-previews.png"
+        }
+      ]
+    },
+    {
+      "version": "0.1.113",
+      "date": "2026-12-28",
+      "items": [
+        {
+          "text": "Send an image or a text file while the agent is working and it reads it in the middle of the task instead of after it, and “Send now” works on queued messages with files too; PDFs still wait their turn with Claude (needs desktop app 0.2.115 or newer).",
+          "image": "web-0.1.113-images-mid-task.png"
+        }
+      ]
+    },
+    {
+      "version": "0.1.112",
+      "date": "2026-12-28",
+      "items": [
+        {
+          "text": "Session groups now show in the top bar too, each in its own colour: drag a group's name to move all its tabs at once, click it to fold them away, or drag a tab in or out of a group.",
+          "image": "web-0.1.112-tab-groups.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.111",
       "date": "2026-12-28",
       "items": [

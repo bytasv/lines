@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import {
+  AGENT_ASSETS,
   AGENT_PICTURES,
   assessToolCall,
   isPlanPath,
@@ -52,11 +53,12 @@ test('a link inside the project that points outside it escalates like the file i
   assert.equal(isSafeReadOnly('Read', { file_path: escape }, roots, []), false);
 });
 
-test('a picture Lines took for the agent may be read, never written, and nothing beside it', () => {
-  const picture = path.join(AGENT_PICTURES, '3d-session-1.png');
-  assert.equal(verdict('Read', picture).dangerous, false);
-  assert.equal(isSafeReadOnly('Read', { file_path: picture }, roots, []), true);
-  for (const tool of ['Edit', 'Write']) assert.equal(verdict(tool, picture).dangerous, true, tool);
+test('a picture Lines took for the agent, or an asset of the user’s, may be read, never written, and nothing beside it', () => {
+  for (const picture of [path.join(AGENT_PICTURES, '3d-session-1.png'), path.join(AGENT_ASSETS, 'a-1.webp')]) {
+    assert.equal(verdict('Read', picture).dangerous, false);
+    assert.equal(isSafeReadOnly('Read', { file_path: picture }, roots, []), true);
+    for (const tool of ['Edit', 'Write']) assert.equal(verdict(tool, picture).dangerous, true, tool);
+  }
   for (const file of [`${AGENT_PICTURES}/../auth.json`, `${AGENT_PICTURES}-other/x.png`, path.dirname(AGENT_PICTURES)]) {
     assert.equal(verdict('Read', file).dangerous, true, file);
   }

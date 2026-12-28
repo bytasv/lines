@@ -1,7 +1,7 @@
 /**
- * A picture full screen under the fingers, worked out as numbers: its size at rest,
- * how far a pinch may take it, and where it may be moved to. `usePictureZoom` draws
- * what is worked out here.
+ * A picture full screen under the fingers, or large under a pointer, worked out as
+ * numbers: its size at rest, how far a pinch may take it, and where it may be moved to.
+ * `usePictureZoom` draws what is worked out here on a phone, `PictureStage` elsewhere.
  *
  * Pure on purpose, like `phoneLayers.ts`: no DOM, so the server's node:test runner
  * can exercise it. Points are px from the middle of the stage, the room the picture
@@ -25,6 +25,11 @@ export interface Place extends Point {
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
+const scaled = (size: Size, by: number): Size => {
+  const px = (v: number) => Math.max(1, Math.round(v * by));
+  return { width: px(size.width), height: px(size.height) };
+};
+
 /** Shown whole while that leaves it at least this share of the width it could have. */
 const WHOLE_ENOUGH = 0.6;
 
@@ -36,9 +41,12 @@ const WHOLE_ENOUGH = 0.6;
 export function restSize(picture: Size, stage: Size): Size {
   const across = Math.min(1, stage.width / picture.width);
   const whole = Math.min(across, stage.height / picture.height);
-  const scale = whole < across * WHOLE_ENOUGH ? across : whole;
-  const px = (v: number) => Math.max(1, Math.round(v * scale));
-  return { width: px(picture.width), height: px(picture.height) };
+  return scaled(picture, whole < across * WHOLE_ENOUGH ? across : whole);
+}
+
+/** As large as fits, and all of it: a picture shown for itself, whatever its real size. */
+export function fitSize(picture: Size, room: Size): Size {
+  return scaled(picture, Math.min(room.width / picture.width, room.height / picture.height));
 }
 
 /** Where a picture is at rest: in the middle, or from its top when it is taller than the stage. */
@@ -127,3 +135,78 @@ export function glide(place: Place, speed: Point, rest: Size, stage: Size): { pl
   const fast = Math.hypot(speed.x, speed.y);
   return { place: to, ms: fast ? clamp((distance(place, to) / fast) * GLIDE_START, 0, GLIDE_MS * GLIDE_START) : 0 };
 }
+
+/** What is read of a wheel event, which is also how two fingers on a trackpad arrive. */
+export interface Scroll {
+  /** What the deltas count: px, lines (1) or pages (2). */
+  deltaMode: number;
+  deltaX: number;
+  deltaY: number;
+  /** Set for a pinch on a trackpad too: a browser tells of one this way. */
+  ctrlKey: boolean;
+  metaKey: boolean;
+  timeStamp: number;
+  /** Not in the standard, nor in every browser. */
+  wheelDeltaY?: number;
+}
+
+/** One step of a mouse's wheel on a Mac, px. A faster turn is a number of them. */
+const MAC_STEP = 4.000244140625;
+
+/**
+ * A mouse's wheel, as against two fingers on a trackpad. No event says which, but the
+ * numbers do: a wheel counts in lines in Firefox, in steps of its own on a Mac and in
+ * 120s elsewhere. A Mac's trackpad has exactly three of those for each px.
+ */
+function isWheel({ deltaMode, deltaX, deltaY, wheelDeltaY }: Scroll): boolean {
+  // Read before the deltas: for a page that does not ask, Firefox turns lines into px.
+  if (deltaMode) return true;
+  if (deltaX || !deltaY) return false;
+  return deltaY % MAC_STEP === 0 || (!!wheelDeltaY && wheelDeltaY % 120 === 0 && wheelDeltaY !== -3 * deltaY);
+}
+
+/** A scroll from its first event to its last. It does one thing throughout: zoom the picture, or move it. */
+export interface Turn {
+  by: 'wheel' | 'fingers' | 'pinch';
+  zooms: boolean;
+  /** When its last event came. */
+  t: number;
+  /** How far it has gone, across and up or down. */
+  x: number;
+  y: number;
+}
+
+/** Nothing for this long, and the next event is another scroll. */
+const TURN_GAP_MS = 200;
+/** How far two fingers go before it is told which way they do. */
+const TURN_TOLD_PX = 8;
+
+/**
+ * The scroll that `e` begins, or goes on with. A mouse's wheel and a pinch zoom. Two
+ * fingers move the picture, and zoom while there is nothing of it above or below.
+ */
+export function turnOf(last: Turn | null, e: Scroll, place: Place, rest: Size, stage: Size): Turn {
+  const on = last && e.timeStamp - last.t < TURN_GAP_MS ? last : null;
+  const by = on?.by === 'wheel' || isWheel(e) ? 'wheel' : e.ctrlKey || e.metaKey ? 'pinch' : 'fingers';
+  const from = on?.by === by ? on : { zooms: false, x: 0, y: 0 };
+  const [x, y] = [from.x + Math.abs(e.deltaX), from.y + Math.abs(e.deltaY)];
+  const told = from.x + from.y > TURN_TOLD_PX;
+  const zooms = by !== 'fingers' || (told ? from.zooms : y > x && rest.height * place.zoom <= stage.height);
+  return { by, zooms, t: e.timeStamp, x, y };
+}
+
+/** Px in a line and in a page. */
+const SCROLL_PX = [1, 33, 400];
+
+/** How many times as large `e` makes the picture, in a scroll that zooms. */
+export function turnZoom({ by }: Turn, e: Scroll): number {
+  const px = e.deltaY * (SCROLL_PX[e.deltaMode] ?? 1);
+  // Each step of a wheel is one to see, however slowly it turns, and no leap however fast.
+  if (by === 'wheel') return Math.exp((-Math.sign(px) * clamp(Math.abs(px), 30, 80)) / 500);
+  // A pinch's numbers are how far the fingers went apart: a hundred times the logarithm of it.
+  return Math.exp(-px / (e.ctrlKey ? 100 : 500));
+}
+
+/** Where a zoom is on a slider from 0 to 100, on which equal ways are equal zooms, and the zoom at a place on it. */
+export const sliderAt = (zoom: number, max: number): number => (100 * Math.log(zoom)) / Math.log(max);
+export const sliderZoom = (at: number, max: number): number => max ** (at / 100);

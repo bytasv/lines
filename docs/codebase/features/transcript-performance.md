@@ -211,3 +211,13 @@ now paged: the recent tail first, then older history in the background.
 - [workflow-step-lifecycle](workflow-step-lifecycle.md) — the stepper's jump-to-step going through
   `revealWorkflowStep`/`REVEAL_STEP_EVENT` so it still works against a windowed transcript.
 - [session-and-project-ui](session-and-project-ui.md) — the sidebar half of the same symptom.
+
+## File previews in replies
+
+- A settled reply's file previews load only when their chip or tile is near the view, and one
+  request is in flight at a time, so live chat traffic goes between them. A strip starts loading one
+  screen ahead of its tiles, and sideways only for tiles near the view.
+- The preview cache keeps 80 entries (least recently used out first) and never evicts one being
+  shown. Object URLs are revoked on eviction only.
+- Streaming text, plans and cards draw no previews, and the strip appears only once the reply
+  settles, after the pin has been taken care of.

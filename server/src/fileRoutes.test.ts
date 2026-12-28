@@ -89,8 +89,8 @@ test('file: the owner reads outside every root, a guest gets 403; 404 when missi
   assert.deepEqual(await guestCalls('file', { paths: [p] }), [403, 403]);
   assert.equal((await call('file', { paths: [path.join(beyond, 'nope.txt')] })).status, 404);
   assert.equal((await call('file', { paths: [path.join(root, 'nope.txt')] })).status, 404);
-  // A directory is not a file.
-  assert.equal((await call('file', { paths: [path.join(root, 'sub')] })).status, 404);
+  // A directory has what is in it (see the last tests), and to a guest is no file.
+  assert.deepEqual(await guestCalls('file', { paths: [path.join(root, 'sub')] }), [404, 404]);
 });
 
 test('file: 415 on binary content', async () => {
@@ -776,4 +776,23 @@ test('move/copy/delete: guests get 403 and nothing changes', async () => {
   assert.deepEqual(await guestCalls('copyPath', { paths: [a, path.join(dir, 'c.txt')] }), [403, 403]);
   assert.deepEqual(await guestCalls('deletePath', { paths: [a], permanent: true }), [403, 403]);
   assert.deepEqual(fs.readdirSync(dir), ['a.txt']);
+});
+
+test('a folder a link names is listed to its owner, and to nobody else', async () => {
+  const dir = opsCase('listed', { 'b.txt': 'B', 'sub/c.txt': 'C' });
+  const { status, body } = await call('file', { paths: [`${dir}/`] });
+  assert.deepEqual([status, (body as { entries: unknown }).entries], [200, [{ name: 'sub', type: 'dir' }, { name: 'b.txt', type: 'file' }]]);
+  assert.deepEqual(await guestCalls('file', { paths: [dir] }), [404, 404]);
+});
+
+test('addAsset: the file and its session, or why not; never for a guest', async () => {
+  const asked: unknown[] = [];
+  const genAi = { addFile: async (file: string, session?: string) => { asked.push([file, session]); if (file.endsWith('clip.mp4')) throw new Error('Too large'); return { id: 'made-1' }; } };
+  const own = { ...ctx(), genAi, broadcast: () => {} } as unknown as UserContext;
+  const real = fs.realpathSync(root);
+  const add = (name: string) => handleFileRequest(own, 'addAsset', { paths: [path.join(root, name)], sessionIds: ['s1'] }, OWNER_ACCESS);
+  assert.deepEqual(await add('pic.png'), { status: 200, body: { asset: { id: 'made-1' } } });
+  assert.deepEqual(await add('clip.mp4'), { status: 422, body: { error: 'Too large' } });
+  assert.deepEqual(asked, [[path.join(real, 'pic.png'), 's1'], [path.join(real, 'clip.mp4'), 's1']]);
+  assert.deepEqual(await guestCalls('addAsset', { paths: [path.join(root, 'pic.png')] }), [403, 403]);
 });

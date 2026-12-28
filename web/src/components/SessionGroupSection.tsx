@@ -3,15 +3,16 @@ import { IconBellOff, IconChevronDown, IconDotsVertical } from '@tabler/icons-re
 import type { DraggableProvidedDragHandleProps } from '@hello-pangea/dnd';
 import type { CSSProperties, ReactNode } from 'react';
 import { useEffect, useState } from 'react';
-import type { SessionMeta } from '@lines/shared';
+import type { ProjectColor, SessionMeta } from '@lines/shared';
 import { compareSessions, sessionRowMeta } from '../lib/format';
+import { groupTextColor } from '../lib/sessionGroups';
 
 /** What muting a group does, shown wherever Mute/Unmute is offered. */
 export const MUTE_TOOLTIP =
   'Muted: no notifications, no project tab dot, and never auto-opened. Sessions still run normally.';
 
-/** The most urgent actionable state among `sessions`, for a collapsed header's dot. */
-function urgentMeta(sessions: SessionMeta[]): ReturnType<typeof sessionRowMeta> | null {
+/** The most urgent actionable state among `sessions`, for the dot of a group folded shut. */
+export function urgentMeta(sessions: SessionMeta[]): ReturnType<typeof sessionRowMeta> | null {
   const top = [...sessions].sort(compareSessions('status'))[0];
   if (!top) return null;
   const meta = sessionRowMeta(top);
@@ -28,6 +29,7 @@ function urgentMeta(sessions: SessionMeta[]): ReturnType<typeof sessionRowMeta> 
  */
 export function SessionGroupSection({
   title,
+  color,
   sessions,
   collapsed,
   onToggle,
@@ -38,6 +40,8 @@ export function SessionGroupSection({
   children,
 }: {
   title: string;
+  /** The group's own colour, for its name. */
+  color?: ProjectColor;
   /** Every session in the section, including any not rendered yet (paging). */
   sessions: SessionMeta[];
   collapsed: boolean;
@@ -82,7 +86,7 @@ export function SessionGroupSection({
             }}
           />
         </Center>
-        <Text fz={10} fw={700} c="dimmed" tt="uppercase" truncate style={{ letterSpacing: '0.06em' }}>
+        <Text fz={10} fw={700} c={(color && groupTextColor(color)) ?? 'dimmed'} tt="uppercase" truncate style={{ letterSpacing: '0.06em' }}>
           {title}
         </Text>
         <Text fz={10} c="dimmed" style={{ flexShrink: 0, opacity: 0.75 }}>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { jsonSchemaToZod, jsonSchemaToZodShape } from './workerMcp.ts';
+import { buildMcpServer, jsonSchemaToZod, jsonSchemaToZodShape } from './workerMcp.ts';
 import type { JsonSchemaNode } from './workerProtocol.ts';
 
 test('every node type in the closed subset converts and parses', () => {
@@ -109,4 +109,11 @@ test('an optional property keeps its description on the outside', () => {
   assert.equal(shape.dropped!.description, 'optional one');
   assert.equal(shape.bare!.description, undefined);
   assert.equal(shape.dropped!.safeParse(undefined).success, true, 'still optional');
+});
+
+test('only a parallel tool carries the hint Claude Code runs calls side by side on', () => {
+  const spec = { description: '', inputSchema: { type: 'object' } } as const;
+  const { instance } = buildMcpServer({ serverName: 'lines', tools: [{ ...spec, name: 'one' }, { ...spec, name: 'many', parallel: true }] }, async () => ({ content: [] }));
+  const tools = (instance as unknown as { _registeredTools: Record<string, { annotations?: { readOnlyHint?: boolean } }> })._registeredTools;
+  assert.deepEqual([tools.one!.annotations?.readOnlyHint, tools.many!.annotations?.readOnlyHint], [undefined, true]);
 });

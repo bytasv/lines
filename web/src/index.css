@@ -772,6 +772,8 @@
   overflow-y: hidden;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
+  /* What a drag measures the tabs from (useTabDrag.ts). */
+  position: relative;
 }
 
 .lines-tabs::-webkit-scrollbar {
@@ -875,8 +877,13 @@
 }
 
 /* A tab being dragged: lifted off the strip, a whole rounded card rather than a
-   tab joined to the card below. The others slide aside (the drag library's own
-   transition); no hover tint on them while one moves. */
+   tab joined to the card below. The others slide aside (useTabDrag.ts); no hover
+   tint on them while one moves. */
+.lines-tab[data-drag],
+.lines-tab-group[data-drag] {
+  z-index: 3;
+}
+
 .lines-tab[data-drag] {
   --tab-bg: var(--lines-card);
   border-radius: 10px;
@@ -981,6 +988,181 @@
 .lines-tab:hover .lines-tab-close,
 .lines-tab[data-active] .lines-tab-close {
   opacity: 1;
+}
+
+/* --- session groups in the strip (TabGroup.tsx) ---
+   One sheet as high as a tab, with the group's name and its open tabs. At rest it is a
+   groove cut into the strip, in a quiet tint of the group's colour (`--group-hue`; grey
+   has none, and keeps the plain groove). With the tab on screen in it, it is one wide tab
+   that opens into the card, and that tab a pill in it. */
+.lines-tab-group {
+  --tab-bg: var(--lines-rail);
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  /* The name keeps its width, so the sheet gives way by its tabs' share only (`--n` of
+     them): they narrow at the rate the tabs outside do. */
+  flex: 0 calc(var(--n) * 164 / (var(--n) * 164 + 90)) auto;
+  height: 38px;
+  min-width: calc(var(--n) * 104px + 90px);
+  padding-right: 5px;
+  border-radius: 12px 10px 0 0;
+  background: var(--tab-bg);
+}
+
+.lines-tab-group[data-hued] {
+  --tab-bg: color-mix(in srgb, var(--group-hue) 12%, var(--lines-rail));
+}
+
+.lines-tab-group[data-open],
+.lines-tab-group[data-drag] {
+  --tab-bg: var(--lines-card);
+}
+
+.lines-tab-group[data-bare] {
+  flex: none;
+  min-width: 0;
+}
+
+/* The curves where it meets the card, as a tab has them. */
+.lines-tab-group[data-open]:not([data-drag])::before,
+.lines-tab-group[data-open]:not([data-drag])::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  width: 10px;
+  height: 10px;
+  pointer-events: none;
+}
+
+.lines-tab-group::before {
+  left: -10px;
+  background: radial-gradient(circle at 0 0, transparent 9.5px, var(--tab-bg) 10px);
+}
+
+.lines-tab-group::after {
+  right: -10px;
+  background: radial-gradient(circle at 100% 0, transparent 9.5px, var(--tab-bg) 10px);
+}
+
+.lines-tab-group[data-first]:not([data-drag])::before {
+  display: none;
+}
+
+/* The open tab's curves lie over a sheet beside it. */
+.lines-tab[data-active]:not([data-drag]) {
+  z-index: 1;
+}
+
+/* A dragged group comes off whole. */
+.lines-tab-group[data-drag] {
+  overflow: clip;
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--lines-hairline), 0 8px 24px rgba(0, 0, 0, 0.35);
+  cursor: grabbing;
+}
+
+.lines-tab-group .lines-tab {
+  --tab-bg: transparent;
+  flex: 0 1 164px;
+  width: 164px;
+  min-width: 104px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+}
+
+.lines-tab-group .lines-tab[data-active] {
+  --tab-bg: var(--lines-selected);
+}
+
+/* Lifted, it has to cover the names it passes over. */
+.lines-tab-group .lines-tab[data-drag] {
+  --tab-bg: light-dark(#ffffff, #2d2d2d);
+}
+
+.lines-tab-group .lines-tab::before,
+.lines-tab-group .lines-tab::after {
+  display: none;
+}
+
+/* One line, as tall as its letters need, which only lights up under the pointer. */
+.lines-tab-group .lines-tab-name {
+  line-height: 17px;
+}
+
+.lines-tabs:not([data-dragging]) .lines-tab-group .lines-tab:hover .lines-tab-name {
+  color: var(--mantine-color-text);
+}
+
+/* The × takes no room of its own: it comes up over the end of the name. */
+.lines-tab-group .lines-tab-close {
+  position: absolute;
+  top: 50%;
+  right: 7px;
+  transform: translateY(-50%);
+}
+
+.lines-tab-group .lines-tab:not(:hover) .lines-tab-close,
+.lines-tabs[data-dragging] .lines-tab .lines-tab-close {
+  opacity: 0;
+}
+
+.lines-tabs:not([data-dragging]) .lines-tab-group .lines-tab:hover .lines-tab-text:not(:has(input)) {
+  mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent calc(100% - 20px));
+}
+
+.lines-tab-group-label {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 38px;
+  max-width: 160px;
+  margin: 0;
+  padding: 0 10px 0 14px;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 13px;
+  color: var(--group-text, light-dark(var(--mantine-color-gray-7), #a6a6a6));
+  cursor: pointer;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.lines-tab-group-label:hover,
+.lines-tab-group[data-open] .lines-tab-group-label {
+  color: var(--group-text, var(--mantine-color-text));
+}
+
+.lines-tab-group-title {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  text-align: left;
+}
+
+.lines-tab-group-title .lines-tab-meta {
+  font-weight: 400;
+}
+
+.lines-tab-group-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lines-tab-group-count {
+  font-size: 10px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--mantine-color-dimmed);
 }
 
 /* File tree: rows being dragged, and the row a drag is over (Mantine's
@@ -2041,24 +2223,31 @@
   text-decoration-color: currentColor;
 }
 
-/* Auto-detected file paths (rehypeFilePaths) open the file preview, not a URL, so they
-   read as a monospace pill instead of a blue link. The border keeps the pill visible
-   inside the user bubble, whose background is also default-hover. */
+/* A file named in the text (FileChip) opens on this machine, not a URL, so it reads as an
+   object instead of a blue link: the same box, font and spacing as a session
+   (SessionChip.module.css). The border keeps it visible inside the user bubble, whose
+   background is also default-hover. */
 .md-body a.file-link {
-  font-family: var(--mantine-font-family-monospace);
-  font-size: 12px;
-  padding: 0 4px;
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  max-width: 100%;
+  padding: 0 4px 0 0;
   border: 1px solid var(--mantine-color-default-border);
   border-radius: 4px;
   color: inherit;
   background: var(--mantine-color-default-hover);
+  font-size: inherit;
+  line-height: 1.2;
   text-decoration: none;
+  white-space: nowrap;
+  vertical-align: baseline;
+  cursor: pointer;
 }
 
-.md-body a.file-link:hover,
-.md-body a.file-link:focus-visible {
-  text-decoration: underline dotted;
-  text-underline-offset: 2px;
+.md-body a.file-link:hover {
+  background: color-mix(in srgb, var(--mantine-color-text) 9%, transparent);
 }
 
 .md-body a:focus-visible {
@@ -2366,4 +2555,12 @@
       font-size: 16px;
     }
   }
+}
+
+/* As tall as there is room for (theme.ts), and scrolling past that. A submenu too. */
+[data-menu-dropdown] {
+  max-height: var(--menu-room);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }

@@ -1,8 +1,10 @@
 import { CAPTURE_MODE, captureAllows } from './lib/captureMode';
+import { openGenRequests } from './lib/genCard';
 import type {
   ClientMessage,
   FileRequestKind,
   FileRequestParams,
+  GenDraft,
   HandshakeAccept,
   HandshakeConfirm,
   ResetCreditOutcome,
@@ -594,6 +596,47 @@ export function fileRequest(
   return new Promise((resolve, reject) => {
     link.pending.set(reqId, { resolve, reject });
     writeToLink(link, JSON.stringify({ type: 'fileRequest', reqId, kind, params } satisfies ClientMessage));
+  });
+}
+
+/** A Gen AI call to storage through the machine on screen, for a window with no storage address (lib/genApi.ts). */
+export function genRequest(
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+  path: string,
+  body?: unknown,
+): Promise<{ status: number; body?: unknown }> {
+  const link = links.get(primaryDeviceId ?? '');
+  if (link?.socket?.readyState !== WebSocket.OPEN) return Promise.reject(new Error('Not connected to the bridge.'));
+  const reqId = `g${++link.reqCounter}`;
+  return new Promise((resolve, reject) => {
+    link.pending.set(reqId, { resolve, reject });
+    writeToLink(link, JSON.stringify({ type: 'genRequest', reqId, method, path, ...(body !== undefined ? { body } : {}) } satisfies ClientMessage));
+  });
+}
+
+/** Told when an agent has changed the asset library (lib/gen.ts). */
+export const libraryReaders = new Set<() => void>();
+
+/** Presses of Generate the bridge has not answered yet, by their key. */
+const genSubmits = new Map<string, { resolve: (jobId: string) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+/** Long enough for storage to be slow, and short enough to say so. The key makes pressing again safe. */
+const GEN_SUBMIT_TIMEOUT_MS = 45_000;
+
+/** Run a generation in a session. Resolves to the run's id, or rejects with why there is none. */
+export function submitGen(sessionId: string, clientKey: string, answer: GenDraft, requestId?: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const settle = () => {
+      clearTimeout(timer);
+      genSubmits.delete(clientKey);
+    };
+    const timer = setTimeout(() => {
+      settle();
+      reject(new Error('No answer from the machine. Try again: it will not run twice.'));
+    }, GEN_SUBMIT_TIMEOUT_MS);
+    genSubmits.set(clientKey, { resolve, reject, timer });
+    if (send({ type: 'genSubmit', sessionId, clientKey, answer, ...(requestId ? { requestId } : {}) })) return;
+    settle();
+    reject(new Error('Not connected to the machine.'));
   });
 }
 
@@ -1377,6 +1420,25 @@ function handleServerMessage(link: MachineLink, msg: ServerMessage | RelayContro
     pending?.resolve({ status: msg.status, body: msg.body });
     return;
   }
+  if (msg.type === 'genResponse') {
+    const pending = link.pending.get(msg.reqId);
+    link.pending.delete(msg.reqId);
+    pending?.resolve({ status: msg.status, body: msg.body });
+    return;
+  }
+  if (msg.type === 'genLibraryChanged') {
+    for (const read of libraryReaders) read();
+    return;
+  }
+  if (msg.type === 'genSubmitted') {
+    const pending = genSubmits.get(msg.clientKey);
+    genSubmits.delete(msg.clientKey);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    if (msg.jobId) pending.resolve(msg.jobId);
+    else pending.reject(new Error(msg.error ?? 'It could not be started.'));
+    return;
+  }
   if (msg.type === 'guestGrantMinted') {
     // Point-to-point, like fileResponse: the token is for this browser's invite
     // link and nothing else, so it never goes near the store.
@@ -1800,9 +1862,34 @@ function trackPromptSend(
   };
 }
 
+/**
+ * What an open generation card holds by now, for the messages that answer it from
+ * elsewhere: the inbox's own line, a spoken yes, a chat message. lib/gen.ts sets it.
+ */
+let genDraftFor: ((requestId: string) => GenDraft | undefined) | null = null;
+export function setGenDrafts(fn: typeof genDraftFor): void {
+  genDraftFor = fn;
+}
+function withGenDraft(msg: ClientMessage): ClientMessage {
+  if (!genDraftFor) return msg;
+  if (msg.type === 'permissionResponse' && !msg.answer) {
+    const answer = genDraftFor(msg.requestId);
+    return answer ? { ...msg, answer } : msg;
+  }
+  if (msg.type === 'prompt' && !msg.genCards) {
+    const genCards = openGenRequests(useStore.getState().transcripts[msg.sessionId] ?? []).flatMap(({ requestId }) => {
+      const answer = genDraftFor!(requestId);
+      return answer ? [{ requestId, answer }] : [];
+    });
+    return genCards.length ? { ...msg, genCards } : msg;
+  }
+  return msg;
+}
+
 /** False when the message was dropped — the caller can then say so instead of
  *  leaving the user with a button that appears to do nothing. */
-export function send(msg: ClientMessage): boolean {
+export function send(message: ClientMessage): boolean {
+  const msg = withGenDraft(message);
   const link = linkForMessage(msg);
   // Through `writeToLink`, never straight at the socket: this is the path every
   // prompt and control message takes, so writing it raw put the app's entire

@@ -2,7 +2,7 @@
 // <a class="file-link" data-filepath="…"> so Markdown.tsx can open a preview.
 // Requires ≥1 slash and a letter-initial extension; optional :line(:col) suffix.
 const PATH_RE =
-  /(?:~|\.{1,2})?\/?(?:[\w.@-]+\/)+[\w.@-]+\.[A-Za-z]\w{0,9}(?::\d+(?::\d+)?)?/g;
+  /(?:file:\/\/(?=\/)|~|\.{1,2})?\/?(?:[\w.@-]+\/)+[\w.@-]+\.[A-Za-z]\w{0,9}(?::\d+(?::\d+)?)?/g;
 
 interface HastText {
   type: 'text';
@@ -36,7 +36,7 @@ function linkify(value: string): HastNode[] | null {
     out.push({
       type: 'element',
       tagName: 'a',
-      properties: { className: ['file-link'], dataFilepath: m[0], href: '#' },
+      properties: { className: ['file-link'], dataFilepath: m[0].replace(/^file:\/\//, ''), href: '#' },
       children: [{ type: 'text', value: m[0] }],
     });
     last = m.index + m[0].length;
@@ -56,6 +56,9 @@ function walk(node: HastNode): void {
       // Never linkify inside fenced code blocks or existing anchors.
       if (tag === 'pre' || tag === 'a') continue;
       walk(child);
+      // A path on its own in backticks is a link in its own box, not one inside the code's.
+      const [only, ...more] = (child as HastElement).children;
+      if (tag === 'code' && !more.length && (only as HastElement | undefined)?.tagName === 'a') children[i] = only;
     } else if (child.type === 'text') {
       const replaced = linkify((child as HastText).value);
       if (replaced) {

@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { Box, Group, Paper, Popover, Text, Textarea } from '@mantine/core';
 import {
   diffEdit,
@@ -10,7 +10,7 @@ import {
   type MentionRange,
   type MentionValue,
 } from '../lib/mentions';
-import { MentionDropdown, useMentionSearch } from './MentionAutocomplete';
+import { MentionDropdown, useMentionSearch, type NamedCandidate } from './MentionAutocomplete';
 import { useShimmerDelay } from './ShimmerText';
 
 /**
@@ -37,7 +37,7 @@ const MIRROR_STYLES = [
 
 /** Low-alpha kind color; used as both fill and spread shadow (fake padding, zero layout cost). */
 function pillColor(kind: string): string {
-  return `var(--mantine-color-${mentionKindMeta[kind]?.color ?? 'gray'}-light)`;
+  return mentionKindMeta[kind]?.tint ?? `var(--mantine-color-${mentionKindMeta[kind]?.color ?? 'gray'}-light)`;
 }
 
 /**
@@ -131,6 +131,8 @@ function WaveWord({ heights, text }: { heights: number[]; text: string }) {
   );
 }
 
+const NO_RESULTS: NamedCandidate[] = [];
+
 /** What a parent may do to the prompt from outside — voice input, for one. */
 export interface MentionInputHandle {
   /** Insert plain text at the caret (over the selection, if any), spaced from its neighbours.
@@ -156,6 +158,20 @@ export interface MentionInputHandle {
   liveAnchor: () => LiveAnchor | null;
 }
 
+/** What `@` offers in place of features and files, or `beside` them, for a prompt that names things of its own. */
+export interface MentionSource {
+  find: (query: string) => NamedCandidate[];
+  /** One was picked, and is about to be in the text. */
+  onPick?: (candidate: MentionCandidate) => void;
+  /** Its picture: small in the menu, `large` over its pill. */
+  picture?: (candidate: MentionCandidate, large?: boolean) => ReactNode;
+  /** Beside features and files: what is attached before them, the rest after. */
+  beside?: boolean;
+  /** Opens all there is to choose from. `done` puts what was chosen in the @'s place. */
+  browse?: (done: (candidates: MentionCandidate[]) => void) => void;
+}
+const NO_ROOTS: string[] = [];
+
 /** Where live dictation writes: the prompt before it started and the span it replaces. */
 export interface LiveAnchor {
   value: MentionValue;
@@ -176,11 +192,14 @@ export function MentionInput({
   value,
   onChange,
   onSubmit,
-  cwd,
-  roots,
+  cwd = '',
+  roots = NO_ROOTS,
+  source,
   placeholder,
+  ariaLabel,
   textareaRef,
   minRows = 2,
+  maxRows = 10,
   onFocusChange,
   onPasteFiles,
   handleRef,
@@ -188,16 +207,19 @@ export function MentionInput({
 }: {
   value: MentionValue;
   onChange: (next: MentionValue) => void;
-  /** `queue`: Alt/Opt+Enter, "hold until the running turn settles" instead of steering into it. */
-  onSubmit: (opts?: { queue?: boolean }) => void;
-  cwd: string;
+  /** `queue`: Alt/Opt+Enter, "hold until the running turn settles" instead of steering into it. Without it Enter is a new line. */
+  onSubmit?: (opts?: { queue?: boolean }) => void;
+  cwd?: string;
   /** Every root the session's project spans, primary first — what `@` searches. */
-  roots: string[];
+  roots?: string[];
+  source?: MentionSource;
   placeholder: string;
+  ariaLabel?: string;
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   /** Empty height, in lines. One on a phone, where the composer competes with
    *  the transcript for a screen that is mostly keyboard once focused. */
   minRows?: number;
+  maxRows?: number;
   /**
    * Composer focus, for presence — a focused peer is probably typing, which is
    * the one presence signal worth showing beyond "who is here". Optional so
@@ -228,7 +250,15 @@ export function MentionInput({
   /** The placeholder words `showLive` put in the prompt, for the mirror. */
   const [liveWords, setLiveWords] = useState<{ start: number; end: number; heights: number[] }[]>([]);
 
-  const results = useMentionSearch(token?.query ?? null, cwd, roots);
+  const searched = useMentionSearch(source && !source.beside ? null : (token?.query ?? null), cwd, roots);
+  const results = useMemo(() => {
+    if (!source) return searched;
+    const own = token ? source.find(token.query) : NO_RESULTS;
+    return source.beside ? [...own.filter((c) => c.kind === 'attached'), ...(token ? searched : NO_RESULTS), ...own.filter((c) => c.kind !== 'attached')] : own;
+  }, [source, searched, token]);
+  /** Rows the arrow keys go through: "Browse" is the last. */
+  const rows = results.length + (source?.browse && results.length ? 1 : 0);
+  const onBrowse = !!source?.browse && results.length > 0 && activeIndex === results.length;
   const activeCandidate = results[Math.min(activeIndex, results.length - 1)];
 
   // Keep the mirror's text metrics in sync with the textarea.
@@ -300,6 +330,7 @@ export function MentionInput({
       isDir ? [] : [{ ...c, start: token.start, end: token.start + 1 + c.label.length }],
     );
 
+    source?.onPick?.(c);
     onChange(next.value);
     if (isDir) {
       setToken({ start: token.start, query: `${c.id}/` });
@@ -308,6 +339,32 @@ export function MentionInput({
       setToken(null);
     }
     focusCaret(next.caret);
+  };
+
+  /** What was chosen while all of it was open, where the @ still is; else at the end. */
+  const insertChosen = (at: { start: number; query: string }, chosen: MentionCandidate[]) => {
+    const there = text.startsWith(`@${at.query}`, at.start);
+    if (!chosen.length) return focusCaret(there ? at.start + 1 + at.query.length : text.length);
+    const start = there ? at.start : text.length;
+    const lead = !there && text && !/\s$/.test(text) ? ' ' : '';
+    let inserted = lead;
+    const added = chosen.map((c): MentionRange => {
+      const from = start + inserted.length;
+      inserted += `@${c.label} `;
+      return { ...c, start: from, end: from + 1 + c.label.length };
+    });
+    const next = insertAtCaret(value, start, there ? 1 + at.query.length : 0, inserted, added);
+    onChange(next.value);
+    focusCaret(next.caret);
+  };
+  const insertRef = useRef(insertChosen);
+  insertRef.current = insertChosen;
+  const browse = () => {
+    if (!token || !source?.browse) return;
+    const at = token;
+    setDismissedStart(at.start);
+    setToken(null);
+    source.browse((chosen) => insertRef.current(at, chosen));
   };
 
   // Re-bound every render, so an insertion that lands after an async wait (a
@@ -457,9 +514,10 @@ export function MentionInput({
 
   return (
     <Popover
-      opened={token !== null}
+      // Its own things run out: then an @ is a word like any other.
+      opened={token !== null && (!source || results.length > 0)}
       position="top-start"
-      width="target"
+      width={source ? 300 : 'target'}
       trapFocus={false}
       shadow="md"
       withinPortal
@@ -531,18 +589,23 @@ export function MentionInput({
                 <Text size="xs" fw={600}>
                   {hoveredRange.label}
                 </Text>
-                <Text size="10px" c="dimmed" tt="uppercase" fw={600}>
-                  {hoveredMeta?.label ?? hoveredRange.kind}
-                </Text>
+                {(!source || source.beside) && (
+                  <Text size="10px" c="dimmed" tt="uppercase" fw={600}>
+                    {hoveredMeta?.label ?? hoveredRange.kind}
+                  </Text>
+                )}
               </Group>
               {hoveredRange.detail && (
                 <Text size="xs" c="dimmed" mt={2}>
                   {hoveredRange.detail}
                 </Text>
               )}
-              <Text size="10px" c="dimmed" mt={4} style={{ whiteSpace: 'pre-wrap' }}>
-                {hoveredRange.expansion}
-              </Text>
+              {source?.picture?.(hoveredRange, true)}
+              {hoveredRange.expansion && (
+                <Text size="10px" c="dimmed" mt={4} style={{ whiteSpace: 'pre-wrap' }}>
+                  {hoveredRange.expansion}
+                </Text>
+              )}
             </Paper>
           )}
           <Textarea
@@ -550,10 +613,11 @@ export function MentionInput({
             onFocus={() => onFocusChange?.(true)}
             onBlur={() => onFocusChange?.(false)}
             placeholder={placeholder}
+            aria-label={ariaLabel}
             readOnly={readOnly}
             autosize
             minRows={minRows}
-            maxRows={10}
+            maxRows={maxRows}
             variant="unstyled"
             value={text}
             // Padding lives on the input (not the root) so the mirror can copy it
@@ -594,12 +658,17 @@ export function MentionInput({
               if (token && results.length > 0) {
                 if (e.key === 'ArrowDown') {
                   e.preventDefault();
-                  setActiveIndex((i) => (i + 1) % results.length);
+                  setActiveIndex((i) => (i + 1) % rows);
                   return;
                 }
                 if (e.key === 'ArrowUp') {
                   e.preventDefault();
-                  setActiveIndex((i) => (i - 1 + results.length) % results.length);
+                  setActiveIndex((i) => (i - 1 + rows) % rows);
+                  return;
+                }
+                if ((e.key === 'Enter' || e.key === 'Tab') && onBrowse) {
+                  e.preventDefault();
+                  browse();
                   return;
                 }
                 if ((e.key === 'Enter' || e.key === 'Tab') && activeCandidate) {
@@ -645,6 +714,7 @@ export function MentionInput({
                   return;
                 }
               }
+              if (!onSubmit) return;
               if (
                 e.key === 'Enter' &&
                 !e.shiftKey &&
@@ -678,7 +748,7 @@ export function MentionInput({
         </Box>
       </Popover.Target>
       <Popover.Dropdown p={4}>
-        <MentionDropdown results={results} activeIndex={activeIndex} onSelect={applyCandidate} />
+        <MentionDropdown results={results} activeIndex={activeIndex} onSelect={applyCandidate} picture={source?.picture} onBrowse={source?.browse && browse} />
       </Popover.Dropdown>
     </Popover>
   );

@@ -13,6 +13,8 @@ import {
   isLinesMcpTool,
   isReadOnlyLinesTool,
   LINES_READ_ONLY_MANIFEST,
+  isUngatedLinesTool,
+  linesToolManifest,
   LINES_TOOL_MANIFEST,
   START_SESSION_TOOL,
   type McpApproval,
@@ -758,4 +760,66 @@ test('a dispatcher without writes still answers the reads', async () => {
 test('a mock file from an earlier version is not a plan file', () => {
   assert.equal(isPlanFilePath('/Users/u/.claude/plans/mocks/sidebar/A.html'), false);
   assert.equal(isPlanFilePath('/Users/u/.claude/plans/velvety-lampson.md'), true);
+});
+
+// ---------------------------------------------------------------------------
+// Gen AI
+// ---------------------------------------------------------------------------
+
+const isGen = (name: string) => /^(gen_|asset_)/.test(name);
+
+test('the Gen AI tools are offered only to a user who has it, and the coordinator has the library alone', () => {
+  const gen = (m: { tools: { name: string }[] }) => m.tools.map((t) => t.name).filter(isGen);
+  const all = ['gen_list_models', 'gen_get_model', 'gen_job_status', 'asset_list', 'asset_get', 'asset_transcribe'];
+  const tidying = ['asset_organize', 'asset_delete'];
+  const library = [...all.slice(3), ...tidying];
+  for (const kubi of [true, false]) {
+    assert.deepEqual(gen(linesToolManifest({ kubi })), []);
+    assert.deepEqual(gen(codexToolManifest({ kubi })), []);
+    assert.deepEqual(gen(linesToolManifest({ kubi, role: 'lines' })), []);
+    assert.deepEqual(gen(linesToolManifest({ kubi, genAi: true, role: 'lines' })), library);
+    assert.deepEqual(gen(linesToolManifest({ kubi, genAi: true })), [...all, 'asset_add', ...tidying, 'gen_propose']);
+  }
+  assert.ok(!JSON.stringify(linesToolManifest({ kubi: false, genAi: true, role: 'lines' }).tools).includes('saveTo'), 'it has no project to save into');
+  const asks = [...all, 'asset_add', ...tidying, 'gen_propose'].filter((name) => !isUngatedLinesTool(`mcp__lines__${name}`));
+  assert.deepEqual(asks, ['asset_delete', 'gen_propose'], 'what can be put back asks nobody');
+  // Codex has no card to run one from, and none that can save.
+  const codex = codexToolManifest({ kubi: false, genAi: true });
+  assert.deepEqual(gen(codex), [...all, 'asset_add', ...tidying]);
+  assert.ok(!JSON.stringify(codex.tools).includes('saveTo'));
+});
+
+test('a Gen AI call is refused without the flag, from the coordinator, and where nobody can be asked', async () => {
+  const h = harness();
+  for (const name of ['gen_list_models', 'gen_propose', 'asset_get']) {
+    assert.match(text(await h.call(name, {})), /not switched on/);
+  }
+  const ctx = { ...h.ctx, genAi: { enabled: true } } as unknown as typeof h.ctx;
+  const codex = createMcpDispatcher(ctx, undefined, { allowWrites: false, allowNoCard: true });
+  assert.match(text(await codex('gen_propose', { modelSlug: 'a', prompt: 'b' })), /cannot be proposed from this session/);
+  assert.match(text(await codex('asset_get', { assetId: 'a', saveTo: 'x.png' })), /cannot be saved from this session/);
+  assert.match(text(await codex('asset_delete', { assetIds: ['a'] })), /cannot be asked for here/);
+});
+
+test('a codex session deletes assets once the user has said so on a card that names them', async () => {
+  const h = harness();
+  const changed: unknown[] = [];
+  const genAi = {
+    enabled: true,
+    deletion: async (input: Record<string, unknown>) => (input.assetIds as string[]).includes('gone') ? { ok: false, message: 'Not in the library: gone.' } : { ok: true, input: { ...input, assets: [{ id: 'a', name: 'desk', kind: 'image' }] } },
+    change: async (...args: unknown[]) => void changed.push(args),
+  };
+  const told: string[] = [];
+  const ctx = { ...h.ctx, genAi, broadcast: (m: { type: string }) => told.push(m.type) } as unknown as typeof h.ctx;
+  const asked: unknown[] = [];
+  let allow = false;
+  const session = { sessionId: 's', approve: async (tool: string, input: Record<string, unknown>) => (asked.push([tool, input.assets]), allow ? { allow: true as const, input } : { allow: false as const, message: 'The user keeps them.' }) };
+  const codex = createMcpDispatcher(ctx, session as never, { allowWrites: false, allowNoCard: true });
+  assert.match(text(await codex('asset_delete', { assetIds: ['gone'] })), /Not in the library/);
+  assert.deepEqual(asked, [], 'nobody is asked about what is not there');
+  assert.match(text(await codex('asset_delete', { assetIds: ['a'] })), /keeps them/);
+  assert.deepEqual([asked, changed], [[['mcp__lines__asset_delete', [{ id: 'a', name: 'desk', kind: 'image' }]]], []]);
+  allow = true;
+  assert.equal(text(await codex('asset_delete', { assetIds: ['a'] })), 'Deleted 1 asset.');
+  assert.deepEqual([changed, told], [[['PATCH', '/assets', { ids: ['a'], deleted: true }]], ['genLibraryChanged']]);
 });

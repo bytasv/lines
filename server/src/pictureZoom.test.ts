@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import {
+  fitSize,
   glide,
   isZoomed,
   keptIn,
@@ -10,13 +11,19 @@ import {
   restPlace,
   restSize,
   settledAt,
+  sliderAt,
+  sliderZoom,
   tapZoom,
   toggled,
+  turnOf,
+  turnZoom,
   zoomedAt,
   type Place,
+  type Scroll,
+  type Turn,
 } from '../../web/src/lib/pictureZoom.ts';
 
-/** A design's picture full screen on a phone: its size at rest, a pinch, a drag and a double tap. */
+/** A design's picture full screen on a phone: its size at rest, a pinch, a drag and a double tap. An asset's under a pointer: its scrolls and its slider. */
 
 const PHONE = { width: 390, height: 620 };
 const TURNED = { width: 750, height: 320 };
@@ -139,5 +146,92 @@ describe('a drag', () => {
     assert.deepEqual(short, { place: { zoom: 1, x: 0, y: -394 }, ms: 150 });
     assert.equal(glide(from, { x: 0, y: 0 }, page, PHONE).ms, 0);
     assert.equal(glide({ zoom: 1, x: 0, y: 394 }, { x: 0, y: 1 }, page, PHONE).ms, 0, 'at its top already');
+  });
+});
+
+describe('under a pointer', () => {
+  const STAGE = { width: 1000, height: 700 };
+  const rest = fitSize({ width: 1024, height: 1024 }, { width: 968, height: 676 });
+  const wide = fitSize({ width: 1600, height: 400 }, { width: 968, height: 676 });
+  const IN: Place = { zoom: 2, x: 0, y: 0 };
+
+  let clock = 0;
+  const event = (deltaY: number, more: Partial<Scroll> = {}): Scroll => ({ deltaMode: 0, deltaX: 0, deltaY, ctrlKey: false, metaKey: false, timeStamp: (clock += 16), ...more });
+  /** Two fingers on a Mac: whole px, three to one. */
+  const fingers = (deltaX: number, deltaY: number, more: Partial<Scroll> = {}) => event(deltaY, { deltaX, wheelDeltaY: -3 * deltaY, ...more });
+  const pause = () => void (clock += 1000);
+  const scroll = (events: Scroll[], place: Place, size = rest): Turn => {
+    pause();
+    return events.reduce<Turn | null>((turn, e) => turnOf(turn, e, place, size, STAGE), null)!;
+  };
+
+  test('at rest it fills the room, a small one and a long one too', () => {
+    assert.deepEqual(rest, { width: 676, height: 676 });
+    assert.deepEqual(fitSize({ width: 64, height: 32 }, { width: 640, height: 640 }), { width: 640, height: 320 });
+    assert.deepEqual(fitSize({ width: 100, height: 5000 }, { width: 640, height: 500 }), { width: 10, height: 500 });
+  });
+
+  test('a mouse’s wheel zooms, wherever the picture stands', () => {
+    const macs = event(4.000244140625, { wheelDeltaY: -12 });
+    const others = event(100, { wheelDeltaY: -120 });
+    const zoomedPage = event(111.11, { wheelDeltaY: -120 });
+    const firefox = event(3, { deltaMode: 1 });
+    for (const e of [macs, others, zoomedPage, firefox])
+      for (const place of [REST, IN]) {
+        const turn = scroll([e], place);
+        assert.deepEqual([turn.by, turn.zooms], ['wheel', true], JSON.stringify(e));
+      }
+    // Turned faster, a Mac's has whole px among them, as a trackpad does.
+    assert.equal(scroll([event(4.000244140625, { wheelDeltaY: -12 }), event(40, { wheelDeltaY: -120 })], IN).by, 'wheel');
+  });
+
+  test('two fingers move it about, and zoom while there is nothing above or below', () => {
+    assert.deepEqual([scroll([fingers(0, 40)], IN).by, scroll([fingers(0, 40)], IN).zooms], ['fingers', false], 'three to one is a trackpad, not a wheel');
+    assert.equal(scroll([fingers(0, -3), fingers(0, -9)], REST).zooms, true);
+    assert.equal(scroll([fingers(-9, -3)], REST).zooms, false, 'sideways there is nothing to do');
+    // As wide as the stage is, there is still room above and below.
+    assert.equal(scroll([fingers(1, -9)], IN, wide).zooms, true);
+    assert.equal(scroll([fingers(9, -1)], IN, wide).zooms, false);
+  });
+
+  test('one scroll does one thing, told by the way it goes', () => {
+    // Its first px stray.
+    assert.equal(scroll([fingers(1, 0), fingers(0, -6), fingers(0, -9)], IN, wide).zooms, true);
+    assert.equal(scroll([fingers(0, 1), fingers(6, 0), fingers(9, 1)], IN, wide).zooms, false);
+
+    // It zoomed so far that there is something above: it goes on zooming, and the next one moves.
+    pause();
+    const closer = turnOf(turnOf(null, fingers(0, -20), REST, rest, STAGE), fingers(0, -20), IN, rest, STAGE);
+    assert.equal(closer.zooms, true);
+    pause();
+    assert.equal(turnOf(closer, fingers(0, -20), IN, rest, STAGE).zooms, false);
+  });
+
+  test('a pinch zooms as far as the fingers go apart, and is over when they move together', () => {
+    const e = fingers(0, -100 * Math.log(1.5), { ctrlKey: true });
+    const turn = scroll([e], IN);
+    assert.deepEqual([turn.by, turn.zooms], ['pinch', true]);
+    near(turnZoom(turn, e), 1.5);
+    assert.equal(turnOf(turn, fingers(0, 20), IN, rest, STAGE).zooms, false);
+    // With ⌘ down, a scroll at its own pace.
+    const held = fingers(0, -100, { metaKey: true });
+    near(turnZoom(scroll([held], IN), held), Math.exp(0.2));
+  });
+
+  test('a step of a wheel is seen however slow, and no leap however fast', () => {
+    const by = (deltaY: number, more: Partial<Scroll>) => {
+      const e = event(deltaY, more);
+      return turnZoom(scroll([e], REST), e);
+    };
+    near(by(-4.000244140625, {}), Math.exp(0.06));
+    near(by(-960, { wheelDeltaY: 1200 }), Math.exp(0.16));
+    near(by(3, { deltaMode: 1 }), Math.exp(-0.16));
+  });
+
+  test('the slider has the whole of it, and equal ways are equal zooms', () => {
+    assert.equal(sliderAt(1, 6), 0);
+    near(sliderAt(6, 6), 100);
+    near(sliderZoom(50, 9), 3);
+    near(sliderAt(sliderZoom(37, 6), 6), 37);
   });
 });

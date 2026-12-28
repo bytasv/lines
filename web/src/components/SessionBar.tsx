@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Menu } from '@mantine/core';
 import { useClipboard } from '@mantine/hooks';
-import { IconCheck, IconCopy, IconDots, IconFileText, IconLayoutBoard, IconPencil, IconShare } from '@tabler/icons-react';
+import { IconCheck, IconCopy, IconDots, IconFileText, IconLayoutBoard, IconLayoutGrid, IconPencil, IconShare } from '@tabler/icons-react';
 import { findWorktree, isLinesSession } from '@lines/shared';
 import { useCanOnSession } from '../lib/can';
 import { turnCostLabel } from '../lib/format';
+import { useGenEnabled, useGenStore } from '../lib/gen';
 import { openDesigns } from '../lib/kubiPreview';
 import { openPlan } from '../lib/sessionPane';
 import { SHARING_ENABLED } from '../lib/shares';
@@ -35,6 +36,12 @@ export function SessionBar() {
   const designs = useDesignsOffered(id);
   const unseen = session?.unseenDesigns?.length ?? 0;
   const plan = useSessionPlans(id).at(-1);
+  // What was made here is in the library, in this session's folder: a phone has no pane for it.
+  const genEnabled = useGenEnabled();
+  const made = useGenStore((s) => {
+    const folder = s.folders.find((f) => f.session && f.session.id === id)?.id;
+    return folder && s.assets.some((a) => a.folder === folder) ? folder : undefined;
+  });
   const [renaming, setRenaming] = useState(false);
   useEffect(() => setRenaming(false), [id]);
   if (!id) return null;
@@ -76,6 +83,18 @@ export function SessionBar() {
           <UnseenMark on={unseen > 0}>
             <IconLayoutBoard size={18} />
           </UnseenMark>
+        </PhoneIconButton>
+      )}
+      {genEnabled && made && (
+        <PhoneIconButton
+          label="Assets"
+          onClick={() => {
+            const app = useStore.getState();
+            app.setAssetsOpen(true, made);
+            app.setPhoneView('sessions');
+          }}
+        >
+          <IconLayoutGrid size={18} />
         </PhoneIconButton>
       )}
       {session && <SessionActions sessionId={id} onRename={() => setRenaming(true)} />}

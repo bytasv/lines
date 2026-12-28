@@ -25,6 +25,7 @@ for (const envFile of [
 import { WebSocketServer, WebSocket } from 'ws';
 import type { Actor, ClientMessage, KubiCaptureInput, KubiSceneInput, ServerMessage, SocketAccess, UserUiSettings } from '@lines/shared';
 import { smartRoutingIssues } from './turnRouting.ts';
+import { AGENT_ASSETS } from './autoGuard.ts';
 import {
   APP_PROTOCOL_VERSION,
   aiPermissionJudgeModel,
@@ -37,6 +38,7 @@ import {
   isProjectColor,
   isProjectIcon,
   keepClosedTabs,
+  narrowSceneResult,
   normalizeRootPath,
   capsForPreset,
   projectRoots,
@@ -44,6 +46,8 @@ import {
   sanitizeSessionLayout,
   SHARE_PRESETS,
   isLinesSession,
+  GEN_PROPOSE_TOOL,
+  readGenProposal,
 } from '@lines/shared';
 import { verifyToken } from '@clerk/backend';
 import { WORKER_LOST_MS, WorkerClient, type WorkerRpc } from './workerClient.ts';
@@ -71,6 +75,7 @@ import {
   verifyClient,
 } from './connectionPolicy.ts';
 import { APP_ROOT, isValidStoreId, userStoreRoot } from './store.ts';
+import type { GenCard } from './sessions.ts';
 import { UserRegistry } from './userRegistry.ts';
 import { READ_ONLY_MESSAGES, READ_ONLY_SESSION, guestSession, guestTranscript, guestSessionLayout, guestUsage, type BrowserLink, type UserContext } from './userContext.ts';
 import { handleFileRequest } from './fileRoutes.ts';
@@ -128,6 +133,7 @@ import { onWhisperModelDownload, startWhisperModelDownload, whisperModelDownload
 import { transcribe, whisperServer } from './transcribe.ts';
 import { createTts } from './tts.ts';
 import { createVoicePipeline } from './voicePipeline.ts';
+import { hearWith } from './speechTimes.ts';
 import { createVoiceRuntime } from './voiceRuntime.ts';
 import { pageTranscript } from './transcriptPage.ts';
 
@@ -422,6 +428,13 @@ if (!AUTH_ENABLED) {
         }
       } catch {
         // no sessions.json for that user yet
+      }
+      try {
+        // Generations are followed with no browser open, so theirs is built now.
+        const { jobs } = JSON.parse(fs.readFileSync(path.join(usersDir, entry, 'gen-jobs.json'), 'utf8')) as { jobs?: unknown[] };
+        if (jobs?.length) registry.get(entry);
+      } catch {
+        // none open
       }
     }
   } catch (err) {
@@ -955,7 +968,7 @@ async function handleLinesMcp(req: http.IncomingMessage, res: http.ServerRespons
   // dispatcher raises its card itself (`approve` below) and refuses without one.
   if (body.op === 'manifest') {
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify(codexToolManifest({ kubi: kubiDesignEnabled(), coordinator: body.coordinator === true })));
+    res.end(JSON.stringify(codexToolManifest({ kubi: kubiDesignEnabled(), coordinator: body.coordinator === true, genAi: ctx.genAi.enabled })));
     return;
   }
   if (body.op !== 'call' || !body.tool) return deny(400, 'unknown op');
@@ -1290,7 +1303,7 @@ function buildHello(
   if (access.scope !== 'owner') {
     return {
       type: 'hello',
-      bridge: { version: BRIDGE_VERSION, appProtocol: APP_PROTOCOL_VERSION, planApproval: true },
+      bridge: { version: BRIDGE_VERSION, appProtocol: APP_PROTOCOL_VERSION, planApproval: true, genAi: true },
       sessions,
       // Only the library entries this guest can launch or needs for visible runs.
       ...guestLibrary(ctx, access, sessions),
@@ -1359,6 +1372,7 @@ function buildHello(
       appProtocol: APP_PROTOCOL_VERSION,
       designPreviews: kubiDesignEnabled() && hasDesktopShell(),
       planApproval: true,
+      genAi: true,
     },
     // Owner-only, like everything else below it: whoever this bridge stamps its
     // own writes as. The client prefers it over its Clerk id so a step it
@@ -1679,6 +1693,7 @@ function mcpToolSession(ctx: UserContext, sessionId: string, signal: AbortSignal
   };
   return {
     sessionId,
+    signal,
     authorize: (serverName) => authorizeConnectionForAgent(ctx, sessionId, serverName),
     ...(kubiDesignEnabled()
       ? {
@@ -1699,14 +1714,63 @@ function mcpToolSession(ctx: UserContext, sessionId: string, signal: AbortSignal
               relay,
               signal,
             }),
-          kubiScene: (input: KubiSceneInput) => {
+          kubiScene: async (input: KubiSceneInput, keep = true) => {
             const cwd = ctx.sessions.get(sessionId)?.cwd ?? '';
-            return sceneForAgent({ sessionId, input, cwd, roots: cwd ? rootsForCwd(ctx.store.loadProjects(), cwd) : [], relay });
+            const library = ctx.genAi.enabled;
+            // A model of the library is read from its copy here, as a file of the session's own is from its folders.
+            const roots = [...(cwd ? rootsForCwd(ctx.store.loadProjects(), cwd) : []), ...(library ? [AGENT_ASSETS] : [])];
+            const made = await sceneForAgent({ sessionId, input, cwd, roots, relay });
+            const scene = library && keep && made.outcome.ok ? narrowSceneResult(made.outcome.data) : null;
+            if (!scene) return made;
+            const kept = await ctx.genAi.keepScene(sessionId, scene);
+            ctx.broadcast({ type: 'genLibraryChanged' });
+            return { ...made, ...kept };
           },
         }
       : {}),
   };
 }
+
+/** An open generation card as the user has it, when that is a draft its model can run. */
+async function genCardLeft(
+  ctx: UserContext,
+  card: { requestId?: unknown; answer?: unknown },
+): Promise<{ requestId: string; card: GenCard } | undefined> {
+  if (typeof card?.requestId !== 'string' || !card.answer) return undefined;
+  const left = await ctx.genAi.check(card.answer);
+  return left ? { requestId: card.requestId, card: left } : undefined;
+}
+
+/**
+ * Run the agent's proposal, from its open card or after a message had answered it, and let
+ * the agent know. Sent first, with the card's own id as the key: pressed twice, or in two
+ * tabs, it is one job.
+ */
+async function runGenCard(
+  ctx: UserContext,
+  sessionId: string,
+  requestId: string,
+  answer: unknown,
+  actor: Actor | undefined,
+): Promise<{ ok: true; jobId: string } | { ok: false; reason: string }> {
+  const { sessions, workflows } = ctx;
+  const state = sessions.genRunState(sessionId, requestId);
+  if (!state.ok) return state;
+  const run = await ctx.genAi.submit({ sessionId, clientKey: requestId, requestId, by: 'agent', tags: sessions.findPermissionRequest(sessionId, requestId)?.input.tags, answer });
+  if (!run.ok) return run;
+  const { prompt } = sessions.genRan(sessionId, requestId, run, actor);
+  // Only for a card that was already answered when it was pressed. Two presses are one run, told once.
+  if (prompt && !state.open && !genTold.has(run.jobId)) {
+    genTold.add(run.jobId);
+    if (!workflows.iterateIfWaiting(sessionId, prompt, [], actor)) {
+      const meta = sessions.get(sessionId);
+      sessions.userPrompt(sessionId, prompt, [], [], { actor, queue: !!meta && isCodexSession(meta) });
+    }
+  }
+  return { ok: true, jobId: run.jobId };
+}
+/** Runs the agent has been told of in a message. */
+const genTold = new Set<string>();
 
 async function handleMcpToolRpcImpl(ctx: UserContext, rpc: WorkerRpc): Promise<void> {
   const toolName = String(rpc.payload.tool ?? '');
@@ -2020,7 +2084,29 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
         draft: msg.draft,
         queue: msg.queue,
         voice: msg.voice === true,
+        ...(access.scope === 'owner' && Array.isArray(msg.genCards)
+          ? { genCards: (await Promise.all(msg.genCards.slice(0, 20).map((c) => genCardLeft(ctx, c ?? {})))).flatMap((c) => c ?? []) }
+          : {}),
       });
+      break;
+    }
+    case 'genSubmit': {
+      // Owner only (MESSAGE_AUTHZ). Answered on the link that asked: the run itself is
+      // an event every tab gets.
+      const reply = (result: { jobId?: string; error?: string }) =>
+        ws.send(JSON.stringify({ type: 'genSubmitted', sessionId: msg.sessionId, clientKey: String(msg.clientKey), ...result } satisfies ServerMessage));
+      if (msg.requestId === undefined) {
+        const run = await ctx.genAi.submit({ sessionId: msg.sessionId, clientKey: msg.clientKey, by: 'user', answer: msg.answer });
+        reply(run.ok ? { jobId: run.jobId } : { error: run.reason });
+        break;
+      }
+      const ran = await runGenCard(ctx, msg.sessionId, msg.requestId, msg.answer, actor);
+      reply(ran.ok ? { jobId: ran.jobId } : { error: ran.reason });
+      break;
+    }
+    case 'genRequest': {
+      const { status, body } = await ctx.genAi.relay(msg.method, msg.path, msg.body);
+      ws.send(JSON.stringify({ type: 'genResponse', reqId: msg.reqId, status, body } satisfies ServerMessage));
       break;
     }
     case 'interrupt':
@@ -2260,9 +2346,28 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
       // Accepting a new-session card creates a session and prompts it, which takes
       // more than `approvePermissions`. Refused before the answer is recorded, so
       // the card stays open for someone who may.
-      const asked = msg.allow ? sessions.findPermissionRequest(msg.sessionId, msg.requestId) : null;
+      const asked = sessions.findPermissionRequest(msg.sessionId, msg.requestId);
+      if (asked?.toolName === GEN_PROPOSE_TOOL) {
+        const refuse = (message: string) =>
+          ws.send(JSON.stringify({ type: 'error', sessionId: msg.sessionId, message } satisfies ServerMessage));
+        // On keys Lines pays for, so the owner's alone whatever the grant says.
+        if (access.scope !== 'owner') {
+          refuse('Only the owner of this machine can answer a generation.');
+        } else if (msg.allow) {
+          // Sent before the answer is recorded: what cannot run leaves the card open.
+          const ran = await runGenCard(ctx, msg.sessionId, msg.requestId, msg.answer ?? readGenProposal(asked.input), actor);
+          if (!ran.ok) refuse(ran.reason);
+        } else {
+          const left = await genCardLeft(ctx, { requestId: msg.requestId, answer: msg.answer });
+          sessions.answerGenCard(msg.sessionId, msg.requestId, typeof msg.denyMessage === 'string' ? msg.denyMessage.trim() : '', {
+            left: left?.card,
+            actor,
+          });
+        }
+        break;
+      }
       const parent = sessions.get(msg.sessionId);
-      if (asked?.toolName === START_SESSION_TOOL && parent) {
+      if (msg.allow && asked?.toolName === START_SESSION_TOOL && parent) {
         const refusal = startSessionRefusal(ctx, access, parent, asked.input, msg.startWith);
         if (refusal) {
           ws.send(JSON.stringify({ type: 'error', sessionId: msg.sessionId, message: refusal } satisfies ServerMessage));
@@ -3133,7 +3238,7 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
       // No `page` = an older client: the whole file in one frame, as always.
       const paged = msg.page ? pageTranscript(raw, msg.page) : null;
       const lines = paged ? paged.lines : raw;
-      const frame = transcriptFrame(msg.sessionId, access.scope === 'owner' ? lines : guestTranscript(lines), paged);
+      const frame = transcriptFrame(msg.sessionId, access.scope === 'owner' ? lines : guestTranscript(lines, raw), paged);
       ws.send(frame);
       if (PERF) {
         console.log(
@@ -3338,6 +3443,9 @@ const voice = createVoicePipeline({
     void transcribe(silentWav(0.25), { language: 'en', interim: true }).catch(() => {});
   },
 });
+
+// An agent listens to an asset with the same two.
+hearWith({ times: voice.times, transcribe: (wav, opts) => transcribe(wav, opts) });
 
 // The runtime both run on, installed from Settings. Once in, the helpers start
 // over on it (on Apple Silicon Kokoro moves to the GPU) and the models download.

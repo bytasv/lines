@@ -108,7 +108,9 @@ listing) so the toggle never needs a round trip.
   of the strip, and becomes the active tab. A search-panel hit opens the same way
   at its line. Unsaved edits in the active file ask before a jump reloads it.
 - On a phone, or with no active project, a hit opens in the preview overlay,
-  never a files-mode tab, regardless of which sidebar mode is active.
+  never a files-mode tab, regardless of which sidebar mode is active. On a phone a
+  picture, clip, sound or PDF opens full screen; other text opens as plain numbered
+  source (read-only, at its line), and a folder as a list of its entries.
 - A `.md`/`.markdown` hit (and a tree open) opens rendered in Preview, with a
   Preview/Raw toggle in the header; other files, and `.mdx`, open in Monaco
   with no toggle. The mode is not persisted: every open starts in its default.

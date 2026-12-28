@@ -1,0 +1,5 @@
+/* One height for a line, which the numbers, the text and the named line's stripe share. */
+.source { --line: 18px; position: relative; display: flex; align-items: flex-start; min-width: 100%; width: max-content; padding: 4px 0 24px; font-family: var(--mantine-font-family-monospace); font-size: 12px; line-height: var(--line); }
+.source > pre { margin: 0; padding: 0 12px; font: inherit; white-space: pre; tab-size: 4; }
+.source > .numbers { position: sticky; left: 0; z-index: 1; flex: none; padding: 0 10px 0 4px; background: var(--mantine-color-body); color: var(--mantine-color-dimmed); text-align: right; user-select: none; -webkit-user-select: none; }
+.named { position: absolute; right: 0; left: 0; height: var(--line); background: var(--lines-hover); pointer-events: none; }

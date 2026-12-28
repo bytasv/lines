@@ -61,10 +61,10 @@ export class SpendHistory {
    * the turn's own billed delta (`resultSpend().billed`), never a raw
    * `total_cost_usd` reading — see shared/resultSpend.ts.
    */
-  record(modelId: string, costUsd: number, tokens: number, ts: number): void {
+  record(modelId: string, costUsd: number, tokens: number, ts: number, turns = 1): void {
     const day = dayKey(ts);
     const row = (this.blob.days[day] ??= {});
-    addSpend(row, modelId, costUsd, tokens);
+    addSpend(row, modelId, costUsd, tokens, turns);
     this.persist();
     // The whole row, so the client's handler is an idempotent replace.
     this.broadcast({ type: 'spendDay', day, spend: row });

@@ -33,6 +33,25 @@ export function tabFile(tab: Pick<SessionTabRef, 'id' | 'file'>): string | null 
   return tab.id.startsWith(FILE_TAB_PREFIX) ? tab.id.slice(FILE_TAB_PREFIX.length) : null;
 }
 
+/** Folders and assets of the library share it too. */
+export const FOLDER_TAB_PREFIX = 'folder:';
+export const ASSET_TAB_PREFIX = 'asset:';
+/** `preview`: a plain click. `keep`: a double click. `background`: ⌘-click. */
+export type AssetTabHow = 'preview' | 'keep' | 'background';
+
+export function assetTabRef(tab: { folder: string } | { asset: string }, name?: string): SessionTabRef {
+  const id = 'folder' in tab ? FOLDER_TAB_PREFIX + tab.folder : ASSET_TAB_PREFIX + tab.asset;
+  return { id, ...tab, ...(name ? { name } : {}) };
+}
+
+/** Whether a tab shows a folder or an asset. */
+export function isAssetTab(tab: Pick<SessionTabRef, 'id'>): boolean {
+  return tab.id.startsWith(FOLDER_TAB_PREFIX) || tab.id.startsWith(ASSET_TAB_PREFIX);
+}
+
+/** A folder's or an asset's own id, from its tab's. */
+export const assetTabTarget = (tabId: string): string => tabId.slice(tabId.indexOf(':') + 1);
+
 /** Whatever arrived (storage, the settings blob) as a clean list: ids unique, fields typed. */
 export function normalizeSessionTabs(raw: unknown): SessionTabRef[] {
   if (!Array.isArray(raw)) return [];
@@ -52,7 +71,10 @@ export function normalizeSessionTabs(raw: unknown): SessionTabRef[] {
       ...(typeof r.name === 'string' ? { name: r.name } : {}),
       ...(typeof r.project === 'string' ? { project: r.project } : {}),
       ...(typeof r.deviceId === 'string' ? { deviceId: r.deviceId } : {}),
+      ...(typeof r.groupId === 'string' && r.groupId ? { groupId: r.groupId } : {}),
       ...(typeof r.file === 'string' && r.file && r.id === fileTabId(r.file) ? { file: r.file } : {}),
+      ...(typeof r.folder === 'string' && r.folder && r.id === FOLDER_TAB_PREFIX + r.folder ? { folder: r.folder } : {}),
+      ...(typeof r.asset === 'string' && r.asset && r.id === ASSET_TAB_PREFIX + r.asset ? { asset: r.asset } : {}),
       ...(preview ? { preview: true as const } : {}),
       ...(typeof r.at === 'number' && r.at > 0 ? { at: r.at } : {}),
     });
@@ -110,6 +132,7 @@ export function sameSessionTabs(a: readonly SessionTabRef[], b: readonly Session
       t.name === b[i].name &&
       t.project === b[i].project &&
       t.deviceId === b[i].deviceId &&
+      t.groupId === b[i].groupId &&
       t.file === b[i].file &&
       t.preview === b[i].preview,
   );
@@ -119,7 +142,8 @@ export function sameSessionTabs(a: readonly SessionTabRef[], b: readonly Session
  * `tabs` with `tab` opened right after `after` (or at the end when `after` is not
  * open). Already open: kept in place, so re-opening never reorders the strip; a
  * kept open of a preview tab pins it. A new preview replaces the strip's current
- * preview where it stands; a new kept tab leaves that preview alone.
+ * preview: where that one stands, or right after `after` when that is open. A new
+ * kept tab leaves the preview alone.
  */
 export function withSessionTab(
   tabs: readonly SessionTabRef[],
@@ -128,13 +152,11 @@ export function withSessionTab(
 ): SessionTabRef[] {
   const open = tabs.findIndex((t) => t.id === tab.id);
   if (open >= 0) return tab.preview ? [...tabs] : pinSessionTab(tabs, tab.id);
-  if (tab.preview) {
-    const prev = tabs.findIndex((t) => t.preview);
-    if (prev >= 0) return [...tabs.slice(0, prev), tab, ...tabs.slice(prev + 1)];
-  }
+  const prev = tab.preview ? tabs.findIndex((t) => t.preview) : -1;
   const at = after ? tabs.findIndex((t) => t.id === after) : -1;
-  if (at < 0) return [...tabs, tab];
-  return [...tabs.slice(0, at + 1), tab, ...tabs.slice(at + 1)];
+  if (at < 0) return prev < 0 ? [...tabs, tab] : [...tabs.slice(0, prev), tab, ...tabs.slice(prev + 1)];
+  const next = [...tabs.slice(0, at + 1), tab, ...tabs.slice(at + 1)];
+  return prev < 0 ? next : next.filter((t) => t !== tabs[prev]);
 }
 
 /** `tabs` with `id` kept rather than a preview. Not open, or already kept: unchanged. */
@@ -211,14 +233,17 @@ export function tabAfterClose(
   return history.find((h) => h !== id && open.has(h)) ?? neighbourTab(tabs, id);
 }
 
-/** The open sessions, in strip order: the strip without its file tabs. */
+/** Whether a tab is a session's, rather than a file's, a folder's or an asset's. */
+export const isSessionTab = (tab: SessionTabRef): boolean => tabFile(tab) === null && !isAssetTab(tab);
+
+/** The open sessions, in strip order: the strip without its other tabs. */
 export function openSessions(tabs: readonly SessionTabRef[]): SessionTabRef[] {
-  return tabs.filter((t) => tabFile(t) === null);
+  return tabs.filter(isSessionTab);
 }
 
-/** "Close others": every session but `id` goes. File tabs are not sessions, so they stay. */
+/** "Close others": every session but `id` goes. The other tabs are not sessions, so they stay. */
 export function withoutOtherSessions(tabs: readonly SessionTabRef[], id: string | null): SessionTabRef[] {
-  return tabs.filter((t) => t.id === id || tabFile(t) !== null);
+  return tabs.filter((t) => t.id === id || !isSessionTab(t));
 }
 
 /**
@@ -341,7 +366,9 @@ export function mergeTabs(
     const [a, b] = [mine.get(id), other.get(id)];
     const at = Math.max(a?.at ?? 0, b?.at ?? 0);
     // Its names are a cache each device fills for itself: only the time is anybody else's.
-    return { ...b, ...a, id, ...(at ? { at } : {}) };
+    // That it is in no group is one too, or a tab that left one would be put back.
+    const { groupId: _theirs, ...rest } = b ?? { id };
+    return { ...(a ? rest : b), ...a, id, ...(at ? { at } : {}) };
   });
   const closed = normalizeClosedTabs(closes, now);
   // Asked before anything is dropped below: a device that does not know of the

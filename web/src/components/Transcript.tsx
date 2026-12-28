@@ -96,11 +96,16 @@ import { useClaudeLoginNeeded } from '../lib/can';
 import { sessionRecoveryText } from '../lib/recoveryStatus';
 import { PromptAuthor } from './PromptAuthor';
 import { Markdown } from './Markdown';
+import { FileChip } from './FileChip';
 import { SessionChip } from './SessionChip';
 import { LinesEventRow, SortItOut, ViaMessage, WatchRow } from './LinesRows';
 import { readingBlock, VoiceLine } from './ReadAloud';
 import { ToolGroup } from './ToolGroup';
 import { PermissionPrompt } from './PermissionPrompt';
+import { GenRunCard } from './gen/GenRunCard';
+import { AssetFace, ClipTime } from './gen/media';
+import { useAsset, useGenEnabled, usePresses, viewAsset } from '../lib/gen';
+import { withoutGen, withPresses } from '../lib/genCard';
 import { ActivityRow } from './ActivityRow';
 import { ConfirmModal } from './ConfirmModal';
 import { DesignList } from './DesignPreview';
@@ -328,18 +333,9 @@ function ParallelOverlapRow({ data, sessionId }: { data: ParallelOverlapData; se
       <span>Also being edited in</span>
       <SessionChip sessionId={data.siblingId} fallback="another session" />
       {data.files.map((file) => (
-        <Tooltip key={file} label={file} openDelay={400} withArrow>
-          <a
-            className="file-link"
-            href="#"
-            onClick={(e) => {
-              e.preventDefault();
-              useStore.getState().openFileLink(file);
-            }}
-          >
-            {file.split('/').pop()}
-          </a>
-        </Tooltip>
+        <FileChip key={file} file={file}>
+          {file.split('/').pop()}
+        </FileChip>
       ))}
       <SortItOut sessionId={sessionId} data={data} />
     </Group>
@@ -362,14 +358,26 @@ export function AttachmentTile({
   // att.url is the legacy `/attachments/<sessionId>/<file>` shape; the request
   // takes the part below the user's attachments root.
   const rel = decodeURIComponent(att.url.replace(/^\/attachments\//, ''));
-  const { url } = useAttachmentUrl(rel);
+  const isImage = att.mediaType.startsWith('image/');
+  // A clip or a sound of the library: there is no file with the message.
+  const asset = useAsset(isImage ? null : att.asset);
+  const { url } = useAttachmentUrl(asset ? undefined : rel);
 
   // Render anything the browser shows as an image (incl. SVG, which the model
   // receives as text but is still a displayable image).
-  if (att.mediaType.startsWith('image/')) {
+  if (isImage) {
     if (!url) return <Skeleton width={72} height={72} radius="md" />;
     return <ImageThumb src={url} alt={att.name} onOpen={() => onImage(url)} />;
   }
+  if (asset)
+    return (
+      <Tooltip label={att.name}>
+        <Paper withBorder radius="md" component="button" p={0} aria-label={`Show ${att.name}`} onClick={() => viewAsset(asset.id)} style={{ position: 'relative', width: 72, height: 72, overflow: 'hidden', flexShrink: 0, cursor: 'zoom-in' }}>
+          <AssetFace asset={asset} />
+          {asset.kind === 'video' && <ClipTime seconds={asset.seconds} />}
+        </Paper>
+      </Tooltip>
+    );
   return (
     <Tooltip label={att.name}>
       <Paper
@@ -813,7 +821,13 @@ function UserBubble({
  * there is nothing mid-turn to go back to. So no Edit, no Delete from here —
  * copy is the only action, the same one UserBubble never gates.
  */
-function InterjectionRow({ item }: { item: Extract<TranscriptItem, { kind: 'interject' }> }) {
+function InterjectionRow({
+  item,
+  onImage,
+}: {
+  item: Extract<TranscriptItem, { kind: 'interject' }>;
+  onImage: (src: string) => void;
+}) {
   const { hovered, ref } = useHover<HTMLDivElement>();
   const { coarse, show, onClick } = useMessageActions(item.key, hovered);
   const clipboard = useClipboard({ timeout: 1500 });
@@ -847,9 +861,9 @@ function InterjectionRow({ item }: { item: Extract<TranscriptItem, { kind: 'inte
           onClick={onClick}
           style={{ maxWidth: '80%', minWidth: 0, overflowWrap: 'anywhere' }}
         >
-          <UserText text={item.text} />
+          {item.text && <UserText text={item.text} />}
           {item.mentions && item.mentions.length > 0 && (
-            <Group gap={6} mt={6}>
+            <Group gap={6} mt={item.text ? 6 : 0}>
               {item.mentions.map((m) => {
                 const meta = mentionKindMeta[m.kind];
                 const Icon = meta?.icon;
@@ -867,35 +881,44 @@ function InterjectionRow({ item }: { item: Extract<TranscriptItem, { kind: 'inte
               })}
             </Group>
           )}
+          {item.attachments && item.attachments.length > 0 && (
+            <Group gap="xs" mt={item.text ? 6 : 0}>
+              {item.attachments.map((att) => (
+                <AttachmentTile key={att.url} att={att} onImage={onImage} />
+              ))}
+            </Group>
+          )}
         </Paper>
         <PromptAuthor actor={item.actor} ts={item.ts} />
       </Box>
       {/* Under the bubble and right-aligned, and shown and hidden as UserBubble's
-          actions are. */}
-      <Group
-        gap={4}
-        h={24}
-        pr={30}
-        justify="flex-end"
-        display={coarse && !show ? 'none' : undefined}
-        style={{
-          opacity: show ? 1 : 0,
-          transition: 'opacity 120ms',
-          pointerEvents: show ? 'auto' : 'none',
-        }}
-      >
-        <Tooltip label={clipboard.copied ? 'Copied' : 'Copy message'}>
-          <ActionIcon
-            size="sm"
-            variant="subtle"
-            color="gray"
-            aria-label="Copy message"
-            onClick={() => clipboard.copy(item.text)}
-          >
-            {clipboard.copied ? <IconCheck size={14} /> : <IconCopy size={14} />}
-          </ActionIcon>
-        </Tooltip>
-      </Group>
+          actions are. Images alone have nothing to copy. */}
+      {item.text && (
+        <Group
+          gap={4}
+          h={24}
+          pr={30}
+          justify="flex-end"
+          display={coarse && !show ? 'none' : undefined}
+          style={{
+            opacity: show ? 1 : 0,
+            transition: 'opacity 120ms',
+            pointerEvents: show ? 'auto' : 'none',
+          }}
+        >
+          <Tooltip label={clipboard.copied ? 'Copied' : 'Copy message'}>
+            <ActionIcon
+              size="sm"
+              variant="subtle"
+              color="gray"
+              aria-label="Copy message"
+              onClick={() => clipboard.copy(item.text)}
+            >
+              {clipboard.copied ? <IconCheck size={14} /> : <IconCopy size={14} />}
+            </ActionIcon>
+          </Tooltip>
+        </Group>
+      )}
     </Stack>
   );
 }
@@ -979,7 +1002,7 @@ const Item = memo(function Item({
       return <UserBubble item={item} sessionId={sessionId} onImage={onImage} />;
     case 'interject':
       if (item.via) return <ViaMessage via={item.via} text={item.text} />;
-      return <InterjectionRow item={item} />;
+      return <InterjectionRow item={item} onImage={onImage} />;
     case 'assistant':
       // Agent output is unwrapped and flush-left — no bubble, no icon gutter.
       return (
@@ -989,10 +1012,10 @@ const Item = memo(function Item({
               // Conversation mode: a line read aloud, with its speaker in the checklist's icon column.
               return item.spoken ? (
                 <VoiceLine key={i} reading={i === readingAt}>
-                  <Markdown text={block.text} />
+                  <Markdown text={block.text} strip={`${sessionId}/${item.key}/${i}`} />
                 </VoiceLine>
               ) : (
-                <Markdown key={i} text={block.text} />
+                <Markdown key={i} text={block.text} strip={`${sessionId}/${item.key}/${i}`} />
               );
             }
             return (
@@ -1106,8 +1129,11 @@ const Item = memo(function Item({
           resolvedTs={item.resolvedTs}
           planChat={item.planChat}
           planComments={item.planComments}
+          run={item.run}
         />
       );
+    case 'gen':
+      return <GenRunCard sessionId={sessionId} run={item.run} />;
     case 'workflow':
       return <WorkflowMarker data={item.data} />;
     case 'goal':
@@ -1522,8 +1548,12 @@ export function Transcript({
   const conversingSince = useStore((s) =>
     s.conversation && s.conversation.sessionId === sessionId ? s.conversation.since : null,
   );
+  // Nobody without Gen AI sees any of it, in a session shared with them either.
+  const genShown = useGenEnabled();
+  const presses = usePresses(sessionId);
   const { built, live } = useMemo(() => {
-    const { items, live } = buildTranscript(events, compactionLevel !== 'full');
+    const { items: all, live } = buildTranscript(events, compactionLevel !== 'full');
+    const items = genShown ? withPresses(all, presses) : withoutGen(all);
     const kept = items.filter(
       (it) =>
         !(it.kind === 'permission' && isRedundant(it)) &&
@@ -1538,7 +1568,7 @@ export function Transcript({
       conversingSince !== null ? spokenView(kept, conversingSince) : kept,
     );
     return { built: builtRef.current, live };
-  }, [events, compactionLevel, conversingSince]);
+  }, [events, compactionLevel, conversingSince, genShown, presses]);
   // Compact level additionally folds each agent turn into a collapsible super-group.
   // The fold allocates fresh agent-turn wrappers around already-reused children, so
   // it needs its own reconcile pass.
@@ -1863,6 +1893,9 @@ export function Transcript({
     const target = first?.startContainer.parentElement ?? row.firstElementChild ?? row;
     // Not smooth: the window may just have grown by hundreds of rows.
     target.scrollIntoView({ block: 'center' });
+    // The reader's place from here on: the next commit, which may come before the
+    // scroll event, would put the last one back.
+    recordAnchor();
     const pulsed = [...row.children];
     pulsed.forEach((el) => el.classList.add('lines-jump-pulse'));
     setTimeout(() => pulsed.forEach((el) => el.classList.remove('lines-jump-pulse')), JUMP_PULSE_MS);
@@ -2050,6 +2083,13 @@ export function Transcript({
     updateProgress();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items]);
+
+  // Generate was pressed here: its card is what to look at, wherever the reader was.
+  const pressed = [...presses].reverse().find((p) => p.run.sending)?.key;
+  useEffect(() => {
+    if (pressed) scrollToBottom(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pressed]);
 
   // Layout can change height without changing items — a turn's Collapse
   // animating open on a status change, the approval panel unmounting, or late

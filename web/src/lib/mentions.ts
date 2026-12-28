@@ -1,6 +1,8 @@
 import {
   IconFile,
   IconLayoutBoard,
+  IconPhoto,
+  IconPhotoPlus,
   IconPuzzle,
   type Icon,
 } from '@tabler/icons-react';
@@ -25,12 +27,17 @@ export interface MentionProvider {
   search(query: string, ctx: { cwd: string; roots: string[] }): Promise<MentionCandidate[]>;
 }
 
+const PLAIN_TINT = 'light-dark(rgba(0, 0, 0, 0.09), rgba(255, 255, 255, 0.12))';
+
 /** Per-kind display metadata for inline pills and transcript badges. */
-export const mentionKindMeta: Record<string, { label: string; color: string; icon: Icon }> = {
+export const mentionKindMeta: Record<string, { label: string; color: string; icon: Icon; /** Its pill, where `color`'s own is too faint. */ tint?: string }> = {
   feature: { label: 'Feature', color: 'grape', icon: IconPuzzle },
   file: { label: 'File', color: 'blue', icon: IconFile },
   // The Design pane's canvas selection, attached by the composer (lib/kubiSelection.ts).
   kubi: { label: 'Kubi selection', color: 'violet', icon: IconLayoutBoard },
+  // What a generation is given (gen/GenCard.tsx): attached already, or about to be.
+  attached: { label: 'Attached', color: 'gray', icon: IconPhoto, tint: PLAIN_TINT },
+  asset: { label: 'Assets', color: 'gray', icon: IconPhotoPlus, tint: PLAIN_TINT },
 };
 
 const MAX_PER_KIND = 8;

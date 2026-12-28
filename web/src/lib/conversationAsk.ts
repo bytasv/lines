@@ -8,6 +8,7 @@
  * Pure, tested in server/src/conversationAsk.test.ts.
  */
 import type { ToolBlock, TranscriptItem } from './transcript.ts';
+import { ASSET_DELETE_TOOL, assetsToDelete, GEN_PROPOSE_TOOL, genUsd, readGenSummary } from '@lines/shared';
 import { START_SESSION_TOOL } from './startSession.ts';
 import { toolSummary } from './toolFields.ts';
 import { normalizeUtterance } from './voiceIntent.ts';
@@ -90,6 +91,19 @@ function permissionAsk(requestId: string, toolName: string, input: Record<string
       return { kind: 'permission', requestId, title: 'Open this page?', detail: str(input.url) };
     case START_SESSION_TOOL:
       return { kind: 'permission', requestId, title: 'Start this as a new session?', detail: firstLine(input.title), offer: true };
+    case GEN_PROPOSE_TOOL: {
+      const summary = readGenSummary(input);
+      return {
+        kind: 'permission',
+        requestId,
+        title: summary ? `Generate this? ${summary.title}, about ${genUsd(summary.estimateUsd)}` : 'Generate this?',
+        detail: summary ? `With ${summary.model}` : '',
+      };
+    }
+    case ASSET_DELETE_TOOL: {
+      const names = assetsToDelete(input).map((a) => a.name);
+      return { kind: 'permission', requestId, title: `Delete ${names.length === 1 ? 'this asset' : `these ${names.length} assets`}?`, detail: names.slice(0, 5).join(', ') };
+    }
     default: {
       const tool: ToolBlock = { type: 'tool', id: requestId, name: toolName, input };
       return { kind: 'permission', requestId, title: `Allow ${toolName}?`, detail: toolSummary(tool) };

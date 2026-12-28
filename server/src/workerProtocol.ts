@@ -215,6 +215,12 @@ export interface McpToolSpec {
    * which the user watches live and can undo. Bridge-side policy, like `readOnly`.
    */
   noCard?: boolean;
+  /**
+   * Several calls in one message run side by side, each with its own card. Without it
+   * Claude Code asks about the next one only once the one before has returned. The CLI
+   * knows this only as MCP's read-only hint; whether a card is raised stays the hook's to say.
+   */
+  parallel?: boolean;
 }
 
 /**

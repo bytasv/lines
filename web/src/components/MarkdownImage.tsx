@@ -2,7 +2,8 @@ import { createContext, useContext, type CSSProperties, type ReactNode } from 'r
 import { Text } from '@mantine/core';
 import { IconExternalLink, IconPhoto } from '@tabler/icons-react';
 import { markdownImageTarget } from '../lib/markdownImage';
-import { useStore } from '../store';
+import { baseName } from './FileCard';
+import { FileChip } from './FileChip';
 
 const InLink = createContext(false);
 
@@ -31,16 +32,16 @@ const CHIP: CSSProperties = {
 };
 
 /**
- * A markdown image, shown as a placeholder and never fetched (lib/markdownImage
- * says why). The alt text and where it points stay visible — the host, for a
- * URL, so an exfiltration attempt reads as one — and the full address is in the
- * tooltip.
+ * A markdown image. One on the web is shown as a placeholder and never fetched
+ * (lib/markdownImage says why): the alt text and its host stay visible, so an
+ * exfiltration attempt reads as one, and the full address is in the tooltip. A
+ * click is a deliberate navigation, not a load: it opens in a new tab with no
+ * referrer. Loading it inline on click is not on offer: the deployed CSP's
+ * `img-src` admits no arbitrary host, which is this same channel closed one layer
+ * down.
  *
- * A click is a deliberate navigation, not a load: a URL opens in a new tab with
- * no referrer, a file path opens that file (through `onLinkClick` when
- * the host routes links itself, exactly as a link would). Loading it inline on
- * click is not on offer: the deployed CSP's `img-src` admits no arbitrary host,
- * which is this same channel closed one layer down.
+ * One that is a file on the machine is a `FileChip`, as a link to it would be: it is
+ * read through the bridge, which tells nobody else.
  */
 export function MarkdownImage({
   src,
@@ -91,17 +92,8 @@ export function MarkdownImage({
     );
   }
   return (
-    <a
-      href="#"
-      style={CHIP}
-      title={`Not loaded automatically. Opens ${target.path}.`}
-      onClick={(e) => {
-        e.preventDefault();
-        if (onLinkClick) onLinkClick(src ?? target.path);
-        else useStore.getState().openFileLink(target.path);
-      }}
-    >
-      {content}
-    </a>
+    <FileChip file={target.path} onLinkClick={onLinkClick && (() => onLinkClick(src ?? target.path))}>
+      {alt?.trim() || baseName(target.path)}
+    </FileChip>
   );
 }

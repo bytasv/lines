@@ -40,6 +40,7 @@ import type {
   SessionMeta,
 } from '@lines/shared';
 import {
+  canInterjectWith,
   CODEX_LIVE_STEER_MIN_VERSION,
   compareVersions,
   providerForModel,
@@ -258,6 +259,51 @@ function attachmentCount(attachments: NamedFile[] | undefined): string | null {
 /** A message can be attachments alone; the row still needs something to click. */
 function rowText(item: { text: string; attachments?: NamedFile[] }): string {
   return item.text || (item.attachments ?? []).map((a) => a.name).join(', ');
+}
+
+/** What an open row shows under its text: the message's pills and its files. */
+function rowDetails(item: Pick<QueuedPrompt, 'mentions' | 'attachments'>, onImage: (src: string) => void) {
+  if (!item.mentions?.length && !item.attachments?.length) return null;
+  return (
+    <>
+      <MentionBadges mentions={item.mentions} />
+      {!!item.attachments?.length && (
+        <Group gap={6}>
+          {item.attachments.map((att) => (
+            <AttachmentTile key={att.url} att={att} onImage={onImage} />
+          ))}
+        </Group>
+      )}
+    </>
+  );
+}
+
+/** A row's image at full size. */
+function Lightbox({ src, onClose }: { src: string | null; onClose: () => void }) {
+  return (
+    <Modal
+      opened={src !== null}
+      onClose={onClose}
+      withCloseButton={false}
+      centered
+      padding={0}
+      size="auto"
+      styles={{ content: { background: 'transparent', boxShadow: 'none' } }}
+    >
+      {src && (
+        <img
+          src={src}
+          alt=""
+          style={{
+            maxWidth: '90vw',
+            maxHeight: 'calc(var(--lines-viewport) - var(--lines-safe-top) - 2rem)',
+            display: 'block',
+            borderRadius: 8,
+          }}
+        />
+      )}
+    </Modal>
+  );
 }
 
 /**
@@ -498,6 +544,7 @@ export function SteeringMessages({ session }: { session: SessionMeta }) {
   const agent = agentLabel(session);
   const codexVersion = useStore((s) => s.codexCli?.version);
   const rows = useOpenRow();
+  const [lightbox, setLightbox] = useState<string | null>(null);
   const steering = session.steering;
   if (!steering?.length) return null;
   // An older codex can only read it after the whole response, which is the wait
@@ -542,13 +589,15 @@ export function SteeringMessages({ session }: { session: SessionMeta }) {
                 !who.self && <span className={styles.author}>{who.name}</span>
               )
             }
-            text={item.text}
+            text={rowText(item)}
             open={rows.isOpen(item.id)}
             onToggle={() => rows.toggle(item.id)}
-            details={!!item.mentions?.length && <MentionBadges mentions={item.mentions} />}
+            details={rowDetails(item, setLightbox)}
+            count={attachmentCount(item.attachments)}
           />
         );
       })}
+      <Lightbox src={lightbox} onClose={() => setLightbox(null)} />
     </QueueCard>
   );
 }
@@ -676,13 +725,11 @@ function SessionQueue({ session }: { session: SessionMeta }) {
           // with no steering there is no state the user could reach that would
           // enable it.
           const showSendNow = canPrompt && session.status === 'running' && caps.interject;
-          const sendNowBlocked = item.attachments?.length
-            ? // Refused server-side in v1: the staged files would have to be
-              // re-read into a multi-block content array mid-turn.
-              'Attachments send after this turn.'
-            : needsApproval
-              ? `Only ${ownerName} can send this now.`
-              : null;
+          const sendNowBlocked = needsApproval
+            ? `Only ${ownerName} can send this now.`
+            : canInterjectWith(caps, item.attachments)
+              ? null
+              : 'A message with a PDF sends after this turn.';
           if (editing?.id === item.id) {
             return (
               <EditorRow key={item.id}>
@@ -713,20 +760,7 @@ function SessionQueue({ session }: { session: SessionMeta }) {
               text={rowText(item)}
               open={openRow.isOpen(item.id)}
               onToggle={() => openRow.toggle(item.id)}
-              details={
-                (!!item.mentions?.length || !!item.attachments?.length) && (
-                  <>
-                    <MentionBadges mentions={item.mentions} />
-                    {!!item.attachments?.length && (
-                      <Group gap={6}>
-                        {item.attachments.map((att) => (
-                          <AttachmentTile key={att.url} att={att} onImage={setLightbox} />
-                        ))}
-                      </Group>
-                    )}
-                  </>
-                )
-              }
+              details={rowDetails(item, setLightbox)}
               badge={
                 item.editedAt && (
                   // Only stamped when somebody other than the author rewrote
@@ -812,28 +846,7 @@ function SessionQueue({ session }: { session: SessionMeta }) {
           );
         })}
       </QueueCard>
-      <Modal
-        opened={lightbox !== null}
-        onClose={() => setLightbox(null)}
-        withCloseButton={false}
-        centered
-        padding={0}
-        size="auto"
-        styles={{ content: { background: 'transparent', boxShadow: 'none' } }}
-      >
-        {lightbox && (
-          <img
-            src={lightbox}
-            alt=""
-            style={{
-              maxWidth: '90vw',
-              maxHeight: 'calc(var(--lines-viewport) - var(--lines-safe-top) - 2rem)',
-              display: 'block',
-              borderRadius: 8,
-            }}
-          />
-        )}
-      </Modal>
+      <Lightbox src={lightbox} onClose={() => setLightbox(null)} />
     </>
   );
 }

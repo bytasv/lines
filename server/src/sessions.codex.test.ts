@@ -530,6 +530,68 @@ test('a codex without clientId is matched on the text', async () => {
   assert.ok(kinds(h).includes('interject'));
 });
 
+const SHOT = { name: 'shot.png', mediaType: 'image/png', data: 'iVBORw0KGgo=' };
+const SPEC = { name: 'spec.pdf', mediaType: 'application/pdf', data: 'JVBERi0=' };
+
+/** Steer a message with files into a running codex turn; returns what was pushed. */
+async function steeredFiles(h: ReturnType<typeof harness>, text: string, files: (typeof SHOT)[]) {
+  process.env.LINES_CODEX_PATH = FAKE_CODEX;
+  await refreshCodex();
+  h.sessions.prompt('s1', 'count to twenty');
+  await settle();
+  h.sessions.handleWorkerEvent('s1', notify('turn/started', { turn: { id: 't1' } }));
+  h.sessions.userPrompt('s1', text, files);
+  await settle();
+  return h.pushes.at(-1)!.message as { text: string; images?: string[]; steer?: boolean; clientId?: string };
+}
+
+const userItem = (clientId: string | null, text: string, images: string[] = []) =>
+  notify('item/started', {
+    item: {
+      type: 'userMessage',
+      id: 'u1',
+      clientId,
+      content: [
+        ...images.map((path) => ({ type: 'localImage', path })),
+        ...(text ? [{ type: 'text', text }] : []),
+      ],
+    },
+  });
+
+test('a steer carries its images as paths and its PDF as a note', async () => {
+  const h = harness();
+  const sent = await steeredFiles(h, 'compare these', [SHOT, SPEC]);
+  assert.equal(sent.steer, true);
+  assert.equal(sent.images?.length, 1);
+  assert.ok(fs.existsSync(sent.images![0]!));
+  assert.match(sent.text, /^compare these\n\nAttached file "spec\.pdf" is saved at .+\. Read it from there\.$/);
+
+  h.sessions.handleWorkerEvent('s1', userItem(sent.clientId!, sent.text, sent.images));
+  const event = h.store.loadTranscript('s1').find((e) => e.kind === 'interject')!;
+  const data = event.data as { text: string; attachments?: { name: string }[] };
+  assert.equal(data.text, 'compare these', 'the note is for the agent alone');
+  assert.deepEqual(data.attachments?.map((a) => a.name), ['shot.png', 'spec.pdf']);
+});
+
+test('without clientId a steer with files is matched on what was pushed', async () => {
+  const h = harness();
+  const sent = await steeredFiles(h, 'compare these', [SHOT, SPEC]);
+  h.sessions.handleWorkerEvent('s1', userItem(null, sent.text, sent.images));
+  assert.equal(h.sessions.get('s1')!.steering, undefined);
+  assert.ok(kinds(h).includes('interject'));
+});
+
+test('without clientId an image-only steer is matched on its image', async () => {
+  const h = harness();
+  const sent = await steeredFiles(h, '', [SHOT]);
+  assert.equal(sent.text, '');
+  // Another message with no text, such as the turn's own opening image.
+  h.sessions.handleWorkerEvent('s1', userItem(null, '', ['/elsewhere.png']));
+  assert.equal(h.sessions.get('s1')!.steering?.length, 1);
+  h.sessions.handleWorkerEvent('s1', userItem(null, '', sent.images));
+  assert.equal(h.sessions.get('s1')!.steering, undefined);
+});
+
 test('a response a steer preempted keeps its streamed text, ahead of the steer', async () => {
   // codex with `instant_interrupt` abandons the item it was writing: started,
   // deltas, then the steer's userMessage — and never an item/completed for it.
@@ -1042,7 +1104,7 @@ test('an image queued behind a running turn is still there when it is sent', asy
   const h = harness();
   h.sessions.prompt('s1', 'first');
   await settle();
-  h.sessions.userPrompt('s1', 'and this one', [PNG]);
+  h.sessions.userPrompt('s1', 'and this one', [PNG], [], { queue: true });
   await settle();
   assert.equal(h.pushes.length, 1, 'queued, not steered');
   completeTurn(h, 't1');

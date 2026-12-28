@@ -20,6 +20,7 @@ import { useStepResolver } from '../../lib/useStepResolver';
 import { send } from '../../ws';
 import { AskCard, AskFooter, AskHeader, askStyles } from '../AskCard';
 import cs from '../Composer.module.css';
+import { MediaStage } from '../MediaStage';
 import { PackageInfo } from './PackageEditor';
 import { WorkflowChoices } from './WorkflowChoices';
 
@@ -59,7 +60,7 @@ function Transfer({
   title: string;
   retry: () => void;
 }) {
-  const { url, error, progress } = useMediaUrl(
+  const { url, blob, error, progress } = useMediaUrl(
     file.id,
     film ? 'video/mp4' : file.name.endsWith('.zip') ? 'application/zip' : 'application/octet-stream',
   );
@@ -82,14 +83,9 @@ function Transfer({
   return (
     <>
       {film && (
-        <video
-          controls
-          playsInline
-          preload="metadata"
-          src={url}
-          aria-label={file.name}
-          style={{ width: '100%', height: 'min(22vh, 220px)', background: '#191a19', borderRadius: 8 }}
-        />
+        <div style={{ height: 'min(22vh, 220px)' }}>
+          <MediaStage url={url} blob={blob!} name={file.name} kind="video" />
+        </div>
       )}
       <Anchor download={file.name.split('/').pop()} href={url} size="xs" style={{ overflowWrap: 'anywhere' }}>
         {title}

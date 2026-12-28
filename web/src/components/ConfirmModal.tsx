@@ -9,6 +9,7 @@ export function ConfirmModal({
   cancelLabel = 'Cancel',
   confirmColor,
   confirmLoading,
+  zIndex,
   onConfirm,
   onCancel,
 }: {
@@ -25,6 +26,8 @@ export function ConfirmModal({
    * switch waits on a summary query for up to a minute.
    */
   confirmLoading?: boolean;
+  /** For one asked from something that is over other dialogs itself. */
+  zIndex?: number;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -35,6 +38,7 @@ export function ConfirmModal({
       title={title}
       size="sm"
       centered
+      {...(zIndex ? { zIndex } : {})}
     >
       <Text size="sm" mb="md">
         {message}

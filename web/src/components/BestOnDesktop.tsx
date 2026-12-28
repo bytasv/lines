@@ -4,8 +4,8 @@ import { IconDeviceDesktop } from '@tabler/icons-react';
 /**
  * Stands in for a surface that is genuinely not usable on a phone.
  *
- * The honest list is short and specific: a code editor, a side-by-side diff, a
- * file tree, a recipe editor. These are not "not yet responsive" — they are
+ * The honest list is short and specific: a side-by-side diff, a file tree, a
+ * recipe editor. (A file itself is shown there, to read: SourceText.) These are not "not yet responsive" — they are
  * built around a pointer, a keyboard and a wide viewport, and a shrunk version
  * would be a worse lie than saying so.
  *

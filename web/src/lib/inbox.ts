@@ -6,6 +6,8 @@
  * Pure on purpose, like `phoneLayers.ts`: the server's node:test runner exercises it.
  */
 import {
+  ASSET_DELETE_TOOL,
+  GEN_PROPOSE_TOOL,
   isSessionMuted,
   isKeepPlanningReason,
   PLAN_REPLY_MARKER,
@@ -163,7 +165,7 @@ export function planEdited(events: readonly TranscriptEvent[] | undefined, reque
 }
 
 /** The user's own words in a deny reason, without what Lines put around them; null when there are none. */
-function wordsIn(denyMessage: string | undefined): string | null {
+export function wordsIn(denyMessage: string | undefined): string | null {
   const at = denyMessage?.indexOf(PLAN_REPLY_MARKER) ?? -1;
   const words = at >= 0 ? denyMessage!.slice(at + PLAN_REPLY_MARKER.length) : denyMessage;
   const canned = !words || isKeepPlanningReason(words) || words === CONTINUE_HERE_MESSAGE;
@@ -192,6 +194,8 @@ export function answerWords(
   let verdict = resolution === 'allow' ? 'Allowed' : 'Denied';
   if (asked.toolName === 'ExitPlanMode') verdict = PLAN_WORDS[planVerdict(resolution, denyMessage)];
   else if (asked.toolName === START_SESSION_TOOL) verdict = resolution === 'allow' ? 'Started as a new session' : 'Continued here';
+  else if (asked.toolName === GEN_PROPOSE_TOOL) verdict = resolution === 'allow' ? 'Generating' : 'Dismissed';
+  else if (asked.toolName === ASSET_DELETE_TOOL) verdict = resolution === 'allow' ? 'Deleted' : 'Kept';
   const words = resolution === 'deny' ? wordsIn(denyMessage) : null;
   return words ? `${verdict}: “${words}”` : verdict;
 }

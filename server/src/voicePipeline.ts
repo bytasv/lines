@@ -106,7 +106,18 @@ export type HelperRequest =
   | { op: 'asr' | 'turn' | 'clip'; id: number; stream: string; from: number; to: number }
   | { op: 'close'; stream: string }
   /** A whole dictated WAV (16 kHz mono 16-bit), transcribed by Parakeet. */
-  | { op: 'asrWav'; id: number; wav: string };
+  | { op: 'asrWav'; id: number; wav: string }
+  /** Such a WAV on this machine, by its path: what is said in it, and when. */
+  | { op: 'times'; id: number; file: string };
+
+/** Speech between two pauses. Times are seconds from the start of the recording. */
+export interface SpokenStretch {
+  from: number;
+  to: number;
+  text: string;
+  /** When each word of it starts. */
+  words: [at: number, word: string][];
+}
 
 /** One line the helper writes back. */
 export type HelperReply =
@@ -118,6 +129,7 @@ export type HelperReply =
   | { type: 'asr'; id: number; text: string }
   | { type: 'turn'; id: number; p: number }
   | { type: 'clip'; id: number; wav: string }
+  | { type: 'times'; id: number; stretches: SpokenStretch[] }
   | { type: 'error'; id?: number; message: string };
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -217,11 +229,59 @@ function slice(s, from, to) {
   }
   return out;
 }
-function decode(samples) {
+function recognize(samples) {
   const st = recognizer.createStream();
   st.acceptWaveform({ sampleRate: SR, samples });
   recognizer.decode(st);
-  return recognizer.getResult(st).text.trim();
+  return recognizer.getResult(st);
+}
+const decode = (samples) => recognize(samples).text.trim();
+function samplesOf(b) {
+  let off = 12, rate = 0, data = null;
+  while (off + 8 <= b.length) {
+    const id = b.toString('ascii', off, off + 4), size = b.readUInt32LE(off + 4);
+    if (id === 'fmt ') rate = b.readUInt32LE(off + 12);
+    if (id === 'data') { data = b.subarray(off + 8, Math.min(b.length, off + 8 + size)); break; }
+    off += 8 + size + (size % 2);
+  }
+  if (!data || rate !== SR) throw new Error('Not a 16 kHz WAV.');
+  const f = new Float32Array(data.length >> 1);
+  for (let i = 0; i < f.length; i++) f[i] = data.readInt16LE(i * 2) / 32768;
+  return f;
+}
+async function times(r) {
+  const f = samplesOf(readFileSync(r.file));
+  const rest = () => new Promise(setImmediate);
+  const vad = new sherpa.Vad({ ...vadConfig, sileroVad: { ...vadConfig.sileroVad, minSpeechDuration: 0.1, minSilenceDuration: 0.25 } }, 30);
+  const found = [];
+  const take = () => {
+    for (; !vad.isEmpty(); vad.pop()) {
+      const { start, samples } = vad.front();
+      found.push([start, start + samples.length]);
+    }
+  };
+  for (let i = 0; i + 512 <= f.length; i += 512) {
+    vad.acceptWaveform(f.subarray(i, i + 512));
+    take();
+    if (i % (512 * 500) === 0) await rest();
+  }
+  vad.flush();
+  take();
+  // A little before and after it: the first and the last sound are soft.
+  const lead = 0.1 * SR, second = (n) => Math.round((n / SR) * 100) / 100;
+  const stretches = [];
+  for (const [from, to] of found) {
+    await rest();
+    const start = Math.max(0, from - lead);
+    const { text, tokens, timestamps } = recognize(f.subarray(start, to + lead));
+    const words = [];
+    tokens.forEach((token, i) => {
+      if (words.length && !/^[ \u2581]/.test(token)) words.at(-1)[1] += token;
+      else words.push([second(Math.max(from, start + timestamps[i] * SR)), token.replace(/^[ \u2581]+/, '')]);
+    });
+    stretches.push({ from: second(from), to: second(to), text: text.trim(), words });
+  }
+  write({ type: 'times', id: r.id, stretches });
 }
 async function smartTurn(samples) {
   const x = new Float32Array(N);
@@ -268,20 +328,14 @@ async function handle(r) {
       streams.delete(r.stream);
       return;
     case 'asrWav': {
-      const b = Buffer.from(r.wav, 'base64');
-      let off = 12, rate = 0, data = null;
-      while (off + 8 <= b.length) {
-        const id = b.toString('ascii', off, off + 4), size = b.readUInt32LE(off + 4);
-        if (id === 'fmt ') rate = b.readUInt32LE(off + 12);
-        if (id === 'data') { data = b.subarray(off + 8, Math.min(b.length, off + 8 + size)); break; }
-        off += 8 + size + (size % 2);
-      }
-      if (!data || rate !== SR) throw new Error('Not a 16 kHz WAV.');
-      const f = new Float32Array(data.length >> 1);
-      for (let i = 0; i < f.length; i++) f[i] = data.readInt16LE(i * 2) / 32768;
+      const f = samplesOf(Buffer.from(r.wav, 'base64'));
       write({ type: 'asr', id: r.id, text: f.length ? decode(f) : '' });
       return;
     }
+    case 'times':
+      // Not waited for: between two stretches, whoever is speaking now is heard.
+      times(r).catch((err) => write({ type: 'error', id: r.id, message: String(err?.message ?? err) }));
+      return;
     case 'audio': {
       const s = streams.get(r.stream);
       if (!s) return;
@@ -435,6 +489,8 @@ export interface VoicePipeline {
    * 0.1–0.3 s against whisper's 1–2 s. Null when the pipeline cannot run.
    */
   transcribeWav: (wavBase64: string) => Promise<string> | null;
+  /** What is said in a recording on this machine (a 16 kHz mono WAV), and when. Null when the pipeline cannot run. */
+  times: (file: string) => Promise<SpokenStretch[]> | null;
   /**
    * A dictated clip, routed: English to Parakeet — named English, or `auto`
    * when the user was last heard speaking English (checked: a transcript that
@@ -759,6 +815,12 @@ export function createVoicePipeline(deps: VoicePipelineDeps): VoicePipeline {
     return ask<Extract<HelperReply, { type: 'asr' }>>({ op: 'asrWav', wav: wavBase64 }).then((r) => cleanText(r.text));
   };
 
+  const times = (file: string): Promise<SpokenStretch[]> | null => {
+    if (!status().ready || !ensureHelper()) return null;
+    armIdle();
+    return ask<Extract<HelperReply, { type: 'times' }>>({ op: 'times', file }).then((r) => r.stretches);
+  };
+
   return {
     status,
     open(owner, streamId, opts, emit) {
@@ -802,6 +864,7 @@ export function createVoicePipeline(deps: VoicePipelineDeps): VoicePipeline {
       maybePartial(s);
     },
     transcribeWav,
+    times,
     async dictate(user, wavBase64, opts, whisper) {
       const auto = !opts.language || opts.language === 'auto';
       const english = !opts.translate && (opts.language === 'en' || (auto && spokeLast.get(user) === 'en'));

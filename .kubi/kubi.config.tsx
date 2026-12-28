@@ -139,6 +139,7 @@ export default {
     '../web/src/ws': './mocks/ws',
     '../web/src/store': './mocks/store',
     '../web/src/lib/clerk': './mocks/clerkConfig',
+    '../web/src/lib/gen': './mocks/gen',
     '../web/src/lib/layout': './mocks/layout',
     '../web/src/lib/shares': './mocks/shares',
     '../web/src/lib/useVoiceDictation': './mocks/useVoiceDictation',

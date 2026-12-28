@@ -34,6 +34,13 @@ test('a zero-cost turn still counts a turn and produces no NaN', () => {
   assert.deepEqual(map['claude-sonnet-5-5'], { costUsd: 0, tokens: 0, turns: 2 });
 });
 
+test('spend that is no turn adds its cost and counts none', () => {
+  const map: ModelSpendMap = {};
+  addSpend(map, 'wiro:google/nano-banana-2', 0.13, 0, 0);
+  addSpend(map, 'wiro:google/nano-banana-2', 0.07, 0, 0);
+  assert.deepEqual(map, { 'wiro:google/nano-banana-2': { costUsd: 0.2, tokens: 0, turns: 0 } });
+});
+
 test('mergeSpend sums across maps and skips undefined entries', () => {
   const a: ModelSpendMap = { 'claude-opus-5-5': { costUsd: 1, tokens: 10, turns: 1 } };
   const b: ModelSpendMap = {

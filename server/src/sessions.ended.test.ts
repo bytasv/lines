@@ -932,6 +932,25 @@ test('the newest gesture wins: an interjection outranks the resolution before it
   assert.ok(!last.text.includes('earlier notes'));
 });
 
+test('a Retry keeps the attachments of an interjection, with or without text', () => {
+  for (const text of ['match this', '']) {
+    const h = harness();
+    const store = createStore(h.root);
+    const data = Buffer.from('png').toString('base64');
+    const file = store.saveAttachment('s1', 'shot.png', data);
+    const ref = { name: 'shot.png', mediaType: 'image/png', kind: 'image', url: `/attachments/s1/${file}` };
+    h.sessions.emitEvent('s1', 'user', { text: 'do step 3', source: 'workflow' });
+    h.sessions.emitEvent('s1', 'interject', { text, attachments: [ref] });
+    h.sessions.handleWorkerEvent('s1', failedResult('boom'));
+
+    const last = h.sessions.lastPromptForRetry('s1')!;
+    assert.ok(!last.text.includes('do step 3'));
+    assert.ok(last.text.endsWith(text));
+    assert.deepEqual(last.attachments, [{ name: 'shot.png', mediaType: 'image/png', data }]);
+    assert.deepEqual(last.stored, [ref]);
+  }
+});
+
 test('a gesture still staged on the queue is held, not re-sent as a retry', () => {
   const h = harness();
   h.sessions.emitEvent('s1', 'user', { text: 'do step 3', source: 'workflow' });

@@ -245,6 +245,10 @@ describe('guest sidebar layout', () => {
       sessionGroups: { p: [{ id: 'g1', name: 'A', muted: true }] },
       sessionOrder: { p: ['s1', 's2'] },
     });
+    const colored = sanitizeSessionLayout({
+      sessionGroups: { p: [{ id: 'g1', name: 'A', color: 'teal' }, { id: 'g2', name: 'B', color: 'url(x)' }] },
+    });
+    assert.deepEqual(colored.sessionGroups, { p: [{ id: 'g1', name: 'A', color: 'teal' }, { id: 'g2', name: 'B' }] });
     assert.deepEqual(sanitizeSessionLayout({ sessionGroups: 'nope' }), {});
     assert.deepEqual(sanitizeSessionLayout(null), {});
   });

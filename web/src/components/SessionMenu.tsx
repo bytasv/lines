@@ -67,6 +67,7 @@ export function useSessionMenu({
   const isPhone = useIsPhone();
   const setActionError = useStore((s) => s.setActionError);
   const createGroup = useStore((s) => s.createGroup);
+  const moveSessionToGroup = useStore((s) => s.moveSessionToGroup);
   // A delete that has been sent but not echoed back. No optimistic removal: the
   // `sessionDeleted` echo stays the only thing that takes a row off the list, so a
   // delete that never lands leaves the row visible rather than silently "working".
@@ -90,7 +91,7 @@ export function useSessionMenu({
   };
   const moveToGroup = (groupId: string | null) => {
     setActionError(null);
-    send({ type: 'setSessionGroup', sessionId: session.id, groupId });
+    moveSessionToGroup(session.id, groupId);
   };
 
   const inGroup = !!groups?.some((g) => g.id === session.groupId);

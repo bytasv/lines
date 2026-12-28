@@ -50,6 +50,8 @@ function madeOf(session: SessionMeta, msg: ClientMessage): Partial<SessionMeta> 
       return { archived: true, completed: true, archivedAt: Date.now() };
     case 'unarchiveSession':
       return { archived: undefined, completed: undefined, archivedAt: undefined };
+    case 'setSessionGroup':
+      return { groupId: msg.groupId ?? undefined };
     default:
       return null;
   }

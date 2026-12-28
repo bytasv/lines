@@ -9,6 +9,8 @@ import { useStore } from '../store';
 import { MachineChip, machineState, useThisMachine } from './MachineState';
 import { Count, OnlineDot, PHONE_PALETTE, PhoneBar, PhoneIconButton } from './PhoneBar';
 import { HeaderActions } from './ProjectTabs';
+import { AssetsRow } from './assets/PhoneAssets';
+import { useGenEnabled } from '../lib/gen';
 import { SettingsModal } from './SettingsModal';
 import { UsageIndicator } from './UsageIndicator';
 import styles from './Phone.module.css';
@@ -23,6 +25,9 @@ export function MachineList() {
   const inFront = useStore((s) => s.phoneView === 'machines');
   const openMachine = useStore((s) => s.openMachine);
   const here = useThisMachine();
+  // One row is lit, for what the layer over this one shows.
+  const genEnabled = useGenEnabled();
+  const assets = useStore((s) => s.assetsOpen) && genEnabled;
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   // Mounted for as long as the app is, so it asks again whenever it is looked at.
@@ -61,7 +66,7 @@ export function MachineList() {
                 on={state === 'online' || state === 'degraded'}
                 words={owner ? `${wordsFor(device)} · shared by ${owner}` : wordsFor(device)}
                 waiting={activityOf(device)?.actionable ?? 0}
-                selected={device.id === activeId}
+                selected={device.id === activeId && !assets}
                 onClick={() => openMachine(device.id)}
               />
             );
@@ -74,10 +79,14 @@ export function MachineList() {
             on={here.on}
             words={machineState(here)}
             waiting={0}
-            selected
-            onClick={() => useStore.getState().setPhoneView('sessions')}
+            selected={!assets}
+            onClick={() => {
+              useStore.getState().setAssetsOpen(false);
+              useStore.getState().setPhoneView('sessions');
+            }}
           />
         )}
+        <AssetsRow />
         <UsageIndicator placement="cards" />
       </div>
       <div className={`${PHONE_PALETTE} ${styles.dock} ${styles.foot}`}>

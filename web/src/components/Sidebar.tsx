@@ -64,13 +64,14 @@ import type {
   SessionMeta,
 } from '@lines/shared';
 import {
-  isLinesSession, findWorktree, hasEstimatedSpend, projectPaths, projectRoots, rootsForCwd } from '@lines/shared';
+  GEN_KIND_LABEL, genUsd, isLinesSession, findWorktree, hasEstimatedSpend, projectPaths, projectRoots, rootsForCwd } from '@lines/shared';
 import type { SessionSort } from '../lib/format';
 import {
   compareSessions,
   formatAgo,
   formatDuration,
   formatSpendUsd,
+  genSpendByKind,
   readsWorkflowFinished,
   projectStatusMeta,
   sessionActivityAt,
@@ -104,6 +105,7 @@ import {
   useStore,
 } from '../store';
 import { send } from '../ws';
+import { coloredGroups, type ColoredGroup } from '../lib/sessionGroups';
 import { primeKeyboard } from '../lib/keyboardPrimer';
 import { InlineSessionName } from './InlineSessionName';
 import { machineState, useThisMachine } from './MachineState';
@@ -120,10 +122,14 @@ import {
 import { OpenProjectButton, OpenProjectItems, ProjectActionsMenu } from './ProjectTabs';
 import { FileSearchResults, FlagToggle } from './FileSearchPanel';
 import { FileTree } from './FileTree';
+import { useGenEnabled, useGenStore } from '../lib/gen';
+import { KindGlyph } from './gen/KindGlyph';
+import { LibrarySidebar } from './assets/LibrarySidebar';
 import { PillSwitch } from './PillSwitch';
 import { SessionStatusIcon } from './SessionStatusIcon';
 import { SearchPlaceholder, SessionSearchResults } from './SessionSearchResults';
-import { GroupNamePopover, MUTE_TOOLTIP, SessionGroupSection } from './SessionGroupSection';
+import { useGroupMenu } from './GroupMenu';
+import { GroupNamePopover, SessionGroupSection } from './SessionGroupSection';
 import phone from './Phone.module.css';
 
 /**
@@ -253,7 +259,13 @@ const SessionRow = memo(function SessionRow({
   const status = sessionRowMeta(session);
   // Settled total plus the in-flight turn's live estimate, while one runs.
   const liveSpend = useStore((s) => s.turnSpend[session.id]);
-  const cost = withLiveSpend(session.totalCostUsd, liveSpend, hasEstimatedSpend(session.costByModel));
+  const genModels = useGenStore((s) => s.models);
+  // On a line of its own, for whoever has Gen AI; for anybody else it is part of the cost.
+  const genSpend = useGenEnabled() ? genSpendByKind(session.costByModel, genModels) : [];
+  const agentUsd = genSpend.reduce((left, g) => left - g.usd, session.totalCostUsd ?? 0);
+  // Nothing but generations, give or take a rounding: the agent has cost nothing yet.
+  const settledUsd = genSpend.length && agentUsd < 1e-6 ? undefined : session.totalCostUsd && agentUsd;
+  const cost = withLiveSpend(settledUsd, liveSpend, hasEstimatedSpend(session.costByModel));
   const identify = useIdentityResolver();
   // Whose machine this session runs on. A left accent in a colour reserved for
   // "somebody else's machine", plus their avatar — so a shared session is never
@@ -330,6 +342,15 @@ const SessionRow = memo(function SessionRow({
         if (e.metaKey || e.ctrlKey) {
           e.preventDefault();
           openSessionTab(session.id);
+          return;
+        }
+        // Behind a file's or an asset's tab its address is the page's already, so the
+        // link alone would go nowhere.
+        const { selectedSessionId, activeFileTab, activeAssetTab } = useStore.getState();
+        if (selectedSessionId === session.id && (activeFileTab || activeAssetTab)) {
+          e.preventDefault();
+          openSessionTab(session.id, { preview: true });
+          useStore.getState().activateSessionTab(session.id);
         }
       }}
       className="lines-row"
@@ -567,6 +588,21 @@ const SessionRow = memo(function SessionRow({
                 </Text>
               </>
             )}
+            {genSpend.length > 0 && (
+              <>
+                <Text span fz={11.5} c="dimmed">
+                  Gen AI
+                </Text>
+                <Group gap="2px 10px">
+                  {genSpend.map(({ kind, usd }) => (
+                    <Group key={kind ?? 'other'} gap={4} wrap="nowrap" title={kind ? GEN_KIND_LABEL[kind] : 'Other models'}>
+                      {kind ? <KindGlyph kind={kind} size={12} /> : <span>Other</span>}
+                      <span>{genUsd(usd)}</span>
+                    </Group>
+                  ))}
+                </Group>
+              </>
+            )}
             {session.totalDurationMs != null && (
               <>
                 <Text span fz={11.5} c="dimmed">
@@ -720,8 +756,8 @@ function UnlinkedCheckouts({ activeKey }: { activeKey: string }) {
 }
 
 /**
- * A user-made group in the sidebar: the shared section plus its ⋯ menu (rename,
- * reorder, mute, delete). Move up/down duplicate the header drag for touch.
+ * A user-made group in the sidebar: the shared section plus its ⋯ menu
+ * (GroupMenu.tsx), whose Move up/down duplicate the header drag for touch.
  */
 function UserGroupSection({
   group,
@@ -735,7 +771,7 @@ function UserGroupSection({
   dragHandleProps,
   children,
 }: {
-  group: SessionGroup;
+  group: ColoredGroup;
   index: number;
   total: number;
   groupKey: string;
@@ -746,81 +782,29 @@ function UserGroupSection({
   dragHandleProps?: DraggableProvidedDragHandleProps | null;
   children: ReactNode;
 }) {
-  const renameGroup = useStore((s) => s.renameGroup);
-  const deleteGroup = useStore((s) => s.deleteGroup);
-  const moveGroup = useStore((s) => s.moveGroup);
-  const toggleGroupMuted = useStore((s) => s.toggleGroupMuted);
-  const [renaming, setRenaming] = useState(false);
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const count = sessions.length;
+  const { items, confirmDialog, rename } = useGroupMenu({
+    group,
+    groupKey,
+    count: sessions.length,
+    canEdit,
+    place: { index, total },
+  });
   return (
     <>
       <SessionGroupSection
         title={group.name}
+        color={group.color}
         sessions={sessions}
         collapsed={collapsed}
         onToggle={onToggle}
         muted={group.muted}
         dragHandleProps={dragHandleProps}
-        rename={{
-          opened: renaming,
-          onClose: () => setRenaming(false),
-          onSubmit: (name) => renameGroup(groupKey, group.id, name),
-        }}
-        menu={
-          canEdit && (
-            <>
-              <Menu.Item leftSection={<IconPencil size={14} />} onClick={() => setRenaming(true)}>
-                Rename
-              </Menu.Item>
-              <Menu.Item
-                leftSection={<IconArrowUp size={14} />}
-                disabled={index === 0}
-                onClick={() => moveGroup(groupKey, index, index - 1)}
-              >
-                Move up
-              </Menu.Item>
-              <Menu.Item
-                leftSection={<IconArrowDown size={14} />}
-                disabled={index === total - 1}
-                onClick={() => moveGroup(groupKey, index, index + 1)}
-              >
-                Move down
-              </Menu.Item>
-              <Tooltip label={MUTE_TOOLTIP} multiline maw={260} withArrow position="left">
-                <Menu.Item
-                  leftSection={group.muted ? <IconBell size={14} /> : <IconBellOff size={14} />}
-                  onClick={() => toggleGroupMuted(groupKey, group.id)}
-                >
-                  {group.muted ? 'Unmute' : 'Mute'}
-                </Menu.Item>
-              </Tooltip>
-              <Menu.Divider />
-              <Menu.Item color="red" leftSection={<IconTrash size={14} />} onClick={() => setConfirmingDelete(true)}>
-                Delete group
-              </Menu.Item>
-            </>
-          )
-        }
+        rename={rename}
+        menu={canEdit && items}
       >
         {children}
       </SessionGroupSection>
-      <ConfirmModal
-        opened={confirmingDelete}
-        title="Delete group"
-        message={
-          count
-            ? `Delete group “${group.name}”? Its ${count === 1 ? 'session returns' : `${count} sessions return`} to Active.`
-            : `Delete group “${group.name}”?`
-        }
-        confirmLabel="Delete group"
-        confirmColor="red"
-        onConfirm={() => {
-          setConfirmingDelete(false);
-          deleteGroup(groupKey, group.id);
-        }}
-        onCancel={() => setConfirmingDelete(false)}
-      />
+      {confirmDialog}
     </>
   );
 }
@@ -881,6 +865,7 @@ function ProjectSection({
   const createGroup = useStore((s) => s.createGroup);
   const moveGroup = useStore((s) => s.moveGroup);
   const setSessionOrder = useStore((s) => s.setSessionOrder);
+  const moveSessionToGroup = useStore((s) => s.moveSessionToGroup);
   const activeProjectKey = useStore((s) => (s.activeProject ? (s.projectKeys[s.activeProject] ?? null) : null));
   const compare = useMemo(() => compareSessions(sessionSort, manualOrder), [sessionSort, manualOrder]);
   const [archivedShown, setArchivedShown] = useState(ARCHIVED_PAGE);
@@ -916,7 +901,7 @@ function ProjectSection({
   // reads as ungrouped, so the session falls back into the project's list.
   const groupIds = new Set(groups.map((g) => g.id));
   const list = live.filter((s) => !s.groupId || !groupIds.has(s.groupId));
-  const grouped = groups.map((group) => ({ group, sessions: live.filter((s) => s.groupId === group.id) }));
+  const grouped = coloredGroups(groups).map((group) => ({ group, sessions: live.filter((s) => s.groupId === group.id) }));
   // Archived is never hand-placed: under `manual` it keeps "recently touched first".
   const archived = projectSessions
     .filter((s) => s.archived)
@@ -1002,7 +987,7 @@ function ProjectSection({
     // A grouped session dragged out of Archived leaves its group too; one whose
     // stored group is already the target needs no second write.
     if ((session.groupId ?? null) !== groupId) {
-      send({ type: 'setSessionGroup', sessionId: session.id, groupId });
+      moveSessionToGroup(session.id, groupId);
     }
   };
 
@@ -1490,7 +1475,7 @@ export function Sidebar({
     if (before.sessionTabs.some((t) => t.id === sessionId)) before.closeSessionTab(sessionId);
     if (!wasSelected) return;
     const after = useStore.getState();
-    if (after.activeFileTab) return;
+    if (after.activeFileTab || after.activeAssetTab) return;
     if (after.selectedSessionId == null || after.selectedSessionId === sessionId) landOnNewSession(sessionId);
   };
   const finishSession = useCallback((sessionId: string) => finishRef.current(sessionId), []);
@@ -1581,6 +1566,8 @@ export function Sidebar({
   const hideIgnored = useStore((s) => s.hideIgnored);
   const setHideIgnored = useStore((s) => s.setHideIgnored);
   const activeFile = useStore((s) => s.activeFileTab);
+  const genEnabled = useGenEnabled();
+  const assetsShown = useStore((s) => s.assetsOpen) && genEnabled;
 
   // The sidebar search, open over the session list. The scope toggle by its input
   // picks what is searched.
@@ -1948,6 +1935,16 @@ export function Sidebar({
       </>
     );
   }
+
+  // The library takes the panel over; what the project was left in is under it, and comes
+  // back with it. Its hotkeys and the requests answered above go on working.
+  if (assetsShown)
+    return (
+      <>
+        <LibrarySidebar />
+        {singleRun}
+      </>
+    );
 
   return (
     <Stack gap={0} h="100%">

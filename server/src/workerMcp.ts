@@ -114,6 +114,7 @@ export function buildMcpServer(
           // passthrough, which the protocol's narrowed result type omits on purpose.
           return result as McpToolResult & Record<string, unknown>;
         },
+        spec.parallel ? { annotations: { readOnlyHint: true } } : undefined,
       ),
     ),
   });

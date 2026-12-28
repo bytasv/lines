@@ -1,17 +1,29 @@
-import { memo, useEffect, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
+import { memo, useEffect, useMemo, useState } from 'react';
+import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import type { PluggableList } from 'unified';
 import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
 import { Typography } from '@mantine/core';
-import { isExternalHref } from '@lines/shared';
+import { assetFileKind, isExternalHref } from '@lines/shared';
 import { rehypeFilePaths } from '../lib/rehypeFilePaths';
 import { rehypeColorSwatches } from '../lib/rehypeColorSwatches';
+import { rehypeFileStrip } from '../lib/rehypeFileStrip';
 import { InlineColorSwatch } from './InlineColorSwatch';
-import { markdownLinkPath, markdownLinkSession } from '../lib/markdownImage';
+import { markdownFileUrl, markdownLinkPath, markdownLinkSession } from '../lib/markdownImage';
+import { FileChip, SettledReply } from './FileChip';
+import { FileStrip } from './FileStrip';
 import { MarkdownImage, MarkdownLinkContent } from './MarkdownImage';
 import { SessionChip } from './SessionChip';
-import { useStore } from '../store';
+import { resolveFileLink, useStore } from '../store';
+import { AddToAssets } from './assets/AddToAssets';
+
+const urlTransform = (url: string): string => markdownFileUrl(url) ?? defaultUrlTransform(url);
+
+/** After a link to a picture, a clip or a sound: into the library with it. */
+function AddLinked({ file }: { file: string }) {
+  const path = assetFileKind(file) && resolveFileLink(useStore.getState(), file)?.resolved;
+  return path ? <AddToAssets path={path} /> : null;
+}
 
 const remarkPlugins: PluggableList = [remarkGfm];
 
@@ -34,6 +46,10 @@ const litePlugins: PluggableList = [rehypeFilePaths, rehypeColorSwatches];
 
 const fullPlugins: PluggableList = [highlightPlugin, rehypeFilePaths, rehypeColorSwatches];
 
+/** The same two for a settled reply, whose files stand in a strip at its end. */
+const liteStripPlugins: PluggableList = [...litePlugins, rehypeFileStrip];
+const fullStripPlugins: PluggableList = [...fullPlugins, rehypeFileStrip];
+
 /**
  * Whether this document has anything for the highlighter to act on — a fence or an
  * indented block. Without one, deferring would buy a second parse for nothing, so
@@ -53,16 +69,21 @@ function hasCodeBlock(text: string): boolean {
  * behaviour is exactly the store's `openFileLink`. Keep it referentially
  * stable: this component is memo'd.
  *
- * Images are never loaded: each one renders as a `MarkdownImage` placeholder,
- * because an image fetches on render and this text is written by agents and
- * other people (see lib/markdownImage).
+ * An image from the web is never loaded: it renders as a `MarkdownImage` placeholder,
+ * because an image fetches on render and this text is written by agents and other
+ * people (see lib/markdownImage). A file on the machine is a `FileChip`.
+ *
+ * `strip` is a settled reply's own name: its files load their small pictures, and its
+ * media files stand in a `FileStrip` at its end.
  */
 export const Markdown = memo(function Markdown({
   text,
   onLinkClick,
+  strip,
 }: {
   text: string;
   onLinkClick?: (href: string) => void;
+  strip?: string;
 }) {
   // Starts true when there is nothing to defer, so those documents render once.
   const [highlighted, setHighlighted] = useState(() => !hasCodeBlock(text));
@@ -78,111 +99,119 @@ export const Markdown = memo(function Markdown({
     return () => cancelIdleCallback(handle);
   }, [highlighted]);
 
-  return (
-    <Typography fz="sm" className="md-body">
-      <ReactMarkdown
-        remarkPlugins={remarkPlugins}
-        rehypePlugins={highlighted ? fullPlugins : litePlugins}
-        components={{
-          a({ className, children, href, node, ...props }) {
-            const filepath = (node?.properties?.dataFilepath as string | undefined) ?? undefined;
-            if (String(className ?? '').includes('file-link') && filepath) {
-              return (
-                <a
-                  className={className}
-                  href="#"
-                  style={{ cursor: 'pointer' }}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    if (onLinkClick) onLinkClick(filepath);
-                    else useStore.getState().openFileLink(filepath);
-                  }}
-                >
-                  {children}
-                </a>
-              );
-            }
-            if (onLinkClick && href && !isExternalHref(href)) {
-              return (
-                <a
-                  href="#"
-                  style={{ cursor: 'pointer' }}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onLinkClick(href);
-                  }}
-                >
-                  <MarkdownLinkContent>{children}</MarkdownLinkContent>
-                </a>
-              );
-            }
-            // Before the file branch, which would read `/session/<id>` as a path.
-            const linkedSession = markdownLinkSession(href);
-            if (linkedSession) return <SessionChip sessionId={linkedSession} fallback={children} />;
-            // A link to a file opens that file, like a bare path does. Followed
-            // as an href it would load that path off this origin and reload the app.
-            const linkedFile = onLinkClick ? null : markdownLinkPath(href);
-            if (linkedFile) {
-              return (
-                <a
-                  href="#"
-                  style={{ cursor: 'pointer' }}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    useStore.getState().openFileLink(linkedFile);
-                  }}
-                >
-                  <MarkdownLinkContent>{children}</MarkdownLinkContent>
-                </a>
-              );
-            }
-            // External links open a new tab: in the desktop window an in-place
-            // navigation has no way back, and in a browser it costs the user
-            // their live session tab. Scoped to external hrefs so `remark-gfm`'s
-            // footnote anchors (#user-content-fn-1) stay in-page.
-            const external = href ? isExternalHref(href) : false;
-            return (
-              <a
-                href={href}
-                {...(external ? { target: '_blank', rel: 'noreferrer noopener' } : {})}
-                {...props}
-              >
-                <MarkdownLinkContent>{children}</MarkdownLinkContent>
-              </a>
-            );
-          },
-          img({ src, alt }) {
-            return (
-              <MarkdownImage
-                src={typeof src === 'string' ? src : undefined}
-                alt={alt}
-                onLinkClick={onLinkClick}
-              />
-            );
-          },
-          span({ className, children, node, ...props }) {
-            const color = (node?.properties?.dataColor as string | undefined) ?? undefined;
-            if (String(className ?? '').includes('color-chip') && color) {
-              return <InlineColorSwatch color={color} />;
-            }
-            return (
-              <span className={className} {...props}>
+  // One set for as long as it is mounted: a new one is new components, and every chip in the
+  // text would be made again with it.
+  const components = useMemo<Components>(
+    () => ({
+      a({ className, children, href, node, ...props }) {
+        const filepath = (node?.properties?.dataFilepath as string | undefined) ?? undefined;
+        if (String(className ?? '').includes('file-link') && filepath) {
+          return (
+            <>
+              <FileChip file={filepath} onLinkClick={onLinkClick}>
                 {children}
-              </span>
-            );
-          },
-          // Wrapper scrolls a too-wide table instead of widening the conversation column.
-          table({ children, node, ...props }) {
-            return (
-              <div className="md-table-wrap">
-                <table {...props}>{children}</table>
-              </div>
-            );
-          },
-        }}
-      >
-        {text}
-      </ReactMarkdown>
-    </Typography>
+              </FileChip>
+              {!onLinkClick && <AddLinked file={filepath} />}
+            </>
+          );
+        }
+        if (onLinkClick && href && !isExternalHref(href)) {
+          return (
+            <a
+              href="#"
+              style={{ cursor: 'pointer' }}
+              onClick={(e) => {
+                e.preventDefault();
+                onLinkClick(href);
+              }}
+            >
+              <MarkdownLinkContent>{children}</MarkdownLinkContent>
+            </a>
+          );
+        }
+        // Before the file branch, which would read `/session/<id>` as a path.
+        const linkedSession = markdownLinkSession(href);
+        if (linkedSession) return <SessionChip sessionId={linkedSession} fallback={children} />;
+        // A link to a file opens that file, like a bare path does. Followed
+        // as an href it would load that path off this origin and reload the app.
+        const linkedFile = onLinkClick ? null : markdownLinkPath(href);
+        if (linkedFile) {
+          return (
+            <>
+              <FileChip file={linkedFile}>
+                <MarkdownLinkContent>{children}</MarkdownLinkContent>
+              </FileChip>
+              <AddLinked file={linkedFile} />
+            </>
+          );
+        }
+        // An address nothing opens. As a link, a click on it would reload the app.
+        if (!href) return <MarkdownLinkContent>{children}</MarkdownLinkContent>;
+        // External links open a new tab: in the desktop window an in-place
+        // navigation has no way back, and in a browser it costs the user
+        // their live session tab. Scoped to external hrefs so `remark-gfm`'s
+        // footnote anchors (#user-content-fn-1) stay in-page.
+        const external = href ? isExternalHref(href) : false;
+        return (
+          <a
+            href={href}
+            {...(external ? { target: '_blank', rel: 'noreferrer noopener' } : {})}
+            {...props}
+          >
+            <MarkdownLinkContent>{children}</MarkdownLinkContent>
+          </a>
+        );
+      },
+      img({ src, alt }) {
+        return (
+          <MarkdownImage
+            src={typeof src === 'string' ? src : undefined}
+            alt={alt}
+            onLinkClick={onLinkClick}
+          />
+        );
+      },
+      span({ className, children, node, ...props }) {
+        const color = (node?.properties?.dataColor as string | undefined) ?? undefined;
+        if (String(className ?? '').includes('color-chip') && color) {
+          return <InlineColorSwatch color={color} />;
+        }
+        return (
+          <span className={className} {...props}>
+            {children}
+          </span>
+        );
+      },
+      // Written by rehypeFileStrip, after everything else.
+      div({ children, node, ...props }) {
+        const files = node?.properties?.dataFiles;
+        if (Array.isArray(files)) return <FileStrip files={files.map(String)} />;
+        return <div {...props}>{children}</div>;
+      },
+      // Wrapper scrolls a too-wide table instead of widening the conversation column.
+      table({ children, node, ...props }) {
+        return (
+          <div className="md-table-wrap">
+            <table {...props}>{children}</table>
+          </div>
+        );
+      },
+    }),
+    [onLinkClick],
+  );
+
+  return (
+    <SettledReply value={strip ?? null}>
+      <Typography fz="sm" className="md-body">
+        <ReactMarkdown
+          remarkPlugins={remarkPlugins}
+          urlTransform={urlTransform}
+          rehypePlugins={strip ? (highlighted ? fullStripPlugins : liteStripPlugins) : highlighted ? fullPlugins : litePlugins}
+          components={components}
+        >
+          {text}
+        </ReactMarkdown>
+      </Typography>
+    </SettledReply>
   );
 });

@@ -10,8 +10,12 @@ import {
 } from '@lines/shared';
 import { formatAgo, sessionStatusDetail } from '../../web/src/lib/format.ts';
 import {
+  assetTabRef,
+  assetTabTarget,
   closeAlone,
   fileTabId,
+  isAssetTab,
+  isSessionTab,
   joinedTabs,
   keptSessionTabs,
   loadSessionTabsSync,
@@ -126,6 +130,15 @@ describe('preview tabs', () => {
     assert.deepEqual(ids(withSessionTab(tabs, { id: 'd', preview: true })), ['a', 'd*', 'c']);
   });
 
+  test('a new preview of a group goes beside its others, and the old one goes', () => {
+    const at = (tabs: SessionTabRef[], after: string) => withSessionTab(tabs, { id: 'n', preview: true }, after).map((t) => t.id).join(' ');
+    assert.equal(at([{ id: 'a' }, { id: 'b' }, { id: 'p', preview: true }], 'a'), 'a n b');
+    assert.equal(at([{ id: 'p', preview: true }, { id: 'a' }, { id: 'b' }], 'a'), 'a n b');
+    // The old one stood last in that very group.
+    assert.equal(at([{ id: 'a' }, { id: 'p', preview: true }, { id: 'b' }], 'p'), 'a n b');
+    assert.equal(at([{ id: 'a' }, { id: 'p', preview: true }, { id: 'b' }], 'gone'), 'a n b');
+  });
+
   test('a new preview with none open goes at the end', () => {
     assert.deepEqual(ids(withSessionTab([{ id: 'a' }], { id: 'b', preview: true })), ['a', 'b*']);
   });
@@ -205,6 +218,28 @@ describe('one list on every device', () => {
     assert.equal(ids(merge(theirs, ours).tabs), 'b a x');
     // A close is not a place: the older list's order does not come back with it.
     assert.equal(ids(merge(side([tab('a', 1), tab('b', 2)], { z: NOW }), theirs).tabs), 'b a');
+  });
+
+  test('the group a tab is in is kept with its names, and is each device’s own to know', () => {
+    assert.deepEqual(normalizeSessionTabs([{ id: 'a', groupId: 'g' }, { id: 'b', groupId: 7 }]), [{ id: 'a', groupId: 'g' }, { id: 'b' }]);
+    assert.equal(sameSessionTabs([{ id: 'a', groupId: 'g' }], [{ id: 'a' }]), false);
+    // It left the group here: the other device, which has not heard, does not put it back.
+    const heard = mergeTabs({ tabs: [{ id: 'a', at: 1 }], closed: {} }, { tabs: [{ id: 'a', at: 2, groupId: 'g' }], closed: {} }, { now: 10 });
+    assert.deepEqual(heard.tabs, [{ id: 'a', at: 2 }]);
+    // One only the other device has open comes with what is known of it.
+    const news = mergeTabs({ tabs: [], closed: {} }, { tabs: [{ id: 'b', at: 2, groupId: 'g' }], closed: {} }, { now: 10 });
+    assert.deepEqual(news.tabs, [{ id: 'b', at: 2, groupId: 'g' }]);
+  });
+
+  test('moving a group, one of its tabs timed, does not open one closed elsewhere', () => {
+    const now = Date.now();
+    const before: TabsState = { tabs: [{ id: 'x', at: now - 9 }, { id: 'a', at: now - 8 }, { id: 'b', at: now - 7 }], closed: {} };
+    // Here the group (a b) goes to the front; elsewhere b was closed just before.
+    const here = stampTabs(before, [before.tabs[1], before.tabs[2], before.tabs[0]], now, 'a');
+    const there = stampTabs(before, [before.tabs[0], before.tabs[1]], now - 5);
+    const { tabs, closed } = mergeTabs(here, there, { now });
+    assert.deepEqual(tabs.map((t) => t.id), ['a', 'x']);
+    assert.ok(closed.b);
   });
 
   test('only an open, a close or a move is told to the others', () => {
@@ -677,5 +712,51 @@ describe('keyboard tab navigation', () => {
     assert.equal(nthTab(tabs('a', 'b'), 10), null);
     assert.equal(nthTab([], 1), null);
     assert.equal(nthTab([], 9), null);
+  });
+});
+
+describe('folder and asset tabs', () => {
+  const folder = assetTabRef({ folder: 'hero' }, 'Landing hero');
+  const asset = assetTabRef({ asset: 'a1' }, 'desert-road');
+
+  test('an id says what the tab shows, and none of them is a session', () => {
+    assert.deepEqual(folder, { id: 'folder:hero', folder: 'hero', name: 'Landing hero' });
+    assert.equal(asset.id, 'asset:a1');
+    assert.equal(assetTabTarget(asset.id), 'a1');
+    assert.deepEqual([folder, asset, { id: 's1' }, { id: fileTabId('/a.ts') }].map(isAssetTab), [true, true, false, false]);
+    assert.deepEqual([folder, asset, { id: 's1' }, { id: fileTabId('/a.ts') }].map(isSessionTab), [false, false, true, false]);
+    assert.deepEqual(openSessions([folder, { id: 's1' }, asset]).map((t) => t.id), ['s1']);
+    assert.deepEqual(withoutOtherSessions([folder, { id: 's1' }, { id: 's2' }, asset], 's1').map((t) => t.id), ['folder:hero', 's1', 'asset:a1']);
+  });
+
+  test('the strip has one preview, whatever it shows', () => {
+    const strip = withSessionTab([{ id: 's1', preview: true }], { ...asset, preview: true });
+    assert.deepEqual(strip.map((t) => [t.id, !!t.preview]), [['asset:a1', true]]);
+    // Off disk: a second preview is kept as a tab, and what does not match its id is dropped.
+    assert.deepEqual(normalizeSessionTabs([{ ...folder, preview: true }, { ...asset, preview: true }, { id: 'asset:x', asset: 'y' }]), [
+      { ...folder, preview: true },
+      asset,
+      { id: 'asset:x' },
+    ]);
+  });
+
+  test('a folder an asset was opened from stays', () => {
+    const before = [{ id: 's1' }, { ...folder, preview: true as const }];
+    const strip = withSessionTab(pinSessionTab(before, folder.id), { ...asset, preview: true });
+    assert.deepEqual(strip.map((t) => [t.id, !!t.preview]), [['s1', false], ['folder:hero', false], ['asset:a1', true]]);
+  });
+
+  test('a kept one is on every device, and closed on one stays closed on the others', () => {
+    const now = 1_800_000_000_000;
+    const none: TabsState = { tabs: [], closed: {} };
+    const opened = stampTabs(none, [folder, { ...asset, preview: true }], now);
+    // The preview is this device's own.
+    assert.deepEqual(mergeTabs(none, opened, { now }).tabs.map((t) => t.id), ['folder:hero']);
+    const closed = stampTabs(opened, [], now + 1000);
+    assert.ok(closed.closed['folder:hero']);
+    assert.deepEqual(mergeTabs(closed, opened, { now: now + 2000 }).tabs, []);
+    assert.deepEqual(mergeTabs(opened, closed, { now: now + 2000 }).tabs.filter((t) => !t.preview), []);
+    const kept = keepClosedTabs({ closedTabs: closed.closed }, { sessionTabs: opened.tabs }, now + 2000);
+    assert.deepEqual(kept.settings.sessionTabs?.filter((t) => t.id === 'folder:hero'), []);
   });
 });

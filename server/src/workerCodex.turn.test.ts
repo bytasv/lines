@@ -27,6 +27,8 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
   if (method === 'thread/start') return send({ id, result: { thread: { id: 'thread-' + ++threads } } });
   if (method !== 'turn/start') return send({ id, result: {} });
   send({ id, result: { turn: { id: 'turn' } } });
+  send({ method: 'turn/started', params: { threadId: params.threadId, turn: { id: 'turn' } } });
+  if (JSON.stringify(params.input).includes('stay open')) return;
   send({ method: 'turn/completed', params: { threadId: params.threadId, turn: { id: 'turn', status: 'completed' } } });
 });
 `,
@@ -84,6 +86,27 @@ test('turn/start carries the prompt’s images', async () => {
   assert.deepEqual(only.input, [{ type: 'localImage', path: '/a.png' }]);
   const plain = await turn('images', { text: 'thanks' });
   assert.deepEqual(plain.input, [{ type: 'text', text: 'thanks', text_elements: [] }]);
+});
+
+test('turn/steer carries the message’s images too', async () => {
+  const started = new Promise<void>((resolve) =>
+    pushCodex('steer', OPTIONS, { text: 'stay open' }, {
+      event: (_id: string, e: unknown) => {
+        if ((e as { method?: string }).method === 'turn/started') resolve();
+      },
+      ended: () => {},
+      approve: async () => ({}),
+    }),
+  );
+  await started;
+  const sink = { event: () => {}, ended: () => {}, approve: async () => ({}) };
+  pushCodex('steer', OPTIONS, { text: 'and this', images: ['/a.png'], steer: true, clientId: 'c1' }, sink);
+  while (!requests('turn/steer').length) await new Promise((r) => setTimeout(r, 10));
+  const sent = requests('turn/steer').at(-1)!;
+  assert.deepEqual(sent.input, turnInput('and this', ['/a.png']));
+  assert.equal(sent.clientUserMessageId, 'c1');
+  assert.equal(sent.expectedTurnId, 'turn');
+  closeCodex('steer');
 });
 
 test('leaving Bypass takes full access away from the thread already running', async () => {

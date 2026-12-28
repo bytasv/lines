@@ -31,6 +31,10 @@ const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0
 export interface SceneOutcome {
   outcome: KubiRelayOutcome;
   picture?: string;
+  /** The asset the scene is in the user's library now, where they have one. */
+  asset?: string;
+  /** Why it is not in the library, where it should be. */
+  notKept?: string;
 }
 
 const megabytes = (bytes: number): string => `${Math.round((bytes / 1024 / 1024) * 10) / 10} MB`;

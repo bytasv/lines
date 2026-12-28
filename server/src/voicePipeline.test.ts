@@ -88,6 +88,35 @@ async function harness(
 
 const kinds = (events: VoiceEventOut[]) => events.map((e) => (e.text ? `${e.event}:${e.text}` : e.event));
 
+test('voice pipeline: a recording on this machine, with the time of its words', async () => {
+  const stretches = [{ from: 0.5, to: 2, text: 'All right.', words: [[0.5, 'All'], [0.8, 'right.']] as [number, string][] }];
+  const made = (ready: boolean) => {
+    const sent: HelperRequest[] = [];
+    let reply!: (r: HelperReply) => void;
+    const pipeline = createVoicePipeline({
+      spawnHelper: (onReply) => {
+        reply = onReply;
+        return {
+          send: (req) => {
+            sent.push(req);
+            setImmediate(() => reply(req.op === 'times' ? { type: 'times', id: req.id, stretches } : { type: 'ready' }));
+          },
+          kill: () => {},
+        };
+      },
+      runtimeAvailable: () => ready,
+      modelDir: modelDir(),
+      transcribe: async () => '',
+    });
+    return { pipeline, sent };
+  };
+  const h = made(true);
+  assert.deepEqual(await h.pipeline.times('/tmp/speech.wav'), stretches);
+  assert.deepEqual(h.sent.map((r) => r.op), ['load', 'times']);
+  h.pipeline.shutdown();
+  assert.equal(made(false).pipeline.times('/tmp/speech.wav'), null);
+});
+
 describe('voice pipeline: when a turn is over', () => {
   test('a finished English turn is sent at the pause, transcribed by Parakeet', async () => {
     const h = await harness({ asr: ['Run the tests.'], turn: [0.9] });

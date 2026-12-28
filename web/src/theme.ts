@@ -1,4 +1,18 @@
-import { createTheme, rem, virtualColor, type MantineColorsTuple } from '@mantine/core';
+import { createTheme, rem, virtualColor, type MantineColorsTuple, type MenuProps } from '@mantine/core';
+
+/**
+ * Every menu stays inside the window: on its other side where that has the room, else
+ * moved along until all of it shows, and scrolling once it is taller than the window. The
+ * height it may have goes to index.css, so a menu with a limit of its own keeps that.
+ */
+const MENU_FIT: MenuProps['middlewares'] = {
+  flip: { padding: 8 },
+  shift: { padding: 8, crossAxis: true, limiter: undefined },
+  size: {
+    padding: 8,
+    apply: ({ availableHeight, elements }) => elements.floating.style.setProperty('--menu-room', `${Math.floor(availableHeight)}px`),
+  },
+};
 
 // Monochrome palette: black, white and neutral grays. There is no accent hue —
 // "active" is carried by contrast and shape, and colour is reserved for status
@@ -126,6 +140,9 @@ export const theme = createTheme({
   },
   headings: { fontWeight: '600' },
   components: {
+    Menu: { defaultProps: { middlewares: MENU_FIT } },
+    // Drawn inside its menu, which scrolls: only a fixed one is not cut off by that.
+    MenuSub: { defaultProps: { middlewares: MENU_FIT, floatingStrategy: 'fixed' } },
     Button: { defaultProps: { size: 'xs' } },
     Select: { defaultProps: { size: 'xs', checkIconPosition: 'right' } },
     TextInput: { defaultProps: { size: 'xs' } },

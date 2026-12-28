@@ -3,6 +3,7 @@ import type {
   OnScreen,
   AuthStatus,
   ClientMessage,
+  ClipSound,
   ClosedTabs,
   BridgeInfo,
   ContextBreakdown,
@@ -19,6 +20,7 @@ import type {
   PlanChatEventData,
   PlanComment,
   Project,
+  ProjectColor,
   ProjectKeyMap,
   ProjectSessionPrefs,
   PromptAttachment,
@@ -164,6 +166,9 @@ import {
   steppedTab,
   tabAfterClose,
   tabFile,
+  assetTabRef,
+  isAssetTab,
+  type AssetTabHow,
   tabsHaveNews,
   withoutOtherSessions,
   withSessionTab,
@@ -174,6 +179,9 @@ import { addKubiRequest, dropKubiRequest, kubiRequestClaimed, kubiShotDone } fro
 import { applyKubiRunnerStatus } from './lib/kubiRunner';
 import { KUBI_WORKER } from './lib/kubiWorker';
 import { chatCovered } from './lib/fullPreview';
+import { genEnabledNow } from './lib/gen';
+import { coloredGroups, type ColoredGroup } from './lib/sessionGroups';
+import { shownTabs, sortTabs, tabUnits, type TabUnit } from './lib/tabGroups';
 import { flipSidePanels, type HidPanels } from './lib/sidePanels';
 
 const ACTIVE_PROJECT_KEY = 'lines.activeProject';
@@ -198,7 +206,12 @@ const CLAUDE_CODE_MODE_KEY = 'lines.claudeCodeMode';
 const PLAN_REASONING_EFFORT_KEY = 'lines.planReasoningEffort';
 const SMART_ROUTING_KEY = 'lines.smartRouting';
 const DISMISSED_CHECKOUTS_KEY = 'lines.dismissedCheckouts';
+const GEN_STARS_KEY = 'lines.genStars';
+const GEN_RECENT_KEY = 'lines.genRecent';
+const CLIP_SOUND_KEY = 'lines.clipSound';
 const SESSION_GROUPS_KEY = 'lines.sessionGroups';
+/** Groups folded in the tab strip, per browser. The sidebar has its own (`lines.collapsedGroups`). */
+const FOLDED_TAB_GROUPS_KEY = 'lines.foldedTabGroups';
 const SESSION_ORDER_KEY = 'lines.sessionOrder';
 const SESSION_PREFS_KEY = 'lines.sessionPrefs';
 /** Legacy browser-wide new-session prefs, read only as `prefsFor`'s fallback. */
@@ -768,9 +781,18 @@ function sessionIdFromUrl(): string | null {
   return m ? decodeURIComponent(m[1]) : null;
 }
 
-function loadDismissedCheckouts(): string[] {
+function loadClipSound(): ClipSound {
   try {
-    const raw = JSON.parse(localStorage.getItem(DISMISSED_CHECKOUTS_KEY) ?? '[]') as unknown;
+    const { volume, muted } = JSON.parse(localStorage.getItem(CLIP_SOUND_KEY) ?? '{}') as Partial<ClipSound>;
+    return { volume: typeof volume === 'number' && volume >= 0 && volume <= 1 ? volume : 1, muted: muted === true };
+  } catch {
+    return { volume: 1, muted: false };
+  }
+}
+
+function loadStringList(key: string): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(key) ?? '[]') as unknown;
     return Array.isArray(raw) ? raw.filter((p): p is string => typeof p === 'string') : [];
   } catch {
     return [];
@@ -841,6 +863,83 @@ export function knownSessionGroups(state: {
     ...Object.values(state.guestLayouts).flatMap((layout) => allSessionGroups(layout)),
     ...Object.values(state.machines ?? {}).flatMap(({ settings }) => allSessionGroups(settings)),
   ];
+}
+
+/** A group as the tab strip has it: with the key its project's groups are stored under. */
+export interface TabGroup extends ColoredGroup {
+  groupKey: string;
+}
+
+const groupIndexes = new WeakMap<Record<string, SessionGroup[]>, Map<string, TabGroup>>();
+
+/** A machine's groups by id. Kept per layout, so the same one gives the same objects. */
+function groupIndex(layout: Record<string, SessionGroup[]>): Map<string, TabGroup> {
+  let index = groupIndexes.get(layout);
+  if (!index) {
+    index = new Map(
+      Object.entries(layout).flatMap(([groupKey, groups]) =>
+        coloredGroups(groups).map((g): [string, TabGroup] => [g.id, { ...g, groupKey }]),
+      ),
+    );
+    groupIndexes.set(layout, index);
+  }
+  return index;
+}
+
+type GroupedState = Pick<
+  UiState,
+  'sessions' | 'sessionMachine' | 'machines' | 'primaryDeviceId' | 'access' | 'sessionGroups' | 'sessionOrder' | 'guestLayouts'
+>;
+
+/**
+ * The group a tab stands in, or null for a loose one. Read from the session's own machine
+ * and no other: one that has not been heard of since could still list a group deleted
+ * here. Only a machine this browser knows no groups of is judged by the ones it has.
+ */
+export function tabGroupOf(state: GroupedState, tab: Pick<SessionTabRef, 'id' | 'deviceId' | 'groupId'>): TabGroup | null {
+  const session: SessionMeta | undefined = state.sessions[tab.id];
+  const groupId = session ? (session.archived ? undefined : session.groupId) : tab.groupId;
+  if (!groupId) return null;
+  const deviceId = state.sessionMachine[tab.id] ?? tab.deviceId;
+  const layout =
+    deviceId === undefined || state.primaryDeviceId === null || deviceId === state.primaryDeviceId
+      ? sidebarLayout(state).sessionGroups
+      : (state.guestLayouts[deviceId]?.sessionGroups ??
+        state.machines[deviceId]?.settings?.sessionGroups ??
+        state.sessionGroups);
+  return groupIndex(layout).get(groupId) ?? null;
+}
+
+/** The open tabs there is anything to draw for: a folder or an asset only for a user with Gen AI. */
+export function drawnTabs(tabs: SessionTabRef[], genEnabled: boolean): SessionTabRef[] {
+  return genEnabled ? tabs : tabs.filter((t) => !isAssetTab(t));
+}
+
+/** The tab strip as it is drawn: loose tabs and groups. */
+export function stripUnits(state: GroupedState & Pick<UiState, 'sessionTabs'>): TabUnit[] {
+  return tabUnits(drawnTabs(state.sessionTabs, genEnabledNow()), (tab) => tabGroupOf(state, tab)?.id);
+}
+
+/** The tabs there are to see in the strip, left to right: not those hidden in a folded group. */
+function shownSessionTabs(state: UiState): SessionTabRef[] {
+  const shown = shownTabs(stripUnits(state), state.foldedTabGroups, visibleTabId(state));
+  return shown.map((id) => state.sessionTabs.find((t) => t.id === id)!);
+}
+
+/**
+ * The key of the groups a session can be moved between: its project's, on the machine on
+ * screen. Null when it has none there, as another machine's session or a shared one.
+ */
+export function sessionGroupKey(
+  state: Pick<UiState, 'access' | 'sessionMachine' | 'primaryDeviceId' | 'projects' | 'projectKeys'>,
+  session: SessionMeta,
+): string | null {
+  if (state.access && state.access.scope !== 'machine') return null;
+  // A bridge spoken to directly has no device id: '' for a session's machine, null here.
+  const primary = state.primaryDeviceId ?? '';
+  if ((state.sessionMachine[session.id] ?? primary) !== primary) return null;
+  const project = state.projects.find((p) => inProject(session, state.projectKeys, p));
+  return project ? groupKeyOf(state.projectKeys, project.path) : null;
 }
 
 function pickActive(projects: Project[], current: string | null): string | null {
@@ -1500,6 +1599,26 @@ interface UiState {
    * session clears it.
    */
   activeFileTab: string | null;
+  /**
+   * Desktop: the id of the folder or asset tab that is active (`folder:…`, `asset:…`),
+   * shown in the card the same way. Never set together with `activeFileTab`.
+   */
+  activeAssetTab: string | null;
+  /**
+   * The asset library is what the side panel shows (a phone: its middle layer), over
+   * whatever view the project was left in. Per device, and no `SidebarMode`: assets
+   * belong to no project.
+   */
+  assetsOpen: boolean;
+  /** A folder to come to in the library, from a run's card. `seq` tells two asks apart. */
+  assetsAt: { folder: string | null; seq: number } | null;
+  /** Gen AI models the user starred, and the last ones used, newest first. Synced. */
+  genStars: string[];
+  genRecent: string[];
+  /** How loud clips play, in every preview. Synced. */
+  clipSound: ClipSound;
+  /** Groups folded in the tab strip, by id. This browser's own, apart from the sidebar's. */
+  foldedTabGroups: string[];
   /** This device's "Sync open tabs across devices" switch. */
   sessionTabsSync: boolean;
   /** Bumped by the tab strip's "+"; the sidebar answers with a new session. */
@@ -1576,7 +1695,8 @@ interface UiState {
   restorePrompt: (rejected: Extract<ClientMessage, { type: 'prompt' }>) => void;
   selectSession: (id: string | null) => void;
   /**
-   * Open `id` as a tab at the end of the strip. Never selects it: a ⌘-click
+   * Open `id` as a tab, after the open ones of its group, else at the end of the
+   * strip. Never selects it: a ⌘-click
    * opens a background tab. Already open: it keeps its place (and a kept open
    * pins a preview). `preview` opens it as the strip's one preview tab,
    * replacing the current preview.
@@ -1584,12 +1704,22 @@ interface UiState {
   openSessionTab: (id: string, opts?: { preview?: boolean }) => void;
   /** Keep a preview tab: it stops being replaced by the next plain click. */
   pinSessionTab: (id: string) => void;
-  /** Move the tab at `from` to `to` (indices in the strip): drag to reorder. */
-  moveSessionTab: (from: number, to: number) => void;
+  /** Put the tabs in the order of `ids`, after `moved` (a tab, or a group) was moved. */
+  arrangeSessionTabs: (ids: string[], moved: string) => void;
+  /**
+   * Move a session to a group of its project, or out of one (null). Its tab goes beside
+   * the group's others, or where `ids` has it. False when it could not be sent.
+   */
+  moveSessionToGroup: (sessionId: string, groupId: string | null, ids?: string[]) => boolean;
+  /** Fold a group in the tab strip, or open it. */
+  toggleTabGroup: (groupId: string) => void;
+  /** Close every open tab of a group. */
+  closeTabGroup: (groupId: string) => void;
   /** Make a tab the active one: its machine, its project, then the session. */
   activateSessionTab: (id: string) => void;
   /**
-   * Close a tab. Closing the active one lands on its neighbour (right, else left);
+   * Close a tab. Closing the active one lands on the tab last visible before it, else on
+   * its neighbour (right, else left): one hidden in a folded group only when all are;
    * `alone` opens nothing in its place, as a phone closes a session.
    */
   closeSessionTab: (id: string, opts?: { alone?: boolean }) => void;
@@ -1690,6 +1820,7 @@ interface UiState {
   deleteGroup: (groupKey: string, groupId: string) => void;
   moveGroup: (groupKey: string, from: number, to: number) => void;
   toggleGroupMuted: (groupKey: string, groupId: string) => void;
+  setGroupColor: (groupKey: string, groupId: string, color: ProjectColor) => void;
   /** Replace the project's manual order (session ids, first on top). */
   setSessionOrder: (groupKey: string, ids: string[]) => void;
   /** Merge into one project's session prefs. Synced through settings, except for a guest. */
@@ -1795,6 +1926,21 @@ interface UiState {
   setTypesafeKey: (key: string) => void;
   clearTypesafeKey: () => void;
   setHideIgnored: (on: boolean) => void;
+  setAssetsOpen: (open: boolean, at?: string | null) => void;
+  /**
+   * Open a folder's or an asset's tab: `preview` (a plain click) in the strip's preview
+   * tab, `keep` in one of its own, `background` without showing it. `from` is the tab it
+   * was opened from: that one is in use, so it stays.
+   */
+  openAssetTab: (tab: { folder: string } | { asset: string }, how?: AssetTabHow, opts?: { name?: string; from?: string }) => void;
+  /** The tab on another asset, in its place (stepping through a folder). */
+  turnAssetTab: (from: string, asset: string, name?: string) => void;
+  /** Close the tabs of folders and assets that are gone, and take on the new names of the others. */
+  settleAssetTabs: (nameOf: (tab: { folder?: string; asset?: string }) => string | null) => void;
+  toggleGenStar: (model: string) => void;
+  noteGenModel: (model: string) => void;
+  /** `keep` false: the slider is still being dragged. */
+  setClipSound: (sound: ClipSound, keep?: boolean) => void;
   /** Open `path` as a tab (desktop: in the strip) and show it; `at` jumps to a line. */
   openFileTab: (path: string, at?: { line?: number; col?: number }) => void;
   /** The line an `openFileTab` asked to land on; `seq` tells two jumps to the same line apart. */
@@ -1859,10 +2005,10 @@ export function sessionInFront(
  * its end in sight, so nothing else has to point at it.
  */
 export function sessionOnScreen(
-  state: Pick<UiState, 'selectedSessionId' | 'activeFileTab'> & Parameters<typeof sessionInFront>[0],
+  state: Pick<UiState, 'selectedSessionId' | 'activeFileTab' | 'activeAssetTab'> & Parameters<typeof sessionInFront>[0],
 ): string | null {
   if (!pageFocused() || !sessionInFront(state) || window.location.pathname.startsWith('/docs')) return null;
-  return state.activeFileTab && !isPhoneNow() ? null : state.selectedSessionId;
+  return (state.activeFileTab || state.activeAssetTab) && !isPhoneNow() ? null : state.selectedSessionId;
 }
 
 /** The coordinator whose conversation somebody is looking at, in the panel over whatever session is there. */
@@ -1899,9 +2045,9 @@ export function inboxOf(
   });
 }
 
-/** The id of the tab on screen: the active file tab, else the selected session. */
-function visibleTabId(state: Pick<UiState, 'activeFileTab' | 'selectedSessionId'>): string | null {
-  return state.activeFileTab ? fileTabId(state.activeFileTab) : state.selectedSessionId;
+/** The id of the tab on screen: the active file, folder or asset tab, else the selected session. */
+export function visibleTabId(state: Pick<UiState, 'activeFileTab' | 'activeAssetTab' | 'selectedSessionId'>): string | null {
+  return state.activeFileTab ? fileTabId(state.activeFileTab) : (state.activeAssetTab ?? state.selectedSessionId);
 }
 
 /** How long a "the user asked for a new session" intent stays live. */
@@ -1920,7 +2066,7 @@ let tabRecency: string[] = [];
  * and ~-rooted paths pass through (the server expands ~). Null when a relative
  * path has no session to resolve against.
  */
-function resolveFileLink(
+export function resolveFileLink(
   state: Pick<UiState, 'selectedSessionId' | 'sessions'>,
   raw: string,
 ): { resolved: string; rawPath: string; line?: number; col?: number } | null {
@@ -1935,7 +2081,8 @@ function resolveFileLink(
     if (!cwd) return null; // no base to resolve against
     resolved = `${cwd}/${rawPath.replace(/^\.\//, '')}`;
   }
-  return { resolved, rawPath, line, col };
+  // A folder is itself, however it was written.
+  return { resolved: resolved.replace(/(.)\/+$/, '$1'), rawPath, line, col };
 }
 
 export const useStore = create<UiState>((set, get) => {
@@ -2002,6 +2149,10 @@ export const useStore = create<UiState>((set, get) => {
         alertsEnabled: s.alertsEnabled,
         alertSound: s.alertSound,
         dismissedCheckouts: s.dismissedCheckouts,
+        // Only once there is something to keep: nobody without Gen AI gets a trace of it.
+        ...(s.genStars.length ? { genStars: s.genStars } : {}),
+        ...(s.genRecent.length ? { genRecent: s.genRecent } : {}),
+        ...(s.clipSound.volume < 1 || s.clipSound.muted || s.machines[deviceId]?.settings?.clipSound ? { clipSound: s.clipSound } : {}),
         sessionGroups: s.sessionGroups,
         sessionOrder: s.sessionOrder,
         sessionPrefs: s.sessionPrefs,
@@ -2073,7 +2224,7 @@ export const useStore = create<UiState>((set, get) => {
   /** Join the list the machine on screen keeps with this device's own (see `mergeTabs`). */
   const joinTabs = (blob: UserUiSettings | null | undefined) => {
     if (!syncsTabs()) return;
-    const { sessions, selectedSessionId: selected, activeFileTab: file } = get();
+    const { sessions, selectedSessionId: selected, activeFileTab: file, activeAssetTab: asset } = get();
     let ours = get().sessionTabs;
     if (!tabsJoined) {
       if (isPhoneDevice()) {
@@ -2085,18 +2236,48 @@ export const useStore = create<UiState>((set, get) => {
     }
     const { tabs, closed, push } = mergeTabs({ tabs: ours, closed: closedTabs }, tabsIn(blob), {
       now: Date.now(),
-      onScreen: file && !isPhoneNow() ? fileTabId(file) : selected,
+      onScreen: isPhoneNow() ? selected : visibleTabId(get()),
       archivedAt: (id) => (sessions[id]?.archived ? sessions[id].archivedAt : undefined),
     });
     const had = get().sessionTabs;
     keepTabs(sameSessionTabs(tabs, had) && tabs.every((t, i) => t.at === had[i].at) ? had : tabs, closed);
-    // Closed elsewhere behind a file: gone from the card too, as when it is closed here.
-    if (file && selected && had.some((t) => t.id === selected) && !tabs.some((t) => t.id === selected)) {
+    // Closed elsewhere behind a file or an asset: gone from the card too, as when it is closed here.
+    if ((file || asset) && selected && had.some((t) => t.id === selected) && !tabs.some((t) => t.id === selected)) {
       set({ selectedSessionId: null });
     }
     if (push) pushTabsSoon();
   };
   const rejoinTabs = () => joinTabs(get().machines[get().primaryDeviceId ?? '']?.settings);
+
+  /**
+   * The tab to land on once `ids` close, `on` among them and on screen: one there is to
+   * see, else one hidden in a folded group. With nothing selected the next ⌘W would close
+   * the window over the tabs still open.
+   */
+  const tabAfter = (ids: string[], on: string): string | null => {
+    const state = get();
+    const left = (tabs: SessionTabRef[]) => tabs.filter((t) => t.id === on || !ids.includes(t.id));
+    const visited = tabRecency.filter((id) => !ids.includes(id));
+    return (
+      tabAfterClose(left(shownSessionTabs(state)), visited, on) ??
+      tabAfterClose(left(drawnTabs(state.sessionTabs, genEnabledNow())), visited, on)
+    );
+  };
+
+  const closeSessions = (ids: string[]) => {
+    const state = get();
+    const on = visibleTabId(state);
+    const next = on && ids.includes(on) ? tabAfter(ids, on) : null;
+    commitTabs(state.sessionTabs.filter((t) => !ids.includes(t.id)));
+    if (on && ids.includes(on)) {
+      if (next) get().activateSessionTab(next);
+      else get().selectSession(null);
+      return;
+    }
+    // The selected session closed behind an active file or asset tab: forget it, so the
+    // card does not fall back to a session whose tab is gone.
+    if (state.selectedSessionId && ids.includes(state.selectedSessionId)) set({ selectedSessionId: null });
+  };
 
   // --- Transcript event coalescing ------------------------------------------
   // Live events arrive one socket frame at a time, and every `set()` here costs a
@@ -2212,6 +2393,9 @@ export const useStore = create<UiState>((set, get) => {
       alertsEnabled: s.alertsEnabled ?? state.alertsEnabled,
       alertSound: (s.alertSound as AlertSound | undefined) ?? state.alertSound,
       dismissedCheckouts: s.dismissedCheckouts ?? state.dismissedCheckouts,
+      genStars: s.genStars ?? state.genStars,
+      genRecent: s.genRecent ?? state.genRecent,
+      clipSound: s.clipSound ?? state.clipSound,
       sessionGroups: s.sessionGroups ?? state.sessionGroups,
       sessionOrder: s.sessionOrder ?? state.sessionOrder,
       sessionPrefs: s.sessionPrefs ?? state.sessionPrefs,
@@ -2236,6 +2420,9 @@ export const useStore = create<UiState>((set, get) => {
     if (s.smartRouting) localStorage.setItem(SMART_ROUTING_KEY, JSON.stringify(s.smartRouting));
     if (s.alertsEnabled != null) persistAlertsEnabled(s.alertsEnabled);
     if (s.alertSound) persistAlertSound(s.alertSound as AlertSound);
+    if (s.genStars) localStorage.setItem(GEN_STARS_KEY, JSON.stringify(s.genStars));
+    if (s.genRecent) localStorage.setItem(GEN_RECENT_KEY, JSON.stringify(s.genRecent));
+    if (s.clipSound) localStorage.setItem(CLIP_SOUND_KEY, JSON.stringify(s.clipSound));
     if (s.dismissedCheckouts) {
       localStorage.setItem(DISMISSED_CHECKOUTS_KEY, JSON.stringify(s.dismissedCheckouts));
     }
@@ -2245,7 +2432,6 @@ export const useStore = create<UiState>((set, get) => {
     joinTabs(s);
   };
 
-  /** Replace one project's group list, cache it, and push the settings blob. */
   /**
    * Write one map of the primary machine's layout. On somebody else's machine
    * that is the owner's layout, kept apart from ours and saved on their bridge
@@ -2258,7 +2444,12 @@ export const useStore = create<UiState>((set, get) => {
     sendToMachine(id, { type: 'saveSessionLayout', layout: patch });
   };
 
-  const setGroups = (groupKey: string, update: (groups: SessionGroup[]) => SessionGroup[]) => {
+  /**
+   * Replace one project's group list, cache it, and push the settings blob. The groups'
+   * colours are written down with it, so none of them moves on when one is added or goes.
+   */
+  const setGroups = (groupKey: string, change: (groups: SessionGroup[]) => SessionGroup[]) => {
+    const update = (groups: SessionGroup[]) => coloredGroups(change(coloredGroups(groups)));
     if (get().access) {
       const sessionGroups = { ...sidebarLayout(get()).sessionGroups };
       const next = update(sessionGroups[groupKey] ?? []);
@@ -2325,7 +2516,7 @@ export const useStore = create<UiState>((set, get) => {
   recentDirs: [],
   projects: [],
   projectKeys: {},
-  dismissedCheckouts: loadDismissedCheckouts(),
+  dismissedCheckouts: loadStringList(DISMISSED_CHECKOUTS_KEY),
   sessionGroups: loadKeyedMap<SessionGroup[]>(SESSION_GROUPS_KEY),
   sessionOrder: loadKeyedMap<string[]>(SESSION_ORDER_KEY),
   guestLayouts: {},
@@ -2431,7 +2622,14 @@ export const useStore = create<UiState>((set, get) => {
   smartRouting: loadSmartRouting(),
   sessionTabs: loadSessionTabs(),
   activeFileTab: null,
+  activeAssetTab: null,
+  assetsOpen: false,
+  assetsAt: null,
+  genStars: loadStringList(GEN_STARS_KEY),
+  genRecent: loadStringList(GEN_RECENT_KEY),
+  clipSound: loadClipSound(),
   fileTabJump: null,
+  foldedTabGroups: loadStringList(FOLDED_TAB_GROUPS_KEY),
   sessionTabsSync: loadSessionTabsSync(),
   newSessionRequest: 0,
   sessionExitRequest: null,
@@ -2598,7 +2796,7 @@ export const useStore = create<UiState>((set, get) => {
   selectSession: (id) => {
     const file = get().activeFileTab;
     if (file && !confirmDiscard(get(), file)) return;
-    set({ selectedSessionId: id, activeFileTab: null });
+    set({ selectedSessionId: id, activeFileTab: null, activeAssetTab: null });
   },
   openSessionTab: (id, opts) => {
     const state = get();
@@ -2608,6 +2806,8 @@ export const useStore = create<UiState>((set, get) => {
       const s = session;
       project = state.projects.find((p) => inProject(s, state.projectKeys, p))?.path ?? s.cwd;
     }
+    const group = tabGroupOf(state, { id });
+    const beside = group ? state.sessionTabs.filter((t) => tabGroupOf(state, t)?.id === group.id).at(-1) : undefined;
     commitTabs(
       withSessionTab(
         state.sessionTabs,
@@ -2616,20 +2816,47 @@ export const useStore = create<UiState>((set, get) => {
           ...(session ? { name: session.name } : {}),
           ...(project ? { project: project.split('/').filter(Boolean).pop() ?? project } : {}),
           ...(state.sessionMachine[id] !== undefined ? { deviceId: state.sessionMachine[id] } : {}),
+          ...(group ? { groupId: group.id } : {}),
           ...(opts?.preview ? { preview: true as const } : {}),
         },
+        beside?.id,
       ),
     );
   },
   pinSessionTab: (id) => commitTabs(pinSessionTab(get().sessionTabs, id)),
-  moveSessionTab: (from, to) => {
-    const tabs = get().sessionTabs;
-    if (from === to || from < 0 || from >= tabs.length || to < 0 || to >= tabs.length) return;
-    const next = [...tabs];
-    const [moved] = next.splice(from, 1);
-    next.splice(to, 0, moved);
+  arrangeSessionTabs: (ids, moved) => {
+    const tabs = sortTabs(get().sessionTabs, ids);
     // Dragging a tab is choosing to keep it.
-    commitTabs(pinSessionTab(next, moved.id), moved.id);
+    if (tabs.some((t) => t.id === moved)) return commitTabs(pinSessionTab(tabs, moved), moved);
+    // One tab of a group is timed, which is enough for the order to travel: timing them all
+    // would open the ones closed on another device meanwhile.
+    const first = tabs.find((t) => !t.preview && tabGroupOf(get(), t)?.id === moved);
+    commitTabs(tabs, first?.id);
+  },
+  moveSessionToGroup: (sessionId, groupId, ids) => {
+    const state = get();
+    const tab = state.sessionTabs.find((t) => t.id === sessionId);
+    if (ids) state.arrangeSessionTabs(ids, sessionId);
+    else if (tab && groupId) {
+      const rest = state.sessionTabs.filter((t) => t !== tab);
+      const last = rest.filter((t) => tabGroupOf(state, t)?.id === groupId).at(-1);
+      const at = last ? rest.indexOf(last) + 1 : 0;
+      if (at) commitTabs([...rest.slice(0, at), tab, ...rest.slice(at)], sessionId);
+    }
+    // The order goes first: a tab that comes to stand first in a group takes it along, and
+    // on another device the group would jump to where the tab was.
+    pushTabs();
+    return send({ type: 'setSessionGroup', sessionId, groupId });
+  },
+  toggleTabGroup: (groupId) => {
+    const was = get().foldedTabGroups;
+    const foldedTabGroups = was.includes(groupId) ? was.filter((id) => id !== groupId) : [...was, groupId];
+    localStorage.setItem(FOLDED_TAB_GROUPS_KEY, JSON.stringify(foldedTabGroups));
+    set({ foldedTabGroups });
+  },
+  closeTabGroup: (groupId) => {
+    const state = get();
+    closeSessions(state.sessionTabs.filter((t) => tabGroupOf(state, t)?.id === groupId).map((t) => t.id));
   },
   activateSessionTab: (id) => {
     const state = get();
@@ -2644,11 +2871,17 @@ export const useStore = create<UiState>((set, get) => {
       if (fileDevice && state.primaryDeviceId && fileDevice !== state.primaryDeviceId) {
         switchDevice(fileDevice);
       }
-      set({ activeFileTab: file });
+      set({ activeFileTab: file, activeAssetTab: null });
+      return;
+    }
+    if (tab && isAssetTab(tab)) {
+      if (state.activeAssetTab === id) return;
+      if (state.activeFileTab && !confirmDiscard(state, state.activeFileTab)) return;
+      set({ activeAssetTab: id, activeFileTab: null });
       return;
     }
     if (state.selectedSessionId === id) {
-      if (state.activeFileTab) get().selectSession(id);
+      if (state.activeFileTab || state.activeAssetTab) get().selectSession(id);
       return;
     }
     // A known session goes through the alert path: it switches machine and
@@ -2676,25 +2909,23 @@ export const useStore = create<UiState>((set, get) => {
         set({ dirtyFiles: rest });
       }
       const wasActive = state.activeFileTab === file;
-      const next = wasActive ? tabAfterClose(state.sessionTabs, tabRecency, id) : null;
+      const next = wasActive ? tabAfter([id], id) : null;
       commitTabs(state.sessionTabs.filter((t) => t.id !== id));
       if (!wasActive) return;
       set({ activeFileTab: null });
       if (next) get().activateSessionTab(next);
       return;
     }
-    // A session tab is the active one only while no file tab is.
-    if (state.selectedSessionId === id && !state.activeFileTab) {
-      const next = tabAfterClose(state.sessionTabs, tabRecency, id);
+    if (closing && isAssetTab(closing)) {
+      const wasActive = state.activeAssetTab === id;
+      const next = wasActive ? tabAfter([id], id) : null;
       commitTabs(state.sessionTabs.filter((t) => t.id !== id));
+      if (!wasActive) return;
+      set({ activeAssetTab: null });
       if (next) get().activateSessionTab(next);
-      else get().selectSession(null);
       return;
     }
-    commitTabs(state.sessionTabs.filter((t) => t.id !== id));
-    // The selected session closed behind an active file tab: forget it, so the
-    // card does not fall back to a session whose tab is gone.
-    if (state.selectedSessionId === id) set({ selectedSessionId: null });
+    closeSessions([id]);
   },
   closeOtherSessionTabs: () => commitTabs(withoutOtherSessions(get().sessionTabs, get().selectedSessionId)),
   closeVisibleTab: () => {
@@ -2711,14 +2942,14 @@ export const useStore = create<UiState>((set, get) => {
   },
   stepSessionTab: (delta) => {
     const state = get();
-    const id = steppedTab(state.sessionTabs, visibleTabId(state), delta);
+    const id = steppedTab(shownSessionTabs(state), visibleTabId(state), delta);
     if (!id) return false;
     state.activateSessionTab(id);
     return true;
   },
   activateNthSessionTab: (n) => {
     const state = get();
-    const id = nthTab(state.sessionTabs, n);
+    const id = nthTab(shownSessionTabs(state), n);
     if (!id) return false;
     state.activateSessionTab(id);
     return true;
@@ -2849,7 +3080,8 @@ export const useStore = create<UiState>((set, get) => {
   openMachine: (deviceId, sessionId) => {
     const since = get().phoneOpening?.deviceId === deviceId ? get().phoneOpening!.since : Date.now();
     get().cancelOpening();
-    set({ phoneView: 'sessions', inboxOpen: false });
+    // What the sessions' layer holds is picked under it: the machine's list again, not the assets.
+    set({ phoneView: 'sessions', inboxOpen: false, assetsOpen: false });
     if (isPrimary(get(), deviceId)) return;
     if (isLive(get(), deviceId)) {
       rememberDeviceId(deviceId);
@@ -3167,6 +3399,57 @@ export const useStore = create<UiState>((set, get) => {
     send({ type: 'clearTypesafeKey' });
   },
 
+  setAssetsOpen: (assetsOpen, at) => {
+    // Opened from anywhere but the panel itself, which may be hidden.
+    if (assetsOpen && !onPhone()) get().setProjectsHidden(false);
+    set((s) => ({ assetsOpen, ...(at !== undefined ? { assetsAt: { folder: at, seq: (s.assetsAt?.seq ?? 0) + 1 } } : {}) }));
+  },
+  openAssetTab: (tab, how = 'preview', opts = {}) => {
+    const state = get();
+    if (how !== 'background' && state.activeFileTab && !confirmDiscard(state, state.activeFileTab)) return;
+    const ref = assetTabRef(tab, opts.name);
+    const base = opts.from ? pinSessionTab(state.sessionTabs, opts.from) : state.sessionTabs;
+    commitTabs(withSessionTab(base, how === 'preview' ? { ...ref, preview: true as const } : ref));
+    if (how !== 'background') set({ activeAssetTab: ref.id, activeFileTab: null });
+  },
+  turnAssetTab: (from, asset, name) => {
+    const state = get();
+    const ref = assetTabRef({ asset }, name);
+    if (from === ref.id) return;
+    commitTabs(
+      state.sessionTabs.filter((t) => t.id !== ref.id).map((t) => (t.id === from ? { ...ref, ...(t.preview ? { preview: true as const } : {}) } : t)),
+    );
+    if (state.activeAssetTab === from) set({ activeAssetTab: ref.id });
+  },
+  settleAssetTabs: (nameOf) => {
+    const tabs = get().sessionTabs;
+    for (const t of tabs) if (isAssetTab(t) && nameOf(t) === null) get().closeSessionTab(t.id);
+    const named = get().sessionTabs.map((t) => {
+      const name = isAssetTab(t) ? nameOf(t) : null;
+      return name && name !== t.name ? { ...t, name } : t;
+    });
+    commitTabs(named);
+  },
+  toggleGenStar: (model) => {
+    const has = get().genStars.includes(model);
+    const genStars = has ? get().genStars.filter((m) => m !== model) : [model, ...get().genStars].slice(0, 50);
+    localStorage.setItem(GEN_STARS_KEY, JSON.stringify(genStars));
+    set({ genStars });
+    pushSettings();
+  },
+  noteGenModel: (model) => {
+    if (get().genRecent[0] === model) return;
+    const genRecent = [model, ...get().genRecent.filter((m) => m !== model)].slice(0, 8);
+    localStorage.setItem(GEN_RECENT_KEY, JSON.stringify(genRecent));
+    set({ genRecent });
+    pushSettings();
+  },
+  setClipSound: (clipSound, keep = true) => {
+    set({ clipSound });
+    if (!keep) return;
+    localStorage.setItem(CLIP_SOUND_KEY, JSON.stringify(clipSound));
+    pushSettings();
+  },
   openFileTab: (path, at) => {
     const project = get().activeProject;
     if (!project) return;
@@ -3189,6 +3472,7 @@ export const useStore = create<UiState>((set, get) => {
     );
     set((s) => ({
       activeFileTab: path,
+      activeAssetTab: null,
       fileTabJump: { path, ...(at?.line ? { line: at.line } : {}), ...(at?.col ? { col: at.col } : {}), seq: (s.fileTabJump?.seq ?? 0) + 1 },
     }));
   },
@@ -3295,6 +3579,10 @@ export const useStore = create<UiState>((set, get) => {
     setGroups(groupKey, (groups) =>
       groups.map((g) => (g.id === groupId ? { ...g, muted: g.muted ? undefined : true } : g)),
     );
+  },
+
+  setGroupColor: (groupKey, groupId, color) => {
+    setGroups(groupKey, (groups) => groups.map((g) => (g.id === groupId ? { ...g, color } : g)));
   },
 
   setSessionOrder: (groupKey, ids) => {
@@ -4298,8 +4586,8 @@ useStore.subscribe((state, prev) => {
 // two fields that decide the visible tab rather than at every call site that
 // sets them. Ids without a tab count too: the session may get one later.
 useStore.subscribe((state, prev) => {
-  const visible = state.activeFileTab ? fileTabId(state.activeFileTab) : state.selectedSessionId;
-  const was = prev.activeFileTab ? fileTabId(prev.activeFileTab) : prev.selectedSessionId;
+  const visible = visibleTabId(state);
+  const was = visibleTabId(prev);
   if (visible === was || !visible) return;
   tabRecency = noteVisibleTab(tabRecency, visible);
 });
@@ -4331,6 +4619,7 @@ const MARKED_BY = [
   'guestLayouts',
   'selectedSessionId',
   'activeFileTab',
+  'activeAssetTab',
   'phoneView',
   'inboxOpen',
   'linesTalk',

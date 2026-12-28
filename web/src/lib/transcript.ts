@@ -5,6 +5,7 @@ import type {
   Attachment,
   ContextCompactData,
   FileSnapshotData,
+  GenEventData,
   GoalMarkerData,
   ParallelOverlapData,
   PermissionRequestData,
@@ -20,6 +21,7 @@ import type {
 } from '@lines/shared';
 import {
   CostLineage,
+  GEN_PROPOSE_TOOL,
   isPlanFilePath,
   isRecoveringResult,
   isStoppedResult,
@@ -28,6 +30,7 @@ import {
 } from '@lines/shared';
 import type { ResultSpendPayload } from '@lines/shared';
 import { START_SESSION_TOOL } from './startSession.ts';
+import { genRowKey, type GenRun } from './genCard.ts';
 import { mcpGroupKey, mcpToolTitle } from './mcpTools.ts';
 import { answersFromResult, approvalCommentCount } from './askLog.ts';
 import { patchChanges } from './toolFields.ts';
@@ -139,6 +142,7 @@ export type TranscriptItem =
       kind: 'interject';
       key: string;
       text: string;
+      attachments?: Attachment[];
       mentions?: PromptMention[];
       actor?: Actor;
       /** Spoken in conversation mode. */
@@ -174,7 +178,11 @@ export type TranscriptItem =
       planChat?: PlanChatEventData[];
       /** ExitPlanMode only: how many comments an approval carried. */
       planComments?: number;
+      /** `gen_propose` only: the run this card became. */
+      run?: GenRun;
     }
+  /** A run from the Gen AI tab: the agent's own are drawn on its card. */
+  | { kind: 'gen'; key: string; run: GenRun }
   | { kind: 'workflow'; key: string; data: WorkflowMarkerData }
   | { kind: 'goal'; key: string; data: GoalMarkerData }
   | ContextCompactItem
@@ -382,6 +390,8 @@ export function buildTranscript(
   /** The CLI's own stand-in for a failed API call, while it is the newest message:
    *  its text is the error the `result` right after it repeats. */
   let syntheticError: { item: TranscriptItem; text: string } | null = null;
+  /** Gen AI runs by job, for the end that comes later. */
+  const genRuns = new Map<string, GenRun>();
   /** Unresolved background tasks by task_id — a map, not a single slot like
    *  openCompact, because tasks can overlap. The value is the launching tool card
    *  whenever the task named one (the common case), and a standalone `TaskItem`
@@ -421,12 +431,14 @@ export function buildTranscript(
     // 'user' event closes an orphan span, so a crash mid-compaction can't swallow
     // the rest of the transcript.
     // 'plan-chat' and 'plan-approved' are exempt: they belong to a plan card, not to
-    // the compaction, and must neither be swallowed nor close the span.
+    // the compaction, and must neither be swallowed nor close the span. So is a Gen AI
+    // run, which starts and ends outside any turn.
     if (
       openCompact &&
       event.kind !== 'context-compact' &&
       event.kind !== 'plan-chat' &&
-      event.kind !== 'plan-approved'
+      event.kind !== 'plan-approved' &&
+      event.kind !== 'gen'
     ) {
       // A failed `result` is the turn dying mid-compaction — the server has already
       // abandoned the span (the result is emitted before the abandon event that
@@ -493,6 +505,7 @@ export function buildTranscript(
         main.openGroup = null;
         const data = event.data as {
           text: string;
+          attachments?: Attachment[];
           mentions?: PromptMention[];
           actor?: Actor;
           voice?: boolean;
@@ -510,6 +523,7 @@ export function buildTranscript(
           kind: 'interject',
           key: `i${event.seq}`,
           text: data.text,
+          attachments: data.attachments,
           mentions: data.mentions,
           actor: data.actor,
           ...(data.voice ? { voice: true } : {}),
@@ -537,7 +551,8 @@ export function buildTranscript(
           if (data.resolvedActor) existing.data = { ...existing.data, resolvedActor: data.resolvedActor };
           if (data.answers) existing.data = { ...existing.data, answers: data.answers };
           // The workflow the user picked on a new-session card.
-          if (data.updatedInput && existing.data.toolName === START_SESSION_TOOL) {
+          // …and the settings a generation card was left at, or ran with.
+          if (data.updatedInput && (existing.data.toolName === START_SESSION_TOOL || existing.data.toolName === GEN_PROPOSE_TOOL)) {
             existing.data = { ...existing.data, updatedInput: data.updatedInput };
           }
           // The deny reason arrives on the resolution event, not the request.
@@ -587,6 +602,28 @@ export function buildTranscript(
         card.resolution = 'allow';
         card.resolvedTs = event.ts;
         card.data = { ...card.data, resolvedBy: 'user', resolvedActor: data.actor, denyMessage: undefined };
+        break;
+      }
+      case 'gen': {
+        const data = event.data as GenEventData;
+        if (data.phase === 'end') {
+          const run = genRuns.get(data.jobId);
+          if (!run) break;
+          run.end = data;
+          run.endedTs = event.ts;
+          break;
+        }
+        const run: GenRun = { start: data, startedTs: event.ts };
+        genRuns.set(data.jobId, run);
+        // The agent's card becomes the run, where it stands.
+        const card = data.requestId ? permissionItems.get(data.requestId) : undefined;
+        if (card) {
+          card.run = run;
+          break;
+        }
+        // The row is a boundary, so tools after it start a group of their own.
+        main.openGroup = null;
+        items.push({ kind: 'gen', key: data.clientKey ? genRowKey(data.clientKey) : `gn${event.seq}`, run });
         break;
       }
       case 'turn-summary': {
@@ -1077,6 +1114,7 @@ function reuseItem(old: TranscriptItem, next: TranscriptItem): TranscriptItem {
       const o = old as typeof next;
       return o.text === next.text &&
         o.ts === next.ts &&
+        o.attachments === next.attachments &&
         o.mentions === next.mentions &&
         o.actor === next.actor &&
         o.via === next.via
@@ -1095,6 +1133,8 @@ function reuseItem(old: TranscriptItem, next: TranscriptItem): TranscriptItem {
     }
     case 'lines':
       return (old as typeof next).data === next.data ? old : next;
+    case 'gen':
+      return sameRun((old as typeof next).run, next.run) ? old : next;
     case 'parallel-overlap': {
       const o = old as typeof next;
       return o.data.siblingId === next.data.siblingId && o.data.files.join('\n') === next.data.files.join('\n')
@@ -1125,7 +1165,8 @@ function reuseItem(old: TranscriptItem, next: TranscriptItem): TranscriptItem {
         o.resolvedTs === next.resolvedTs &&
         o.planComments === next.planComments &&
         samePermissionData(o.data, next.data) &&
-        samePlanChat(o.planChat, next.planChat)
+        samePlanChat(o.planChat, next.planChat) &&
+        sameRun(o.run, next.run)
         ? o
         : next;
     }
@@ -1160,6 +1201,9 @@ function reuseItem(old: TranscriptItem, next: TranscriptItem): TranscriptItem {
     }
   }
 }
+
+/** Events are kept as they came: the same run is the same two of them. */
+const sameRun = (a: GenRun | undefined, b: GenRun | undefined) => a?.start === b?.start && a?.end === b?.end && a?.refused === b?.refused;
 
 function reuseTools(prev: ToolBlock[], next: ToolBlock[]): ToolBlock[] {
   const byId = new Map<string, ToolBlock>();
@@ -1261,7 +1305,10 @@ export function foldAgentTurns(items: TranscriptItem[]): TranscriptItem[] {
       // A warning for the user: folded into the turn it would go unseen.
       it.kind === 'parallel-overlap' ||
       it.kind === 'lines' ||
+      it.kind === 'gen' ||
       (it.kind === 'permission' && it.data.toolName === 'ExitPlanMode') ||
+      // A generation's card is what was made, not a step on the way.
+      (it.kind === 'permission' && it.data.toolName === GEN_PROPOSE_TOOL) ||
       // A question's card is the question and, once answered, its decision log:
       // the tool row it replaces was a boundary, so the card is one too.
       (it.kind === 'permission' && isQuestionTool(it.data.toolName)) ||
@@ -1287,7 +1334,9 @@ export function foldAgentTurns(items: TranscriptItem[]): TranscriptItem[] {
  * `a12.1`, `i12`, `r12`, `p12`) rather than a seq field on every item: a new
  * field would have to be threaded through reconcileItems' equality checks to
  * keep rows referentially stable. Tool cards are keyed by tool-use id instead,
- * so a hit inside a tool call carries `toolUseId`. Nested items — a folded
+ * so a hit inside a tool call carries `toolUseId`. A generation, on its own row or on the
+ * agent's card, goes by its job id there, and a 3D scene by the id of the asset that
+ * `edit_3d` or `asset_add` said it is. Nested items — a folded
  * turn's children, a subagent's transcript under its Task card — count as the
  * top-level item that contains them, since that is what is on screen.
  */
@@ -1297,9 +1346,11 @@ export function findItemIndexForSeq(items: TranscriptItem[], seq: number, toolUs
   const contains = (item: TranscriptItem): boolean => {
     if (direct.has(item.key) || item.key.startsWith(assistantPrefix)) return true;
     if (item.kind === 'agent-turn') return item.items.some(contains);
+    if (item.kind === 'gen' || item.kind === 'permission') return toolUseId !== undefined && item.run?.start.jobId === toolUseId;
     if (item.kind === 'tool-group') {
       return item.tools.some(
-        (tool) => (toolUseId !== undefined && tool.id === toolUseId) || !!tool.children?.some(contains),
+        (tool) =>
+          (toolUseId !== undefined && (tool.id === toolUseId || (/(^|_)(edit_3d|asset_add)$/.test(tool.name) && !!tool.result?.includes(toolUseId)))) || !!tool.children?.some(contains),
       );
     }
     return false;

@@ -91,6 +91,9 @@ an older build or an older list cannot reopen a closed tab. Only opening the tab
   time and the session on screen (as a preview), and drops its other old tabs. It never creates the
   shared list.
 - Switching sync off keeps this device's tabs to itself; switching it on joins the two lists.
+- A tab's `groupId` is a cached label, like its name, so the strip is grouped before `hello` arrives
+  and while a machine is offline. This device's own value wins in a merge, even when absent, so a
+  tab that left a group is not put back into it by another device's copy.
 
 ## Entry points
 
@@ -105,6 +108,11 @@ an older build or an older list cannot reopen a closed tab. Only opening the tab
 
 ## Files
 
+- `web/src/lib/tabGroups.ts` — pure: the strip as drawn (loose tabs and groups), shown tabs with folding, the sort that never drops a tab, and a drag's spots and rules
+- `web/src/lib/sessionGroups.ts` — pure: each group's colour (`coloredGroups`)
+- `web/src/lib/useTabDrag.ts` — the strip's drag: a tab or a group by its name, Escape, touch hold, pointer capture
+- `web/src/components/TabGroup.tsx` — a group's sheet in the strip, and its name's menu
+- `web/src/components/GroupMenu.tsx` — `useGroupMenu`, the group menu shared by the sidebar header and the strip
 - `web/src/store.ts` — `readDraft`, `writeDraft`, `pruneDrafts`, `readDraftAttachments`,
   `writeDraftAttachments`, `pruneDraftAttachments`; `sessionUpsert`'s intent-based auto-select and
   `focusComposerFor`; the `hello` reducer's signature short-circuit; `setActiveProject`, `latestSessionIn`,
@@ -468,6 +476,13 @@ session. Drag and drop in the sidebar translates a drop into archive, unarchive,
 or a manual-order write, depending on the sections involved. The bridge's Web Push path reads the
 same group list from its own settings to skip muted sessions.
 
+Every group also has a colour (`SessionGroup.color`). One the user never chose is given by
+itself: the first unused of violet, teal, orange, pink, blue, green, yellow and red, in id order, so
+every device agrees; past eight they repeat. Grey is only ever chosen. The colour is written down on
+the group's first edit, so adding or removing a group does not move the others. It is set from the
+group's menu (Colour), and the sidebar and the strip show the group's name in it. This is the one
+place a user's own colour is used beside status: the strip's rest tint is 12% of it over the rail.
+
 ### Desktop shell: rail, projects panel, tab strip
 
 On a desktop, the header is a tab strip and the sidebar is split in two. A machine rail runs
@@ -488,9 +503,22 @@ A kept tab is opened by ⌘-click or the row's "Open in new tab" item, pinned by
 its tab, moved by a drag, or kept by sending a prompt in its session. Re-opening a tab never moves
 it. The kept tabs are one list on every device of the user's (see "Tabs on every device" below). A file tab (`file:` + the absolute
 path) is opened from ⌘P, a search hit or the Files tree, and becomes the active tab: the card
-then shows that file instead of the selected session. Tabs reorder by drag (`moveSessionTab`). A file link clicked in the transcript opens a file tab
+then shows that file instead of the selected session. Tabs reorder by drag (`arrangeSessionTabs`), drawn by the strip's own drag (`useTabDrag`) rather than the sidebar's library. A file link clicked in the transcript opens a file tab
 the same way (`openFileLink`), except on a phone or with no project open, where it opens the
 full-screen preview.
+The open tabs of one sidebar group stand together, as one sheet with the group's name, where the
+group's first tab stands. Loose sessions, files and library tabs stay loose. A group at rest is a
+groove in its colour's tint; with the tab on screen in it, the sheet opens into the card. Clicking
+the name folds the group: the tab on screen stays, the rest become a count and the most urgent dot
+(none when muted). Folding is per browser (`lines.foldedTabGroups`), apart from the sidebar's own.
+Dragging the name moves the whole group; that changes the strip's order only, not the sidebar's
+group order. Dragging a tab along, into or out of a group also changes its session's group, in the
+sidebar too (`moveSessionToGroup`). Only a session its user may regroup, in a group of its own
+project on the machine on screen, can cross a group's edge; any other tab passes a group whole.
+Alt+←/→ moves the focused tab or group name one place, Enter or Space opens or folds it. The name's
+menu offers Rename, Colour, Mute, Close tabs and Delete group, plus Move up and down in the sidebar
+only. Grouping in the phone's open-sessions list and dropping onto a folded group are not offered.
+
 On the desktop app, ⌘W closes the visible tab instead of the window. The file preview overlay
 closes first if one is open. The active tab then closes through the same path as its close button,
 so a dirty file asks before it goes and focus returns to the tab that was visible before it. That
@@ -548,7 +576,7 @@ manual comparator), `server/src/sessions.rename.test.ts` (trim, cap, `nameAuto` 
 names, read-only and unknown ids, the auto-name race and retry cases), `server/src/messageAuthz.test.ts`
 (`renameSession` needs `manageSessions`), `server/src/pushNotifier.test.ts` (no push for a muted group),
 `server/src/sync.sessions.test.ts` (`groupId` round-trip), `server/src/store.test.ts` (group settings
-survive save and load).
+survive save and load), `server/src/tabGroups.test.ts` (the strip's units, folding, sorting, every drag spot and its rules, and the colours of groups), and the group cases in `server/src/sessionTabs.test.ts` (`groupId` kept through normalizing and merges, a grouped preview).
 
 Web has no test runner. Draft persistence was verified manually via reload; the rest of the web
 side (drag, collapse, menus, migration, `sessionRowMeta`, `projectStatusMeta`, the alerts status logic, the selection rules) is
@@ -732,6 +760,9 @@ and "auto-select needs `pendingCreate`" is the recommended follow-up.
 - Sending a prompt in a preview tab's session, double-clicking the tab, dragging it, or a kept open of the same session makes it a kept tab.
 - A plain selection opens a preview (the URL, Back and auto-select all land the same way); a kept tab stays kept. A session this browser just created opens as a kept tab, so it never replaces the preview (another machine's session viewed earlier stays open).
 - Completing or archiving a session closes its tab through the same path as a manual close; delete does not.
+- Which group a tab is in is read from its session's own machine's groups, never from another machine's copy: a group deleted here does not come back from another device's settings. An archived session's tab is loose.
+- A tab dropped into another group stays where it was dropped until the session's group changes, the send fails, or 4 s pass. The order is sent before the group, so another device does not show the group jumping.
+- ⌘1–9 and ⌘⇧[ / ] follow the tabs drawn and skip those hidden in a folded group. Closing the visible tab lands on any open tab when the others are folded; with none left to show, nothing is selected.
 - The hidden-panel state is per device (`lines.sidebarCollapsed`). A hidden chat is in memory only: it is forgotten when the Design pane closes or the page reloads, and opening that session's notification shows the chat again.
 
 ## Architectural rules

@@ -1,6 +1,6 @@
 import { devRuntime } from './devRuntime.ts';
 import type { ClientMessage, ServerMessage, SessionLayout, SessionMeta, SocketAccess, TranscriptEvent, UsageSnapshot, UserUiSettings } from '@lines/shared';
-import { allSessionGroups, findWorktree, isLinesSession, isPrivateStudioWorkflow, isSessionMuted, keepClosedTabs, projectRoots, sanitizeSessionLayout } from '@lines/shared';
+import { readGenSummary, allSessionGroups, findWorktree, isLinesSession, isPrivateStudioWorkflow, isSessionMuted, keepClosedTabs, projectRoots, sanitizeSessionLayout } from '@lines/shared';
 import { createStore, type Store } from './store.ts';
 import { AuthManager } from './auth.ts';
 import { OpenaiAuthManager } from './openaiAuth.ts';
@@ -29,6 +29,8 @@ import { watchSharedTranscripts } from './transcriptWatch.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sessionForClient } from './sessionWire.ts';
+import { GenAi } from './genAi.ts';
+import { isGenAiTool } from './mcpWorkflowTools.ts';
 
 const STORAGE_URL = process.env.STORAGE_URL ?? 'http://localhost:8790';
 
@@ -240,8 +242,71 @@ export function guestUsage(snapshot: UsageSnapshot | null): UsageSnapshot | null
   return { windows, fetchedAt, plan, limitReached };
 }
 
+/**
+ * Keeps Gen AI out of what a guest gets of a transcript: the runs, the agent's calls to
+ * its tools and their results, and the cards. Every guest: Gen AI is switched on per user,
+ * and this machine has no way to ask about a guest, whose sign-in it never keeps.
+ *
+ * One per context, shown every live event, since a tool's result names only the call it
+ * answers.
+ */
+export class GuestGenFilter {
+  /** Calls whose results are left out, newest last. */
+  private readonly calls = new Set<string>();
+  /** Where a hidden call is being written in a session's current message. */
+  private readonly writing = new Map<string, Set<number>>();
+
+  /** The event without its Gen AI parts: the same object when it has none, null when it has nothing else. */
+  strip(event: TranscriptEvent, sessionId = ''): TranscriptEvent | null {
+    if (event.kind === 'gen') return null;
+    const data = event.data as Record<string, unknown> | null;
+    if (event.kind === 'permission') {
+      if (typeof data?.toolName === 'string' && isGenAiTool(data.toolName)) return null;
+      const answered = data?.updatedInput as Record<string, unknown> | undefined;
+      // A resolution carries no tool name, but it does carry what was approved.
+      return answered && readGenSummary(answered) ? { ...event, data: { ...data, updatedInput: undefined, denyMessage: undefined } } : event;
+    }
+    if (event.kind !== 'sdk' || !data) return event;
+    if (data.type === 'stream_event') return this.stream(data, sessionId) ? event : null;
+    const message = data.message as { content?: unknown } | undefined;
+    if (!Array.isArray(message?.content)) return event;
+    const content = (message.content as Record<string, unknown>[]).filter((part) => {
+      if (part?.type === 'tool_use' && isGenAiTool(String(part.name ?? ''))) {
+        this.remember(String(part.id));
+        return false;
+      }
+      return !(part?.type === 'tool_result' && this.calls.has(String(part.tool_use_id)));
+    });
+    if (content.length === message.content.length) return event;
+    if (!content.length) return null;
+    // `tool_use_result` is the whole answer again, beside the message.
+    const { tool_use_result: _result, ...rest } = data;
+    return { ...event, data: { ...rest, message: { ...message, content } } };
+  }
+
+  /** Whether a piece of a message still being written may be shown. */
+  private stream(data: Record<string, unknown>, sessionId: string): boolean {
+    const e = data.event as { type?: string; index?: number; content_block?: { type?: string; name?: string; id?: string } } | undefined;
+    if (e?.type === 'message_start') this.writing.delete(sessionId);
+    if (e?.type === 'content_block_start' && e.content_block?.type === 'tool_use' && isGenAiTool(e.content_block.name ?? '')) {
+      if (e.content_block.id) this.remember(e.content_block.id);
+      if (!this.writing.has(sessionId)) this.writing.set(sessionId, new Set());
+      this.writing.get(sessionId)!.add(e.index ?? -1);
+      return false;
+    }
+    return !(e?.index !== undefined && this.writing.get(sessionId)?.has(e.index));
+  }
+
+  private remember(id: string): void {
+    this.calls.add(id);
+    if (this.calls.size > 2000) this.calls.delete(this.calls.values().next().value!);
+  }
+}
+
 /** A session as a guest gets it: without what only the owner's own view keeps up to date. */
-export function guestSession(session: SessionMeta): SessionMeta {
+export function guestSession(full: SessionMeta): SessionMeta {
+  // It waits on something of the owner's; which tool is not said.
+  const session = isGenAiTool(full.pendingPermissionTool ?? '') ? { ...full, pendingPermissionTool: undefined } : full;
   const { unseenDesigns, ...rest } = session;
   const asked = [...(session.queued ?? []), ...(session.steering ?? [])].some((m) => m.viaAsk) || session.workflow?.taskVia;
   if (!unseenDesigns && !asked) return session;
@@ -265,8 +330,23 @@ function withoutAsk<T extends { viaAsk?: string }>(from: T): T {
   return rest as T;
 }
 
-/** The lines of a transcript file as a guest gets them (see {@link withoutAsk}). */
-export function guestTranscript(lines: string[]): string[] {
+/**
+ * The lines of a transcript file as a guest gets them (see {@link withoutAsk} and
+ * {@link GuestGenFilter}). `whole`: the file they are a page of, since a call may be on
+ * the page before its result's.
+ */
+export function guestTranscript(lines: string[], whole: string[] = lines): string[] {
+  const about = (line: string) => line.includes('"gen"') || line.includes('mcp__lines__gen_') || line.includes('mcp__lines__asset_');
+  if (whole.some(about)) {
+    const filter = new GuestGenFilter();
+    if (whole !== lines) for (const line of whole) if (about(line)) filter.strip(JSON.parse(line) as TranscriptEvent);
+    lines = lines.flatMap((line) => {
+      if (!about(line) && !line.includes('"tool_result"') && !line.includes('"updatedInput"')) return [line];
+      const event = JSON.parse(line) as TranscriptEvent;
+      const kept = filter.strip(event);
+      return kept === event ? [line] : kept ? [JSON.stringify(kept)] : [];
+    });
+  }
   return lines.map((line) => {
     if (!line.includes('"viaAsk"')) return line;
     const event = JSON.parse(line) as TranscriptEvent;
@@ -329,6 +409,8 @@ export interface UserContext {
   usage: UsagePoller;
   /** This machine's day-resolution spend ledger, for the hello snapshot. */
   spendHistory: SpendHistory;
+  /** Gen AI: storage's jobs as this machine follows them. Says itself whether this user has it. */
+  genAi: GenAi;
   /** This user's subscribed devices, and the Web Push of session alerts to them. */
   pushNotifier: PushNotifier;
   /** cwd -> machine-independent project identity; groups sessions across installs. */
@@ -502,7 +584,10 @@ export function buildUserContext(
     linesWatcher?.observe(msg);
   };
 
+  const genFilter = new GuestGenFilter();
   const fanOut = (msg: ServerMessage) => {
+    // Fed whether or not a guest is here: one who joins gets results of calls made before.
+    const forGuests = msg.type === 'event' ? genFilter.strip(msg.event, msg.sessionId) : undefined;
     const payload = JSON.stringify(msg);
     // Serialized at most once, and only when a guest socket is due a cut-down copy.
     let guestPayload: string | undefined;
@@ -529,9 +614,11 @@ export function buildUserContext(
         continue;
       }
       if (access.scope !== 'owner') {
+        if (forGuests === null) continue;
         if (guestPayload === undefined) {
-          const guestMsg = guestPayloadFor(msg);
-          guestPayload = guestMsg ? JSON.stringify(guestMsg) : payload;
+          const cut = msg.type === 'event' && forGuests && forGuests !== msg.event ? { ...msg, event: forGuests } : msg;
+          const guestMsg = guestPayloadFor(cut);
+          guestPayload = guestMsg ? JSON.stringify(guestMsg) : cut === msg ? payload : JSON.stringify(cut);
         }
         ws.send(guestPayload);
         continue;
@@ -647,6 +734,21 @@ export function buildUserContext(
     const session = sessions.get(sessionId);
     if (session) fanOut(withRemoteTurn({ type: 'sessionUpsert', session }));
   });
+
+  const genAi = new GenAi({
+    base: STORAGE_URL,
+    token: () => ctx.clerkToken,
+    sessions,
+    store,
+    // The tools are part of a query's options: an idle one starts again with them, or without.
+    onAccessChange: () => sessions.recycleIdleQueries(),
+    ask: (sessionId, request) => sessions.helper({ ...request, sessionId, claudeModel: 'claude-haiku-5-5' }),
+    onTagged: () => ctx.broadcast({ type: 'genLibraryChanged' }),
+    onArrived: ({ sessionId, requestId, ...run }) => {
+      if (requestId) sessions.genRan(sessionId, requestId, run);
+    },
+  });
+  sessions.genAi = genAi;
 
   const workflows = new WorkflowEngine(store, sessions, broadcast, userId, sync);
   // A plan step whose turn is already settled when its plan is approved (codex's
@@ -840,6 +942,7 @@ export function buildUserContext(
     recipes,
     usage,
     spendHistory,
+    genAi,
     pushNotifier,
     projectKeys,
     sockets,
@@ -852,6 +955,7 @@ export function buildUserContext(
       const first = !clerkToken && !!token;
       clerkToken = token;
       if (first) sync.tokenArrived();
+      if (token) genAi.tokenArrived();
     },
     sync,
     syncNow,
@@ -876,5 +980,7 @@ export function buildUserContext(
   // After ctx exists — their async broadcasts reference ctx-bound state (sync token).
   usage.start();
   openaiUsage.start();
+  // Runs that ended while this machine was off reach their sessions now.
+  genAi.start();
   return ctx;
 }

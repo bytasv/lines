@@ -1,6 +1,6 @@
 /**
- * The pane beside a session's chat: which of its two views is open, the plan or the
- * Kubi design, and which plan is being read in it. Kept per session in this browser,
+ * The pane beside a session's chat: which of its views is open, the plan, its assets or
+ * the Kubi design, and which plan is being read in it. Kept per session in this browser,
  * so a reload or a switch of sessions brings it back.
  *
  * A phone has no room beside the chat: there the plan lies over it (`phone`), which
@@ -9,7 +9,7 @@
 import { useSyncExternalStore } from 'react';
 import { isPhoneNow } from './layout.ts';
 
-export type PaneView = 'plan' | 'design';
+export type PaneView = 'plan' | 'assets' | 'design';
 
 /** The key the Design pane had when it was the only one ('1' while open): still its own. */
 const VIEW_KEY = 'lines.designPane.';
@@ -54,7 +54,7 @@ export function paneView(sessionId: string): PaneView | null {
   let view = views.get(sessionId);
   if (view === undefined) {
     const kept = read(VIEW_KEY + sessionId);
-    view = kept === '1' ? 'design' : kept === 'plan' ? 'plan' : null;
+    view = kept === '1' ? 'design' : kept === 'plan' || kept === 'assets' ? kept : null;
     views.set(sessionId, view);
   }
   return view;

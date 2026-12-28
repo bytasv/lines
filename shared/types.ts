@@ -60,6 +60,8 @@ import type { WorkflowPackage, PackageAction, PackageRun, PackageFiles } from '.
  * `./e2ee.ts` imports nothing, so this cannot cycle.
  */
 import type { HandshakeAccept, HandshakeConfirm, HandshakeOffer } from './e2ee.ts';
+import type { GenDraft } from './genAi.ts';
+import { GEN_PROPOSE_TOOL } from './genAi.ts';
 import type {
   KubiDesignRequest,
   KubiPictures,
@@ -95,7 +97,9 @@ export type FileRequestKind =
   | 'copyPath'
   | 'deletePath'
   | 'kubiGuard'
-  | 'kubiCapture';
+  | 'kubiCapture'
+  /** `paths[0]` into the user's asset library, as made in `sessionIds[0]`. */
+  | 'addAsset';
 
 export interface FileRequestParams {
   packageFiles?: PackageFiles;
@@ -205,6 +209,11 @@ export interface BridgeInfo {
    * cannot, so a client then offers Approve only while the card is pending.
    */
   planApproval?: boolean;
+  /**
+   * Whether this bridge runs Gen AI (`genSubmit`, `genRequest`, the card's `answer`).
+   * Says what the build can do, not who may use it: that is `GenAccess`.
+   */
+  genAi?: boolean;
 }
 
 export type ClaudeCliState = 'ok' | 'missing' | 'outdated';
@@ -693,6 +702,7 @@ export function alertBody(
         case 'ExitPlanMode':
           return 'Plan ready';
         case 'AskUserQuestion':
+        case GEN_PROPOSE_TOOL:
           return 'Needs answer';
         default:
           return 'Needs permission';
@@ -843,6 +853,8 @@ export interface PromptAttachment {
   name: string;
   mediaType: string;
   data: string;
+  /** The asset of the library it is. A clip or a sound comes with its id alone, and no `data`: the agent opens it by that. */
+  asset?: string;
 }
 
 /** A persisted attachment reference, stored in the user transcript event and served over HTTP. */
@@ -852,6 +864,8 @@ export interface Attachment {
   kind: AttachmentKind;
   /** Server route to fetch the stored file, e.g. /attachments/<sessionId>/<file>. */
   url: string;
+  /** See {@link PromptAttachment.asset}. */
+  asset?: string;
 }
 
 /**
@@ -1868,6 +1882,8 @@ export interface TranscriptEvent {
    *                 ParallelOverlapData)
    * - 'reply-suggestions': short replies the user can tap instead of typing, for
    *                 the turn that just settled (see ReplySuggestionsData)
+   * - 'gen'       : a Gen AI run started, or ended (see GenEventData). Its own kind
+   *                 and never 'user': a run opens no turn.
    * - 'lines'     : the coordinator's own rows (see LinesEventData)
    */
   kind:
@@ -1885,6 +1901,7 @@ export interface TranscriptEvent {
     | 'plan-approved'
     | 'parallel-overlap'
     | 'reply-suggestions'
+    | 'gen'
     | 'lines';
   data: unknown;
 }
@@ -1987,6 +2004,8 @@ export interface PendingSteer extends ViaFields {
   id: string;
   ts: number;
   text: string;
+  /** Staged attachment refs, as on {@link QueuedPrompt.attachments}: never the files themselves. */
+  attachments?: Attachment[];
   mentions?: PromptMention[];
   actor?: Actor;
   /** Spoken in conversation mode (see {@link QueuedPrompt.voice}). */
@@ -2020,6 +2039,8 @@ export interface StepPromptInfo {
 
 export interface InterjectData extends ViaFields {
   text: string;
+  /** Staged attachment refs, as on a 'user' event. */
+  attachments?: Attachment[];
   /** Display-only @mention badges; the expansion is already baked into `text`. */
   mentions?: PromptMention[];
   /** The item's author, not whoever pressed Send now (see maybeFlush's rule). */
@@ -3140,6 +3161,9 @@ export const MESSAGE_AUTHZ: Record<ClientMessage['type'], MessageAuthz> = {
 
   // --- files. Scope enforcement is in the handler, not here.
   fileRequest: { needs: 'cap', cap: 'readFiles' },
+  // Gen AI runs on keys Lines pays for: the owner's alone, at any preset.
+  genSubmit: { needs: 'owner' },
+  genRequest: { needs: 'owner' },
 
   // --- creating sessions: machine scope only, since a session share has no
   //     folder to create in.
@@ -3383,6 +3407,11 @@ export type ClientMessage =
       voice?: boolean;
       /** Only read for the coordinator (see {@link SessionMeta.role}): what "this" means to it. */
       onScreen?: OnScreen;
+      /**
+       * Generation cards are open, and this message answers them: each as the user has it
+       * by now, for the agent to read and for the card to be run with afterwards.
+       */
+      genCards?: { requestId: string; answer: GenDraft }[];
     }
   | { type: 'interrupt'; sessionId: string }
   /** Stop one background task (`taskId`) or, without it, every one the session's
@@ -3548,7 +3577,27 @@ export type ClientMessage =
        * (an older client) keeps the suggestion.
        */
       startWith?: { workflowId: string | null };
+      /**
+       * `gen_propose` card only: the generation as the user left it on the card. It
+       * replaces the agent's proposal, checked against the model's own settings
+       * (`normalizeGenAnswer`); anything else in it is dropped. On a deny it is only
+       * kept: the card can still be run with it, and `denyMessage` is the user's words
+       * alone, which the bridge puts into its own.
+       */
+      answer?: GenDraft;
     }
+  /**
+   * Run a generation in a session: from its Gen AI tab, or (`requestId`) from the
+   * agent's card after a message had already answered it. `clientKey` is made per
+   * press, so the same one never runs twice. Answered by `genSubmitted`.
+   */
+  | { type: 'genSubmit'; sessionId: string; clientKey: string; requestId?: string; answer: GenDraft }
+  /**
+   * A Gen AI call to storage, for a window that has no storage address of its own
+   * (local development, the desktop app's local window). `/gen/` and `/assets` paths
+   * only, and never a file. Answered by `genResponse`.
+   */
+  | { type: 'genRequest'; reqId: string; method: 'GET' | 'POST' | 'PATCH' | 'DELETE'; path: string; body?: unknown }
   /**
    * Ask a side question about a pending plan card. Answered by a forked,
    * read-only copy of the conversation; the live turn stays blocked on the card.
@@ -4093,6 +4142,8 @@ export interface SessionGroup {
   name: string;
   /** No alerts or pushes, no project tab dot, never auto-selected. Sessions still run. */
   muted?: boolean;
+  /** Its colour in the tab strip and the sidebar. Absent until something is changed (`coloredGroups` picks one). */
+  color?: ProjectColor;
 }
 
 /**
@@ -4137,6 +4188,7 @@ export function sanitizeSessionLayout(raw: unknown): SessionLayout {
           id: g.id,
           name: g.name.slice(0, LAYOUT_MAX_NAME),
           ...(g.muted === true ? { muted: true } : {}),
+          ...(isProjectColor(g.color) ? { color: g.color } : {}),
         }));
     }
   }
@@ -4149,6 +4201,11 @@ export function sanitizeSessionLayout(raw: unknown): SessionLayout {
     }
   }
   return out;
+}
+
+export interface ClipSound {
+  volume: number;
+  muted: boolean;
 }
 
 export function allSessionGroups(settings: Pick<UserUiSettings, 'sessionGroups'> | null | undefined): SessionGroup[] {
@@ -4261,6 +4318,11 @@ export interface UserUiSettings {
    * claims an identity for the path, so a real key arriving later still wins.
    */
   dismissedCheckouts?: string[];
+  /** Gen AI models the user starred, and the last ones used, newest first. */
+  genStars?: string[];
+  genRecent?: string[];
+  /** How loud the clips of Gen AI play, 0 to 1. */
+  clipSound?: ClipSound;
   /**
    * User-made sidebar groups, keyed by project key (path when the project has
    * none). Array order is display order. Sessions join through `groupId`.
@@ -4312,12 +4374,21 @@ export interface SessionTabRef {
   project?: string;
   /** The machine the session runs on — a device id, '' for a direct bridge. */
   deviceId?: string;
+  /** The sidebar group the session was last seen in (`SessionMeta.groupId`). */
+  groupId?: string;
   /**
    * Set when the tab is an open file rather than a session: the file's absolute
    * path on `deviceId`'s machine. Its `id` is `file:` + that path, and `name`
    * the file name. Files share the strip with sessions, in one order.
    */
   file?: string;
+  /**
+   * Set when the tab is a folder of the asset library (its id, or one of the lists
+   * every library has: `all`, `starred`, `uploads`), or one asset of it. The tab's
+   * `id` is `folder:` or `asset:` + that. On no machine: the library is on the server.
+   */
+  folder?: string;
+  asset?: string;
   /**
    * A preview tab: opened by a plain click, replaced by the next one. At most
    * one per strip, never a file, and never synced. Kept once pinned (⌘-click,
@@ -5471,6 +5542,12 @@ export type ServerMessage =
   /** Reply to one fileRequest. `status` mirrors the HTTP codes the client already
    *  maps to messages (403/404/413/415); `body` is absent on failure. */
   | { type: 'fileResponse'; reqId: string; status: number; body?: unknown }
+  /** Reply to one `genRequest`, with storage's own status and body. */
+  | { type: 'genResponse'; reqId: string; status: number; body?: unknown }
+  /** Reply to one `genSubmit`, to the connection that sent it: the run's id, or why there is none. */
+  | { type: 'genSubmitted'; sessionId: string; clientKey: string; jobId?: string; error?: string }
+  /** An agent has changed the asset library: read it again. */
+  | { type: 'genLibraryChanged' }
   /** Reply to one `openaiConsumeResetCredit`, point-to-point. */
   | { type: 'openaiResetCreditResult'; reqId: string; outcome: ResetCreditOutcome; message?: string }
   | { type: 'updateStatus'; status: UpdateStatus }
@@ -5973,6 +6050,9 @@ export * from './sessionTabs.ts';
 
 /** The Kubi design pane's link and guard shapes. `./kubiDesign.ts` imports nothing. */
 export * from './kubiDesign.ts';
+
+/** Gen AI: models, drafts, prices, jobs and assets. `./genAi.ts` imports nothing. */
+export * from './genAi.ts';
 
 /**
  * The estimator that stands in for a provider-reported cost, re-exported beside

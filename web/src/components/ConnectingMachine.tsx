@@ -18,6 +18,7 @@ import {
   IconDeviceLaptop,
   IconLink,
   IconLock,
+  IconPhoto,
   IconSend,
   IconPlus,
   IconRefresh,
@@ -43,6 +44,8 @@ import { useStore } from '../store';
 import { MachineDot } from './MachineDot';
 import { GateHint, GateShell } from './GateShell';
 import { UserMenu } from './UserMenu';
+import { GEN_WITHOUT_MACHINE, useGenEnabled, useGenSync } from '../lib/gen';
+import { OfflineAssets } from './assets/OfflineAssets';
 
 /** After this long, a connection that has not landed is worth explaining rather than just spinning. */
 const SLOW_MS = 6000;
@@ -141,6 +144,11 @@ export function ConnectingMachine({
           : { step: 'connect', text: stepText('connect', name) },
   );
 
+  // The asset library is on the server: there without the machine, for a user who has it.
+  useGenSync(GEN_WITHOUT_MACHINE && (offline || slow));
+  const genEnabled = useGenEnabled();
+  const [assetsOpen, setAssetsOpen] = useState(false);
+
   const reconnect = async () => {
     setBusy(true);
     try {
@@ -208,6 +216,11 @@ export function ConnectingMachine({
         >
           Reconnect now
         </Button>
+        {genEnabled && (
+          <Button variant="light" size="xs" leftSection={<IconPhoto size={14} />} onClick={() => setAssetsOpen(true)}>
+            Open Assets
+          </Button>
+        )}
 
         {others.length > 0 && (
           <Stack align="stretch" gap={6} w="100%" mt={4}>
@@ -258,7 +271,12 @@ export function ConnectingMachine({
       </Stack>
     </>
   );
-  return slot ? createPortal(help, slot) : help;
+  return (
+    <>
+      {slot ? createPortal(help, slot) : help}
+      {assetsOpen && genEnabled && <OfflineAssets machine={name} away={offline} onReconnect={reconnect} onClose={() => setAssetsOpen(false)} />}
+    </>
+  );
 }
 
 /**

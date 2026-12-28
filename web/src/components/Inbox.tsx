@@ -2,6 +2,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { UnstyledButton } from '@mantine/core';
 import { IconArrowUpRight, IconCheck, IconCircleCheck, IconX } from '@tabler/icons-react';
 import {
+  ASSET_DELETE_TOOL,
+  assetsToDelete,
+  GEN_PROPOSE_TOOL,
   isLinesSession,
   isStudio,
   packageStepReady,
@@ -16,6 +19,7 @@ import { lastSaid } from '../lib/lastSaid';
 import { useIsPhone } from '../lib/layout';
 import { sessionActions } from '../lib/sessionActions';
 import { START_SESSION_TOOL } from '../lib/startSession';
+import { genGist } from '../lib/genCard';
 import { toolSummary } from '../lib/toolFields';
 import { useInbox, verdictOf, type OpenInbox } from '../lib/useInbox';
 import { useSessionTabLabels } from '../lib/useSessionTabLabels';
@@ -57,6 +61,8 @@ function gistOf(entry: InboxEntry, session: SessionMeta, ask: PermissionRequestD
       if (!ask) return sessionStatusDetail(session);
       if (ask.elicitation) return ask.elicitation.message || null;
       if (ask.toolName === START_SESSION_TOOL) return typeof ask.input.title === 'string' ? ask.input.title : null;
+      if (ask.toolName === GEN_PROPOSE_TOOL) return genGist(ask.input);
+      if (ask.toolName === ASSET_DELETE_TOOL) return `Delete ${assetsToDelete(ask.input).map((a) => a.name).join(', ')}`;
       return toolSummary({ type: 'tool', id: ask.requestId, name: ask.toolName, input: ask.input }) || null;
     }
     case 'plan':

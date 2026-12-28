@@ -3,7 +3,7 @@ import { isLinesSession, type SessionMeta, type SessionTabRef } from '@lines/sha
 import { useStore } from '../store';
 import { useDevices } from './devices';
 import { inProject } from './machines';
-import { tabFile } from './sessionTabs';
+import { isAssetTab, tabFile } from './sessionTabs';
 import { SHARING_ENABLED } from './shares';
 
 export function baseName(path: string): string {
@@ -62,12 +62,16 @@ export function useSessionTabLabels(): {
         name: session.name,
         project: projectLabelOf(session),
         ...(deviceId !== undefined ? { deviceId } : {}),
+        // Undefined too: it may have left its group.
+        groupId: session.archived ? undefined : session.groupId,
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tabs, sessions, sessionMachine, machines, primary, projects, projectKeys]);
 
   const offlineOf = (tab: SessionTabRef): boolean => {
+    // The library is on the server, whatever is off.
+    if (isAssetTab(tab)) return false;
     // A file tab is reachable while its machine is; there is no session to miss.
     if (!tabFile(tab) && !sessions[tab.id]) return true;
     const deviceId = tabFile(tab) ? tab.deviceId : (sessionMachine[tab.id] ?? tab.deviceId);

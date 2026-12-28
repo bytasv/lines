@@ -36,6 +36,8 @@ import { hasOnlyServedImages, isServedRecipeImage, putRecipeImage, r2Configured,
 import { listSessions, putSession, putSessions, softDeleteSession, toWire } from './sessionRows.ts';
 import { mcpEnvKeys, storedMcpConnection, type StoredConnection } from './mcpConnectionRows.ts';
 import { resolveStepVersions } from './stepRows.ts';
+import { GEN_KEY_PATH } from './gen/routes.ts';
+import { startGen } from './gen/index.ts';
 
 dotenv.config({ path: path.resolve(import.meta.dirname, '../../.env') });
 
@@ -80,7 +82,9 @@ app.set('etag', false);
 // route-level parser could run, so the limit is picked per path here instead.
 const jsonSmall = express.json({ limit: '2mb' });
 const jsonUpload = express.json({ limit: '8mb' });
-app.use((req, res, next) => (req.path === '/recipes/images' || req.path.startsWith('/workflow-packages/') ? jsonUpload : jsonSmall)(req, res, next));
+app.use((req, res, next) =>
+  // An asset is a raw file, read by its own route once it is known who sends it.
+  req.path === '/assets/upload' ? next() : (req.path === '/recipes/images' || req.path === '/assets/scenes' || req.path.startsWith('/workflow-packages/') ? jsonUpload : jsonSmall)(req, res, next));
 
 // Recipe images are optional — unlike DATABASE_URL this is a warning, not an
 // exit, and the upload route answers 503 until it is configured.
@@ -165,8 +169,12 @@ app.use((req, res, next) => {
  *     verified user id (the relay checked the Clerk token itself). It answers
  *     whether that user may reach a machine they do not own, so like /verify it is
  *     shared-secret gated and internal-only.
+ *   /gen/job — a machine waiting on a generation with no browser open, so with no
+ *     user token. It presents the read key it made for that one job, which opens
+ *     nothing else (gen/routes.ts).
  */
 const UNAUTHENTICATED_PATHS = new Set([
+  GEN_KEY_PATH,
   '/v1/devices/register',
   '/v1/devices/verify',
   '/v1/devices/unpair',
@@ -1946,6 +1954,10 @@ app.delete('/v1/contacts', async (req, res) => {
   const { count } = await prisma.shareContact.deleteMany({ where: { ownerId } });
   res.json({ ok: true, count });
 });
+
+// --- Gen AI: generation and the asset library ---------------------------------
+
+app.use(startGen({ prisma, userIdOf, getUser: (id) => clerkClient.users.getUser(id) }));
 
 /** Constant-time compare of two hex digests of equal length. */
 function timingSafeEqualHex(a: string, b: string): boolean {

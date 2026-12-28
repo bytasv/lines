@@ -789,6 +789,8 @@ export interface KubiSceneObjectInput {
 export interface KubiSceneInput {
   /** The scene to change; without one, a new scene is made. */
   nodeId?: string;
+  /** A 3D asset of the user's library a new scene is made from. The bridge puts its objects in its place. */
+  asset?: string;
   name?: string;
   objects: KubiSceneObjectInput[];
   remove?: string[];
@@ -887,11 +889,16 @@ export function checkSceneInput(args: Record<string, unknown>): { input: KubiSce
     if (!id) return { error: '`nodeId` must be the id of a 3D scene, from an earlier answer or read_design.' };
     input.nodeId = id;
   }
+  if (args.asset !== undefined) {
+    const asset = oneLine(args.asset, 200);
+    if (!asset || input.nodeId) return { error: '`asset` is the id of a 3D asset to make a new scene from: give it without `nodeId`.' };
+    input.asset = asset;
+  }
   if (args.name !== undefined) {
     const name = oneLine(args.name, DESIGN_NAME_MAX);
     if (!name) return { error: '`name` must be the scene\'s name, e.g. "Garden bench".' };
     input.name = name;
-  } else if (!input.nodeId) {
+  } else if (!input.nodeId && !input.asset) {
     return { error: '`name` is required for a new scene, e.g. "Garden bench". To change one, give its `nodeId`.' };
   }
   if (args.objects !== undefined) {
@@ -907,7 +914,7 @@ export function checkSceneInput(args: Record<string, unknown>): { input: KubiSce
       input.objects.push(checked.object);
     }
   }
-  if (!input.nodeId && !input.objects.length) return { error: 'A new scene needs `objects`: at least one thing to stand in it.' };
+  if (!input.nodeId && !input.asset && !input.objects.length) return { error: 'A new scene needs `objects`: at least one thing to stand in it.' };
   if (args.remove !== undefined) {
     if (!Array.isArray(args.remove) || args.remove.length > KUBI_SCENE_OBJECTS_MAX || !args.remove.every((id) => typeof id === 'string' && OBJECT_ID.test(id))) {
       return { error: '`remove` must list the ids of objects in the scene.' };
@@ -948,7 +955,7 @@ export function checkSceneInput(args: Record<string, unknown>): { input: KubiSce
 }
 
 /** A scene from an untrusted hop, its objects one by one: what is not one is left out. Null when it is no scene. */
-function narrowScene(data: unknown): KubiScene | null {
+export function narrowScene(data: unknown): KubiScene | null {
   const d = data as Record<string, unknown> | null;
   if (!d || typeof d !== 'object' || !Array.isArray(d.objects) || !(KUBI_SCENE_VIEWS as readonly unknown[]).includes(d.view)) return null;
   const objects = d.objects.slice(0, KUBI_SCENE_OBJECTS_MAX).flatMap((raw): KubiSceneObject[] => {

@@ -62,12 +62,12 @@ see [Data flow](#data-flow) for the measurement and its result. `SDKUserMessage.
   (`linkOpen`, not the optimistic `status.connected`)
 - `SessionManager.interjectQueued(sessionId, queuedId, { actor, needsApproval })` — the owner
   gate first (before anything is removed, emitted, or pushed), then item lookup, then the
-  attachments refusal, then `canInterject`; on success: remove the item, clear `queuePaused` only
+  attachment check (a PDF on Claude is refused, see Business rules), then `canInterject`; on success: remove the item, clear `queuePaused` only
   if the queue is now empty, emit an `'interject'` transcript event attributed to `item.actor`,
   push with `priority: 'next'` into the live query
 - `SessionManager.userPrompt(…, { queue, needsApproval, actor, draft })` — after the plan-reply
-  check, steers when there is no `queue` flag, no `needsApproval`, nothing already queued, no
-  attachments, and `canInterject` holds; otherwise the existing queue branch
+  check, steers when there is no `queue` flag, no `needsApproval`, nothing already queued, no PDF
+  on an engine that cannot take one mid-turn, and `canInterject` holds; otherwise the existing queue branch
 - `SessionManager.deliverIntoLiveTurn(meta, { text, mentions, actor })` — the delivery both
   `userPrompt`'s steer branch and `interjectQueued` share: add a `PendingSteer` to
   `meta.steering`, upsert, `pushIntoLiveTurn` with the steer's id. Nothing is written to the
@@ -138,7 +138,7 @@ auto-approved the tool before `settingSources: []` was added to the spike), so
 
 1. The composer sends `prompt`, with `queue: true` only for the explicit queue gesture. The
    composer's "Send" vs "Queue" wording is a hint computed from the session status, the
-   `interject` capability, attachments, the existing queue and `promptNeedsApproval`; the server
+   `interject` capability, a PDF on Claude, the existing queue and `promptNeedsApproval`; the server
    makes the real decision.
 2. `userPrompt` runs the plan-reply check first, so a typed reply to a pending plan still means
    "keep planning".
@@ -157,6 +157,12 @@ where the agent actually read it. Measured with `server/scripts/spike-interject-
 | Claude (CLI 2.1.288) | replay echo (`--replay-user-messages`, `isReplay: true`, matched by the pushed `uuid`) | after the tool call in flight, 1 turn | never mid-answer: the turn ends, then the CLI runs the message as a second turn |
 | codex 0.156.1 | `item/started` `userMessage`, matched by `clientId` (sent as `turn/steer`'s `clientUserMessageId`), falling back to the text | next step, 1 turn | only after the whole answer, same turn |
 | codex 0.162.1 (`instant_interrupt`) | same | next step | within ~0.1s: the answer in progress is abandoned |
+
+Attachments (2026-12-28, Claude CLI 2.1.325, codex-cli 0.177.4): the ack kept the steer's id in
+every run. A Claude image was read during tool calls (2 of 2) and during a text answer (as a second
+turn, as plain text is). A Claude PDF was read during a text answer but not during tool calls (0 of
+2), which is why PDFs queue on Claude. Codex read an image in 3 of 5 tool-call runs and 1 of 1
+text runs; the two misses were logged before the answers were recorded, so their cause is unknown.
 
 - Ack inside the turn: an `'interject'` row at that point.
 - A Claude turn that settles with steers still pending marks them `afterTurn`; the ack then opens
@@ -187,7 +193,8 @@ message with the streamed text.
    `editQueued`), gated before any handler runs.
 2. `interjectQueued` refuses first on `needsApproval` — the check this table cannot express: a
    guest whose prompts are held for review must not release their own by pressing Send now.
-3. Then item lookup, then attachments (refused in v1 — see Business rules), then `canInterject`.
+3. Then item lookup, then the attachment check (a PDF on Claude is refused — see Business rules),
+   then `canInterject`.
    A `canInterject` failure returns `code: 'settled'`, not an error: the item is left queued and
    `maybeFlush` is about to send it the ordinary way the moment the turn ends — the same product
    behaviour that existed before this button.
@@ -227,8 +234,9 @@ message with the streamed text.
   never calls `close` on the worker stub (the token-rotation regression detector); the rest of the
   queue is untouched and un-flushed; `queuePaused` survives a partial release and clears when the
   queue empties; `idle`/`done`/`waiting-approval` all return `settled` with the item still queued;
-  `needsApproval: true` is refused with nothing emitted; an item with attachments is refused with
-  its staged file still on disk; an unknown id is refused; a closed worker link refuses rather
+  `needsApproval: true` is refused with nothing emitted; an item with a PDF on Claude is refused
+  with its staged file still on disk; an item with images or text files is delivered on its
+  staged refs, with none re-staged or deleted; an unknown id is refused; a closed worker link refuses rather
   than buffering into a future query
 - `server/src/sessions.compact.test.ts` — refused (`settled`) while a manual compaction's `running`
   status is covering the session
@@ -241,7 +249,7 @@ message with the streamed text.
 ## Business rules
 
 - A plain composer send while a turn runs steers into it by default. It queues instead when the
-  user asks to (Alt/Opt+Enter or the queue button), or when steering is not safe: attachments, a
+  user asks to (Alt/Opt+Enter or the queue button), or when steering is not safe: a PDF on Claude, a
   `promptNeedsApproval` guest, an existing queue (FIFO — a send never jumps ahead of held
   prompts), or any `canInterject` refusal.
 - A steered message has no queue row, so it cannot be edited or cancelled; queueing is the way
@@ -254,9 +262,14 @@ message with the streamed text.
 - An interjection never opens a turn and is never a rewind anchor.
 - It runs attributed to the item's author, not whoever pressed Send now.
 - A `promptNeedsApproval` guest cannot release their own held item — the owner still must.
-- Items with attachments are refused in v1: the staged files would need re-reading into a
-  multi-block `content` array mid-turn, and their only cleanup path today is `cancelQueued`'s
-  `fs.rmSync`.
+- Attachments ride a steer. Images and text files go into the running turn ahead of the text, the
+  same as a normal turn, and a steer keeps its staged refs, so one the engine never acks returns to
+  the queue with its files. Nothing is staged again or deleted when a queued row is released.
+- A PDF on Claude queues as before, and Send now is disabled on that row with the reason: the CLI
+  drops a PDF sent between tool calls without a word. Codex gets a PDF as a file path, as in a
+  normal turn.
+- Replies to a plan or generation card that carry files still queue, since a tool result cannot
+  carry them and the files follow as the next turn.
 - Refused during compaction, an in-flight interrupt, a rewind, or a workflow force-advance, and
   when the worker link is not open right now — in every case the item stays queued and flushes
   normally once the turn settles.

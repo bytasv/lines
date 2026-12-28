@@ -740,7 +740,7 @@ async function runTurn(
         threadId: state.threadId,
         expectedTurnId: state.turnId,
         ...(clientId ? { clientUserMessageId: clientId } : {}),
-        input: [{ type: 'text', text: input, text_elements: [] }],
+        input: turnInput(input, images),
       });
       return;
     }

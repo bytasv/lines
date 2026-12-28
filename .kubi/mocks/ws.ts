@@ -1,5 +1,6 @@
-import type { ClientMessage, SessionMeta, WorkflowDef } from '@lines/shared';
+import type { ClientMessage, FileRequestKind, FileRequestParams, SessionMeta, WorkflowDef } from '@lines/shared';
 import { useStore } from '../../web/src/store';
+import { fileRequest as bridgeRequest } from '../../web/src/ws';
 
 export * from '../../web/src/ws';
 
@@ -62,4 +63,28 @@ function attachPending({ sessionId, workflowId, workflowDef, stepOverrides }: Pe
     } as SessionMeta['workflow'];
   }
   useStore.setState({ sessions: { ...state.sessions, [sessionId]: { ...session, workflow } } });
+}
+
+// A few files for the previews in replies (FileChip, FileStrip), under a folder of their own.
+// The clip is none a browser can draw, so it shows as a plain one. Any other path has no bridge.
+const DRAWING = (from: string, to: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180"><linearGradient id="g" x2="0" y2="1"><stop stop-color="${from}"/><stop offset="1" stop-color="${to}"/></linearGradient><rect width="320" height="180" fill="url(#g)"/><circle cx="230" cy="70" r="26" fill="#fff" opacity=".8"/><path d="M0 150 Q80 90 170 140 T320 120 V180 H0Z" fill="#000" opacity=".35"/></svg>`;
+const FILES: Record<string, [mediaType: string, content: string]> = {
+  'sunset.png': ['image/svg+xml', DRAWING('#e8a15c', '#7b4a6e')],
+  'morning.png': ['image/svg+xml', DRAWING('#9cc7d8', '#e9dcc0')],
+  'cut.mp4': ['video/mp4', 'not a clip'],
+  'voice.wav': ['audio/wav', 'not a sound'],
+  'mix.sh': ['text/plain', 'set -e\n# id  peak_dB  start  length\ncues="81c9e774 -26 0 21.8\n81c9e774 -26 31.2 6.6\n2f3513f5 -17 13.0 0"\n'],
+};
+
+export async function fileRequest(kind: FileRequestKind, params: FileRequestParams, deviceId?: string): Promise<{ status: number; body?: unknown }> {
+  const name = params.paths?.[0]?.match(/^\/kubi-files(?:\/(.*))?$/);
+  if (!name || (kind !== 'media' && kind !== 'file')) return bridgeRequest(kind, params, deviceId);
+  if (!name[1] && kind === 'file') return { status: 200, body: { content: '', entries: Object.keys(FILES).map((file) => ({ name: file, type: 'file' })) } };
+  const file = FILES[name[1] ?? ''];
+  if (!file) return { status: 404 };
+  const [mediaType, content] = file;
+  if (kind === 'file') return { status: 200, body: { content, mtimeMs: 0 } };
+  const offset = params.offset ?? 0;
+  return { status: 200, body: { data: btoa(content.slice(offset, offset + (params.length ?? content.length))), mediaType, size: content.length } };
 }

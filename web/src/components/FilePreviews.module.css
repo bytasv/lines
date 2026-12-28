@@ -1,0 +1,77 @@
+/* Files named in a reply: their chips, the card beside one, and the strip at the reply's end.
+   The chip's box is `.md-body a.file-link` in index.css. */
+
+/* The mark before a name. A picture has the same 2px left of it as above and below; an icon
+   is centred in a square as tall as the line, which SessionChip's status has too. */
+.picture { position: relative; flex: none; align-self: stretch; width: calc(1.45em + 2px); }
+/* Placed, not given margins: Typography takes a first child's away. */
+.picture > span { position: absolute; inset: 2px 0 2px 2px; overflow: hidden; border-radius: 2px; background: light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.1)); }
+.picture img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  width: 1.2em;
+  height: 1.2em;
+  margin-right: -1px;
+  color: var(--mantine-color-dimmed);
+}
+.icon > svg { width: 11px; height: 11px; }
+.bars { display: flex; align-items: center; gap: 1px; height: 10px; }
+.bars > span { width: 1.5px; border-radius: 1px; background: var(--mantine-color-text); }
+.name { overflow: hidden; min-width: 0; max-width: 320px; text-overflow: ellipsis; }
+
+/* A picture's or a clip's frame. Its place is held before anything has loaded. */
+.face { position: relative; display: block; width: 100%; height: 100%; overflow: hidden; background: var(--lines-hover); }
+.face > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* A page's screenshot says most at its top. */
+.face[data-kind='image'] > img { object-position: top; }
+.play { position: absolute; left: 50%; top: 50%; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; transform: translate(-50%, -50%); border-radius: 20px; background: rgba(20, 20, 20, 0.55); color: #fff; }
+.time { position: absolute; left: 8px; bottom: 8px; padding: 2px 6px; border-radius: 5px; background: rgba(20, 20, 20, 0.62); color: #f0f0f0; font-size: 10.5px; line-height: 14px; font-variant-numeric: tabular-nums; }
+.at { position: absolute; top: 0; bottom: 0; width: 1.5px; background: #fff; box-shadow: 0 0 4px rgba(0, 0, 0, 0.5); pointer-events: none; }
+
+/* The card. It stands over the chip's own box. */
+.place { position: absolute; inset: 0; pointer-events: none; }
+.card { overflow: hidden; font-size: 12.5px; line-height: 1.5; }
+.opens { cursor: pointer; }
+.whole { aspect-ratio: 16 / 9; }
+.sound { display: flex; align-items: center; gap: 12px; height: 72px; padding: 0 14px; }
+.round { display: flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 14px; background: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.09)); }
+.round:disabled { opacity: 0.45; cursor: default; }
+.code { min-height: 136px; margin: 0; padding: 10px 12px; box-sizing: content-box; overflow: hidden; border-bottom: 1px solid var(--lines-hairline); font-family: var(--mantine-font-family-monospace); font-size: 11px; line-height: 17px; white-space: pre; }
+.code > span { display: block; margin: 0 -12px; padding: 0 12px; }
+.code > span[data-named] { background: var(--lines-hover); }
+.entries { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border-bottom: 1px solid var(--lines-hairline); }
+.entries > div { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.entries svg { flex: none; color: var(--mantine-color-dimmed); }
+.foot { display: flex; align-items: baseline; gap: 8px; padding: 8px 12px; }
+.footName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.meta { flex: none; color: var(--mantine-color-dimmed); font-size: 11px; font-variant-numeric: tabular-nums; }
+.foot > .meta { margin-left: auto; }
+
+/* The strip */
+.shelf { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin-top: 10px; }
+.fold { display: inline-flex; align-self: flex-start; align-items: center; gap: 6px; height: 24px; margin-left: -6px; padding: 0 8px 0 6px; border-radius: 6px; color: var(--mantine-color-dimmed); font-size: 11.5px; }
+.chevron { flex: none; transition: transform 120ms ease; }
+.fold[aria-expanded='true'] > .chevron { transform: rotate(90deg); }
+.minis { display: flex; align-items: center; gap: 3px; margin-left: 4px; }
+.minis > .picture { align-self: center; width: 28px; height: 16px; }
+.minis > .picture > span { inset: 0; border-radius: 3px; }
+.strip { display: flex; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.tile { display: flex; flex: none; flex-direction: column; gap: 6px; width: 168px; border-radius: 8px; }
+.tile > .face,
+.wave { height: 95px; border-radius: 8px; }
+.wave { display: flex; align-items: center; box-sizing: border-box; padding: 0 12px; background: var(--lines-hover); }
+.label { overflow: hidden; color: var(--mantine-color-dimmed); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (hover: hover) {
+  .fold:hover { background: var(--lines-hover); color: var(--mantine-color-text); }
+  .tile:hover > .label { color: var(--mantine-color-text); }
+}
+
+/* Fingers. */
+@media (max-width: 48em) {
+  .fold { height: 32px; font-size: 13px; }
+}

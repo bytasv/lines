@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { formatPlanComments, type TranscriptEvent } from '@lines/shared';
-import { buildTranscript, foldAgentTurns, type ToolBlock, type TranscriptItem } from '../../web/src/lib/transcript.ts';
+import { buildTranscript, foldAgentTurns, reconcileItems, type ToolBlock, type TranscriptItem } from '../../web/src/lib/transcript.ts';
 
 let seq = 0;
 const ev = (kind: TranscriptEvent['kind'], data: unknown): TranscriptEvent => ({ seq: ++seq, ts: 1_000 * seq, kind, data });
@@ -27,6 +27,17 @@ const tools = (items: TranscriptItem[]): ToolBlock[] =>
   items.flatMap((it) => (it.kind === 'tool-group' ? it.tools : []));
 const perms = (items: TranscriptItem[]) =>
   items.filter((it): it is Extract<TranscriptItem, { kind: 'permission' }> => it.kind === 'permission');
+
+test('an interjection keeps its attachments, and reuse notices them', () => {
+  const shot = { name: 'shot.png', mediaType: 'image/png', kind: 'image', url: '/attachments/s1/shot.png' };
+  const event = ev('interject', { text: '', attachments: [shot] });
+  const items = buildTranscript([event], false).items;
+  assert.equal(items[0].kind, 'interject');
+  assert.deepEqual((items[0] as { attachments?: unknown }).attachments, [shot]);
+  assert.equal(reconcileItems(items, buildTranscript([event], false).items)[0], items[0]);
+  const bare = buildTranscript([{ ...event, data: { text: '' } }], false).items;
+  assert.notEqual(reconcileItems(bare, items)[0], bare[0]);
+});
 
 describe('buildTranscript: asks', () => {
   test('a question permission links to its tool call, either order', () => {

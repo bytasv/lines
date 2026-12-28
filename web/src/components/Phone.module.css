@@ -479,6 +479,15 @@
   background: var(--lines-selected);
 }
 
+/* Assets, after the machines (assets/PhoneAssets.tsx). */
+.assetsRow {
+  margin-top: 6px;
+}
+
+.assets > :global(.lines-project:first-child) {
+  margin-top: 0;
+}
+
 .rowText {
   flex: 1;
   min-width: 0;

@@ -344,3 +344,182 @@ model WorkflowPackage {
   @@id([userId, digest])
   @@map("workflow_packages")
 }
+
+// --- Gen AI (storage/src/gen/). Rows here are written by this server, not synced
+// from a machine, and readable by it: the documented exception to end-to-end
+// encryption, as recipe screenshots are.
+
+/// One press of Generate. The table doubles as the queue, through its tasks.
+model GenJob {
+  id          String  @id
+  userId      String  @map("user_id")
+  /// Made by the caller per press: the same one twice is the same job.
+  clientKey   String  @map("client_key")
+  /// SHA-256 of the key that reads this one job without a sign-in. Never the key.
+  readKeyHash String? @unique @map("read_key_hash")
+
+  sessionId    String? @map("session_id")
+  workflowStep Int?    @map("workflow_step")
+  /// The agent's card it came from.
+  requestId    String? @map("request_id")
+
+  provider  String  @default("wiro")
+  modelSlug String  @map("model_slug")
+  prompt    String
+  settings  Json // GenValues
+  count     Int
+  refs      Json // GenRef[]
+  folderId  String? @map("folder_id")
+  /// GenView: how its card reads, whatever becomes of the model.
+  view      Json
+
+  /// GenJobState, worked out from the tasks.
+  status            String    @default("queued")
+  estimateUsd       Float     @map("estimate_usd")
+  actualUsd         Float?    @map("actual_usd")
+  error             Json? // GenError
+  /// The user pressed Cancel. It has ended once the provider says so.
+  cancelRequestedAt DateTime? @map("cancel_requested_at") @db.Timestamptz(3)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  finishedAt        DateTime? @map("finished_at") @db.Timestamptz(3)
+
+  tasks  GenTask[]
+  assets Asset[]
+
+  @@unique([userId, clientKey])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([userId, sessionId])
+  @@map("gen_jobs")
+}
+
+/// One run at the provider: most models make one result per run, so a job of four has four.
+model GenTask {
+  id    String @id
+  jobId String @map("job_id")
+  index Int
+  /// Results asked of this run.
+  count Int    @default(1)
+
+  /// GenJobState.
+  status         String  @default("queued")
+  providerTaskId String? @unique @map("provider_task_id")
+  /// Written before the provider is called. A `submitting` row that has one may have
+  /// been paid for, so it is never sent again.
+  submitNonce    String? @unique @map("submit_nonce")
+  actualUsd      Float?  @map("actual_usd")
+  error          Json? // GenError
+
+  attempts     Int       @default(0)
+  /// When the poller looks at it next.
+  nextAt       DateTime  @default(now()) @map("next_at") @db.Timestamptz(3)
+  /// The lease of whoever is working on it; a crash lets it run out.
+  claimedUntil DateTime? @map("claimed_until") @db.Timestamptz(3)
+  submittedAt  DateTime? @map("submitted_at") @db.Timestamptz(3)
+  /// Asked to stop at the provider, for a cancel or a timeout.
+  killedAt     DateTime? @map("killed_at") @db.Timestamptz(3)
+  /// Its results are in the library; only the final cost may be missing.
+  savedAt      DateTime? @map("saved_at") @db.Timestamptz(3)
+
+  job GenJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId, index])
+  @@index([status, nextAt])
+  @@map("gen_tasks")
+}
+
+model Asset {
+  id       String  @id
+  userId   String  @map("user_id")
+  folderId String? @map("folder_id")
+  /// None on an upload.
+  jobId    String? @map("job_id")
+  taskId   String? @map("task_id")
+  kind     String // GenKind
+  name     String
+
+  r2Key     String  @map("r2_key")
+  thumbKey  String? @map("thumb_key")
+  /// A clip's first frame at full size, for a model that starts from one.
+  posterKey String? @map("poster_key")
+  mime      String
+  bytes     Int
+  width     Int?
+  height    Int?
+  durationS Float?  @map("duration_s")
+  /// A sound's waveform: integers 0 to 100.
+  peaks     Json?
+  costUsd   Float?  @map("cost_usd")
+
+  starred   Boolean   @default(false)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  job    GenJob?      @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  folder AssetFolder? @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  tags   AssetTag[]
+
+  @@index([userId, deletedAt, createdAt(sort: Desc)])
+  @@index([jobId])
+  @@map("assets")
+}
+
+/// A word the user's library is sorted by. It is there before anything has it. Tables and not
+/// a column of `assets`, so that a server ahead of its database still has the library.
+model Tag {
+  id        String   @id
+  userId    String   @map("user_id")
+  /// As shared/genAi.ts `cleanTag` writes it.
+  name      String
+  /// Chosen for the sidebar. One that an agent or a generation added is not, until it is.
+  shown     Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  assets AssetTag[]
+
+  @@unique([userId, name])
+  @@map("tags")
+}
+
+model AssetTag {
+  assetId String @map("asset_id")
+  tagId   String @map("tag_id")
+
+  asset Asset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  tag   Tag   @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([assetId, tagId])
+  @@index([tagId])
+  @@map("asset_tags")
+}
+
+model AssetFolder {
+  id        String   @id
+  userId    String   @map("user_id")
+  parentId  String?  @map("parent_id")
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  assets Asset[]
+
+  // Unique with NULLS NOT DISTINCT in the migration: two folders of one name at the
+  // top level clash too, which Prisma has no way to say.
+  @@unique([userId, parentId, name])
+  @@map("asset_folders")
+}
+
+/// The provider's own words on a model Lines offers, kept so the catalogue is there
+/// when the provider is not. storage/src/gen/curated.ts says which.
+model GenModel {
+  slug      String    @id
+  editSlug  String?   @map("edit_slug")
+  type      String
+  /// `parameters` per half: { main, edit? }.
+  schema    Json
+  /// `dynamicprice` per half: { main, edit? }.
+  price     Json
+  featured  Boolean   @default(false)
+  retiredAt DateTime? @map("retired_at") @db.Timestamptz(3)
+  updatedAt DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@map("gen_models")
+}

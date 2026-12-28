@@ -69,6 +69,27 @@ function setAppearance(project: Project, patch: { icon?: ProjectIcon | null; col
   send({ type: 'setProjectAppearance', project: project.path, ...patch });
 }
 
+/** One round swatch per colour a user may give something, the chosen one ticked. */
+export function ColorSwatches({ value, onChange }: { value: ProjectColor; onChange: (color: ProjectColor) => void }) {
+  return (
+    <Group gap={6}>
+      {PROJECT_COLORS.map((c) => (
+        <Tooltip key={c} label={COLOR_LABEL[c]} openDelay={300}>
+          <UnstyledButton
+            className="lines-appearance-swatch"
+            style={{ background: `var(--mantine-color-${c}-6)` }}
+            aria-label={COLOR_LABEL[c]}
+            aria-pressed={value === c}
+            onClick={() => onChange(c)}
+          >
+            {value === c && <IconCheck size={12} stroke={3} color="white" />}
+          </UnstyledButton>
+        </Tooltip>
+      ))}
+    </Group>
+  );
+}
+
 /**
  * The icon grid and colour swatches, as the "Icon & colour…" popovers show
  * them. `onChange` gets one field per pick; null is the default (no icon, no
@@ -115,24 +136,7 @@ export function AppearancePicker({
       <Text size="xs" fw={700} c="dimmed" tt="uppercase" mt={4}>
         Colour
       </Text>
-      <Group gap={6}>
-        {PROJECT_COLORS.map((c) => {
-          const selected = (color ?? 'gray') === c;
-          return (
-            <Tooltip key={c} label={COLOR_LABEL[c]} openDelay={300}>
-              <UnstyledButton
-                className="lines-appearance-swatch"
-                style={{ background: `var(--mantine-color-${c}-6)` }}
-                aria-label={COLOR_LABEL[c]}
-                aria-pressed={selected}
-                onClick={() => onChange({ color: c === 'gray' ? null : c })}
-              >
-                {selected && <IconCheck size={12} stroke={3} color="white" />}
-              </UnstyledButton>
-            </Tooltip>
-          );
-        })}
-      </Group>
+      <ColorSwatches value={color ?? 'gray'} onChange={(c) => onChange({ color: c === 'gray' ? null : c })} />
     </>
   );
 }

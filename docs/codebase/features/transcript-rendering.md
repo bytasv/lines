@@ -212,16 +212,30 @@ are aligned to `user` events, which removes the turn-scoped cases.
 (syntax highlight, file-path links, color swatches) → rendered inside the user `Paper` bubble, or
 directly (no wrapper) for agent text.
 
-Images never become `<img>` elements. `Markdown`'s `img` component renders `MarkdownImage`, which
-asks `markdownImageTarget` what the source points at and draws a placeholder chip instead of
-fetching it. A click is a deliberate navigation, not a load: an http(s) URL opens in a new tab
-(`target="_blank"`, `rel="noopener noreferrer"`), and a file path — usually a screenshot the agent
-saved — opens that file: on desktop with a project open, as a file tab in the strip (`openFileLink`);
-on a phone, or with no project, in the file preview. `onLinkClick` takes over when the host routes
-links itself (the [docs-reader](docs-reader.md)). A link to `/session/<id>` renders as a live session
-pill instead (see [parallel-session-awareness](parallel-session-awareness.md)). A source with nothing to open (`none`), or
-an image that is itself a link's label (`MarkdownLinkContent`), renders as an inert chip. Loading
-inline on click is deliberately not offered.
+Images never become `<img>` elements from the web. `Markdown`'s `img` component renders `MarkdownImage`, which
+asks `markdownImageTarget` what the source points at. A web address draws a placeholder chip and is never
+fetched. A file on the machine becomes a file chip (below). A click on a placeholder is a deliberate
+navigation: an http(s) URL opens in a new tab (`target="_blank"`, `rel="noopener noreferrer"`). `onLinkClick`
+takes over when the host routes links itself (the [docs-reader](docs-reader.md)). A link to `/session/<id>`
+renders as a live session pill instead (see [parallel-session-awareness](parallel-session-awareness.md)). A source
+with nothing to open (`none`), or an image that is itself a link's label (`MarkdownLinkContent`), renders as an
+inert chip. Loading inline on click is deliberately not offered.
+
+### File chips and strip
+
+A file named in a reply (a `file-link` from `rehypeFilePaths`, a markdown link to a path, or a local image) is a
+`FileChip`: the same box, font and spacing as a session chip, with a small mark before the name. A picture or
+clip shows a tiny preview of itself; other files show an icon, a folder shows a folder icon. A chip that
+can be previewed has a hover card (`FileCard`), mounted on first hover and never on touch. A phone has no
+hover, so a tap opens the file.
+
+Settled assistant replies set a `strip` on `Markdown`. `rehypeFileStrip` (last in the plugin list) gathers the
+local media files the reply names and appends one `FileStrip` at its end: a low row of fixed-size tiles that
+scrolls sideways, under a line that folds it. Folding is kept per reply in `localStorage`. Streaming text,
+plans, permission cards, user bubbles and documents do not get a strip; their chips show icons instead of
+loading pictures. Previews are read by `filePreview` through the bridge (see
+[file-routes-over-ws](file-routes-over-ws.md)); a chip or tile that cannot be shown leaves the strip or shows
+an icon, and nothing else changes.
 
 ### Tool cards
 
@@ -495,12 +509,19 @@ item of its own, and is shown only while it still applies to the last result. Ol
 
 - User and agent text render markdown (headings, code fences, lists, GFM tables, color swatches)
   instead of plain preformatted text; single newlines collapse and raw HTML tags are dropped.
-- A markdown image is never fetched — not on render, not on click. It renders as a placeholder
-  showing its alt text and where it points (a URL's host up front, so an exfiltration attempt
-  reads as one); clicking opens an http(s) URL in a new tab with no opener or referrer, or a file
-  path as a file tab (desktop) or in the file preview (phone, no project). No source is exempt: not this app's own origin (still a request nobody
-  asked for), and `data:`/`blob:` never reach the renderer, since react-markdown's default
-  `urlTransform` empties every scheme but http(s), irc(s), mailto and xmpp.
+- A markdown image from the web is never fetched — not on render, not on click. It renders as a
+  placeholder showing its alt text and where it points (a URL's host up front, so an exfiltration
+  attempt reads as one); clicking opens an http(s) URL in a new tab with no opener or referrer. No
+  source is exempt: not this app's own origin, and `data:`/`blob:` never reach the renderer, since
+  react-markdown's default `urlTransform` empties every scheme but http(s), irc(s), mailto and xmpp.
+- A file on the machine is never loaded by the chat itself; it is read through the bridge as a
+  small preview only. A picture is drawn to about 480 px, a clip gives one still (or its key frames
+  for scrubbing, only while the pointer is on it), a sound gives its shape. Previews load only when a
+  settled reply's chip is near the view, one at a time, and are cached per machine and path.
+- A missing, refused or too-large file shows an icon, no hover card, and is not in the strip. A
+  disconnect is not cached as a failure.
+- A reply's strip folds per reply and keeps its state across a reload; it starts open. A strip whose
+  files are all missing goes away, and its height stays until then.
 - An image inside a link is that link's label: the link stays the one action, and the image is an
   inert chip inside it rather than a second, nested anchor.
 - Code blocks (`.md-body pre code`) wrap long lines (`white-space: pre-wrap`,

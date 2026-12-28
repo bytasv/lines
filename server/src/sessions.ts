@@ -53,6 +53,9 @@ import type {
   StepPromptInfo,
   TokenUsageBreakdown,
   TranscriptEvent,
+  GenAskSummary,
+  GenDraft,
+  GenEventData,
   UserUiSettings,
   TurnSource,
   ViaFields,
@@ -69,6 +72,7 @@ import {
   formatPlanComments,
   isPlanFilePath,
   isSessionActive,
+  canInterjectWith,
   capabilitiesFor,
   isCodexNotification,
   isLinesSession,
@@ -97,6 +101,11 @@ import {
   sanitizeDesignLink,
   UNSEEN_DESIGNS_MAX,
   viaOf,
+  ASSET_DELETE_TOOL,
+  GEN_PROPOSE_TOOL,
+  proposedTogether,
+  siblingRan,
+  readGenProposal,
   SESSION_NAME_MAX,
   SPOKEN_MARK,
   subagentParentId,
@@ -122,7 +131,7 @@ import { EditLedger } from './editLedger.ts';
 import { dirtyFiles, lastCommitAt, repoRoot } from './git.ts';
 import { overlapHint, sessionLink } from './parallelSessions.ts';
 import { COMPRESS_RESPONSES_PROMPT } from './caveman.ts';
-import { LINES_INSTRUCTIONS, noteHint, viaNote } from './linesSession.ts';
+import { LINES_ASSETS, LINES_INSTRUCTIONS, noteHint, viaNote } from './linesSession.ts';
 import { isCoordinatorTool, LINES_MESSAGES_MAX, LINES_STARTS_MAX, type LinesGate } from './linesTools.ts';
 import { codexCollaborationMode } from './codexPlanMode.ts';
 import {
@@ -158,6 +167,7 @@ import {
   isLinesMcpTool,
   isUngatedLinesTool,
   linesToolManifest,
+  isAssetSave,
   START_SESSION_TOOL,
   type McpApproval,
 } from './mcpWorkflowTools.ts';
@@ -718,12 +728,41 @@ function codexUserMessageText(content: unknown): string {
     .join('');
 }
 
-/** A pending steer handed back to the queue: same text, author and pills. */
+/** The image paths of a codex `userMessage` item's content. */
+function codexUserMessageImages(content: unknown): string[] {
+  if (!Array.isArray(content)) return [];
+  return content.flatMap((part) => {
+    const p = part as { type?: unknown; path?: unknown };
+    return p.type === 'localImage' && typeof p.path === 'string' ? [p.path] : [];
+  });
+}
+
+/** The SDK content blocks of a message's attachments. They go ahead of its text. */
+function attachmentBlocks(attachments: PromptAttachment[]): unknown[] {
+  const blocks: unknown[] = [];
+  for (const att of attachments) {
+    const kind = attachmentKind(att.mediaType);
+    if (att.asset) blocks.push({ type: 'text', text: assetNote(att) });
+    if (att.asset && !att.data) continue;
+    if (kind === 'image') {
+      blocks.push({ type: 'image', source: { type: 'base64', media_type: att.mediaType, data: att.data } });
+    } else if (kind === 'document') {
+      blocks.push({ type: 'document', source: { type: 'base64', media_type: att.mediaType, data: att.data } });
+    } else {
+      const content = Buffer.from(att.data, 'base64').toString('utf8');
+      blocks.push({ type: 'text', text: `Attached file "${att.name}":\n\`\`\`\n${content}\n\`\`\`` });
+    }
+  }
+  return blocks;
+}
+
+/** A pending steer handed back to the queue: same text, files, author and pills. */
 function steerToQueued(steer: PendingSteer): QueuedPrompt {
   return {
     id: steer.id,
     ts: steer.ts,
     text: steer.text,
+    ...(steer.attachments?.length ? { attachments: steer.attachments } : {}),
     ...(steer.mentions?.length ? { mentions: steer.mentions } : {}),
     ...(steer.actor ? { actor: steer.actor } : {}),
     ...(steer.voice ? { voice: true } : {}),
@@ -796,6 +835,114 @@ export function startSessionInput(
   const { workflow: _suggested, ...rest } = input;
   if (workflowId === null) return rest;
   return typeof workflowId === 'string' && workflowId ? { ...rest, workflow: workflowId } : undefined;
+}
+
+/** What a session asks of Gen AI (genAi.ts), wired by the user's context. */
+export interface SessionGenAi {
+  readonly enabled: boolean;
+  /** The agent's `gen_propose` call, completed for its card, or what the agent has to put right. */
+  propose(input: Record<string, unknown>): Promise<{ ok: true; input: Record<string, unknown> } | { ok: false; message: string }>;
+  /** The same for its `asset_delete`. */
+  deletion(input: Record<string, unknown>): Promise<{ ok: true; input: Record<string, unknown> } | { ok: false; message: string }>;
+  /** A message went into a running turn: a wait for a generation there ends, so the agent reads it now. */
+  spokenTo(): void;
+}
+
+/** A generation card as the user has it: a draft its model can run, and that draft's own words and price. */
+export interface GenCard {
+  draft: GenDraft;
+  summary: GenAskSummary;
+}
+
+/** The same once they have run it: the call as it ran, for `gen_propose` to answer with. */
+export interface GenRun extends GenCard {
+  jobId: string;
+}
+
+/**
+ * A `gen_propose` call with what the user made of its card in place of the agent's
+ * proposal. Taken from the bridge's own record, with only the draft changed: the
+ * caller has checked that against its model (`normalizeGenAnswer`).
+ */
+export function genProposalInput(asked: Record<string, unknown>, card: GenCard, jobId?: string): Record<string, unknown> {
+  const { draft, summary } = card;
+  return {
+    ...asked,
+    modelSlug: draft.model,
+    model: draft.model,
+    prompt: draft.prompt,
+    values: draft.values,
+    refs: draft.refs,
+    folder: draft.folder,
+    summary,
+    ...(jobId ? { jobId } : {}),
+  };
+}
+
+/**
+ * Said to the agent when its generation card is answered with a message. As
+ * KEEP_PLANNING_MESSAGE for a plan: a question leaves the proposal as it is, and the
+ * user can still run it.
+ */
+export const GEN_REPLY_MESSAGE =
+  'The user has not run this generation; they answered its card with a message. If it is a question, answer it and leave the proposal as it is: they can still run it from its card. ' +
+  'Call gen_propose again only when they ask for a change, starting from the settings as they have them now.';
+
+export function genReplyReason(words: string, draft: Record<string, unknown> | undefined): string {
+  const now = readGenProposal(draft);
+  const settings = now
+    ? `The card as the user has it now: ${JSON.stringify({ modelSlug: now.model, prompt: now.prompt, settings: now.values, referenceAssetIds: now.refs.map((r) => r.id), folderId: now.folder })}`
+    : '';
+  return [GEN_REPLY_MESSAGE, settings, words ? `${PLAN_REPLY_MARKER}${words}` : ''].filter(Boolean).join('\n\n');
+}
+
+/**
+ * The generation card a typed message answers, as `planReplyDecision` for a plan: the
+ * one the session is waiting on, or null when it waits on something else.
+ */
+export function genReplyRequest(input: {
+  status: SessionStatus;
+  pendingPermissionTool?: string;
+  text: string;
+  livePendingIds: string[];
+  events: TranscriptEvent[];
+}): string | null {
+  if (!input.text.trim() || input.status !== 'waiting-permission' || input.pendingPermissionTool !== GEN_PROPOSE_TOOL) return null;
+  return openRequestId(input.events, input.livePendingIds, GEN_PROPOSE_TOOL) ?? null;
+}
+
+/**
+ * Why a proposal whose card was already answered cannot be run now, or null when it
+ * can: the newest one or one proposed together with it, answered with a message or
+ * dismissed, with nothing in its place.
+ */
+export function genRunRefusal(events: TranscriptEvent[], requestId: string, answer: PermissionRequestData): string | null {
+  if (answer.resolution === 'allow') return 'That generation has already been run.';
+  // Only a no of the user's own: one the agent was stopped at, or that ran out, was never answered.
+  if (answer.resolution !== 'deny' || (!isHumanResolution(answer) && answer.resolvedBy !== 'recovery')) {
+    return 'That proposal has expired. Load it into the Gen AI tab to run it.';
+  }
+  const together = proposedTogether(events, requestId);
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i];
+    if (event.kind === 'gen') {
+      const data = event.data as GenEventData;
+      if (data.phase !== 'start') continue;
+      if (data.requestId === requestId) return 'That generation has already been run.';
+      if (data.requestId && together.has(data.requestId)) continue;
+      return 'Another generation has been run since. Load this one into the Gen AI tab to run it.';
+    } else if (event.kind === 'workflow') {
+      const marker = (event.data as { event?: string }).event;
+      if (marker === 'approved' || marker === 'started' || marker === 'workflow-done') {
+        return 'The workflow has already moved past that proposal.';
+      }
+    } else if (event.kind === 'permission') {
+      const data = event.data as PermissionRequestData;
+      if (data.toolName !== GEN_PROPOSE_TOOL || data.resolution) continue;
+      return together.has(data.requestId) ? null : 'There is a newer proposal. Run that one instead.';
+    }
+  }
+  return 'That proposal is no longer there.';
 }
 
 /**
@@ -877,7 +1024,7 @@ export function askReasonFor(c: {
 }): string | undefined {
   if (c.judgeDoubt) return `The AI judge wasn't sure: ${c.judgeDoubt}`;
   if (c.kubiFlag) return `A Kubi design file, but ${c.kubiFlag}.`;
-  if (c.guarded || ALWAYS_ASK_TOOLS.has(c.toolName) || c.toolName === START_SESSION_TOOL) return undefined;
+  if (c.guarded || ALWAYS_ASK_TOOLS.has(c.toolName) || c.toolName === START_SESSION_TOOL || c.toolName === GEN_PROPOSE_TOOL) return undefined;
   const edit = c.toolName === 'Write' || c.toolName === 'Edit' || c.toolName === 'MultiEdit' || c.toolName === 'NotebookEdit';
   if (c.mode === 'plan' && c.planWrite) return 'Plan mode only reads, and this would change a file.';
   if (c.mode === 'default') return edit ? 'Manual mode: every file change waits for you.' : 'Manual mode: this waits for you.';
@@ -1253,7 +1400,7 @@ function pendingExitPlanRequestId(input: {
 }): string | undefined {
   if (input.status !== 'waiting-permission') return undefined;
   if (input.pendingPermissionTool !== 'ExitPlanMode') return undefined;
-  return exitPlanRequestId(input.events, input.livePendingIds);
+  return openRequestId(input.events, input.livePendingIds, 'ExitPlanMode');
 }
 
 /** How often a streaming side-chat answer is broadcast. */
@@ -1309,11 +1456,11 @@ function withPlanRevisedNote(denyMessage: string | undefined, note: string): str
 }
 
 /**
- * The ExitPlanMode request to answer: a live pending one when the query is
+ * The request of this tool to answer (ExitPlanMode, a generation): a live pending one when the query is
  * still up, else the newest unresolved one in the transcript (orphan case —
  * resolvePermission routes that to recoverOrphanedPermission).
  */
-function exitPlanRequestId(events: TranscriptEvent[], livePendingIds: string[]): string | undefined {
+function openRequestId(events: TranscriptEvent[], livePendingIds: string[], toolName: string): string | undefined {
   const live = new Set(livePendingIds);
   const resolved = new Set<string>();
   let newestUnresolved: string | undefined;
@@ -1326,7 +1473,7 @@ function exitPlanRequestId(events: TranscriptEvent[], livePendingIds: string[]):
       resolved.add(data.requestId);
       continue;
     }
-    if (data.toolName !== 'ExitPlanMode' || resolved.has(data.requestId)) continue;
+    if (data.toolName !== toolName || resolved.has(data.requestId)) continue;
     if (live.has(data.requestId)) return data.requestId;
     newestUnresolved ??= data.requestId;
   }
@@ -1444,7 +1591,7 @@ export function lastHumanGesture(events: TranscriptEvent[]): string | null {
 }
 
 /** {@link lastHumanGesture}, with who it came through: a message steered in by the coordinator is one too. */
-function lastGesture(events: TranscriptEvent[]): ({ text: string } & ViaFields) | null {
+function lastGesture(events: TranscriptEvent[]): ({ text: string; attachments?: Attachment[] } & ViaFields) | null {
   // Resolutions store `toolName: ''`, so the tool has to come from the request.
   const tools = new Map<string, string>();
   for (const event of events) {
@@ -1466,7 +1613,13 @@ function lastGesture(events: TranscriptEvent[]): ({ text: string } & ViaFields) 
     if (event.kind === 'interject') {
       const data = event.data as InterjectData;
       const text = data.text?.trim();
-      return text ? { text: `${RETRY_GESTURE_PREAMBLE}\n\n${text}`, ...viaOf(data) } : null;
+      const attachments = data.attachments;
+      if (!text && !attachments?.length) return null;
+      return {
+        text: text ? `${RETRY_GESTURE_PREAMBLE}\n\n${text}` : RETRY_GESTURE_PREAMBLE,
+        ...(attachments?.length ? { attachments } : {}),
+        ...viaOf(data),
+      };
     }
     if (event.kind !== 'permission') continue;
     const data = event.data as PermissionRequestData;
@@ -1614,6 +1767,8 @@ interface LiveState {
    *  prompts so far — subtracted from the SDK's duration_ms, which otherwise
    *  counts human approval wait as "active" time. Reset once read. */
   permissionWaitMs: number;
+  /** Since when at least one card has been open. */
+  permissionWaitSince?: number;
   /** Every cost reading this session's results have carried — what the next
    *  one is billed against (see shared/resultSpend.ts). Rebuilt from the
    *  transcript the first time it is needed (see costLineage), so a bridge
@@ -1702,6 +1857,12 @@ interface LiveState {
    * vanished from the transcript (see flushAbandonedCodexMessage).
    */
   codexOpenMessage?: { id: string; text: string };
+  /**
+   * What was really pushed for each pending codex steer, by steer id: its text
+   * with the file and voice notes, and its images. What a codex that echoes no
+   * `clientId` is matched on.
+   */
+  codexSteers?: Map<string, { text: string; images: string[] }>;
   /**
    * The `plan` item's text, when codex emitted one.
    *
@@ -2032,6 +2193,9 @@ export class SessionManager {
    * userContext.ts, exactly as `GuardAllowlist.onChange` is.
    */
   onAutoNamed?: (session: SessionMeta, title: string) => void;
+
+  /** Gen AI, where this user may have it. Set by the context, which owns its jobs. */
+  genAi?: SessionGenAi;
 
   /**
    * A codex plan step's plan was approved, so its workflow should advance.
@@ -2459,7 +2623,7 @@ export class SessionManager {
 
   /** The Lines tool manifest a Claude-path query gets: the Kubi tools only where this bridge offers them, the coordinator's own only for it. */
   private linesManifest(meta: SessionMeta) {
-    return linesToolManifest({ kubi: kubiDesignEnabled(), role: meta.role });
+    return linesToolManifest({ kubi: kubiDesignEnabled(), role: meta.role, genAi: this.genAi?.enabled });
   }
 
   /**
@@ -2869,7 +3033,7 @@ export class SessionManager {
     const appendParts: string[] = [];
     if (settings?.compressResponses !== false) appendParts.push(COMPRESS_RESPONSES_PROMPT);
     appendParts.push(TASK_LIST_PROMPT);
-    if (isLinesSession(meta)) appendParts.push(LINES_INSTRUCTIONS);
+    if (isLinesSession(meta)) appendParts.push(LINES_INSTRUCTIONS + (this.genAi?.enabled ? LINES_ASSETS : ''));
 
     // Same "read fresh, cache nothing" rule as the toggle above, for the same
     // reason: the plan-mode effort is a global setting, not session state.
@@ -2976,7 +3140,7 @@ export class SessionManager {
     // short (see CODEX_KUBI_INSTRUCTION). Bound when the thread starts or resumes.
     const instructions = [
       ...(compress ? [COMPRESS_RESPONSES_PROMPT] : []),
-      ...(isLinesSession(meta) ? [LINES_INSTRUCTIONS] : kubiDesignEnabled() ? [CODEX_KUBI_INSTRUCTION] : []),
+      ...(isLinesSession(meta) ? [LINES_INSTRUCTIONS + (this.genAi?.enabled ? LINES_ASSETS : '')] : kubiDesignEnabled() ? [CODEX_KUBI_INSTRUCTION] : []),
     ].join('\n\n');
     // Codex spawns MCP servers as child processes, so Lines' own tools reach it
     // as a real stdio server rather than the in-process one the Claude SDK hosts.
@@ -3340,17 +3504,20 @@ export class SessionManager {
       if (att.kind === 'image') images.push(file);
       else text.push(`Attached file "${att.name}" is saved at ${file}. Read it from there.`);
     }
+    const input = text.filter(Boolean).join('\n\n');
+    // The pending steer's id, echoed back on codex's `userMessage` item.
+    const clientId = intoLiveTurn && typeof message.uuid === 'string' ? message.uuid : undefined;
+    if (clientId) (this.liveState(meta.id).codexSteers ??= new Map()).set(clientId, { text: input, images });
     this.worker.push(
       meta.id,
       // `steer: true` delivers into the turn already running rather than starting
       // one — the codex equivalent of joining a live query, and what makes Send
       // now work here.
       {
-        text: text.filter(Boolean).join('\n\n'),
+        text: input,
         ...(images.length ? { images } : {}),
         ...(intoLiveTurn ? { steer: true } : {}),
-        // The pending steer's id, echoed back on codex's `userMessage` item.
-        ...(intoLiveTurn && typeof message.uuid === 'string' ? { clientId: message.uuid } : {}),
+        ...(clientId ? { clientId } : {}),
       },
       this.buildCodexOptions(meta),
       undefined,
@@ -3957,7 +4124,7 @@ export class SessionManager {
     return attachments.map((att) => {
       const kind = attachmentKind(att.mediaType);
       const file = this.store.saveAttachment(sessionId, att.name, att.data);
-      return { name: att.name, mediaType: att.mediaType, kind, url: `/attachments/${sessionId}/${file}` };
+      return { name: att.name, mediaType: att.mediaType, kind, url: `/attachments/${sessionId}/${file}`, ...(att.asset ? { asset: att.asset } : {}) };
     });
   }
 
@@ -4007,6 +4174,8 @@ export class SessionManager {
       voice?: boolean;
       /** Sent by the coordinator, not typed by a person (see messageFromLines). */
       via?: ViaFields;
+      /** The open generation cards as the user has them, checked by the caller: what their message is about. */
+      genCards?: { requestId: string; card: GenCard }[];
     } = {},
   ) {
     const meta = this.sessions.get(sessionId);
@@ -4058,19 +4227,46 @@ export class SessionManager {
       if (!planReply.alsoQueue) return;
     }
 
+    // The same for a generation card: the message is its answer, and the card can
+    // still be run after it (genRunRefusal). Of several it answers every one, as the
+    // agent hears nothing before its last call has returned.
+    const genReply =
+      opts.via || opts.needsApproval
+        ? null
+        : genReplyRequest({
+            status: meta.status,
+            pendingPermissionTool: meta.pendingPermissionTool,
+            text,
+            livePendingIds,
+            events: this.store.loadTranscript(sessionId),
+          });
+    if (genReply) {
+      const files = attachments.length > 0;
+      const others = livePendingIds.filter((id) => id !== genReply && this.findPermissionRequest(sessionId, id)?.toolName === GEN_PROPOSE_TOOL);
+      for (const id of [...others, genReply]) {
+        const left = opts.genCards?.find((c) => c.requestId === id)?.card;
+        this.answerGenCard(sessionId, id, files ? '' : text.trim(), { left, actor: opts.actor, source: 'plan-reply', files });
+      }
+      if (!files) return;
+    }
+
     // Steer by default: a plain send while a turn runs goes into that turn, the
     // same delivery "Send now" makes for a queued row. Every case canInterject
     // refuses falls through to the queue below, which is the safe fallback.
     if (
       !opts.queue &&
       !opts.needsApproval &&
+      // The files of a message that answered a card: the agent was told they follow
+      // as the next turn.
+      !planReply &&
+      !genReply &&
       // FIFO: never jump ahead of prompts already held (e.g. paused after an interrupt).
       !meta.queued?.length &&
-      // Same v1 refusal as interjectQueued: attachments only ride a real user turn.
-      attachments.length === 0 &&
+      canInterjectWith(capabilitiesFor(providerForModel(meta.model)), attachments) &&
       this.canInterject(sessionId)
     ) {
-      this.deliverIntoLiveTurn(meta, { text, mentions, actor: opts.actor, voice: opts.voice, via: opts.via });
+      const stored = this.stageAttachments(sessionId, attachments);
+      this.deliverIntoLiveTurn(meta, { text, attachments: stored, mentions, actor: opts.actor, voice: opts.voice, via: opts.via }, attachments);
       return;
     }
 
@@ -4333,13 +4529,7 @@ export class SessionManager {
     const item = meta.queued.shift()!;
     this.upsert(meta);
 
-    const attachments = (item.attachments ?? [])
-      .map((a) => {
-        const file = a.url.split('/').pop()!;
-        const data = this.store.loadAttachmentBase64(sessionId, file);
-        return data ? { name: a.name, mediaType: a.mediaType, data } : null;
-      })
-      .filter((a): a is PromptAttachment => a !== null);
+    const attachments = this.reloadAttachments(sessionId, item.attachments);
 
     // item.actor, not the releasing user: the owner clicking "send" on a guest's
     // queued prompt is not the author of it.
@@ -4357,14 +4547,7 @@ export class SessionManager {
     if (!meta?.queued?.length || meta.queuePaused) return undefined;
     const item = meta.queued.shift()!;
     this.upsert(meta);
-    const attachments = (item.attachments ?? [])
-      .map((a) => {
-        const file = a.url.split('/').pop()!;
-        const data = this.store.loadAttachmentBase64(sessionId, file);
-        return data ? { name: a.name, mediaType: a.mediaType, data } : null;
-      })
-      .filter((a): a is PromptAttachment => a !== null);
-    return { text: item.text, attachments, ...viaOf(item) };
+    return { text: item.text, attachments: this.reloadAttachments(sessionId, item.attachments), ...viaOf(item) };
   }
 
   /**
@@ -4505,10 +4688,8 @@ export class SessionManager {
     if (!meta || !item) {
       return { ok: false, code: 'refused', reason: 'That queued prompt is no longer in the queue.' };
     }
-    // Refused in v1: the staged files would have to be re-read into a multi-block
-    // content array mid-turn, and their only cleanup path is cancelQueued's rmSync.
-    if (item.attachments?.length) {
-      return { ok: false, code: 'refused', reason: 'Prompts with attachments send after this turn.' };
+    if (!canInterjectWith(capabilitiesFor(providerForModel(meta.model)), item.attachments)) {
+      return { ok: false, code: 'refused', reason: 'A message with a PDF sends after this turn.' };
     }
     if (!this.canInterject(sessionId)) {
       return { ok: false, code: 'settled', reason: 'The turn is no longer running; it stays queued.' };
@@ -4521,7 +4702,13 @@ export class SessionManager {
     if (meta.queued.length === 0) meta.queuePaused = undefined;
     // item.actor, not whoever pressed the button: the same attribution rule
     // maybeFlush follows when the owner releases a guest's prompt.
-    this.deliverIntoLiveTurn(meta, { text: item.text, mentions: item.mentions, actor: item.actor, voice: item.voice, via: viaOf(item) });
+    // The row's staged files move with it, neither staged again nor deleted: from
+    // here the steer owns the refs, then the transcript.
+    this.deliverIntoLiveTurn(
+      meta,
+      { text: item.text, attachments: item.attachments, mentions: item.mentions, actor: item.actor, voice: item.voice, via: viaOf(item) },
+      this.reloadAttachments(sessionId, item.attachments),
+    );
     return { ok: true };
   }
 
@@ -4535,12 +4722,15 @@ export class SessionManager {
    */
   private deliverIntoLiveTurn(
     meta: SessionMeta,
-    msg: { text: string; mentions?: PromptMention[]; actor?: Actor; voice?: boolean; via?: ViaFields },
+    msg: { text: string; attachments?: Attachment[]; mentions?: PromptMention[]; actor?: Actor; voice?: boolean; via?: ViaFields },
+    /** The files `msg.attachments` points at, read. */
+    files: PromptAttachment[] = [],
   ) {
     const steer: PendingSteer = {
       id: randomUUID(),
       ts: Date.now(),
       text: msg.text,
+      ...(msg.attachments?.length ? { attachments: msg.attachments } : {}),
       ...(msg.mentions?.length ? { mentions: msg.mentions } : {}),
       ...(msg.actor ? { actor: msg.actor } : {}),
       ...(msg.voice ? { voice: true } : {}),
@@ -4549,7 +4739,8 @@ export class SessionManager {
     (meta.steering ??= []).push(steer);
     this.upsert(meta);
 
-    this.pushIntoLiveTurn(meta, msg.text, steer.id, msg.voice, msg.via);
+    this.pushIntoLiveTurn(meta, msg.text, steer, files);
+    this.genAi?.spokenTo();
   }
 
   /**
@@ -4563,10 +4754,12 @@ export class SessionManager {
     meta.steering = meta.steering?.filter((s) => s.id !== steer.id);
     if (!meta.steering?.length) meta.steering = undefined;
     this.clearSteerFallback(meta.id);
+    this.live.get(meta.id)?.codexSteers?.delete(steer.id);
     if (steer.afterTurn) {
       this.openTurn(meta, {
         text: steer.text,
         source: 'user',
+        attachments: steer.attachments,
         mentions: steer.mentions,
         actor: steer.actor,
         voice: steer.voice,
@@ -4577,6 +4770,7 @@ export class SessionManager {
     }
     this.emitEvent(meta.id, 'interject', {
       text: steer.text,
+      ...(steer.attachments?.length ? { attachments: steer.attachments } : {}),
       ...(steer.mentions?.length ? { mentions: steer.mentions } : {}),
       ...(steer.actor ? { actor: steer.actor } : {}),
       ...(steer.voice ? { voice: true } : {}),
@@ -4599,6 +4793,7 @@ export class SessionManager {
     console.warn(`[session ${sessionId}] ${meta.steering.length} steered message(s) never acked — queued`);
     meta.queued = [...meta.steering.map(steerToQueued), ...(meta.queued ?? [])];
     meta.steering = undefined;
+    this.live.get(sessionId)?.codexSteers?.clear();
     if (opts.pause) meta.queuePaused = true;
     this.upsert(meta);
     this.maybeFlush(sessionId);
@@ -4646,7 +4841,13 @@ export class SessionManager {
    * approved plan carrying comments. Both have already established that
    * `canInterject` holds — this does the push and nothing else.
    */
-  private pushIntoLiveTurn(meta: SessionMeta, text: string, id?: string, voice?: boolean, via?: ViaFields) {
+  private pushIntoLiveTurn(
+    meta: SessionMeta,
+    text: string,
+    /** The pending steer this delivers. Absent for an approved plan's comments. */
+    steer?: PendingSteer,
+    files: PromptAttachment[] = [],
+  ) {
     const designPrompt = planDesignPromptFor(meta);
     const overlap = this.takeHints(meta);
     this.pushTurnSafely(
@@ -4656,16 +4857,18 @@ export class SessionManager {
         message: {
           role: 'user',
           content: [
-            { type: 'text', text },
-            ...(via?.via ? [{ type: 'text', text: viaNote(via.via) }] : []),
-            ...(voice ? [{ type: 'text', text: VOICE_PROMPT }] : []),
+            ...attachmentBlocks(files),
+            // An empty text block is refused by the API; attachments can go alone.
+            ...(text ? [{ type: 'text', text }] : []),
+            ...(steer?.via ? [{ type: 'text', text: viaNote(steer.via) }] : []),
+            ...(steer?.voice ? [{ type: 'text', text: VOICE_PROMPT }] : []),
             ...(designPrompt ? [{ type: 'text', text: designPrompt }] : []),
             ...(overlap ? [{ type: 'text', text: overlap }] : []),
           ],
         },
         parent_tool_use_id: null,
         // Echoed back on the CLI's replay ack, which is how ackSteer finds it.
-        ...(id ? { uuid: id } : {}),
+        ...(steer ? { uuid: steer.id } : {}),
         // The SDK's streaming-input steering knob, undocumented outside sdk.d.ts.
         // Measured against CLI 2.1.260, 3 runs per arm (server/scripts/spike-interject.ts):
         //
@@ -4686,7 +4889,7 @@ export class SessionManager {
         // PROTOCOL_VERSION stay untouched.
         priority: 'next',
       },
-      { intoLiveTurn: true },
+      { intoLiveTurn: true, attachments: steer?.attachments },
     );
   }
 
@@ -4821,8 +5024,8 @@ export class SessionManager {
       return {
         text: hint ? `${gesture}\n\n${hint}` : gesture,
         source: data?.source ?? 'user',
-        attachments: [],
-        stored: [],
+        attachments: this.reloadAttachments(sessionId, found.attachments),
+        stored: found.attachments ?? [],
         ...viaOf(found),
       };
     }
@@ -4857,13 +5060,14 @@ export class SessionManager {
   /**
    * Read a stored prompt's attachments back off disk as re-sendable base64. One
    * that has since been removed is dropped rather than failing the whole prompt.
-   * Shared by lastPromptForRetry and rewindSession so both reload identically.
+   * The queue, lastPromptForRetry and rewindSession all reload through here.
    */
   private reloadAttachments(sessionId: string, attachments: Attachment[] | undefined): PromptAttachment[] {
     return (attachments ?? [])
       .map((a) => {
         const file = a.url.split('/').pop()!;
         const b64 = this.store.loadAttachmentBase64(sessionId, file);
+        if (a.asset) return { name: a.name, mediaType: a.mediaType, data: b64 ?? '', asset: a.asset };
         return b64 ? { name: a.name, mediaType: a.mediaType, data: b64 } : null;
       })
       .filter((a): a is PromptAttachment => a !== null);
@@ -5263,21 +5467,9 @@ export class SessionManager {
     /** Sent by the coordinator: the agent is told that it was. */
     via?: ViaFields,
   ): unknown[] {
-    const blocks: unknown[] = [];
-    for (const att of attachments) {
-      const kind = attachmentKind(att.mediaType);
-      if (kind === 'image') {
-        blocks.push({ type: 'image', source: { type: 'base64', media_type: att.mediaType, data: att.data } });
-      } else if (kind === 'document') {
-        blocks.push({ type: 'document', source: { type: 'base64', media_type: att.mediaType, data: att.data } });
-      } else {
-        const content = Buffer.from(att.data, 'base64').toString('utf8');
-        blocks.push({ type: 'text', text: `Attached file "${att.name}":\n\`\`\`\n${content}\n\`\`\`` });
-      }
-    }
     const mcpHint = text ? mcpConnectionHint(text, this.mcp?.list() ?? []) : null;
     return [
-      ...blocks,
+      ...attachmentBlocks(attachments),
       ...(text ? [{ type: 'text', text }] : []),
       ...(via?.via ? [{ type: 'text', text: viaNote(via.via) }] : []),
       ...(mcpHint ? [{ type: 'text', text: mcpHint }] : []),
@@ -6208,7 +6400,7 @@ export class SessionManager {
     allow: boolean,
     answers?: Record<string, string>,
     denyMessage?: string,
-    /** `start_session` only: the call with the user's pick, recorded so a re-sent request keeps it. */
+    /** `start_session` and `gen_propose` only: the call as the user left it, recorded so a re-sent request keeps it. */
     startInput?: Record<string, unknown>,
   ) {
     // Already answered — a second click, a second tab, or a stale card. Recovering
@@ -6294,6 +6486,8 @@ export class SessionManager {
       text =
         'You previously asked me these questions, but the session was interrupted before my answers reached you:\n' +
         `${lines.join('\n')}\n\nContinue the task using these answers. Do not re-ask them.`;
+    } else if (allow && original.toolName === GEN_PROPOSE_TOOL) {
+      text = genRanMessage(String(startInput?.jobId ?? ''), startInput, 'The session was interrupted before my answer reached you.');
     } else if (allow) {
       const inputJson = JSON.stringify(startInput ?? original.input, null, 2);
       text =
@@ -6810,6 +7004,8 @@ export class SessionManager {
     startWith?: unknown,
     /** "Allow all" for the step or session; ignored unless the card offered it. */
     allowAll?: PlanAllowAllScope,
+    /** `gen_propose` only: the job an allow started, or on a deny the card as the user left it. */
+    gen?: { run: GenRun } | { left: GenCard },
   ) {
     // What the client may change about the call it approves: nothing, except the
     // answers to a question card and the pick on a new-session card. Rebuilt from the bridge's own record of the
@@ -6825,6 +7021,15 @@ export class SessionManager {
     const startInput =
       allow && asked?.toolName === START_SESSION_TOOL ? startSessionInput(asked.input, startWith) : undefined;
     updatedInput = answered && asked ? { ...asked.input, answers: answered } : startInput;
+    if (asked?.toolName === GEN_PROPOSE_TOOL) {
+      // Nothing is allowed that has not been sent: a yes that comes by any other way
+      // than the owner's press (index.ts) would tell the agent of a job there is not.
+      if (allow && !(gen && 'run' in gen)) {
+        console.warn(`[gen] [session ${sessionId}] an allow without a run was ignored (${requestId})`);
+        return;
+      }
+      if (gen) updatedInput = 'run' in gen ? genProposalInput(asked.input, gen.run, gen.run.jobId) : genProposalInput(asked.input, gen.left);
+    }
 
     // Persist the exception first so it also covers the recovery path. What is
     // saved is exactly what the card showed (`alwaysAllowEntry`, recorded when it
@@ -6875,7 +7080,7 @@ export class SessionManager {
       }
       // The query that asked is gone — resume the session and deliver the
       // decision as a message instead of forcing the user to re-prompt.
-      this.recoverOrphanedPermission(sessionId, requestId, allow, answers, denyMessage, startInput);
+      this.recoverOrphanedPermission(sessionId, requestId, allow, answers, denyMessage, startInput ?? (asked?.toolName === GEN_PROPOSE_TOOL ? updatedInput : undefined));
       return;
     }
     state!.pendingPermissions.delete(requestId);
@@ -7127,6 +7332,83 @@ export class SessionManager {
         .filter(Boolean)
         .join('\n\n'),
     };
+  }
+
+  /** Answer a generation card without running it: with words, or a plain Dismiss. */
+  answerGenCard(
+    sessionId: string,
+    requestId: string,
+    words: string,
+    opts: { left?: GenCard; actor?: Actor; source?: PermissionResolutionSource; files?: boolean } = {},
+  ) {
+    const asked = this.findPermissionRequest(sessionId, requestId);
+    if (asked?.toolName !== GEN_PROPOSE_TOOL) return;
+    const now = opts.left ? genProposalInput(asked.input, opts.left) : asked.input;
+    this.resolvePermission(
+      sessionId,
+      requestId,
+      false,
+      undefined,
+      undefined,
+      // Files cannot ride a tool result: the message follows as a turn of its own.
+      opts.files
+        ? `${genReplyReason('', now)}\n\nTheir message and its attachments follow as the next turn.`
+        : words
+          ? genReplyReason(words, now)
+          : undefined,
+      undefined,
+      opts.source ?? 'user',
+      opts.actor,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      opts.left ? { left: opts.left } : undefined,
+    );
+  }
+
+  /**
+   * Whether the agent's proposal can be run now, before anything is sent: while its card
+   * waits, or afterwards as long as nothing has come in its place. `open`: the card
+   * still waits, so running it answers it.
+   */
+  genRunState(sessionId: string, requestId: string): { ok: true; open: boolean } | { ok: false; reason: string } {
+    if (!this.sessions.get(sessionId)) return { ok: false, reason: 'That session is gone.' };
+    if (this.findPermissionRequest(sessionId, requestId)?.toolName !== GEN_PROPOSE_TOOL) {
+      return { ok: false, reason: 'That proposal is no longer there.' };
+    }
+    const answer = this.findPermissionResolution(sessionId, requestId);
+    if (!answer) return { ok: true, open: true };
+    const events = this.store.loadTranscript(sessionId);
+    const refusal = genRunRefusal(events, requestId, answer);
+    if (refusal) return { ok: false, reason: refusal };
+    if (this.live.get(sessionId)?.pendingPermissions.size) {
+      return { ok: false, reason: 'Answer the open request first, then run the generation.' };
+    }
+    const { status } = this.sessions.get(sessionId)!;
+    // At work on another of the same proposals, it takes this one in as well.
+    const joins = status === 'running' && siblingRan(events, proposedTogether(events, requestId), requestId);
+    if (isSessionInterruptible(status) && !joins) {
+      return { ok: false, reason: 'Wait for the agent to finish, then run the generation.' };
+    }
+    return { ok: true, open: false };
+  }
+
+  /**
+   * The agent's proposal has been run. An open card is answered with it; one answered
+   * before is told to the agent by the caller, with the prompt this returns.
+   */
+  genRan(sessionId: string, requestId: string, run: GenRun, actor?: Actor): { prompt?: string } {
+    const asked = this.findPermissionRequest(sessionId, requestId);
+    if (asked?.toolName !== GEN_PROPOSE_TOOL) return {};
+    if (!this.findPermissionResolution(sessionId, requestId)) {
+      this.resolvePermission(
+        sessionId, requestId, true, undefined, undefined, undefined, undefined, 'user', actor,
+        undefined, undefined, undefined, undefined, { run },
+      );
+      return {};
+    }
+    return { prompt: genRanMessage(run.jobId, genProposalInput(asked.input, run, run.jobId), 'I ran the generation you proposed.') };
   }
 
   /** The comments of an approved plan: into the running turn, or queued for the next when it takes none. */
@@ -8230,17 +8512,23 @@ export class SessionManager {
     this.trackCodexFileChanges(sessionId, method, params);
     // A steered message entering the turn: codex's ack, read off the raw
     // notification because the normalizer drops `userMessage` items. Matched on
-    // the `clientId` the steer carried, falling back to its text for a codex that
-    // does not echo one — never taken in order: the turn's own opening prompt is
+    // the `clientId` the steer carried, falling back to what was pushed for a codex
+    // that does not echo one — never taken in order: the turn's own opening prompt is
     // a `userMessage` too, and arrives a second or two after `turn/started`, so a
     // steer sent in that window must not be acked by it.
     if (method === 'item/started' && meta?.steering?.length) {
       const item = params.item as { type?: unknown; clientId?: unknown; content?: unknown } | undefined;
       if (item?.type === 'userMessage') {
         const text = codexUserMessageText(item.content);
+        const images = codexUserMessageImages(item.content);
         const steer =
           meta.steering.find((s) => s.id === item.clientId) ??
-          meta.steering.find((s) => s.text === text);
+          meta.steering.find((s) => {
+            const sent = live.codexSteers?.get(s.id);
+            if (!sent) return s.text === text;
+            // With no text to tell messages apart, their images have to.
+            return sent.text === text && (!!text || sent.images.join('\n') === images.join('\n'));
+          });
         // The response it preempted first, so the steer lands after the text it
         // interrupted — the order the user watched it happen in.
         this.flushAbandonedCodexMessage(sessionId);
@@ -8451,6 +8739,27 @@ export class SessionManager {
       addSpend(meta.costByModel, sessionModel, costUsd ?? 0, tokens ?? 0);
       this.spendHistory?.record(sessionModel, costUsd ?? 0, tokens ?? 0, now);
     }
+  }
+
+  /**
+   * Spend that no turn of the agent's made: a generation, by `wiro:<model>`. Counted in
+   * the session's total, its split and the ledger, with no turn beside it, and charged to
+   * the workflow step it was started in, which may be done by now. Not through
+   * `takeUnreportedSpend`: that is charged to whichever step is current when a turn
+   * settles. The caller makes sure a run is counted once (GenAi.finish).
+   */
+  recordExternalSpend(sessionId: string, modelId: string, costUsd: number, step?: number) {
+    const meta = this.sessions.get(sessionId);
+    if (!meta || !Number.isFinite(costUsd) || costUsd <= 0) return;
+    meta.totalCostUsd = (meta.totalCostUsd ?? 0) + costUsd;
+    addSpend((meta.costByModel ??= {}), modelId, costUsd, 0, 0);
+    this.spendHistory?.record(modelId, costUsd, 0, Date.now(), 0);
+    const wf = meta.workflow;
+    if (wf?.started && step !== undefined && step < wf.stepStatuses.length) {
+      const costs = (wf.stepCostsUsd ??= []);
+      costs[step] = (costs[step] ?? 0) + costUsd;
+    }
+    this.upsert(meta);
   }
 
   /**
@@ -9264,7 +9573,8 @@ export class SessionManager {
     }
     // Starting another session changes no file here: its card is shown while
     // planning and designing too, never rejected as a write.
-    if (toolName === START_SESSION_TOOL) return null;
+    // Nor does a generation: it is made on the server, and its card says what it costs.
+    if (toolName === START_SESSION_TOOL || toolName === GEN_PROPOSE_TOOL) return null;
     // Codex's plan mode is a read-only sandbox already: whatever reaches the
     // permission handlers is an escalation, never research to tell apart.
     if (isCodexSession(meta)) return { kind: 'write', reason: '' };
@@ -9375,14 +9685,30 @@ export class SessionManager {
       };
     }
     if (isLinesMcpTool(toolName)) {
-      if (!isUngatedLinesTool(toolName)) {
+      const noSaving = this.assetSaveRefusal(meta, toolName, toolInput);
+      if (noSaving) {
+        this.recordAutoDeny(sessionId, toolName, toolInput, resend, noSaving);
+        return {
+          continue: true,
+          hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: noSaving },
+        };
+      }
+      if (!isUngatedLinesTool(toolName, toolInput)) {
         return {
           continue: true,
           hookSpecificOutput: {
             hookEventName: 'PreToolUse',
             permissionDecision: 'ask',
             permissionDecisionReason:
-              toolName === START_SESSION_TOOL ? 'Starts a new session.' : 'Changes a saved workflow or step.',
+              toolName === START_SESSION_TOOL
+                ? 'Starts a new session.'
+                : toolName === GEN_PROPOSE_TOOL
+                  ? 'Runs a generation.'
+                  : isAssetSave(toolName, toolInput)
+                    ? 'Saves a file into the project.'
+                    : toolName === ASSET_DELETE_TOOL
+                      ? 'Deletes from the asset library.'
+                      : 'Changes a saved workflow or step.',
           },
         };
       }
@@ -9687,7 +10013,12 @@ export class SessionManager {
     // Lines' own workflow tools bypass the guard entirely (see handlePreToolUse):
     // reads auto-allow in every mode, writes always reach the card below.
     if (isLinesMcpTool(toolName)) {
-      if (isUngatedLinesTool(toolName)) {
+      const noSaving = this.assetSaveRefusal(this.sessions.get(sessionId), toolName, input);
+      if (noSaving) {
+        this.recordAutoDeny(sessionId, toolName, input, resend, noSaving);
+        return { behavior: 'deny', message: noSaving };
+      }
+      if (isUngatedLinesTool(toolName, input)) {
         this.recordAutoAllow(sessionId, toolName, input, resend);
         return { behavior: 'allow', updatedInput: input };
       }
@@ -9846,6 +10177,19 @@ export class SessionManager {
       }
     }
 
+    // A generation: its card is drawn from a complete draft, with its price. One its
+    // model cannot run is told to the agent and nobody is asked. A re-delivered card
+    // keeps the proposal it was raised with. Assets to delete are named the same way.
+    let card = input;
+    if (toolName === GEN_PROPOSE_TOOL || toolName === ASSET_DELETE_TOOL) {
+      if (skipEmit) card = this.findPermissionRequest(sessionId, requestId)!.input;
+      else {
+        const proposed = (await (toolName === GEN_PROPOSE_TOOL ? this.genAi?.propose(input) : this.genAi?.deletion(input))) ?? { ok: false as const, message: 'Gen AI is not switched on for this account.' };
+        if (!proposed.ok) return { behavior: 'deny', message: proposed.message };
+        card = proposed.input;
+      }
+    }
+
     // An agent-proposed MCP server: the URL may have come from a page the agent
     // read, so the card carries a trust check next to it. Advisory only — there
     // is no level at which the card is skipped (see mcpVetting.ts). Computed
@@ -9871,7 +10215,7 @@ export class SessionManager {
       sessionId,
       requestId,
       toolName,
-      input,
+      card,
       guardReason,
       skipEmit,
       undefined,
@@ -9894,10 +10238,16 @@ export class SessionManager {
       // Only on a card whose own call the grant would cover.
       !kubiFlag && coveredByAllowAll(toolName, input, planRoots) ? this.allowAllScopes(this.sessions.get(sessionId)) : [],
     );
-    const finalInput = answer.updatedInput ?? input;
+    const finalInput = answer.updatedInput ?? card;
     return answer.allow
       ? { behavior: 'allow', updatedInput: finalInput, ...(answer.answers ? { answers: answer.answers } : {}) }
       : { behavior: 'deny', message: answer.denyMessage || 'User denied this tool call in the UI.' };
+  }
+
+  /** Why an asset may not be saved into the project now: planning changes no file. */
+  private assetSaveRefusal(meta: SessionMeta | undefined, toolName: string, input: Record<string, unknown>): string | null {
+    if (meta?.permissionMode !== 'plan' || !isAssetSave(toolName, input)) return null;
+    return planModeRejectMessage('`asset_get` with `saveTo` saves a file into the project');
   }
 
   private askPermission(
@@ -9952,10 +10302,11 @@ export class SessionManager {
     const pendingMeta = this.sessions.get(sessionId);
     if (pendingMeta) pendingMeta.pendingPermissionTool = tool;
     this.setStatus(sessionId, 'waiting-permission');
-    const waitStart = Date.now();
+    // Cards that are open together are one wait.
+    if (!state.pendingPermissions.size) state.permissionWaitSince = Date.now();
     return new Promise<PermissionAnswer>((resolve) => {
       state.pendingPermissions.set(requestId, (answer) => {
-        state.permissionWaitMs += Date.now() - waitStart;
+        if (!state.pendingPermissions.size) state.permissionWaitMs += Date.now() - (state.permissionWaitSince ?? Date.now());
         state.pendingTools.delete(requestId);
         const meta = this.sessions.get(sessionId);
         if (meta && meta.status === 'waiting-permission') {
@@ -9988,6 +10339,21 @@ export class SessionManager {
     }
   }
 }
+
+/** What the agent is told once the user has run its proposal some other way than its open card. */
+function genRanMessage(jobId: string, input: Record<string, unknown> | undefined, lead: string): string {
+  const ran = readGenProposal(input);
+  return (
+    `${lead} It is job ${jobId}` +
+    (ran ? `, with ${JSON.stringify({ modelSlug: ran.model, prompt: ran.prompt, settings: ran.values })}` : '') +
+    '. Do not propose it again. Call mcp__lines__gen_job_status with that jobId and wait: true, then continue with the result.'
+  );
+}
+
+/** An asset attached to a message, for the agent: which one it is, and how to open it when it is not a picture. */
+const assetNote = (att: PromptAttachment): string =>
+  `Attached from the user's asset library: "${att.name}", asset ${att.asset} (${att.mediaType}).` +
+  (att.data ? '' : ` mcp__lines__asset_get opens it for you${att.mediaType.startsWith('model/') ? '' : '; mcp__lines__asset_transcribe says what is said in it, and when'}.`);
 
 /** Classify an attachment by media type for model presentation. */
 function attachmentKind(mediaType: string): AttachmentKind {

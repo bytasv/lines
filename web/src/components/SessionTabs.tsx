@@ -1,9 +1,18 @@
-import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+} from 'react';
 import { ActionIcon, Box, CloseButton, Loader, Menu, Stack, Text, Tooltip } from '@mantine/core';
-import { DragDropContext, Draggable, Droppable, type DropResult } from '@hello-pangea/dnd';
+import { useShallow } from 'zustand/react/shallow';
 import { IconFile, IconPlus, IconX } from '@tabler/icons-react';
 import type { SessionMeta } from '@lines/shared';
-import { groupKeyOf, sidebarLayout, useStore } from '../store';
+import { drawnTabs, sessionGroupKey, sidebarLayout, tabGroupOf, useStore, visibleTabId, type TabGroup } from '../store';
 import {
   formatAgo,
   formatDuration,
@@ -12,13 +21,20 @@ import {
   sessionRowMeta,
   sessionStatusDetail,
 } from '../lib/format';
-import { inProject } from '../lib/machines';
-import { fileTabId, tabFile } from '../lib/sessionTabs';
+import { useCan } from '../lib/can';
+import { sessionActions } from '../lib/sessionActions';
+import { isAssetTab, tabFile } from '../lib/sessionTabs';
+import { groupTabsShown, tabUnits, type TabRights } from '../lib/tabGroups';
+import { useGenEnabled, useGenStore } from '../lib/gen';
+import { LibraryTabMenuItems, LibraryTabRename, libraryTabParts, runningJobs } from './assets/shared';
+import { useTakeAsset } from './assets/LibraryPane';
 import { newSessionHotkey } from '../lib/platform';
 import { useSessionTabLabels } from '../lib/useSessionTabLabels';
+import { keepFocus, useTabDrag } from '../lib/useTabDrag';
 import { InlineSessionName } from './InlineSessionName';
 import { GroupNamePopover } from './SessionGroupSection';
 import { useSessionMenu } from './SessionMenu';
+import { anchorAt, MenuAt, TabGroupMenu, TabGroupSheet, type MenuPoint } from './TabGroup';
 
 function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -42,24 +58,11 @@ function timing(session: SessionMeta, actionable: boolean, now = Date.now()): st
   return isDate ? ago : ago === 'now' ? 'just now' : `${ago} ago`;
 }
 
-/** Where a tab was right-clicked. */
-interface MenuPoint {
-  x: number;
-  y: number;
-}
-
-/** What the menu, and the group name field after it, are anchored to. */
-function anchorAt({ x, y }: MenuPoint): CSSProperties {
-  return { position: 'fixed', left: x, top: y, width: 0, height: 0, pointerEvents: 'none' };
-}
-
 /** A tab's right-click menu, at the cursor. `children` are the session's own actions. */
 function TabMenuAt({
-  at,
-  opened,
-  onDismiss,
   onCloseTab,
   children,
+  ...menu
 }: {
   at: MenuPoint;
   opened: boolean;
@@ -68,28 +71,12 @@ function TabMenuAt({
   children?: ReactNode;
 }) {
   return (
-    // No focus return: it would blur (so commit) the name input "Rename" opens.
-    <Menu
-      opened={opened}
-      onChange={(o) => {
-        if (!o) onDismiss();
-      }}
-      position="bottom-start"
-      offset={2}
-      returnFocus={false}
-      withinPortal
-      width={230}
-    >
-      <Menu.Target>
-        <div style={anchorAt(at)} />
-      </Menu.Target>
-      <Menu.Dropdown>
-        <Menu.Item leftSection={<IconX size={15} />} onClick={onCloseTab}>
-          Close tab
-        </Menu.Item>
-        {children}
-      </Menu.Dropdown>
-    </Menu>
+    <MenuAt {...menu}>
+      <Menu.Item leftSection={<IconX size={15} />} onClick={onCloseTab}>
+        Close tab
+      </Menu.Item>
+      {children}
+    </MenuAt>
   );
 }
 
@@ -114,12 +101,7 @@ function SessionTabMenu({
   const requestSessionExit = useStore((s) => s.requestSessionExit);
   // Groups belong to a project of the machine on screen (and its owner: a session
   // share has none), so another machine's session has nowhere to move here.
-  const groupKey = useStore((s) => {
-    if (s.access && s.access.scope !== 'machine') return null;
-    if ((s.sessionMachine[session.id] ?? s.primaryDeviceId) !== s.primaryDeviceId) return null;
-    const project = s.projects.find((p) => inProject(session, s.projectKeys, p));
-    return project ? groupKeyOf(s.projectKeys, project.path) : null;
-  });
+  const groupKey = useStore((s) => sessionGroupKey(s, session));
   const groups = useStore((s) => (groupKey ? sidebarLayout(s).sessionGroups[groupKey] : undefined));
   const { items, confirmDialog, groupNaming } = useSessionMenu({
     session,
@@ -151,28 +133,40 @@ function SessionTabMenu({
  * means and what the session is waiting on. A tab whose machine is unreachable
  * stays, drawn from the labels it last had and marked offline.
  *
- * New tabs (the "+", a sidebar pick, ⌘-click) always open at the end; dragging
- * a tab sideways reorders the strip, and the order syncs like the tabs do.
+ * The open tabs of one sidebar group stand together in a sheet with its name
+ * (TabGroup.tsx). New tabs (the "+", a sidebar pick, ⌘-click) open after the ones of
+ * their group, else at the end. Dragging a tab, or a group by its name, reorders the
+ * strip, and the order syncs like the tabs do; a tab dragged into a group or out of one
+ * takes its session along (useTabDrag.ts). Alt+←/→ does the same for the focused one.
  *
  * Right-clicking a session's tab opens that session's actions, without
- * activating the tab.
+ * activating the tab; a group's name has the group's.
  */
 
 /** How long the pointer rests on a tab before its card opens. */
 const TAB_CARD_DELAY_MS = 400;
 export function SessionTabs() {
-  const tabs = useStore((s) => s.sessionTabs);
-  const selectedSessionId = useStore((s) => s.selectedSessionId);
-  const activeFileTab = useStore((s) => s.activeFileTab);
+  const allTabs = useStore((s) => s.sessionTabs);
+  // Folders and assets of the library are tabs too, for a user who has it.
+  const genEnabled = useGenEnabled();
+  const going = useGenStore((s) => runningJobs(s.jobs).length);
+  const assets = useGenStore((s) => s.assets);
+  const folders = useGenStore((s) => s.folders);
+  const tags = useGenStore((s) => s.tags);
+  const takeAsset = useTakeAsset();
+  const tabs = useMemo(() => drawnTabs(allTabs, genEnabled), [allTabs, genEnabled]);
   const dirtyFiles = useStore((s) => s.dirtyFiles);
   const sessions = useStore((s) => s.sessions);
   const sessionMachine = useStore((s) => s.sessionMachine);
   const { projectLabelOf, machineNameOf, showMachine, offlineOf } = useSessionTabLabels();
   const activateSessionTab = useStore((s) => s.activateSessionTab);
   const closeSessionTab = useStore((s) => s.closeSessionTab);
-  const moveSessionTab = useStore((s) => s.moveSessionTab);
+  const arrangeSessionTabs = useStore((s) => s.arrangeSessionTabs);
+  const moveSessionToGroup = useStore((s) => s.moveSessionToGroup);
+  const foldedTabGroups = useStore((s) => s.foldedTabGroups);
+  const toggleTabGroup = useStore((s) => s.toggleTabGroup);
+  const mayManage = useCan('manageSessions');
   const pinSessionTab = useStore((s) => s.pinSessionTab);
-  const [dragging, setDragging] = useState(false);
   const requestNewSession = useStore((s) => s.requestNewSession);
   const canCreate = useStore((s) => s.activeProject !== null);
 
@@ -202,24 +196,82 @@ export function SessionTabs() {
   const [menu, setMenu] = useState<({ id: string } & MenuPoint) | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuTab = menu ? tabs.find((t) => t.id === menu.id) : undefined;
+  const openMenu = (id: string) => (e: ReactMouseEvent) => {
+    // Also what keeps the desktop app's native menu away.
+    e.preventDefault();
+    closeCard();
+    setMenu({ id, x: e.clientX, y: e.clientY });
+    setMenuOpen(true);
+  };
   const [renaming, setRenaming] = useState<string | null>(null);
 
   const hotkey = newSessionHotkey();
-  // The active tab: the file tab showing, else the selected session's.
-  const activeTabId = activeFileTab ? fileTabId(activeFileTab) : selectedSessionId;
-  const firstActive = tabs.length > 0 && tabs[0].id === activeTabId;
+  // The active tab: the file, folder or asset showing, else the selected session's.
+  const activeTabId = useStore(visibleTabId);
 
   // Past the narrowest tab width the strip scrolls sideways. A plain mouse
   // wheel only scrolls vertically, so its turn is mapped onto the strip; a
   // trackpad's sideways swipe already scrolls it.
   const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  // The group each tab is in, in the tabs' order. The same objects until one changes.
+  const groupOfTab = useStore(useShallow((s) => tabs.map((tab) => tabGroupOf(s, tab))));
+  const { own, groups } = useMemo(() => {
+    const byTab = new Map(tabs.map((tab, i) => [tab.id, groupOfTab[i]]));
+    return {
+      own: tabUnits(tabs, (tab) => byTab.get(tab.id)?.id),
+      groups: new Map(groupOfTab.flatMap((g): [string, TabGroup][] => (g ? [[g.id, g]] : []))),
+    };
+  }, [tabs, groupOfTab]);
+
+  /** A session the user may regroup goes between its own project's groups; no other tab crosses a group's edge. */
+  const rightsOf = (id: string): TabRights | null => {
+    if (groups.has(id)) return null;
+    const session = sessions[id];
+    const tab = tabs.find((t) => t.id === id);
+    const key = session ? sessionGroupKey(useStore.getState(), session) : null;
+    const free =
+      !!session &&
+      !!tab &&
+      sessionActions(session, { mayManage, mayDelete: false, hasGroupKey: !!key, unreachable: offlineOf(tab) }).canGroup;
+    return { mayLeave: free, mayEnter: (group) => free && groups.get(group)?.groupKey === key };
+  };
+
+  const drag = useTabDrag({
+    strip: scrollRef,
+    units: own,
+    folded: foldedTabGroups,
+    rightsOf,
+    onLift: closeCard,
+    onDrop: (ids, id, group) => {
+      if (group !== undefined) return moveSessionToGroup(id, group, ids);
+      arrangeSessionTabs(ids, id);
+      return true;
+    },
+  });
+  const dragging = drag.held !== null;
+  const menuGroup = menu ? groups.get(menu.id) : undefined;
+  /** Alt+←/→ on a tab or a group's name moves it; Enter and Space are a click. */
+  const onKeyDown = (id: string) => (e: ReactKeyboardEvent) => {
+    // Not what is typed in a name inside it.
+    if (e.target !== e.currentTarget) return;
+    if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.preventDefault();
+      drag.nudge(id, e.key === 'ArrowLeft' ? -1 : 1);
+    } else if ((e.key === 'Enter' || e.key === ' ') && e.currentTarget.tagName !== 'BUTTON') {
+      e.preventDefault();
+      activateSessionTab(id);
+    }
+  };
   // Which ends have tabs scrolled out of sight: each one draws a shadow there.
   const [more, setMore] = useState({ left: false, right: false });
   const measureMore = () => {
     const el = scrollRef.current;
     if (!el) return;
     const left = el.scrollLeft > 1;
-    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    // By where the last one stands, not `scrollWidth`: that counts a tab still sliding to its place.
+    const last = el.lastElementChild as HTMLElement | null;
+    const right = !!last && el.scrollLeft + el.clientWidth < last.offsetLeft + last.offsetWidth - 1;
     setMore((m) => (m.left === left && m.right === right ? m : { left, right }));
   };
   useEffect(() => {
@@ -242,223 +294,244 @@ export function SessionTabs() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  // Opening or closing a tab changes the content width without resizing the strip.
+  // Opening or closing a tab, or folding a group, changes the content width without
+  // resizing the strip.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(measureMore, [tabs.length]);
+  useEffect(measureMore, [drag.units, foldedTabGroups, activeTabId]);
   // The active tab is always in view: a newly opened tab lands at the end of
-  // the strip, and one picked from the sidebar may be scrolled out of sight.
+  // the strip, and one picked from the sidebar, or moved to another group, may be
+  // scrolled out of sight.
+  const activeGroup = groupOfTab[tabs.findIndex((t) => t.id === activeTabId)]?.id;
   useEffect(() => {
     const active = scrollRef.current?.querySelector<HTMLElement>('.lines-tab[data-active]');
     active?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [activeTabId, tabs.length]);
+  }, [activeTabId, activeGroup, tabs.length]);
 
-  const onDragEnd = (result: DropResult) => {
-    setDragging(false);
-    if (!result.destination) return;
-    moveSessionTab(result.source.index, result.destination.index);
+  /** One tab; `grouped` in a group's sheet, whose name says the project for it. */
+  const drawTab = (id: string, first: boolean, grouped: boolean) => {
+    const tab = tabs.find((t) => t.id === id);
+    if (!tab) return null;
+    const file = tabFile(tab);
+    const active = tab.id === activeTabId;
+    const lib = isAssetTab(tab) ? libraryTabParts(tab.id, tab.name, assets, folders, tags, going) : null;
+    const session = file || lib ? undefined : sessions[tab.id];
+    const offline = offlineOf(tab);
+    const deviceId = sessionMachine[tab.id] ?? tab.deviceId;
+    const machineName = lib ? null : machineNameOf(deviceId);
+    const name = lib ? lib.name : file ? (file.split('/').pop() ?? file) : (session?.name ?? tab.name ?? 'Session');
+    const project = session ? projectLabelOf(session) : (tab.project ?? '');
+    const dirty = !!file && !!dirtyFiles[file];
+    const meta = lib ? lib.meta : [project, showMachine ? machineName : null, offline ? 'offline' : null]
+      .filter(Boolean)
+      .join(' · ');
+    const status = session ? sessionRowMeta(session) : null;
+    const onAux = (e: ReactMouseEvent) => {
+      // Middle-click closes, as in a browser.
+      if (e.button === 1) {
+        e.preventDefault();
+        closeSessionTab(tab.id);
+      }
+    };
+    // Every tab the same width and height, active or not, with a gap between
+    // them (no hairlines); hover shows the active tab's shape, lighter.
+    // A fixed width cuts long names short, so resting anywhere on a tab
+    // opens one card with the whole name, where it is and how it is doing,
+    // pointing at the status dot.
+    return (
+      <Box
+        key={tab.id}
+        data-key={tab.id}
+        className="lines-tab"
+        role="tab"
+        tabIndex={0}
+        aria-selected={active}
+        data-active={active || undefined}
+        data-first={first || undefined}
+        data-offline={offline || undefined}
+        data-drag={drag.held === tab.id || undefined}
+        data-preview={tab.preview || undefined}
+        onPointerDown={drag.onPointerDown(tab.id)}
+        onKeyDown={onKeyDown(tab.id)}
+        onClick={() => drag.clicked() && activateSessionTab(tab.id)}
+        onDoubleClick={() => pinSessionTab(tab.id)}
+        onAuxClick={onAux}
+        onContextMenu={(e) => {
+          // The name input keeps the text field's own menu.
+          if (file || renaming === tab.id) return;
+          openMenu(tab.id)(e);
+        }}
+        onMouseEnter={() => {
+          if (!dragging && !menuOpen && renaming !== tab.id) openCardSoon(tab.id);
+        }}
+        onMouseLeave={closeCard}
+        onMouseDown={(e) => {
+          // A press is a choice made: the card has nothing more to add.
+          closeCard();
+          keepFocus(e);
+        }}
+      >
+        <Tooltip
+          opened={cardFor === tab.id && !dragging && !menuOpen && renaming !== tab.id}
+          withArrow
+          arrowPosition="center"
+          multiline
+          maw={340}
+          position="bottom-start"
+          label={
+            lib ? lib.card : <Stack gap={3}>
+              <Text size="sm" fw={600} lh={1.3} style={{ overflowWrap: 'anywhere' }}>
+                {name}
+              </Text>
+              {meta && (
+                <Text size="xs" c="dimmed">
+                  {meta}
+                </Text>
+              )}
+              {file ? (
+                <Text size="xs" ff="monospace" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
+                  {file}
+                </Text>
+              ) : null}
+              {(file ? offline || dirty : true) && (
+                <Text size="xs" fw={600} c={file ? (offline ? undefined : 'yellow.4') : status ? `${status.color}.4` : undefined} mt={2}>
+                  {offline
+                    ? 'Unreachable — its machine is offline'
+                    : file
+                      ? 'Unsaved changes'
+                      : status
+                        ? capitalize(status.label)
+                        : ''}
+                </Text>
+              )}
+              {session && statusDetail(session) && (
+                <Text size="xs" ff="monospace" c="dimmed" lineClamp={3}>
+                  {statusDetail(session)}
+                </Text>
+              )}
+              <Text size="xs" c="dimmed">
+                {[machineName, session && !offline ? timing(session, !!status?.actionable) : null]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
+            </Stack>
+          }
+        >
+          <Box
+            style={{ width: 14, height: 14, flex: '0 0 14px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+          >
+            {lib ? (
+              <span className="lines-gen-tab-icon">{lib.icon}</span>
+            ) : file ? (
+              // A file: its icon, with the unsaved dot on it while dirty.
+              <Box style={{ position: 'relative', display: 'flex', color: 'var(--mantine-color-dimmed)' }}>
+                <IconFile size={14} stroke={1.8} />
+                {dirty && <span className="lines-tab-dirty" />}
+              </Box>
+            ) : session?.status === 'running' && !offline ? (
+              <Loader size={10} />
+            ) : (
+              <span
+                className="status-dot"
+                data-pulse={(!offline && status?.actionable) || undefined}
+                style={
+                  {
+                    '--status-dot-color': offline
+                      ? 'var(--mantine-color-gray-6)'
+                      : `var(--mantine-color-${status?.color ?? 'gray'}-6)`,
+                    '--status-pulse-color': `var(--mantine-color-${status?.color ?? 'gray'}-5)`,
+                  } as CSSProperties
+                }
+              />
+            )}
+          </Box>
+        </Tooltip>
+        <Box className="lines-tab-text">
+          {session && renaming === tab.id ? (
+            <span className="lines-tab-name lines-tab-rename">
+              <InlineSessionName
+                sessionId={session.id}
+                name={session.name}
+                fw={500}
+                size="xs"
+                onDone={() => setRenaming(null)}
+              />
+            </span>
+          ) : lib && renaming === tab.id ? (
+            <LibraryTabRename tabId={tab.id} name={name} onDone={() => setRenaming(null)} />
+          ) : (
+            <span className="lines-tab-name">{name}</span>
+          )}
+          {meta && !grouped && <span className="lines-tab-meta">{meta}</span>}
+        </Box>
+        <CloseButton
+          className="lines-tab-close"
+          size={16}
+          aria-label={`Close ${name}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            closeSessionTab(tab.id);
+          }}
+        />
+      </Box>
+    );
   };
 
   return (
-    <Box className="lines-tabstrip" data-first-tab-active={firstActive || undefined}>
-      {/* Drag a tab sideways to reorder; the others slide aside as it passes.
-          A press that does not move is still a click. */}
-      <DragDropContext
-        onBeforeCapture={() => {
-          closeCard();
-          setDragging(true);
-        }}
-        onDragEnd={onDragEnd}
-      >
-      <Droppable droppableId="session-tabs" direction="horizontal">
-        {(drop) => (
+    <Box className="lines-tabstrip">
+      {/* Drag a tab or a group's name sideways to move it; the others slide aside as it
+          passes. A press that does not move is still a click. */}
       <Box
         className="lines-tabs-scroll"
         data-more-left={more.left || undefined}
         data-more-right={more.right || undefined}
       >
-      <Box
-        className="lines-tabs"
-        role="tablist"
-        aria-label="Open sessions"
-        ref={(el: HTMLDivElement | null) => {
-          drop.innerRef(el);
-          scrollRef.current = el;
-        }}
-        {...drop.droppableProps}
-        data-dragging={dragging || undefined}
-      >
-        {tabs.map((tab, i) => {
-          const file = tabFile(tab);
-          const active = tab.id === activeTabId;
-          const session = file ? undefined : sessions[tab.id];
-          const offline = offlineOf(tab);
-          const deviceId = sessionMachine[tab.id] ?? tab.deviceId;
-          const machineName = machineNameOf(deviceId);
-          const name = file ? (file.split('/').pop() ?? file) : (session?.name ?? tab.name ?? 'Session');
-          const project = session ? projectLabelOf(session) : (tab.project ?? '');
-          const dirty = !!file && !!dirtyFiles[file];
-          const meta = [project, showMachine ? machineName : null, offline ? 'offline' : null]
-            .filter(Boolean)
-            .join(' · ');
-          const status = session ? sessionRowMeta(session) : null;
-          const onAux = (e: ReactMouseEvent) => {
-            // Middle-click closes, as in a browser.
-            if (e.button === 1) {
-              e.preventDefault();
-              closeSessionTab(tab.id);
-            }
-          };
-          // Every tab the same width and height, active or not, with a gap between
-          // them (no hairlines); hover shows the active tab's shape, lighter.
-          // A fixed width cuts long names short, so resting anywhere on a tab
-          // opens one card with the whole name, where it is and how it is doing,
-          // pointing at the status dot.
-          return (
-            <Draggable key={tab.id} draggableId={`tab:${tab.id}`} index={i}>
-              {(drag, snapshot) => (
-              <Box
-                ref={drag.innerRef}
-                {...drag.draggableProps}
-                {...drag.dragHandleProps}
-                className="lines-tab"
-                role="tab"
-                aria-selected={active}
-                data-active={active || undefined}
-                data-first={i === 0 || undefined}
-                data-offline={offline || undefined}
-                data-drag={snapshot.isDragging || undefined}
-                data-preview={tab.preview || undefined}
-                onClick={() => activateSessionTab(tab.id)}
-                onDoubleClick={() => pinSessionTab(tab.id)}
-                onAuxClick={onAux}
-                onContextMenu={(e) => {
-                  // The name input keeps the text field's own menu.
-                  if (file || renaming === tab.id) return;
-                  // Also what keeps the desktop app's native menu away.
-                  e.preventDefault();
-                  closeCard();
-                  setMenu({ id: tab.id, x: e.clientX, y: e.clientY });
-                  setMenuOpen(true);
+        <Box
+          className="lines-tabs"
+          role="tablist"
+          aria-label="Open sessions"
+          ref={scrollRef}
+          data-dragging={dragging || undefined}
+        >
+          {drag.units.map((unit, i) => {
+            const group = unit.kind === 'group' ? groups.get(unit.id) : undefined;
+            if (unit.kind === 'tab') return drawTab(unit.id, i === 0, false);
+            if (!group) return unit.tabs.map((id) => drawTab(id, false, false));
+            const folded = foldedTabGroups.includes(group.id);
+            const shown = groupTabsShown(unit.tabs, folded, activeTabId);
+            const hidden = unit.tabs.filter((id) => !shown.includes(id));
+            const label = unit.tabs.map((id) => (sessions[id] ? projectLabelOf(sessions[id]) : tabs.find((t) => t.id === id)?.project));
+            return (
+              <TabGroupSheet
+                key={group.id}
+                group={group}
+                project={label.find(Boolean) ?? ''}
+                shown={shown.length}
+                hidden={{
+                  count: hidden.length,
+                  sessions: hidden.flatMap((id) => {
+                    const tab = tabs.find((t) => t.id === id);
+                    return tab && sessions[id] && !offlineOf(tab) ? [sessions[id]] : [];
+                  }),
                 }}
-                onMouseEnter={() => {
-                  if (!dragging && !menuOpen && renaming !== tab.id) openCardSoon(tab.id);
+                folded={folded}
+                first={i === 0}
+                open={activeTabId !== null && unit.tabs.includes(activeTabId)}
+                held={drag.held === group.id}
+                onPress={drag.onPointerDown(group.id)}
+                onFold={() => {
+                  if (!drag.clicked()) return;
+                  drag.slide();
+                  toggleTabGroup(group.id);
                 }}
-                onMouseLeave={closeCard}
-                onMouseDown={(e) => {
-                  // A press is a choice made: the card has nothing more to add.
-                  closeCard();
-                  if (e.button === 1) e.preventDefault();
-                }}
+                onNudge={onKeyDown(group.id)}
+                onMenu={openMenu(group.id)}
               >
-                <Tooltip
-                  opened={cardFor === tab.id && !dragging && !menuOpen && renaming !== tab.id}
-                  withArrow
-                  arrowPosition="center"
-                  multiline
-                  maw={340}
-                  position="bottom-start"
-                  label={
-                    <Stack gap={3}>
-                      <Text size="sm" fw={600} lh={1.3} style={{ overflowWrap: 'anywhere' }}>
-                        {name}
-                      </Text>
-                      {meta && (
-                        <Text size="xs" c="dimmed">
-                          {meta}
-                        </Text>
-                      )}
-                      {file ? (
-                        <Text size="xs" ff="monospace" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
-                          {file}
-                        </Text>
-                      ) : null}
-                      {(file ? offline || dirty : true) && (
-                        <Text size="xs" fw={600} c={file ? (offline ? undefined : 'yellow.4') : status ? `${status.color}.4` : undefined} mt={2}>
-                          {offline
-                            ? 'Unreachable — its machine is offline'
-                            : file
-                              ? 'Unsaved changes'
-                              : status
-                                ? capitalize(status.label)
-                                : ''}
-                        </Text>
-                      )}
-                      {session && statusDetail(session) && (
-                        <Text size="xs" ff="monospace" c="dimmed" lineClamp={3}>
-                          {statusDetail(session)}
-                        </Text>
-                      )}
-                      <Text size="xs" c="dimmed">
-                        {[machineName, session && !offline ? timing(session, !!status?.actionable) : null]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </Text>
-                    </Stack>
-                  }
-                >
-                  <Box
-                    style={{ width: 14, height: 14, flex: '0 0 14px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                  >
-                    {file ? (
-                      // A file: its icon, with the unsaved dot on it while dirty.
-                      <Box style={{ position: 'relative', display: 'flex', color: 'var(--mantine-color-dimmed)' }}>
-                        <IconFile size={14} stroke={1.8} />
-                        {dirty && <span className="lines-tab-dirty" />}
-                      </Box>
-                    ) : session?.status === 'running' && !offline ? (
-                      <Loader size={10} />
-                    ) : (
-                      <span
-                        className="status-dot"
-                        data-pulse={(!offline && status?.actionable) || undefined}
-                        style={
-                          {
-                            '--status-dot-color': offline
-                              ? 'var(--mantine-color-gray-6)'
-                              : `var(--mantine-color-${status?.color ?? 'gray'}-6)`,
-                            '--status-pulse-color': `var(--mantine-color-${status?.color ?? 'gray'}-5)`,
-                          } as CSSProperties
-                        }
-                      />
-                    )}
-                  </Box>
-                </Tooltip>
-                <Box className="lines-tab-text">
-                  {session && renaming === tab.id ? (
-                    <span className="lines-tab-name lines-tab-rename">
-                      <InlineSessionName
-                        sessionId={session.id}
-                        name={session.name}
-                        fw={500}
-                        size="xs"
-                        onDone={() => setRenaming(null)}
-                      />
-                    </span>
-                  ) : (
-                    <span className="lines-tab-name">{name}</span>
-                  )}
-                  {meta && <span className="lines-tab-meta">{meta}</span>}
-                </Box>
-                <CloseButton
-                  className="lines-tab-close"
-                  size={16}
-                  aria-label={`Close ${name}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    closeSessionTab(tab.id);
-                  }}
-                />
-              </Box>
-              )}
-            </Draggable>
-          );
-        })}
-        {drop.placeholder}
+                {shown.map((id) => drawTab(id, false, true))}
+              </TabGroupSheet>
+            );
+          })}
+        </Box>
       </Box>
-      </Box>
-        )}
-      </Droppable>
-      </DragDropContext>
       <Tooltip label={`New session (${hotkey.label})`} openDelay={300}>
         <ActionIcon
           variant="subtle"
@@ -473,6 +546,15 @@ export function SessionTabs() {
           <IconPlus size={15} />
         </ActionIcon>
       </Tooltip>
+      {menu && menuGroup && (
+        <TabGroupMenu
+          key={menuGroup.id}
+          group={menuGroup}
+          at={menu}
+          opened={menuOpen}
+          onDismiss={() => setMenuOpen(false)}
+        />
+      )}
       {menu &&
         menuTab &&
         (() => {
@@ -492,7 +574,9 @@ export function SessionTabs() {
               {...props}
             />
           ) : (
-            <TabMenuAt key={menuTab.id} {...props} />
+            <TabMenuAt key={menuTab.id} {...props}>
+              {isAssetTab(menuTab) && <LibraryTabMenuItems tabId={menuTab.id} onUse={takeAsset} onRename={() => setRenaming(menuTab.id)} />}
+            </TabMenuAt>
           );
         })()}
       {/* Plan usage and cloud sync live in the machine rail (MachineRail). */}

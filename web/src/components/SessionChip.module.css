@@ -1,12 +1,12 @@
 /* One more inline reference in the sentence: the same box as a file link
-   (`.md-body a.file-link` in index.css), in the text's own font because it holds a
-   name, not a path. No fixed height, so it stays inside its line. */
+   (`.md-body a.file-link` in index.css), in the text's own font. No fixed height, so it
+   stays inside its line. */
 .chip {
   display: inline-flex;
   align-items: baseline;
   gap: 4px;
   max-width: 100%;
-  padding: 0 4px;
+  padding: 0 4px 0 0;
   border: 1px solid var(--mantine-color-default-border);
   border-radius: 4px;
   background: var(--mantine-color-default-hover);
@@ -26,7 +26,8 @@
   outline-offset: 1px;
 }
 
-/* One slot for every status mark, so the name does not move when it changes. A width,
+/* One slot for every status mark, so the name does not move when it changes: a square as
+   tall as the line, so there is as much room left of the mark as above it. A width,
    not a flex-basis: Safari ignores the basis when it sizes the chip, and would cut
    short names off beside the narrower marks. */
 .mark {
@@ -35,7 +36,9 @@
   justify-content: center;
   align-self: center;
   flex: none;
-  width: 13px;
+  width: 1.2em;
+  height: 1.2em;
+  margin-right: -1px;
 }
 
 .name {

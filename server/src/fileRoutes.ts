@@ -145,6 +145,17 @@ function soleTarget(
  * A file, for the clickable-path preview. The owner may open any path on the
  * host; a guest only inside their session cwds (see resolveFilePath).
  */
+const FOLDER_MAX = 500;
+function entriesOf(dir: string): { name: string; type: 'file' | 'dir' }[] {
+  const isDir = (e: fs.Dirent) => e.isDirectory() || (e.isSymbolicLink() && !!fs.statSync(path.join(dir, e.name), { throwIfNoEntry: false })?.isDirectory());
+  return fs
+    .readdirSync(dir, { withFileTypes: true })
+    .filter((e) => e.name !== '.DS_Store')
+    .map((e) => ({ name: e.name, type: isDir(e) ? ('dir' as const) : ('file' as const) }))
+    .sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name, undefined, { numeric: true }))
+    .slice(0, FOLDER_MAX);
+}
+
 function readFile(ctx: UserContext, params: FileRequestParams, access: SocketAccess): FileRouteResult {
   const target = soleTarget(ctx, params, access, resolveFilePath);
   if (!target) return { status: 403 };
@@ -154,6 +165,8 @@ function readFile(ctx: UserContext, params: FileRequestParams, access: SocketAcc
   } catch {
     return { status: 404 };
   }
+  // A link may name a folder: what is in it, one level, and for the owner alone.
+  if (stat.isDirectory() && access.scope === 'owner') return { status: 200, body: { content: '', entries: entriesOf(target.real) } };
   if (!stat.isFile()) return { status: 404 };
   if (stat.size > MAX_FILE_BYTES) return { status: 413 };
   let buf: Buffer;
@@ -785,6 +798,7 @@ const ROUTES: Record<
   deletePath,
   kubiGuard,
   kubiCapture,
+  addAsset,
   workflowPackage: (ctx,p) => packageRequest({root:ctx.store.rootDir,owner:ctx.userId,sync:ctx.sync},p),
   workflowArtifact: (ctx,p) => readArtifact(ctx.store.rootDir,p),
 };
@@ -811,8 +825,21 @@ function kubiCapture(_ctx: UserContext, params: FileRequestParams, access: Socke
   return readCaptureChunk(params.rel, params.offset, params.length);
 }
 
-/** Kinds that change the host's disk: the owner's alone. */
-const OWNER_ONLY = new Set<FileRequestKind>(['workflowPackage','workflowArtifact','writeFile', 'createPath', 'movePath', 'copyPath', 'deletePath']);
+/** A file into the owner's asset library, as one made in the session it was named in. */
+async function addAsset(ctx: UserContext, params: FileRequestParams, access: SocketAccess): Promise<FileRouteResult> {
+  const target = soleTarget(ctx, params, access, resolveFilePath);
+  if (!target) return { status: 403 };
+  try {
+    const asset = await ctx.genAi.addFile(target.real, params.sessionIds?.[0]);
+    ctx.broadcast({ type: 'genLibraryChanged' });
+    return { status: 200, body: { asset } };
+  } catch (err) {
+    return { status: 422, body: { error: err instanceof Error ? err.message : String(err) } };
+  }
+}
+
+/** Kinds that change the host's disk, or the owner's library: the owner's alone. */
+const OWNER_ONLY = new Set<FileRequestKind>(['addAsset', 'workflowPackage','workflowArtifact','writeFile', 'createPath', 'movePath', 'copyPath', 'deletePath']);
 
 /** Dispatch one request. An unknown kind is a client bug, not a path to serve. */
 export async function handleFileRequest(

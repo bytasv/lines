@@ -224,3 +224,12 @@ test('askLinesTool answers with the pick, and expires the card on abort', async 
   assert.equal((await h.sessions.askLinesTool('s1', START, OFFER, gone.signal)).allow, false);
   assert.equal(h.cards().length, before, 'no card for a call that is already gone');
 });
+
+test('a Gen AI read runs without a card, and a proposal goes nowhere for a user without Gen AI', async () => {
+  const h = harness('default');
+  await h.sessions.handleWorkerRpc(preToolUse('mcp__lines__gen_list_models'));
+  assert.equal((h.answered[0] as HookAnswer).hookSpecificOutput?.permissionDecision, 'allow');
+  await h.sessions.handleWorkerRpc(canUseTool('mcp__lines__gen_propose', { modelSlug: 'a/b', prompt: 'x' }));
+  assert.deepEqual(h.answered[1], { behavior: 'deny', message: 'Gen AI is not switched on for this account.' });
+  assert.equal(h.cards().filter((c) => !c.resolution).length, 0);
+});

@@ -8,17 +8,19 @@ import type { ModelSpend, ModelSpendMap } from './types.ts';
  * `turns` counts calls, not billed API requests, so a zero-cost turn still
  * registers. Missing numbers are the caller's job to default; anything
  * non-finite is dropped so one bad payload can't poison the row with NaN.
+ * Spend that is no turn at all (a generation) passes 0.
  */
 export function addSpend(
   map: ModelSpendMap,
   modelId: string,
   costUsd: number,
   tokens: number,
+  turns = 1,
 ): void {
   const row = (map[modelId] ??= { costUsd: 0, tokens: 0, turns: 0 });
   if (Number.isFinite(costUsd)) row.costUsd += costUsd;
   if (Number.isFinite(tokens)) row.tokens += tokens;
-  row.turns += 1;
+  row.turns += turns;
 }
 
 /** Global rollup: sums per-model rows across sessions. `undefined` entries (a

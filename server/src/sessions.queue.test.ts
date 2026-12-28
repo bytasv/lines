@@ -465,14 +465,111 @@ describe('userPrompt steering', () => {
     );
   });
 
-  test('a send with attachments queues and stages them', () => {
+  const TXT = { name: 'a.txt', mediaType: 'text/plain', data: 'YQ==' };
+  const PNG = { name: 'a.png', mediaType: 'image/png', data: 'iVBORw0KGgo=' };
+  const PNG_BLOCK = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG.data } };
+  const content = (push: Record<string, unknown> | undefined) => (push?.message as { content: unknown[] }).content;
+  const filesOf = (event: { data: unknown } | undefined) =>
+    (event?.data as { attachments?: Attachment[] } | undefined)?.attachments;
+
+  test('a send with attachments is steered, its files ahead of the text', () => {
+    const h = harness();
+    const before = h.live();
+    h.sessions.userPrompt(SID, 'look', [PNG, TXT]);
+
+    assert.equal(h.queue().length, 0);
+    assert.deepEqual(content(h.pushes[0]), [
+      PNG_BLOCK,
+      { type: 'text', text: 'Attached file "a.txt":\n```\na\n```' },
+      { type: 'text', text: 'look' },
+    ]);
+    // Refs only: the session blob is synced and must never carry the files.
+    const refs = h.sessions.get(SID)!.steering![0].attachments!;
+    assert.deepEqual(refs.map((a) => a.name), ['a.png', 'a.txt']);
+    assert.ok(!JSON.stringify(h.sessions.get(SID)).includes(PNG.data));
+    assert.ok(refs.every(h.onDisk));
+
+    ack(h);
+    const added = h.events().slice(before);
+    assert.deepEqual(added.map((e) => e.kind), ['interject']);
+    assert.deepEqual(filesOf(added[0]), refs);
+  });
+
+  test('an image alone is steered with no empty text block', () => {
+    const h = harness();
+    const before = h.live();
+    h.sessions.userPrompt(SID, '', [PNG]);
+    assert.deepEqual(content(h.pushes[0]), [PNG_BLOCK]);
+    ack(h);
+    assert.equal(filesOf(h.events().slice(before)[0])?.length, 1);
+  });
+
+  test('a steer with attachments acked after the turn opens a turn that keeps them', () => {
     const h = harness();
     h.live();
-    h.sessions.userPrompt(SID, 'look', [{ name: 'a.txt', mediaType: 'text/plain', data: 'YQ==' }]);
-    assert.equal(h.queue().length, 1);
-    assert.equal(h.queue()[0].attachments?.length, 1);
-    assert.equal(h.pushes.length, 0);
+    h.sessions.userPrompt(SID, 'look', [PNG]);
+    const refs = h.sessions.get(SID)!.steering![0].attachments;
+    result(h);
+    const before = h.events().length;
+    ack(h);
+    const added = h.events().slice(before);
+    assert.deepEqual(added.map((e) => e.kind), ['user']);
+    assert.deepEqual(filesOf(added[0]), refs);
   });
+
+  test('a steer never acked goes back to the queue with its files', () => {
+    const h = harness();
+    h.live();
+    h.sessions.userPrompt(SID, 'look', [PNG]);
+    const refs = h.sessions.get(SID)!.steering![0].attachments!;
+    // Behind another held prompt, so the row can be seen before it is sent.
+    seed(h.sessions, [item({ text: 'later' })]);
+    const inner = h.sessions as unknown as { returnSteersToQueue(id: string, o: { pause: boolean }): void };
+    inner.returnSteersToQueue(SID, { pause: true });
+    assert.equal(h.sessions.get(SID)!.steering, undefined);
+    assert.deepEqual(h.queue().map((q) => q.text), ['look', 'later']);
+    assert.deepEqual(h.queue()[0].attachments, refs);
+    assert.ok(refs.every(h.onDisk));
+  });
+
+  const queuesFiles = (
+    name: string,
+    setup: (h: ReturnType<typeof harness>) => void,
+    opts: Parameters<SessionManager['userPrompt']>[4] = {},
+    worker: { linkOpen?: boolean } = {},
+  ) =>
+    test(`attachments queue, staged: ${name}`, () => {
+      const h = harness({}, worker);
+      h.live();
+      setup(h);
+      h.sessions.userPrompt(SID, 'look', [TXT], [], opts);
+      const row = h.queue().at(-1)!;
+      assert.equal(row.text, 'look');
+      assert.equal(row.attachments?.length, 1);
+      assert.ok(h.onDisk(row.attachments![0]));
+      assert.equal(h.pushes.length, 0);
+      assert.equal(h.sessions.get(SID)!.steering, undefined);
+    });
+
+  test('a PDF queues on Claude, whose CLI drops one that joins a turn', () => {
+    const h = harness();
+    h.live();
+    const pdf = { name: 'spec.pdf', mediaType: 'application/pdf', data: 'JVBERi0=' };
+    h.sessions.userPrompt(SID, 'read this', [PNG, pdf]);
+    assert.equal(h.pushes.length, 0);
+    const [row] = h.queue();
+    assert.deepEqual(row.attachments?.map((a) => a.name), ['a.png', 'spec.pdf']);
+
+    const res = h.sessions.interjectQueued(SID, row.id, { actor: OWNER, needsApproval: false });
+    assert.equal(res.ok === false && res.code, 'refused');
+    assert.equal(h.queue().length, 1);
+    assert.ok(row.attachments!.every(h.onDisk));
+  });
+
+  queuesFiles('behind an existing queue', (h) => seed(h.sessions, [item()]));
+  queuesFiles('on an explicit queue send', () => {}, { queue: true });
+  queuesFiles('for a guest who needs approval', () => {}, { needsApproval: true });
+  queuesFiles('on a closed worker link', () => {}, {}, { linkOpen: false });
 
   test('a closed worker link queues rather than buffering into a future query', () => {
     const h = harness({}, { linkOpen: false });
@@ -813,18 +910,23 @@ describe('interjectQueued', () => {
     assert.equal(h.events().length, before);
   });
 
-  test('an item with attachments is refused and keeps its staged file', () => {
+  test('an item with attachments is delivered on the files it already staged', () => {
     const h = harness();
-    h.live();
+    const before = h.live();
     const att = h.stage('notes.txt');
-    seed(h.sessions, [item({ attachments: [att] })]);
+    seed(h.sessions, [item({ text: 'read this', attachments: [att] })]);
 
-    const res = send(h);
-    assert.equal(res.ok, false);
-    assert.equal(res.ok === false && res.code, 'refused');
-    assert.equal(h.queue().length, 1);
+    assert.deepEqual(send(h), { ok: true });
+    assert.equal(h.queue().length, 0);
+    assert.deepEqual((h.pushes[0].message as { content: unknown }).content, [
+      { type: 'text', text: 'Attached file "notes.txt":\n```\nnotes.txt\n```' },
+      { type: 'text', text: 'read this' },
+    ]);
+    ack(h);
+    const [event] = h.events().slice(before);
+    // The same ref, so the file was neither staged a second time nor deleted.
+    assert.deepEqual((event.data as { attachments?: Attachment[] }).attachments, [att]);
     assert.equal(h.onDisk(att), true);
-    assert.equal(h.pushes.length, 0);
   });
 
   test('an unknown id leaves the queue untouched', () => {

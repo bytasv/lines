@@ -1101,7 +1101,7 @@ export function assessToolCall(
       // Plan mode's deliverable lives outside cwd by design; reading or
       // authoring it shouldn't prompt.
       if (!sensitive && isPlanPath(filePath, roots)) return { dangerous: false };
-      if (!sensitive && toolName === 'Read' && isRealInside([AGENT_PICTURES], filePath)) return { dangerous: false };
+      if (!sensitive && toolName === 'Read' && isRealInside([AGENT_PICTURES, AGENT_ASSETS], filePath)) return { dangerous: false };
       return sensitive
         ? { dangerous: true, reason: 'Touches credential/secret files outside the project', hard: true }
         : { dangerous: true, reason: 'File access outside the working directory' };
@@ -1157,6 +1157,8 @@ export function judgeExcluded(toolName: string, input: Record<string, unknown>, 
  * the tool's answer, so it doesn't ask.
  */
 export const AGENT_PICTURES = path.join(APP_ROOT, 'pictures');
+/** The same for the user's assets: copies of those an agent has asked for (assetFiles.ts). */
+export const AGENT_ASSETS = path.join(APP_ROOT, 'assets');
 
 /** Scratch directories, for file tools; TEMP_PATH is the same idea for shell words. */
 function tempRoots(): string[] {

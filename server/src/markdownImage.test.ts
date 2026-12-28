@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { markdownImageTarget, markdownLinkPath, markdownLinkSession } from '../../web/src/lib/markdownImage.ts';
+import { markdownFileUrl, markdownImageTarget, markdownLinkPath, markdownLinkSession } from '../../web/src/lib/markdownImage.ts';
 
 /**
  * The markdown image rule, tested from the server's runner because that is the
- * only test runner this repo has. Nothing it returns is ever loaded inline, so
- * these cases are about what a click on the placeholder may open — and about
+ * only test runner this repo has. A path is read through the bridge and shown small,
+ * a URL is never loaded, so these cases are about what a click may open — and about
  * nothing remote ever passing for a local path.
  */
 const PAGE = 'https://run.example.com/sessions/s1';
@@ -49,6 +49,12 @@ describe('markdownImageTarget', () => {
     });
     assert.deepEqual(markdownImageTarget('./docs/after.png', PAGE), { kind: 'path', path: './docs/after.png' });
     assert.deepEqual(markdownImageTarget('~/Desktop/shot.png', PAGE), { kind: 'path', path: '~/Desktop/shot.png' });
+  });
+
+  test('nothing that names a host is ever a path, which would be loaded', () => {
+    for (const src of ['https:evil.example/x.png', 'http:/evil.example/x.png', '//evil.example', ' //evil.example/x.png', 'HTTPS://evil.example/x.png', 'ftp://evil.example/x.png', 'javascript:x.png', 'data:image/png,x']) {
+      assert.notEqual(markdownImageTarget(src, PAGE).kind, 'path', src);
+    }
   });
 
   test('a path is decoded, and its query or fragment dropped', () => {
@@ -101,4 +107,23 @@ test('markdownLinkSession takes only the app’s own session route', () => {
   for (const href of ['/session/', '/session/a/b', 'session/a', '/src/session/a', 'https://evil.example/session/a', undefined]) {
     assert.equal(markdownLinkSession(href), null);
   }
+});
+
+describe('markdownFileUrl', () => {
+  test('a file: address is the path it names', () => {
+    assert.equal(markdownFileUrl('file:///tmp/a/final.mp4'), '/tmp/a/final.mp4');
+    assert.equal(markdownFileUrl('file://localhost/tmp/a%20b.png'), '/tmp/a%20b.png');
+    assert.equal(markdownFileUrl('file:/tmp/a.png'), '/tmp/a.png');
+    assert.equal(markdownFileUrl('sandbox:/mnt/data/x.csv'), '/mnt/data/x.csv');
+    assert.equal(markdownLinkPath(markdownFileUrl('file:///tmp/a%20b/')!), '/tmp/a b/');
+  });
+
+  test('another host is no file here', () => {
+    for (const url of ['file://evil.example/share/x.png', 'file:////evil.example/x', 'file://evil.example', 'javascript:alert(1)//x.ts:1', 'https://a.b/c.ts:12']) assert.equal(markdownFileUrl(url), null, url);
+  });
+
+  test('a file and a line are no scheme', () => {
+    assert.equal(markdownFileUrl('README.md:12'), './README.md:12');
+    assert.equal(markdownFileUrl('mailto:a@b.lt'), null);
+  });
 });

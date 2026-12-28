@@ -40,6 +40,9 @@ import {
   isKeepPlanningReason,
   PLAN_REPLY_MARKER,
   resolveModelId,
+  ASSET_DELETE_TOOL,
+  assetsToDelete,
+  GEN_PROPOSE_TOOL,
 } from '@lines/shared';
 import { send } from '../ws';
 import { readPlanComments, useStore } from '../store';
@@ -72,6 +75,9 @@ import {
   type Resolution,
 } from '../lib/askLog';
 import { CONTINUE_HERE_MESSAGE, START_SESSION_TOOL, startVerdict } from '../lib/startSession';
+import type { GenRun } from '../lib/genCard';
+import { AssetsGoing } from './assets/AssetsGoing';
+import { GenProposalCard } from './gen/GenProposalCard';
 import { StartWithPicker, useStartWith } from './StartWithPicker';
 import { AskCard, AskFooter, AskHeader, AskRow, ByWhom, Indicator, Keycap, askStyles } from './AskCard';
 import cs from './Composer.module.css';
@@ -108,7 +114,7 @@ function respond(
 }
 
 /** Per-tool presentation: title, icon, body, and button labels. */
-function toolPresentation(data: PermissionRequestData, agent: string): {
+function toolPresentation(data: PermissionRequestData, agent: string, resolution?: Resolution): {
   title: string;
   /** Null: only a deny would reach the bridge. */
   allowLabel: string | null;
@@ -175,6 +181,19 @@ function toolPresentation(data: PermissionRequestData, agent: string): {
         headline: typeof input.description === 'string' && input.description ? input.description : undefined,
         body: <div className={askStyles.cmd}>{String(input.command ?? '')}</div>,
       };
+
+    case ASSET_DELETE_TOOL: {
+      const going = assetsToDelete(input);
+      return {
+        title: `Delete ${going.length === 1 ? going[0].name : `${going.length} assets`}?`,
+        allowLabel: 'Delete',
+        denyLabel: 'Keep',
+        denyMessage: 'The user keeps them. Nothing was deleted.',
+        hints: { allow: 'delete', deny: 'keep' },
+        ...(resolution === 'allow' ? { verdict: 'Deleted' } : resolution === 'deny' ? { verdict: 'Kept' } : {}),
+        body: <AssetsGoing items={going} why={typeof input.why === 'string' ? input.why : undefined} />,
+      };
+    }
 
     case 'WebFetch':
     case 'WebSearch':
@@ -319,7 +338,7 @@ function startSessionPresentation(
     body: (
       <Stack gap={12}>
         <div>
-          <div className={askStyles.label}>{[text('title'), text('project')].filter(Boolean).join(' · ')}</div>
+          <div className={askStyles.label}>{[text('title'), text('project'), model].filter(Boolean).join(' · ')}</div>
           {reason && <div className={askStyles.desc}>{reason}</div>}
         </div>
         <div className={askStyles.handoff} data-testid="start-session-prompt">
@@ -808,6 +827,7 @@ export function PermissionPrompt({
   resolvedTs,
   planChat,
   planComments,
+  run,
   docked,
 }: {
   sessionId: string;
@@ -819,6 +839,8 @@ export function PermissionPrompt({
   planChat?: PlanChatEventData[];
   /** ExitPlanMode only: how many comments an approval carried. */
   planComments?: number;
+  /** `gen_propose` only: the run it became. */
+  run?: GenRun;
   /** A card with no keys of its own, whose answer stays in view: above a phone's composer (SessionView), with
    *  how many more wait behind it, and in the inbox. */
   docked?: { more: number };
@@ -857,6 +879,10 @@ export function PermissionPrompt({
     );
   }
 
+  if (data.toolName === GEN_PROPOSE_TOOL) {
+    return <GenProposalCard sessionId={sessionId} data={data} resolution={resolution} resolvedTs={resolvedTs} run={run} docked={docked} />;
+  }
+
   if (data.toolName === START_SESSION_TOOL) {
     return (
       <StartSessionPrompt
@@ -873,7 +899,7 @@ export function PermissionPrompt({
     return <LinesToolPrompt sessionId={sessionId} data={data} resolution={resolution} resolvedTs={resolvedTs} docked={docked} />;
   }
 
-  const p = toolPresentation(data, agent);
+  const p = toolPresentation(data, agent, resolution);
 
   return (
     <PermissionCard

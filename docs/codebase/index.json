@@ -1412,7 +1412,10 @@
         "web/src/components/MachineAppearance.tsx",
         "web/src/components/RailTab.tsx",
         "web/src/components/NewSessionPicker.tsx",
-        "web/src/lib/connectionStarters.ts"
+        "web/src/lib/connectionStarters.ts",
+        "web/src/lib/tabGroups.ts",
+        "web/src/lib/useTabDrag.ts",
+        "web/src/components/TabGroup.tsx"
       ],
       "files": [
         "web/src/components/PillSwitch.tsx",
@@ -1445,7 +1448,12 @@
         "web/src/index.css",
         "web/src/components/MachineAppearance.tsx",
         "web/src/components/RailTab.tsx",
-        "web/src/lib/sidePanels.ts"
+        "web/src/lib/sidePanels.ts",
+        "web/src/lib/tabGroups.ts",
+        "web/src/lib/sessionGroups.ts",
+        "web/src/lib/useTabDrag.ts",
+        "web/src/components/TabGroup.tsx",
+        "web/src/components/GroupMenu.tsx"
       ],
       "symbols": [
         "OfflineQueuedMessages",
@@ -1540,7 +1548,20 @@
         "PROJECT_COLORS",
         "sessionStatusDetail",
         "formatAgo",
-        "moveSessionTab",
+        "arrangeSessionTabs",
+        "moveSessionToGroup",
+        "toggleTabGroup",
+        "closeTabGroup",
+        "setGroupColor",
+        "tabGroupOf",
+        "stripUnits",
+        "coloredGroups",
+        "useTabDrag",
+        "tabUnits",
+        "shownTabs",
+        "sortTabs",
+        "TabGroupSheet",
+        "useGroupMenu",
         "activeFileTab",
         "openFileTab",
         "normalizeSessionTabs",
@@ -1579,7 +1600,8 @@
         "server/src/sessions.rename.test.ts",
         "server/src/sessionTabs.test.ts",
         "server/src/sessionActions.test.ts",
-        "server/src/sidePanels.test.ts"
+        "server/src/sidePanels.test.ts",
+        "server/src/tabGroups.test.ts"
       ],
       "businessRules": [
         "persisted text draft is the full MentionValue (text + ranges), not plain text, so restored pills/expansions stay intact",
@@ -1673,7 +1695,7 @@
       "id": "transcript-rendering",
       "name": "Transcript rendering",
       "doc": "features/transcript-rendering.md",
-      "purpose": "How the transcript is drawn: one shared markdown renderer with a bubble only for user prompts (whose images render as never-loaded placeholders), structured per-tool field lists instead of raw JSON, subagent runs nested under their spawning card, a backgrounded call's state living on its own launching card instead of a duplicate row, and an EPHEMERAL_SYSTEM_SUBTYPES filter that keeps roughly half of every transcript file's lines off disk.",
+      "purpose": "How the transcript is drawn: one shared markdown renderer with a bubble only for user prompts (whose web images render as never-loaded placeholders, and whose files on the machine as file chips with small previews, folded into a strip for settled replies), structured per-tool field lists instead of raw JSON, subagent runs nested under their spawning card, a backgrounded call's state living on its own launching card instead of a duplicate row, and an EPHEMERAL_SYSTEM_SUBTYPES filter that keeps roughly half of every transcript file's lines off disk.",
       "covers": [
         "transcript-markdown-rendering",
         "tool-call-structured-input",
@@ -1718,7 +1740,20 @@
         "web/src/lib/mcpTools.ts",
         "web/src/components/McpToolLabel.tsx",
         "web/src/components/KubiChoice.tsx",
-        "shared/shellCommand.ts"
+        "shared/shellCommand.ts",
+        "web/src/components/FileChip.tsx",
+        "web/src/components/FileCard.tsx",
+        "web/src/components/FileStrip.tsx",
+        "web/src/components/FilePreviews.module.css",
+        "web/src/components/SourceText.tsx",
+        "web/src/lib/filePreview.ts",
+        "web/src/lib/filePreviewCache.ts",
+        "web/src/lib/mp4Frames.ts",
+        "web/src/lib/rehypeFileStrip.ts",
+        "web/src/lib/useNear.ts",
+        "web/src/components/SessionChip.module.css",
+        "web/src/components/MonacoPreviewModal.tsx",
+        "web/src/components/FilesView.tsx"
       ],
       "symbols": [
         "Markdown",
@@ -1781,14 +1816,29 @@
         "groupTally",
         "McpToolLabel",
         "openFileLink",
-        "KubiChoice"
+        "KubiChoice",
+        "FileChip",
+        "FileCard",
+        "FileStrip",
+        "FileMark",
+        "SettledReply",
+        "useFilePreview",
+        "loadedPreview",
+        "useFailedPreviews",
+        "rehypeFileStrip",
+        "mediaFilesIn",
+        "SourceText",
+        "useNear"
       ],
       "tests": [
         "server/src/sessions.turns.test.ts",
         "server/src/sessions.context.test.ts",
         "server/src/markdownImage.test.ts",
         "server/src/turnSteps.test.ts",
-        "server/src/mcpTools.test.ts"
+        "server/src/mcpTools.test.ts",
+        "server/src/rehypeFileStrip.test.ts",
+        "server/src/filePreview.test.ts",
+        "server/src/mp4Frames.test.ts"
       ],
       "businessRules": [
         "user and agent text render markdown instead of plain preformatted text; single newlines collapse and raw HTML tags are dropped",
@@ -1834,7 +1884,9 @@
         "an MCP tool name is never shown raw: it reads as provider and tool (Linear · Create issue) with the provider's logo; the raw mcp__<server>__<tool> name is only the tooltip",
         "a provider with no brand logo gets a neutral plug, and logos are bundled, never a network favicon fetch",
         "a file path clicked in the transcript opens as a file tab on desktop with a project open, else in the full-screen file preview",
-        "The opening \"Design it in Kubi first\" question renders as a KubiChoice card, not the review: a click only selects, Enter or Start designing sends."
+        "The opening \"Design it in Kubi first\" question renders as a KubiChoice card, not the review: a click only selects, Enter or Start designing sends.",
+        "a web image is never fetched; a file on the machine is a file chip whose small preview is read through the bridge, only for a settled reply, only near the view",
+        "a settled reply ends in one file strip of its local media files, folded per reply and kept in localStorage; a file that cannot be shown leaves it, and when all are gone the strip goes"
       ],
       "architecturalRules": [
         "user and agent transcript text share one markdown renderer instead of separate text-rendering paths; ColorizedText.tsx deleted as dead code",
@@ -3189,7 +3241,10 @@
         "web/src/lib/language.ts",
         "shared/types.ts",
         "server/src/autoGuard.ts",
-        "server/src/contentSearch.ts"
+        "server/src/contentSearch.ts",
+        "web/src/lib/filePreview.ts",
+        "web/src/lib/filePreviewCache.ts",
+        "web/src/lib/mp4Frames.ts"
       ],
       "symbols": [
         "handleFileRequest",
@@ -3221,12 +3276,19 @@
         "grantedReal",
         "readAttachment",
         "sessionInReach",
-        "linkedDirs"
+        "linkedDirs",
+        "readMediaChunk",
+        "MediaError",
+        "readMp4Index",
+        "parseIndex",
+        "keysAcross"
       ],
       "tests": [
         "server/src/fileRoutes.test.ts",
         "server/src/guestAccess.test.ts",
-        "server/src/index.planFile.test.ts"
+        "server/src/index.planFile.test.ts",
+        "server/src/mp4Frames.test.ts",
+        "server/src/filePreview.test.ts"
       ],
       "businessRules": [
         "status keeps using HTTP codes because the client already maps 403/404/413/415 to user-facing messages",
@@ -3245,7 +3307,8 @@
         "writeFile with a stale expectedMtimeMs answers 409 with the current mtime and writes nothing; absent expectedMtimeMs writes unconditionally",
         "the file tree's createPath, movePath, copyPath and deletePath are owner-only (handleFileRequest and each handler) and root-scoped for everyone, so a project root itself cannot be moved or deleted from the tree",
         "a delete goes to the OS trash by the platform's tool and answers 501 noTrash when none exists, so the client offers a permanent delete; every path is checked before any is touched",
-        "a taken destination answers 409 for create, move and copy; copy with unique picks the next free 'name copy' name instead"
+        "a taken destination answers 409 for create, move and copy; copy with unique picks the next free 'name copy' name instead",
+        "a file preview reads a clip by byte range (its index and at most eight key frames), a picture whole up to 10 MB, a sound whole up to 2 MB; only a clip the browser cannot read by its index is loaded whole (up to 8 MB)"
       ],
       "architecturalRules": [
         "handlers are pure {status, body} functions in their own module rather than http.ServerResponse writers, so they can serve a relay channel and are testable without a socket (index.ts listens on import)",
@@ -4033,7 +4096,10 @@
         "web/src/lib/transcriptPage.ts",
         "web/src/lib/transcriptBackfill.ts",
         "web/src/lib/transcriptWindow.ts",
-        "web/src/main.tsx"
+        "web/src/main.tsx",
+        "web/src/components/FileStrip.tsx",
+        "web/src/components/FileChip.tsx",
+        "web/src/lib/filePreview.ts"
       ],
       "symbols": [
         "flushPendingEvents",
@@ -4057,7 +4123,8 @@
       "tests": [
         "server/src/transcriptPage.test.ts",
         "server/src/transcriptMerge.test.ts",
-        "server/src/transcriptWindow.test.ts"
+        "server/src/transcriptWindow.test.ts",
+        "server/src/filePreview.test.ts"
       ],
       "businessRules": [
         "a live turn's transcript renders at most once per animation frame, not once per WebSocket event",
@@ -4071,7 +4138,8 @@
         "a transcript load is paged: the tail page paints first and older history backfills in the background, one byte-bounded page in flight at a time, on every device, until the cache reaches transcriptFloor",
         "a loadTranscript with no page still returns the whole file and a transcript reply with no page is complete, so old clients and old bridges keep working with no version-skew error path",
         "a tail page whose prevSeq is newer than the last cached seq replaces the disjoint cache instead of leaving a hole",
-        "a page is aligned back to a user event, but extension stops at 4x PAGE_BYTES so one huge turn cannot defeat paging"
+        "a page is aligned back to a user event, but extension stops at 4x PAGE_BYTES so one huge turn cannot defeat paging",
+        "a settled reply's file previews load only near the view, one request in flight, with an 80-entry cache that never evicts a shown entry"
       ],
       "architecturalRules": [
         "contract: nothing outside applyServerMessage may read `transcripts`/`lastEventAt` and assume it's settled — every non-'event' message flushes the pending buffer first (flushPendingEvents at the top of applyServerMessage), so a new message handler that reads transcripts without going through applyServerMessage's switch breaks this silently",
@@ -4273,12 +4341,14 @@
         "web/src/components/MentionInput.tsx",
         "server/src/workerCodex.ts",
         "server/scripts/spike-interject-ack.ts",
+        "shared/providers.ts",
         "web/src/lib/queueFold.ts",
         "web/src/components/QueuedMessages.module.css"
       ],
       "symbols": [
         "SessionManager.interjectQueued",
         "SessionManager.canInterject",
+        "canInterjectWith",
         "pushTurn",
         "InterjectData",
         "TranscriptEvent.kind",
@@ -4305,13 +4375,14 @@
         "server/src/queueFold.test.ts"
       ],
       "businessRules": [
-        "a composer send while a turn runs steers into it by default; it queues on Alt/Opt+Enter or the queue button (queue: true), or when steering is unsafe: attachments, a promptNeedsApproval guest, an existing queue (FIFO), or any canInterject refusal",
+        "a composer send while a turn runs steers into it by default; it queues on Alt/Opt+Enter or the queue button (queue: true), or when steering is unsafe: a PDF on Claude, a promptNeedsApproval guest, an existing queue (FIFO), or any canInterject refusal",
         "a steered message has no queue row, so it cannot be edited or cancelled",
         "a provider with interject: false keeps queue-only behaviour",
         "an interjection never opens a turn and is never a rewind anchor",
         "it runs attributed to the item's author, not whoever pressed the button",
         "a promptNeedsApproval guest cannot release their own item",
-        "items with attachments are refused in v1",
+        "images and text-file attachments ride a steer into the running turn, and an unacked steer returns to the queue with its files",
+        "a PDF on Claude queues and Send now is disabled on it: the CLI drops a PDF sent between tool calls; codex gets the PDF as a file path",
         "refused during compaction, interrupt, rewind, workflow advance, or a closed link, leaving the item queued to flush normally",
         "releasing one item never releases the rest of the queue, and never clears queuePaused unless the queue empties",
         "interjected work bills to the original turn's result, so a step's cost includes it",
@@ -6425,6 +6496,82 @@
         "permissions-and-plan-mode",
         "conversation-mode",
         "session-collaboration"
+      ]
+    },
+    {
+      "id": "gen-ai",
+      "name": "Gen AI and the asset library",
+      "doc": "features/gen-ai.md",
+      "purpose": "Generate pictures, clips, sounds and 3D from a session through the agent's card or the Gen AI tab, with the price shown first; keep results in a per-user asset library with folders, tags, previews and an agent tool set. Private: only accounts with Gen AI see it.",
+      "covers": [
+        "gen-runs",
+        "asset-library",
+        "asset-tags",
+        "gen-model-catalog"
+      ],
+      "entryPoints": [
+        "web/src/components/gen/GenComposer.tsx",
+        "web/src/components/assets/AssetBrowser.tsx",
+        "server/src/genAi.ts",
+        "storage/src/gen/routes.ts"
+      ],
+      "files": [
+        "shared/genAi.ts",
+        "shared/genWiro.ts",
+        "storage/src/gen/curated.ts",
+        "storage/src/gen/catalog.ts",
+        "storage/src/gen/jobs.ts",
+        "storage/src/gen/slots.ts",
+        "storage/src/gen/assets.ts",
+        "storage/src/gen/folders.ts",
+        "storage/src/gen/tags.ts",
+        "storage/src/gen/scenes.ts",
+        "server/src/genTools.ts",
+        "server/src/genTags.ts",
+        "server/src/assetOrganize.ts",
+        "web/src/lib/gen.ts",
+        "web/src/lib/genApi.ts",
+        "web/src/lib/assets.ts",
+        "web/src/components/assets/SidebarTags.tsx",
+        "web/src/components/assets/ManageTags.tsx",
+        "web/src/components/assets/ResultsBar.tsx",
+        "web/src/components/assets/TagPicker.tsx"
+      ],
+      "symbols": [
+        "GenLibrary",
+        "TagInfo",
+        "createCatalog",
+        "offeredCurated",
+        "createLibrary",
+        "createTags",
+        "library",
+        "placeOf",
+        "inPlace",
+        "tagPlace"
+      ],
+      "tests": [
+        "storage/src/gen/assets.test.ts",
+        "storage/src/gen/access.test.ts",
+        "server/src/genAi.test.ts",
+        "server/src/genTags.test.ts",
+        "server/src/assets.test.ts"
+      ],
+      "businessRules": [
+        "Gen AI only for accounts with access; never shown to guests",
+        "Monthly spend cap per user, default $50",
+        "Restricted models only when named in GEN_RESTRICTED_MODELS on storage",
+        "Sidebar shows only tags the user chose",
+        "At most 20 tags per asset and 1000 per library",
+        "Library loads the newest 5000 assets; bulk tagging reaches only those"
+      ],
+      "architecturalRules": [
+        "Storage is the source of truth for models, runs, assets, folders and tags",
+        "Tags live in their own tables; no new columns on existing tables"
+      ],
+      "relatedDecisions": [],
+      "dependencies": [
+        "wiro.ai",
+        "Cloudflare R2 (assets bucket)"
       ]
     }
   ]

@@ -13,7 +13,7 @@ import {
   Text,
 } from '@mantine/core';
 import { useComputedColorScheme } from '@mantine/core';
-import { IconCode, IconEye } from '@tabler/icons-react';
+import { IconCode, IconEye, IconFile, IconFolder } from '@tabler/icons-react';
 import { Editor, type OnMount } from '@monaco-editor/react';
 // See MonacoPreviewModal: every module that mounts an editor owns this import,
 // and React.lazy is what keeps it out of the entry chunk.
@@ -21,11 +21,15 @@ import '../lib/monacoSetup';
 import { docDirname, normalizeDocPath } from '@lines/shared';
 import { useStore } from '../store';
 import { useIsGuest } from '../lib/can';
+import { useIsPhone } from '../lib/layout';
 import { MOD } from '../lib/platform';
 import { saveFile, useFileContent, useMediaUrl } from '../lib/files';
 import { hasRenderedPreview, isHtmlPath, languageFor, mediaKindFor, type MediaKind } from '../lib/language';
 import { Markdown } from './Markdown';
 import { HtmlFrame } from './HtmlFrame';
+import { MediaStage } from './MediaStage';
+import { SourceText } from './SourceText';
+import { AddToAssets } from './assets/AddToAssets';
 
 type MonacoEditor = Parameters<OnMount>[0];
 
@@ -157,11 +161,11 @@ export function MarkdownModeToggle({ state }: { state: ReturnType<typeof useMark
 const MEDIA_FILL = { width: '100%', height: '100%', border: 0 } as const;
 
 /**
- * An image, video, audio clip or pdf, rendered by the browser from a blob URL.
- * SVG goes through `<img>` like any other image, so its scripts never run.
+ * An image, video or audio clip, previewed as an asset is (MediaStage), or a pdf, which
+ * the browser renders. SVG goes through `<img>` like any other image, so its scripts never run.
  */
 function MediaView({ path, kind }: { path: string; kind: MediaKind }) {
-  const { url, error, progress } = useMediaUrl(path);
+  const { url, blob, error, progress } = useMediaUrl(path);
   if (error) {
     return (
       <Alert color="red" m="xs">
@@ -182,21 +186,13 @@ function MediaView({ path, kind }: { path: string; kind: MediaKind }) {
     );
   }
   if (kind === 'pdf') return <iframe src={url} title={path} style={MEDIA_FILL} />;
-  return (
-    <Center h="100%" p="md">
-      {kind === 'image' && (
-        <img src={url} alt={path} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
-      )}
-      {kind === 'video' && <video controls src={url} style={{ maxWidth: '100%', maxHeight: '100%' }} />}
-      {kind === 'audio' && <audio controls src={url} />}
-    </Center>
-  );
+  return <MediaStage key={url} url={url} blob={blob!} name={path.split('/').pop()!} kind={kind} />;
 }
 
 /**
  * A workspace file: the browser's own rendering for media (read-only), rendered
  * markdown or HTML when `mode` is `'preview'`, Monaco otherwise — editable on your own
- * machine. The mode comes from the host's header (`useMarkdownMode`), and the
+ * machine. On a phone the source is plain text, to read only. The mode comes from the host's header (`useMarkdownMode`), and the
  * save controls go back into it, through `actionsSlot` (see `FileActionsSlot`).
  */
 export function FileContentView(props: {
@@ -210,6 +206,30 @@ export function FileContentView(props: {
   const kind = mediaKindFor(props.path);
   if (kind) return <MediaView path={props.path} kind={kind} />;
   return <TextContentView {...props} />;
+}
+
+/** A folder a link named: what is in it, each to open. */
+function FolderList({ path, entries }: { path: string; entries: { name: string; type: 'file' | 'dir' }[] }) {
+  // Room for a finger, and one height for all, with the button some of them have or without.
+  const height = useIsPhone() ? 44 : undefined;
+  return (
+    <ScrollArea h="100%" p="xs">
+      {entries.map((e) => (
+        <Group key={e.name} gap={8} px={8} py={height ? 0 : 4} wrap="nowrap" style={height ? { height, alignItems: 'center' } : undefined} className="lines-row" role="button" tabIndex={0} aria-label={e.name} onClick={() => useStore.getState().openFileLink(`${path}/${e.name}`)} onKeyDown={(k) => k.key === 'Enter' && useStore.getState().openFileLink(`${path}/${e.name}`)}>
+          {e.type === 'dir' ? <IconFolder size={14} /> : <IconFile size={14} />}
+          <Text size="sm" truncate>
+            {e.name}
+          </Text>
+          <AddToAssets path={`${path}/${e.name}`} />
+        </Group>
+      ))}
+      {!entries.length && (
+        <Text size="sm" c="dimmed" ta="center" pt="xl">
+          This folder is empty.
+        </Text>
+      )}
+    </ScrollArea>
+  );
 }
 
 function TextContentView({
@@ -227,10 +247,11 @@ function TextContentView({
 }) {
   // Fetched once here, so flipping Preview/Raw does not refetch.
   const [reloadKey, setReloadKey] = useState(0);
-  const { content, mtimeMs, error } = useFileContent(path, reloadKey);
+  const { content, mtimeMs, entries, error } = useFileContent(path, reloadKey);
   // Saving is owner-only on the bridge too; this only keeps a guest from typing
   // into an editor whose every save would be refused.
-  const editable = !useIsGuest();
+  const isPhone = useIsPhone();
+  const editable = !useIsGuest() && !isPhone;
   const setFileDirty = useStore((s) => s.setFileDirty);
 
   // The edit lives here rather than in Monaco, so Preview renders the unsaved
@@ -328,6 +349,7 @@ function TextContentView({
     [path],
   );
 
+  if (entries) return <FolderList path={path} entries={entries} />;
   if (error) {
     return (
       <Alert color="red" m="xs">
@@ -352,6 +374,8 @@ function TextContentView({
           <Markdown text={text} onLinkClick={onLink} />
         </Box>
       </ScrollArea>
+    ) : isPhone ? (
+      <SourceText key={path} content={text} line={line} />
     ) : (
       <MonacoView
         path={path}
@@ -490,6 +514,7 @@ export function FileTabPane({ path }: { path: string }) {
           {dirty && <DirtyDot />}
         </Group>
         <Group gap={6} wrap="nowrap">
+          <AddToAssets key={path} path={path} again />
           <FileActionsSlot onSlot={setActionsSlot} />
           <MarkdownModeToggle state={mdMode} />
         </Group>

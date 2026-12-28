@@ -6,6 +6,8 @@ import { useStore } from '../store';
 import { lastSeenLabel } from '../lib/machineHealth';
 import { SHARING_ENABLED } from '../lib/shares';
 import { useMachineList } from '../lib/useMachineList';
+import { RailAssets } from './assets/RailAssets';
+import { useGenEnabled } from '../lib/gen';
 import { InboxButton } from './InboxButton';
 import { MachineAppearancePopover, MachineGlyph, machineColor } from './MachineAppearance';
 import { HeaderActions } from './ProjectTabs';
@@ -32,10 +34,14 @@ export function MachineRail() {
   const [appearanceFor, setAppearanceFor] = useState<string | null>(null);
   const connection = useStore((s) => s.connectionStatus);
   const machineOffline = useStore((s) => s.machineOffline);
+  // One marker, for what the side panel shows: Assets takes it from the machine.
+  const genEnabled = useGenEnabled();
+  const assets = useStore((s) => s.assetsOpen && !s.projectsHidden) && genEnabled;
+  const setAssetsOpen = useStore((s) => s.setAssetsOpen);
   const thisLinkDown = connection !== 'connected' || (!LOCAL_SHELL && machineOffline);
 
   return (
-    <nav className="lines-rail" aria-label="Machines">
+    <nav className="lines-rail" data-assets={assets || undefined} aria-label="Machines">
       <InboxButton placement="rail" />
       <Box className="lines-rail-divider" />
       {(!SHARING_ENABLED || !devices || devices.length === 0) && (
@@ -63,6 +69,7 @@ export function MachineRail() {
               data-active
               aria-current="true"
               aria-label={`This machine — ${thisLinkDown ? 'not connected' : 'online'}`}
+              onClick={() => setAssetsOpen(false)}
             >
               <span className="lines-rail-pill" />
               <span className="lines-rail-button">
@@ -156,7 +163,11 @@ export function MachineRail() {
                   data-offline={health.state === 'offline' || undefined}
                   aria-current={active ? 'true' : undefined}
                   aria-label={`${device.name} — ${status}`}
-                  onClick={() => pick(device.id)}
+                  onClick={() => {
+                    // Its sessions are listed again, whichever machine it is.
+                    setAssetsOpen(false);
+                    pick(device.id);
+                  }}
                   onContextMenu={
                     device.shared
                       ? undefined
@@ -216,11 +227,12 @@ export function MachineRail() {
         </Stack>
       )}
       <Box style={{ flex: 1 }} />
-      {/* Plan usage, one trigger for every signed-in provider, then cloud sync,
+      {/* The asset library, then plan usage, one trigger for every signed-in provider, then cloud sync,
           above the app's own controls; each one's details open beside the rail.
           Usage renders nothing with no provider signed in, sync nothing for a
           guest or before the first status. */}
       <Stack gap={6} align="center" style={{ flex: 'none' }}>
+        <RailAssets />
         <UsageIndicator />
         <SyncIndicator placement="rail" />
         <HeaderActions placement="rail" />

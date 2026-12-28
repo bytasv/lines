@@ -106,6 +106,9 @@ describe('MESSAGE_AUTHZ', () => {
     // The host's own TypeSafe key, billed to them.
     assert.ok(ownerOnly.includes('setTypesafeKey'));
     assert.ok(ownerOnly.includes('clearTypesafeKey'));
+    // Generations run on keys Lines pays for, and the library is the owner's.
+    assert.ok(ownerOnly.includes('genSubmit'));
+    assert.ok(ownerOnly.includes('genRequest'));
 
     for (const scope of ['machine', 'session'] as const) {
       for (const type of ownerOnly) {

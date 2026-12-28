@@ -1,5 +1,5 @@
-import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { isStudio } from '@lines/shared';
+import { type ComponentProps, type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { canInterjectWith, isStudio } from '@lines/shared';
 import {
   ActionIcon,
   Badge,
@@ -19,7 +19,6 @@ import {
   ThemeIcon,
   Tooltip as MantineTooltip,
   UnstyledButton,
-  type MantineTransition,
 } from '@mantine/core';
 import { useHover } from '@mantine/hooks';
 import {
@@ -41,6 +40,7 @@ import {
   IconZoomIn,
 } from '@tabler/icons-react';
 import type {
+  AssetInfo,
   ClientMessage,
   ModelProvider,
   PermissionMode,
@@ -49,6 +49,8 @@ import type {
   SessionMeta,
 } from '@lines/shared';
 import {
+  formatSeconds,
+  ASSET_KIND_LABEL,
   hasEstimatedSpend,
   isLinesSession,
   isSessionInterruptible,
@@ -82,17 +84,26 @@ import {
   SEGMENT_MODES,
 } from '../lib/permissionModes';
 import { withStarter } from '../lib/connectionStarters';
-import { buildExpandedPrompt, type MentionValue, uniqueMentions } from '../lib/mentions';
+import { attachedId, withAttachedWords } from '../lib/attachedMentions';
+import { buildExpandedPrompt, type MentionCandidate, type MentionValue, uniqueMentions } from '../lib/mentions';
 import { linkedMachineHealth } from '../lib/machineHealth';
-import { useCan, useSessionMachine, useSessionMachineHealth } from '../lib/can';
+import { useCan, useIsGuestOnSession, useSessionMachine, useSessionMachineHealth } from '../lib/can';
 import { usePresence } from '../lib/presence';
+import { assetOf, library, setComposerTab, takeAsset, useAsset, useComposerTab, useGenBusy, useGenEnabled, useGenStore, viewAsset } from '../lib/gen';
+import { ComposerLight } from './ComposerLight';
+import { ComposerTabs } from './gen/ComposerTabs';
+import { GenComposer } from './gen/GenComposer';
+import { useAssetDrop } from './gen/AssetDrop';
+import { AssetFace } from './gen/media';
 import { ConfirmModal } from './ConfirmModal';
+import { EffortMenu, MENU_TRANSITION, SPRING_EASE } from './EffortMenu';
 import { GoalModal } from './GoalModal';
 import { GoalChip } from './GoalChip';
 import { BackgroundTasks } from './BackgroundTasks';
 import { ContextWindowIndicator } from './ContextWindowIndicator';
 import { SettingsModal, type SettingsSection } from './SettingsModal';
-import { MentionInput, spliceTranscript, type MentionInputHandle } from './MentionInput';
+import { MentionInput, spliceTranscript, type MentionInputHandle, type MentionSource } from './MentionInput';
+import { useAssetPicker } from './assets/AssetPicker';
 import { PressTooltip as Tooltip } from './PressTooltip';
 import { PILL_SWITCH_NEUTRAL_DOT, PillSwitch } from './PillSwitch';
 import { VoiceWaveform } from './VoiceWaveform';
@@ -137,11 +148,8 @@ function sendPromptMessage(
   // attached selection with what was typed is the last note.
   const folded = foldKubiNotes(kubiNotes(sessionId), value.text, kubi);
   if (folded) takeKubiNotes(sessionId);
-  const mentions = folded
-    ? [...value.ranges, ...folded.mentions]
-    : kubi
-      ? [...value.ranges, kubiSelectionMention(kubi)]
-      : value.ranges;
+  const own = withAttachedWords(value.ranges, attachments);
+  const mentions = folded ? [...own, ...folded.mentions] : kubi ? [...own, kubiSelectionMention(kubi)] : own;
   // Bake the @mention expansions into the text (so workflow-first-prompt and
   // offline queueing see it too); `mentions` rides along display-only.
   // The passage of the plan it is about ("Ask" in the plan), read at send time too.
@@ -184,6 +192,9 @@ function PlanQuoteChip({ sessionId }: { sessionId: string }) {
     </div>
   );
 }
+
+/** How many of the library an @ in a message lists: features and files are over them. */
+const NAMED_MAX = 30;
 
 /** Square attachment preview; images get a zoom-icon overlay on hover, a remove X on all. */
 function PreviewTile({
@@ -284,16 +295,17 @@ function AttachmentChip({
   onRemove: () => void;
 }) {
   const isImage = att.mediaType.startsWith('image/');
+  const asset = useAsset(isImage ? null : att.asset);
   return (
     <div className={styles.file}>
-      {isImage ? (
+      {isImage || asset ? (
         <UnstyledButton
           className={styles.fileThumb}
           aria-label={`Preview ${att.name}`}
-          onClick={onOpen}
+          onClick={asset ? () => viewAsset(asset.id) : onOpen}
           style={{ cursor: 'zoom-in' }}
         >
-          <img src={`data:${att.mediaType};base64,${att.data}`} alt={att.name} />
+          {asset ? <AssetFace asset={asset} /> : <img src={`data:${att.mediaType};base64,${att.data}`} alt={att.name} />}
         </UnstyledButton>
       ) : (
         <div className={styles.fileThumb} />
@@ -302,7 +314,7 @@ function AttachmentChip({
         <div className={styles.fileName} title={att.name}>
           {att.name}
         </div>
-        <div className={styles.fileSize}>{attachmentSize(att)}</div>
+        <div className={styles.fileSize}>{asset ? [ASSET_KIND_LABEL[asset.kind], asset.seconds && formatSeconds(asset.seconds)].filter(Boolean).join(' · ') : attachmentSize(att)}</div>
       </div>
       <UnstyledButton className={styles.fileRemove} aria-label={`Remove ${att.name}`} onClick={onRemove}>
         ×
@@ -310,15 +322,6 @@ function AttachmentChip({
     </div>
   );
 }
-
-/** Menus rise into place from 6px below. */
-const MENU_TRANSITION: MantineTransition = {
-  in: { opacity: 1, transform: 'translateY(0)' },
-  out: { opacity: 0, transform: 'translateY(6px)' },
-  transitionProperty: 'opacity, transform',
-};
-/** A spring's settle (stiffness ~500, damping ~33) as a CSS curve. */
-const SPRING_EASE = 'cubic-bezier(0.22, 1.15, 0.36, 1)';
 
 /** How long the pointer rests on a composer control before its tooltip shows. */
 const TOOLTIP_OPEN_DELAY = 900;
@@ -343,31 +346,6 @@ const MODE_DOTS: Partial<Record<PermissionMode, string>> = {
   bypassPermissions: 'rgb(111, 211, 189)',
 };
 
-/** How many of the effort menu's five meter bars each level lights. Auto has no meter. */
-const EFFORT_LEVEL: Record<string, number | undefined> = {
-  low: 1,
-  medium: 2,
-  high: 3,
-  xhigh: 4,
-  max: 5,
-};
-
-/** Five rising bars, `level` of them lit: the effort picker's icon and each menu row's. */
-function EffortMeter({ level }: { level: number }) {
-  return (
-    <span className={styles.meter} aria-hidden>
-      {[1, 2, 3, 4, 5].map((bar) => (
-        <i
-          key={bar}
-          className={styles.meterBar}
-          style={{ height: 1.5 + bar * 1.5 }}
-          data-on={bar <= level || undefined}
-        />
-      ))}
-    </span>
-  );
-}
-
 export function Composer({
   session,
   onEmptyChange,
@@ -391,6 +369,11 @@ export function Composer({
     if (!compact) setOptionsOpen(false);
   }, [compact]);
   const [goalOpen, setGoalOpen] = useState(false);
+  // Runs are on keys Lines pays for: the owner's alone, and not with the coordinator.
+  const guest = useIsGuestOnSession(session.id);
+  const genOffered = useGenEnabled() && !guest && !session.readOnly && !isLinesSession(session);
+  const chosenTab = useComposerTab(session.id);
+  const tab = genOffered ? chosenTab : 'chat';
   const models = useStore((s) => s.models);
   // Settled total plus the in-flight turn's live estimate, while one runs.
   const liveSpend = useStore((s) => s.turnSpend[session.id]);
@@ -540,6 +523,7 @@ export function Composer({
   // remounts per session and the lazy initializer is enough to restore.
   const [prompt, setPrompt] = useState(() => readDraft(session.id));
   const [attachments, setAttachments] = useState<PromptAttachment[]>([]);
+  const assets = useGenStore((s) => s.assets);
   // Files picked but still being read or downscaled: shown as spinner tiles, and
   // Send waits for them so ⌘/Enter cannot go out without the image.
   const [pendingFiles, setPendingFiles] = useState<{ id: string; name: string }[]>([]);
@@ -598,9 +582,8 @@ export function Composer({
   const steers =
     interruptible &&
     session.status === 'running' &&
-    caps.interject &&
+    canInterjectWith(caps, attachments) &&
     !needsApproval &&
-    attachments.length === 0 &&
     !session.queued?.length &&
     // A steer the turn settled under: Claude is about to run it as its own turn,
     // so the server queues anything sent now (see canInterject).
@@ -611,8 +594,12 @@ export function Composer({
   // with a background task.
   const bgTasks = session.backgroundTasks?.length ?? 0;
   const awaitingApproval = session.status === 'waiting-approval';
-  // The card's running ring, kept mounted while it fades out.
-  const runningFx = useExitDelay(session.status === 'running', 400);
+  // The light around the card, kept mounted while it fades out. On the Gen AI tab also for what that has in the making.
+  const running = session.status === 'running';
+  const making = useGenBusy(session.id);
+  const chatLight = useExitDelay(running, 400);
+  const genLight = useExitDelay(running || making, 400);
+  const light = tab === 'gen' ? genLight : chatLight;
 
   /**
    * Why this session's machine cannot take a prompt right now, or null.
@@ -827,9 +814,81 @@ export function Composer({
       }
     }
   };
+  /** Assets of the library, as attachments like any other. */
+  const attachAssets = async (assets: AssetInfo[]) => {
+    const pending = assets.map((a) => ({ id: crypto.randomUUID(), name: a.name }));
+    setPendingFiles((p) => [...p, ...pending]);
+    for (const [i, asset] of assets.entries()) {
+      try {
+        // The agent sees a picture at once. A clip, a sound or 3D it opens itself, by its id.
+        const att = asset.kind === 'image' ? await fileToAttachment(await library.file(asset.id)) : { name: asset.name, mediaType: asset.mime, data: '' };
+        setAttachments((a) => [...a, { ...att, asset: asset.id }]);
+      } catch (err) {
+        useStore.getState().setActionError(`Couldn't attach ${asset.name}: ${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        setPendingFiles((p) => p.filter((f) => f.id !== pending[i].id));
+      }
+    }
+  };
+  const picker = useAssetPicker();
+  const offersAssets = genOffered && canPrompt;
+  // What @ names in a message besides features and files: what is attached, and the library.
+  const named = useMemo((): MentionSource => {
+    const said = (a: AssetInfo): MentionCandidate => ({
+      kind: 'asset',
+      id: a.id,
+      label: a.name,
+      detail: ASSET_KIND_LABEL[a.kind],
+      expansion: `- Asset "${a.name}" of the user's library (${ASSET_KIND_LABEL[a.kind]}), asset ${a.id}. mcp__lines__asset_get opens it.`,
+    });
+    const taken = new Set(attachments.flatMap((a) => a.asset ?? []));
+    return {
+      beside: true,
+      find: (query) => {
+        const has = (name: string) => name.toLowerCase().includes(query.toLowerCase());
+        const here = attachments.flatMap((a, i) => (has(a.name) ? [{ kind: 'attached', id: attachedId(attachments, i), label: a.name, detail: `Attachment ${i + 1}`, expansion: '' }] : []));
+        const more = offersAssets ? assets.filter((a) => !taken.has(a.id) && has(a.name)).slice(0, NAMED_MAX).map(said) : [];
+        return [...here, ...more];
+      },
+      onPick: (c) => {
+        const asset = c.kind === 'asset' ? assetOf(c.id) : undefined;
+        if (asset && !taken.has(asset.id)) void attachRef.current([asset]);
+      },
+      picture: (c, large) => {
+        const asset = c.kind === 'asset' || c.kind === 'attached' ? assetOf(c.id) : undefined;
+        const att = c.kind === 'attached' && !asset ? attachments.find((_, i) => attachedId(attachments, i) === c.id) : undefined;
+        if (!(asset && (!large || asset.kind !== 'audio')) && !(att?.data && att.mediaType.startsWith('image/'))) return null;
+        return (
+          <span className={large ? 'lines-gen-named-large' : 'lines-gen-named'}>
+            {asset ? <AssetFace asset={asset} /> : <img className="lines-gen-face" src={`data:${att!.mediaType};base64,${att!.data}`} alt="" />}
+          </span>
+        );
+      },
+      ...(offersAssets && {
+        browse: (done) =>
+          picker.ask({
+            accepts: () => true,
+            taken,
+            onDone: (chosen) => {
+              void attachRef.current(chosen);
+              done(chosen.map(said));
+            },
+          }),
+      }),
+    };
+  }, [attachments, assets, offersAssets, picker.ask]);
+  const attachRef = useRef(attachAssets);
+  attachRef.current = attachAssets;
+  // Dragged here, it goes to the tab that is on.
+  const assetDrop = useAssetDrop(
+    !genOffered || (tab === 'chat' && !canPrompt)
+      ? null
+      : (assets) => (tab === 'gen' ? assets.forEach((a) => takeAsset(session.id, a, 'reference')) : void attachAssets(assets)),
+    tab === 'gen' ? undefined : (what) => `Drop to attach ${what} to your message`,
+  );
   const drop = useWindowFileDrop({
     targetRef: dropRef,
-    canAttach: canPrompt,
+    canAttach: canPrompt && tab === 'chat',
     onFiles: (files) => void addFiles(files),
     resetKey: session.id,
   });
@@ -1123,7 +1182,6 @@ export function Composer({
   });
   const effortData = effortSelectData(caps.reasoningEfforts, session.reasoningEffort);
   const effortValue = session.reasoningEffort ?? AUTO_EFFORT;
-  const effortLabel = effortData.find((e) => e.value === effortValue)?.label ?? effortValue;
   const openUpdates = () => {
     setModelDropdownOpen(false);
     setSettingsSection('updates');
@@ -1205,60 +1263,20 @@ export function Composer({
     </Menu>
   );
   const effortMenu = (
-    <Menu
+    <EffortMenu
+      label="Reasoning effort"
+      options={effortData}
+      value={effortValue}
+      onChange={chooseEffort}
+      disabled={!canSetModel || caps.reasoningEfforts.length === 0}
+      tooltip={
+        caps.reasoningEfforts.length
+          ? 'How hard the model thinks. Takes effect on the next turn.'
+          : 'This engine does not expose a reasoning-effort control.'
+      }
       position={compact ? 'top-end' : 'top-start'}
-      offset={8}
-      width={128}
-      withinPortal={!compact}
-      transitionProps={{ transition: MENU_TRANSITION, duration: 240, timingFunction: SPRING_EASE }}
-      classNames={{
-        dropdown: `${styles.palette} ${styles.menu}`,
-        label: styles.menuLabel,
-        item: styles.menuItem,
-      }}
-    >
-      <Menu.Target>
-        {/* Disabled rather than hidden on an engine with no effort control, in
-            a span so the tooltip still fires over it. */}
-        <span className={styles.anchor}>
-          <Tooltip
-            label={
-              caps.reasoningEfforts.length
-                ? 'How hard the model thinks. Takes effect on the next turn.'
-                : 'This engine does not expose a reasoning-effort control.'
-            }
-            withArrow
-            openDelay={400}
-          >
-            <UnstyledButton
-              className={styles.picker}
-              disabled={!canSetModel || caps.reasoningEfforts.length === 0}
-              aria-label="Reasoning effort"
-            >
-              <EffortMeter level={EFFORT_LEVEL[effortValue] ?? 0} />
-              {effortLabel}
-            </UnstyledButton>
-          </Tooltip>
-        </span>
-      </Menu.Target>
-      <Menu.Dropdown>
-        <Menu.Label>Effort</Menu.Label>
-        {effortData.map((item) => (
-          <Menu.Item
-            key={item.value}
-            disabled={item.disabled}
-            data-unavailable={item.disabled || undefined}
-            data-selected={item.value === effortValue || undefined}
-            onClick={() => item.value !== effortValue && chooseEffort(item.value)}
-          >
-            <div className={styles.menuRow}>
-              <span className={styles.menuItemLabel}>{item.label}</span>
-              {EFFORT_LEVEL[item.value] !== undefined && <EffortMeter level={EFFORT_LEVEL[item.value]!} />}
-            </div>
-          </Menu.Item>
-        ))}
-      </Menu.Dropdown>
-    </Menu>
+      inline={compact}
+    />
   );
   const onMic = () => {
     if (dictation.voiceBlock) {
@@ -1617,6 +1635,7 @@ export function Composer({
                   compact ? '' : ` (↵ to send, ⇧↵ for newline${steers ? ', ⌥↵ to queue' : ''})`
                 }`
           }
+          source={named}
           textareaRef={textareaRef}
           handleRef={mentionRef}
           minRows={compact ? 1 : 3}
@@ -1892,6 +1911,7 @@ export function Composer({
         }}
         onCancel={() => setSwitchTo(null)}
       />
+      {picker.node}
       <Modal
         opened={lightbox !== null}
         onClose={() => setLightbox(null)}
@@ -1917,6 +1937,12 @@ export function Composer({
     </MantineTooltip.Group>
   );
 
+  const lit = (tabs?: ComponentProps<typeof ComposerLight>['tabs']) =>
+    light !== 'hidden' && (
+      // No halo on a phone: a blur repainted for as long as a turn runs.
+      <ComposerLight exiting={light === 'exiting'} halo={!isPhone} dropping={drop.zone !== 'off'} tabs={tabs} />
+    );
+
   return (
     // One root at both widths: turning a phone must not remount the prompt, or
     // take a dictation in progress away from under the mic.
@@ -1927,24 +1953,23 @@ export function Composer({
       // The compact look, and where a desktop's differs from the phone's.
       data-phone={compact || undefined}
       data-narrow={(compact && !isPhone) || undefined}
+      data-tab={genOffered ? tab : undefined}
+      {...assetDrop.handlers}
     >
+      {genOffered && (
+        <div style={{ position: 'relative', alignSelf: 'stretch', marginInline: -2 }}>
+          {lit({ open: tab, under: dropRef })}
+          <ComposerTabs tab={tab} onChange={(next) => setComposerTab(session.id, next)} />
+          {tab === 'gen' && <GenComposer session={session} />}
+        </div>
+      )}
+      {/* Chat's own stays mounted behind Gen AI, so its draft and a dictation survive the switch. */}
       <div
         className={styles.wrap}
+        style={tab === 'gen' ? { display: 'none' } : undefined}
         data-drop={drop.zone !== 'off' ? drop.zone : undefined}
       >
-        {runningFx !== 'hidden' && (
-          <>
-            {/* Not on a phone: a blur repainted for as long as a turn runs. */}
-            {!isPhone && (
-              <div className={styles.halo} data-exiting={runningFx === 'exiting' || undefined} aria-hidden>
-                <div className={`${styles.spinner} ${styles.haloSpinner}`} />
-              </div>
-            )}
-            <div className={styles.ring} data-exiting={runningFx === 'exiting' || undefined} aria-hidden>
-              <div className={`${styles.spinner} ${styles.ringSpinner}`} />
-            </div>
-          </>
-        )}
+        {!genOffered && lit()}
         <div
           ref={dropRef}
           className={styles.card}
@@ -1957,6 +1982,7 @@ export function Composer({
           {body}
         </div>
       </div>
+      {assetDrop.cover}
       <FileDropScrim active={drop.zone !== 'off'} />
     </div>
   );

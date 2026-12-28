@@ -1,0 +1,5602 @@
+{
+  "google/nano-banana-2": {
+    "slugowner": "google",
+    "slugproject": "nano-banana-2",
+    "cleanslugowner": "google",
+    "cleanslugproject": "nano-banana-2",
+    "parameters": [
+      {
+        "items": [
+          {
+            "id": "inputImage",
+            "type": "combinefileinput",
+            "label": "Input Image",
+            "required": false,
+            "defaultvalue": "",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "maxinputlength": 14,
+            "options": []
+          },
+          {
+            "id": "prompt",
+            "type": "textarea",
+            "label": "prompt",
+            "required": true,
+            "defaultvalue": "",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": []
+          },
+          {
+            "id": "aspectRatio",
+            "type": "select",
+            "label": "Aspect Ratio",
+            "required": false,
+            "defaultvalue": "",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": [
+              {
+                "text": "Match Input Image",
+                "value": ""
+              },
+              {
+                "text": "1:1 (512)512x512 (1K)1024x1024 (2K)2048x2048 (4K)4096x4096",
+                "value": "1:1"
+              },
+              {
+                "text": "1:4 (512)256x1024 (1K)512x2048 (2K)1024x4096 (4K)2048x8192",
+                "value": "1:4"
+              },
+              {
+                "text": "1:8 (512)192x1536 (1K)384x3072 (2K)768x6144 (4K)1536x12288",
+                "value": "1:8"
+              },
+              {
+                "text": "2:3 (512)424x632 (1K)848x1264 (2K)1696x2528 (4K)3392x5056",
+                "value": "2:3"
+              },
+              {
+                "text": "3:2 (512)632x424 (1K)1264x848 (2K)2528x1696 (4K)5056x3392",
+                "value": "3:2"
+              },
+              {
+                "text": "3:4 (512)448x600 (1K)896x1200 (2K)1792x2400 (4K)3584x4800",
+                "value": "3:4"
+              },
+              {
+                "text": "4:1 (512)1024x256 (1K)2048x512 (2K)4096x1024 (4K)8192x2048",
+                "value": "4:1"
+              },
+              {
+                "text": "4:3 (512)600x448 (1K)1200x896 (2K)2400x1792 (4K)4800x3584",
+                "value": "4:3"
+              },
+              {
+                "text": "4:5 (512)464x576 (1K)928x1152 (2K)1856x2304 (4K)3712x4608",
+                "value": "4:5"
+              },
+              {
+                "text": "5:4 (512)576x464 (1K)1152x928 (2K)2304x1856 (4K)4608x3712",
+                "value": "5:4"
+              },
+              {
+                "text": "8:1 (512)1536x192 (1K)3072x384 (2K)6144x768 (4K)12288x1536",
+                "value": "8:1"
+              },
+              {
+                "text": "9:16 (512)384x688 (1K)768x1376 (2K)1536x2752 (4K)3072x5504",
+                "value": "9:16"
+              },
+              {
+                "text": "16:9 (512)688x384 (1K)1376x768 (2K)2752x1536 (4K)5504x3072",
+                "value": "16:9"
+              },
+              {
+                "text": "21:9 (512)792x168 (1K)1584x672 (2K)3168x1344 (4K)6336x2688",
+                "value": "21:9"
+              }
+            ]
+          },
+          {
+            "id": "resolution",
+            "type": "select",
+            "label": "Resolution (K)",
+            "required": false,
+            "defaultvalue": "1K",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": [
+              {
+                "text": "512 (Standard)",
+                "value": "512"
+              },
+              {
+                "text": "1K (Standard)",
+                "value": "1K"
+              },
+              {
+                "text": "2K (High)",
+                "value": "2K"
+              },
+              {
+                "text": "4K (Ultra High)",
+                "value": "4K"
+              }
+            ]
+          },
+          {
+            "id": "safetySetting",
+            "type": "select",
+            "label": "Safety Setting",
+            "required": false,
+            "defaultvalue": "OFF",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": [
+              {
+                "text": "BLOCK_LOW_AND_ABOVE",
+                "value": "BLOCK_LOW_AND_ABOVE"
+              },
+              {
+                "text": "BLOCK_MEDIUM_AND_ABOVE",
+                "value": "BLOCK_MEDIUM_AND_ABOVE"
+              },
+              {
+                "text": "BLOCK_ONLY_HIGH",
+                "value": "BLOCK_ONLY_HIGH"
+              },
+              {
+                "text": "BLOCK_NONE",
+                "value": "BLOCK_NONE"
+              },
+              {
+                "text": "OFF",
+                "value": "OFF"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "dynamicprice": [
+      {
+        "inputs": {
+          "resolution": "512"
+        },
+        "price": 0.045,
+        "priceMethod": "per-output-file"
+      },
+      {
+        "inputs": {
+          "resolution": "1K"
+        },
+        "price": 0.067,
+        "priceMethod": "per-output-file"
+      },
+      {
+        "inputs": {
+          "resolution": "2K"
+        },
+        "price": 0.101,
+        "priceMethod": "per-output-file"
+      },
+      {
+        "inputs": {
+          "resolution": "4K"
+        },
+        "price": 0.151,
+        "priceMethod": "per-output-file"
+      }
+    ],
+    "retiretime": null
+  },
+  "openai/gpt-image-2-6-flare": {
+    "slugowner": "openai",
+    "slugproject": "gpt image 2.6 flare",
+    "cleanslugowner": "openai",
+    "cleanslugproject": "gpt-image-2-6-flare",
+    "parameters": [
+      {
+        "items": [
+          {
+            "id": "inputImage",
+            "type": "combinefileinput",
+            "label": "Input Images",
+            "required": false,
+            "defaultvalue": "",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "maxinputlength": 16,
+            "options": []
+          },
+          {
+            "id": "prompt",
+            "type": "textarea",
+            "label": "Prompt",
+            "required": true,
+            "defaultvalue": "",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": []
+          },
+          {
+            "id": "resolution",
+            "type": "select",
+            "label": "Resolution",
+            "required": true,
+            "defaultvalue": "1k",
+            "minvalue": "",
+            "maxvalue": "",
+            "options": [
+              {
+                "text": "1K (~1 MP)",
+                "value": "1k"
+              },
+              {
+                "text": "2K (~2-4 MP, experimental)",
+                "value": "2k"
+              },
+              {
+                "text": "4K (~8 MP, experimental)",
+                "value": "4k"
+              }
+            ]
+          },
+          {
+            "id": "ratio",
+            "type": "select",
+            "label": "Ratio",
+            "required": true,
+            "defaultvalue": "16:9",
+            "minvalue": "",
+            "maxvalue": "",
+            "options": [
+              {
+                "text": "1:1 (square) — 1024x1024(1k) / 2048x2048(2k) / 2880x2880(4k)",
+                "value": "1:1"
+              },
+              {
+                "text": "3:2 (landscape) — 1536x1024(1k) / 2400x1600(2k) / 3456x2304(4k)",
+                "value": "3:2"
+              },
+              {
+                "text": "2:3 (portrait) — 1024x1536(1k) / 1600x2400(2k) / 2304x3456(4k)",
+                "value": "2:3"
+              },
+              {
+                "text": "4:3 (landscape) — 1280x960(1k) / 2048x1536(2k) / 3200x2400(4k)",
+                "value": "4:3"
+              },
+              {
+                "text": "3:4 (portrait) — 960x1280(1k) / 1536x2048(2k) / 2400x3200(4k)",
+                "value": "3:4"
+              },
+              {
+                "text": "16:9 (landscape) — 1280x720(1k) / 2048x1152(2k) / 3840x2160(4k)",
+                "value": "16:9"
+              },
+              {
+                "text": "9:16 (portrait) — 720x1280(1k) / 1152x2048(2k) / 2160x3840(4k)",
+                "value": "9:16"
+              }
+            ]
+          },
+          {
+            "id": "quality",
+            "type": "select",
+            "label": "Quality",
+            "required": true,
+            "defaultvalue": "low",
+            "minvalue": "",
+            "maxvalue": "",
+            "options": [
+              {
+                "text": "Low",
+                "value": "low"
+              },
+              {
+                "text": "Medium",
+                "value": "medium"
+              },
+              {
+                "text": "High",
+                "value": "high"
+              },
+              {
+                "text": "Extra High",
+                "value": "xhigh"
+              },
+              {
+                "text": "Max",
+                "value": "max"
+              }
+            ]
+          },
+          {
+            "id": "samples",
+            "type": "number",
+            "label": "Number of Images",
+            "required": true,
+            "defaultvalue": "1",
+            "minvalue": "1",
+            "maxvalue": "10",
+            "incrementby": "1",
+            "options": []
+          },
+          {
+            "id": "inputImageMask",
+            "type": "combinefileinput",
+            "label": "Mask Image (Edit)",
+            "required": false,
+            "defaultvalue": "",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "maxinputlength": 1,
+            "options": []
+          },
+          {
+            "id": "inputImageMarkup",
+            "type": "combinefileinput",
+            "label": "Markup Image (Edit)",
+            "required": false,
+            "defaultvalue": "",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "maxinputlength": 1,
+            "options": []
+          },
+          {
+            "id": "complexity",
+            "type": "select",
+            "label": "Complexity",
+            "required": false,
+            "defaultvalue": "high",
+            "minvalue": "",
+            "maxvalue": "",
+            "options": [
+              {
+                "text": "Low",
+                "value": "low"
+              },
+              {
+                "text": "Medium",
+                "value": "medium"
+              },
+              {
+                "text": "High",
+                "value": "high"
+              }
+            ]
+          },
+          {
+            "id": "background",
+            "type": "select",
+            "label": "Background",
+            "required": false,
+            "defaultvalue": "auto",
+            "minvalue": "",
+            "maxvalue": "",
+            "options": [
+              {
+                "text": "Auto",
+                "value": "auto"
+              },
+              {
+                "text": "Transparent",
+                "value": "transparent"
+              },
+              {
+                "text": "Opaque",
+                "value": "opaque"
+              }
+            ]
+          },
+          {
+            "id": "outputFormat",
+            "type": "select",
+            "label": "Output Format",
+            "required": false,
+            "defaultvalue": "jpeg",
+            "minvalue": "",
+            "maxvalue": "",
+            "options": [
+              {
+                "text": "png",
+                "value": "png"
+              },
+              {
+                "text": "jpeg",
+                "value": "jpeg"
+              },
+              {
+                "text": "webp",
+                "value": "webp"
+              }
+            ]
+          },
+          {
+            "id": "outputCompression",
+            "type": "number",
+            "label": "Output Compression",
+            "required": false,
+            "defaultvalue": "100",
+            "minvalue": "0",
+            "maxvalue": "100",
+            "incrementby": "1",
+            "options": []
+          },
+          {
+            "id": "moderation",
+            "type": "select",
+            "label": "Moderation Level",
+            "required": false,
+            "defaultvalue": "low",
+            "minvalue": "",
+            "maxvalue": "",
+            "options": [
+              {
+                "text": "Auto",
+                "value": "auto"
+              },
+              {
+                "text": "Low",
+                "value": "low"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "dynamicprice": [
+      {
+        "inputs": {
+          "quality": "low",
+          "resolution": "1k",
+          "ratio": "1:1"
+        },
+        "price": 0.025,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "low",
+          "resolution": "1k",
+          "ratio": "3:2"
+        },
+        "price": 0.02,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "low",
+          "resolution": "1k",
+          "ratio": "2:3"
+        },
+        "price": 0.02,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "low",
+          "resolution": "1k",
+          "ratio": "4:3"
+        },
+        "price": 0.02,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "low",
+          "resolution": "1k",
+          "ratio": "3:4"
+        },
+        "price": 0.02,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "low",
+          "resolution": "1k",
+          "ratio": "16:9"
+        },
+        "price": 0.013,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "low",
+          "resolution": "1k",
+          "ratio": "9:16"
+        },
+        "price": 0.013,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "medium",
+          "resolution": "1k",
+          "ratio": "1:1"
+        },
+        "price": 0.043,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "medium",
+          "resolution": "1k",
+          "ratio": "3:2"
+        },
+        "price": 0.034,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "medium",
+          "resolution": "1k",
+          "ratio": "2:3"
+        },
+        "price": 0.034,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "medium",
+          "resolution": "1k",
+          "ratio": "4:3"
+        },
+        "price": 0.035,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "medium",
+          "resolution": "1k",
+          "ratio": "3:4"
+        },
+        "price": 0.035,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "medium",
+          "resolution": "1k",
+          "ratio": "16:9"
+        },
+        "price": 0.024,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "medium",
+          "resolution": "1k",
+          "ratio": "9:16"
+        },
+        "price": 0.024,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "high",
+          "resolution": "1k",
+          "ratio": "1:1"
+        },
+        "price": 0.053,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "high",
+          "resolution": "1k",
+          "ratio": "3:2"
+        },
+        "price": 0.041,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "high",
+          "resolution": "1k",
+          "ratio": "2:3"
+        },
+        "price": 0.041,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "high",
+          "resolution": "1k",
+          "ratio": "4:3"
+        },
+        "price": 0.042,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "high",
+          "resolution": "1k",
+          "ratio": "3:4"
+        },
+        "price": 0.042,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "high",
+          "resolution": "1k",
+          "ratio": "16:9"
+        },
+        "price": 0.028,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "high",
+          "resolution": "1k",
+          "ratio": "9:16"
+        },
+        "price": 0.028,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "xhigh",
+          "resolution": "1k",
+          "ratio": "1:1"
+        },
+        "price": 0.094,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "xhigh",
+          "resolution": "1k",
+          "ratio": "3:2"
+        },
+        "price": 0.074,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "xhigh",
+          "resolution": "1k",
+          "ratio": "2:3"
+        },
+        "price": 0.074,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "xhigh",
+          "resolution": "1k",
+          "ratio": "4:3"
+        },
+        "price": 0.074,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "xhigh",
+          "resolution": "1k",
+          "ratio": "3:4"
+        },
+        "price": 0.074,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "xhigh",
+          "resolution": "1k",
+          "ratio": "16:9"
+        },
+        "price": 0.05,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "xhigh",
+          "resolution": "1k",
+          "ratio": "9:16"
+        },
+        "price": 0.05,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "max",
+          "resolution": "1k",
+          "ratio": "1:1"
+        },
+        "price": 0.211,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "max",
+          "resolution": "1k",
+          "ratio": "3:2"
+        },
+        "price": 0.165,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "max",
+          "resolution": "1k",
+          "ratio": "2:3"
+        },
+        "price": 0.165,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "max",
+          "resolution": "1k",
+          "ratio": "4:3"
+        },
+        "price": 0.167,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "max",
+          "resolution": "1k",
+          "ratio": "3:4"
+        },
+        "price": 0.167,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "max",
+          "resolution": "1k",
+          "ratio": "16:9"
+        },
+        "price": 0.114,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "max",
+          "resolution": "1k",
+          "ratio": "9:16"
+        },
+        "price": 0.114,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "low",
+          "resolution": "2k",
+          "ratio": "1:1"
+        },
+        "price": 0.05,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "low",
+          "resolution": "2k",
+          "ratio": "3:2"
+        },
+        "price": 0.032,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "low",
+          "resolution": "2k",
+          "ratio": "2:3"
+        },
+        "price": 0.032,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "low",
+          "resolution": "2k",
+          "ratio": "4:3"
+        },
+        "price": 0.031,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "low",
+          "resolution": "2k",
+          "ratio": "3:4"
+        },
+        "price": 0.031,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "low",
+          "resolution": "2k",
+          "ratio": "16:9"
+        },
+        "price": 0.02,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "low",
+          "resolution": "2k",
+          "ratio": "9:16"
+        },
+        "price": 0.02,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "medium",
+          "resolution": "2k",
+          "ratio": "1:1"
+        },
+        "price": 0.088,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "medium",
+          "resolution": "2k",
+          "ratio": "3:2"
+        },
+        "price": 0.056,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "medium",
+          "resolution": "2k",
+          "ratio": "2:3"
+        },
+        "price": 0.056,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "medium",
+          "resolution": "2k",
+          "ratio": "4:3"
+        },
+        "price": 0.055,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "medium",
+          "resolution": "2k",
+          "ratio": "3:4"
+        },
+        "price": 0.055,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "medium",
+          "resolution": "2k",
+          "ratio": "16:9"
+        },
+        "price": 0.036,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "medium",
+          "resolution": "2k",
+          "ratio": "9:16"
+        },
+        "price": 0.036,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "high",
+          "resolution": "2k",
+          "ratio": "1:1"
+        },
+        "price": 0.107,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "high",
+          "resolution": "2k",
+          "ratio": "3:2"
+        },
+        "price": 0.067,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "high",
+          "resolution": "2k",
+          "ratio": "2:3"
+        },
+        "price": 0.067,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "high",
+          "resolution": "2k",
+          "ratio": "4:3"
+        },
+        "price": 0.067,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "high",
+          "resolution": "2k",
+          "ratio": "3:4"
+        },
+        "price": 0.067,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "high",
+          "resolution": "2k",
+          "ratio": "16:9"
+        },
+        "price": 0.042,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "high",
+          "resolution": "2k",
+          "ratio": "9:16"
+        },
+        "price": 0.042,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "xhigh",
+          "resolution": "2k",
+          "ratio": "1:1"
+        },
+        "price": 0.19,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "xhigh",
+          "resolution": "2k",
+          "ratio": "3:2"
+        },
+        "price": 0.121,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "xhigh",
+          "resolution": "2k",
+          "ratio": "2:3"
+        },
+        "price": 0.121,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "xhigh",
+          "resolution": "2k",
+          "ratio": "4:3"
+        },
+        "price": 0.119,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "xhigh",
+          "resolution": "2k",
+          "ratio": "3:4"
+        },
+        "price": 0.119,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "xhigh",
+          "resolution": "2k",
+          "ratio": "16:9"
+        },
+        "price": 0.075,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "xhigh",
+          "resolution": "2k",
+          "ratio": "9:16"
+        },
+        "price": 0.075,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "max",
+          "resolution": "2k",
+          "ratio": "1:1"
+        },
+        "price": 0.428,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "max",
+          "resolution": "2k",
+          "ratio": "3:2"
+        },
+        "price": 0.269,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "max",
+          "resolution": "2k",
+          "ratio": "2:3"
+        },
+        "price": 0.269,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "max",
+          "resolution": "2k",
+          "ratio": "4:3"
+        },
+        "price": 0.267,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "max",
+          "resolution": "2k",
+          "ratio": "3:4"
+        },
+        "price": 0.267,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "max",
+          "resolution": "2k",
+          "ratio": "16:9"
+        },
+        "price": 0.17,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "max",
+          "resolution": "2k",
+          "ratio": "9:16"
+        },
+        "price": 0.17,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "low",
+          "resolution": "4k",
+          "ratio": "1:1"
+        },
+        "price": 0.083,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "low",
+          "resolution": "4k",
+          "ratio": "3:2"
+        },
+        "price": 0.055,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "low",
+          "resolution": "4k",
+          "ratio": "2:3"
+        },
+        "price": 0.055,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "low",
+          "resolution": "4k",
+          "ratio": "4:3"
+        },
+        "price": 0.059,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "low",
+          "resolution": "4k",
+          "ratio": "3:4"
+        },
+        "price": 0.059,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "low",
+          "resolution": "4k",
+          "ratio": "16:9"
+        },
+        "price": 0.047,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "low",
+          "resolution": "4k",
+          "ratio": "9:16"
+        },
+        "price": 0.047,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "medium",
+          "resolution": "4k",
+          "ratio": "1:1"
+        },
+        "price": 0.147,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "medium",
+          "resolution": "4k",
+          "ratio": "3:2"
+        },
+        "price": 0.095,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "medium",
+          "resolution": "4k",
+          "ratio": "2:3"
+        },
+        "price": 0.095,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "medium",
+          "resolution": "4k",
+          "ratio": "4:3"
+        },
+        "price": 0.104,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "medium",
+          "resolution": "4k",
+          "ratio": "3:4"
+        },
+        "price": 0.104,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "medium",
+          "resolution": "4k",
+          "ratio": "16:9"
+        },
+        "price": 0.086,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "medium",
+          "resolution": "4k",
+          "ratio": "9:16"
+        },
+        "price": 0.086,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "high",
+          "resolution": "4k",
+          "ratio": "1:1"
+        },
+        "price": 0.178,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "high",
+          "resolution": "4k",
+          "ratio": "3:2"
+        },
+        "price": 0.115,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "high",
+          "resolution": "4k",
+          "ratio": "2:3"
+        },
+        "price": 0.115,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "high",
+          "resolution": "4k",
+          "ratio": "4:3"
+        },
+        "price": 0.125,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "high",
+          "resolution": "4k",
+          "ratio": "3:4"
+        },
+        "price": 0.125,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "high",
+          "resolution": "4k",
+          "ratio": "16:9"
+        },
+        "price": 0.1,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "high",
+          "resolution": "4k",
+          "ratio": "9:16"
+        },
+        "price": 0.1,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "xhigh",
+          "resolution": "4k",
+          "ratio": "1:1"
+        },
+        "price": 0.316,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "xhigh",
+          "resolution": "4k",
+          "ratio": "3:2"
+        },
+        "price": 0.206,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "xhigh",
+          "resolution": "4k",
+          "ratio": "2:3"
+        },
+        "price": 0.206,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "xhigh",
+          "resolution": "4k",
+          "ratio": "4:3"
+        },
+        "price": 0.223,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "xhigh",
+          "resolution": "4k",
+          "ratio": "3:4"
+        },
+        "price": 0.223,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "xhigh",
+          "resolution": "4k",
+          "ratio": "16:9"
+        },
+        "price": 0.178,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "xhigh",
+          "resolution": "4k",
+          "ratio": "9:16"
+        },
+        "price": 0.178,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "max",
+          "resolution": "4k",
+          "ratio": "1:1"
+        },
+        "price": 0.712,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "max",
+          "resolution": "4k",
+          "ratio": "3:2"
+        },
+        "price": 0.459,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "max",
+          "resolution": "4k",
+          "ratio": "2:3"
+        },
+        "price": 0.459,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "max",
+          "resolution": "4k",
+          "ratio": "4:3"
+        },
+        "price": 0.502,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "max",
+          "resolution": "4k",
+          "ratio": "3:4"
+        },
+        "price": 0.502,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "max",
+          "resolution": "4k",
+          "ratio": "16:9"
+        },
+        "price": 0.4,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      },
+      {
+        "inputs": {
+          "quality": "max",
+          "resolution": "4k",
+          "ratio": "9:16"
+        },
+        "price": 0.4,
+        "priceMethod": "per-output-file",
+        "priceInput": 0.01
+      }
+    ],
+    "retiretime": null
+  },
+  "black-forest-labs/flux-2-pro": {
+    "slugowner": "black-forest-labs",
+    "slugproject": "flux-2-pro",
+    "cleanslugowner": "black-forest-labs",
+    "cleanslugproject": "flux-2-pro",
+    "parameters": [
+      {
+        "items": [
+          {
+            "id": "inputImage",
+            "type": "combinefileinput",
+            "label": "Input Image",
+            "required": false,
+            "defaultvalue": "",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "maxinputlength": 8,
+            "options": []
+          },
+          {
+            "id": "prompt",
+            "type": "textarea",
+            "label": "Prompt",
+            "required": true,
+            "defaultvalue": "",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": []
+          },
+          {
+            "id": "width",
+            "type": "number",
+            "label": "Width",
+            "required": false,
+            "defaultvalue": "1024",
+            "minvalue": "0",
+            "maxvalue": "2048",
+            "incrementby": "16",
+            "options": []
+          },
+          {
+            "id": "height",
+            "type": "number",
+            "label": "Height",
+            "required": false,
+            "defaultvalue": "1024",
+            "minvalue": "0",
+            "maxvalue": "2048",
+            "incrementby": "16",
+            "options": []
+          },
+          {
+            "id": "safetyTolerance",
+            "type": "number",
+            "label": "Safety Tolerance",
+            "required": false,
+            "defaultvalue": "2",
+            "minvalue": "0",
+            "maxvalue": "5",
+            "incrementby": "",
+            "options": []
+          },
+          {
+            "id": "seed",
+            "type": "number",
+            "label": "Seed",
+            "required": false,
+            "defaultvalue": "123",
+            "minvalue": "0",
+            "maxvalue": "9999999",
+            "incrementby": "1",
+            "options": []
+          },
+          {
+            "id": "outputFormat",
+            "type": "select",
+            "label": "Output Format",
+            "required": false,
+            "defaultvalue": "png",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": [
+              {
+                "value": "jpeg",
+                "text": "JPEG"
+              },
+              {
+                "value": "png",
+                "text": "PNG"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "dynamicprice": [
+      {
+        "inputs": {
+          "inputImage": "QUANTITY:0"
+        },
+        "price": 0.03,
+        "priceMethod": "per-output-megapixel",
+        "priceExtra": 0.015,
+        "priceInput": 0
+      },
+      {
+        "inputs": {
+          "inputImage": "QUANTITY:1"
+        },
+        "price": 0.03,
+        "priceMethod": "per-output-megapixel",
+        "priceExtra": 0.015,
+        "priceInput": 0.015
+      }
+    ],
+    "retiretime": null
+  },
+  "qwen/qwen-image": {
+    "slugowner": "Qwen",
+    "slugproject": "Qwen-Image",
+    "cleanslugowner": "qwen",
+    "cleanslugproject": "qwen-image",
+    "parameters": [
+      {
+        "items": [
+          {
+            "id": "prompt",
+            "type": "textarea",
+            "label": "prompt",
+            "required": true,
+            "defaultvalue": "",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": []
+          },
+          {
+            "id": "negativePrompt",
+            "type": "textarea",
+            "label": "negativeprompt",
+            "required": false,
+            "defaultvalue": "",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": []
+          },
+          {
+            "id": "steps",
+            "type": "number",
+            "label": "inferencesteps",
+            "required": false,
+            "defaultvalue": "25",
+            "minvalue": "1",
+            "maxvalue": "500",
+            "incrementby": "1",
+            "options": []
+          },
+          {
+            "id": "scale",
+            "type": "float",
+            "label": "guidancescale",
+            "required": false,
+            "defaultvalue": "3.5",
+            "minvalue": "1",
+            "maxvalue": "20",
+            "incrementby": "1",
+            "options": []
+          },
+          {
+            "id": "samples",
+            "type": "number",
+            "label": "Samples",
+            "required": false,
+            "defaultvalue": "1",
+            "minvalue": "1",
+            "maxvalue": "8",
+            "incrementby": "1",
+            "options": []
+          },
+          {
+            "id": "seed",
+            "type": "text",
+            "label": "Seed",
+            "required": false,
+            "defaultvalue": "0",
+            "minvalue": "0",
+            "maxvalue": "9999999999",
+            "incrementby": "1",
+            "options": []
+          },
+          {
+            "id": "width",
+            "type": "number",
+            "label": "width",
+            "required": false,
+            "defaultvalue": "1024",
+            "minvalue": "0",
+            "maxvalue": "2048",
+            "incrementby": "1",
+            "options": []
+          },
+          {
+            "id": "height",
+            "type": "number",
+            "label": "height",
+            "required": false,
+            "defaultvalue": "1024",
+            "minvalue": "0",
+            "maxvalue": "2048",
+            "incrementby": "1",
+            "options": []
+          }
+        ]
+      }
+    ],
+    "dynamicprice": [
+      {
+        "inputs": {
+          "samples": "1"
+        },
+        "price": 0.03,
+        "priceMethod": "per-output-megapixel",
+        "priceExtra": 0.03,
+        "priceInput": 0
+      },
+      {
+        "inputs": {
+          "samples": "2"
+        },
+        "price": 0.06,
+        "priceMethod": "per-output-megapixel",
+        "priceExtra": 0.06,
+        "priceInput": 0
+      },
+      {
+        "inputs": {
+          "samples": "3"
+        },
+        "price": 0.09,
+        "priceMethod": "per-output-megapixel",
+        "priceExtra": 0.09,
+        "priceInput": 0
+      },
+      {
+        "inputs": {
+          "samples": "4"
+        },
+        "price": 0.12,
+        "priceMethod": "per-output-megapixel",
+        "priceExtra": 0.12,
+        "priceInput": 0
+      },
+      {
+        "inputs": {
+          "samples": "5"
+        },
+        "price": 0.15,
+        "priceMethod": "per-output-megapixel",
+        "priceExtra": 0.15,
+        "priceInput": 0
+      },
+      {
+        "inputs": {
+          "samples": "6"
+        },
+        "price": 0.18,
+        "priceMethod": "per-output-megapixel",
+        "priceExtra": 0.18,
+        "priceInput": 0
+      },
+      {
+        "inputs": {
+          "samples": "7"
+        },
+        "price": 0.21,
+        "priceMethod": "per-output-megapixel",
+        "priceExtra": 0.21,
+        "priceInput": 0
+      },
+      {
+        "inputs": {
+          "samples": "8"
+        },
+        "price": 0.24,
+        "priceMethod": "per-output-megapixel",
+        "priceExtra": 0.24,
+        "priceInput": 0
+      }
+    ],
+    "retiretime": null
+  },
+  "qwen/qwen-image-edit": {
+    "slugowner": "Qwen",
+    "slugproject": "Qwen-Image-Edit",
+    "cleanslugowner": "qwen",
+    "cleanslugproject": "qwen-image-edit",
+    "parameters": [
+      {
+        "items": [
+          {
+            "id": "inputImage",
+            "type": "combinefileinput",
+            "label": "input-image",
+            "required": true,
+            "defaultvalue": "",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "maxinputlength": 1,
+            "options": []
+          },
+          {
+            "id": "inputImageUrl",
+            "type": "text",
+            "label": "input-image-url",
+            "required": false,
+            "defaultvalue": "",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": []
+          },
+          {
+            "id": "prompt",
+            "type": "textarea",
+            "label": "prompt",
+            "required": true,
+            "defaultvalue": "",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": []
+          },
+          {
+            "id": "negativePrompt",
+            "type": "textarea",
+            "label": "negativeprompt",
+            "required": false,
+            "defaultvalue": "",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": []
+          },
+          {
+            "id": "steps",
+            "type": "number",
+            "label": "inferencesteps",
+            "required": false,
+            "defaultvalue": "45",
+            "minvalue": "1",
+            "maxvalue": "500",
+            "incrementby": "1",
+            "options": []
+          },
+          {
+            "id": "scale",
+            "type": "float",
+            "label": "guidancescale",
+            "required": false,
+            "defaultvalue": "4.5",
+            "minvalue": "1",
+            "maxvalue": "20",
+            "incrementby": "1",
+            "options": []
+          },
+          {
+            "id": "samples",
+            "type": "number",
+            "label": "Samples",
+            "required": false,
+            "defaultvalue": "1",
+            "minvalue": "1",
+            "maxvalue": "8",
+            "incrementby": "1",
+            "options": []
+          },
+          {
+            "id": "seed",
+            "type": "text",
+            "label": "Seed",
+            "required": false,
+            "defaultvalue": "0",
+            "minvalue": "0",
+            "maxvalue": "9999999999",
+            "incrementby": "1",
+            "options": []
+          },
+          {
+            "id": "width",
+            "type": "number",
+            "label": "width",
+            "required": false,
+            "defaultvalue": "0",
+            "minvalue": "0",
+            "maxvalue": "2048",
+            "incrementby": "1",
+            "options": []
+          },
+          {
+            "id": "height",
+            "type": "number",
+            "label": "height",
+            "required": false,
+            "defaultvalue": "0",
+            "minvalue": "0",
+            "maxvalue": "2048",
+            "incrementby": "1",
+            "options": []
+          }
+        ]
+      }
+    ],
+    "dynamicprice": [
+      {
+        "inputs": {
+          "samples": "1"
+        },
+        "price": 0.14,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "samples": "2"
+        },
+        "price": 0.28,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "samples": "3"
+        },
+        "price": 0.42,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "samples": "4"
+        },
+        "price": 0.56,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "samples": "5"
+        },
+        "price": 0.7,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "samples": "6"
+        },
+        "price": 0.84,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "samples": "7"
+        },
+        "price": 0.98,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "samples": "8"
+        },
+        "price": 1.12,
+        "priceMethod": "per-run"
+      }
+    ],
+    "retiretime": null
+  },
+  "google/veo3-1-fast": {
+    "slugowner": "google",
+    "slugproject": "veo3.1-fast",
+    "cleanslugowner": "google",
+    "cleanslugproject": "veo3-1-fast",
+    "parameters": [
+      {
+        "items": [
+          {
+            "id": "inputImage",
+            "type": "combinefileinput",
+            "label": "First frame",
+            "required": false,
+            "defaultvalue": "",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "maxinputlength": 1,
+            "options": []
+          },
+          {
+            "id": "inputImage2",
+            "type": "combinefileinput",
+            "label": "Last Frame",
+            "required": false,
+            "defaultvalue": "",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "maxinputlength": 1,
+            "options": []
+          },
+          {
+            "id": "prompt",
+            "type": "textarea",
+            "label": "prompt",
+            "required": false,
+            "defaultvalue": "",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": []
+          },
+          {
+            "id": "aspectRatio",
+            "type": "select",
+            "label": "Aspect Ratio",
+            "required": false,
+            "defaultvalue": "match_input_image",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": [
+              {
+                "text": "16:9",
+                "value": "16:9"
+              },
+              {
+                "text": "9:16",
+                "value": "9:16"
+              },
+              {
+                "text": "match_input_image",
+                "value": "match_input_image"
+              }
+            ]
+          },
+          {
+            "id": "resolution",
+            "type": "select",
+            "label": "Resolution",
+            "required": false,
+            "defaultvalue": "720p",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": [
+              {
+                "text": "720p",
+                "value": "720p"
+              },
+              {
+                "text": "1080p",
+                "value": "1080p"
+              },
+              {
+                "text": "4k",
+                "value": "4k"
+              },
+              {
+                "value": "4k-wiro",
+                "text": "4K Wiro",
+                "tags": [
+                  "Cheaper"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "negativePrompt",
+            "type": "textarea",
+            "label": "Negative Prompt",
+            "required": false,
+            "defaultvalue": "",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": []
+          },
+          {
+            "id": "seed",
+            "type": "number",
+            "label": "seed",
+            "required": false,
+            "defaultvalue": "0",
+            "minvalue": "0",
+            "maxvalue": "4294967295",
+            "incrementby": "1",
+            "options": []
+          },
+          {
+            "id": "durationSeconds",
+            "type": "select",
+            "label": "Duration Seconds",
+            "required": true,
+            "defaultvalue": "4",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": [
+              {
+                "text": "4",
+                "value": "4"
+              },
+              {
+                "text": "6",
+                "value": "6"
+              },
+              {
+                "text": "8",
+                "value": "8"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "dynamicprice": [
+      {
+        "inputs": {
+          "durationSeconds": "4",
+          "resolution": "720p"
+        },
+        "price": 0.4,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "durationSeconds": "6",
+          "resolution": "720p"
+        },
+        "price": 0.6,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "durationSeconds": "8",
+          "resolution": "720p"
+        },
+        "price": 0.8,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "durationSeconds": "4",
+          "resolution": "1080p"
+        },
+        "price": 0.48,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "durationSeconds": "6",
+          "resolution": "1080p"
+        },
+        "price": 0.72,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "durationSeconds": "8",
+          "resolution": "1080p"
+        },
+        "price": 0.96,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "durationSeconds": "4",
+          "resolution": "4k"
+        },
+        "price": 1.2,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "durationSeconds": "6",
+          "resolution": "4k"
+        },
+        "price": 1.8,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "durationSeconds": "8",
+          "resolution": "4k"
+        },
+        "price": 2.4,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "durationSeconds": "4",
+          "resolution": "4k-wiro"
+        },
+        "price": 0.66,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "durationSeconds": "6",
+          "resolution": "4k-wiro"
+        },
+        "price": 0.99,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "durationSeconds": "8",
+          "resolution": "4k-wiro"
+        },
+        "price": 1.32,
+        "priceMethod": "per-run"
+      }
+    ],
+    "retiretime": null
+  },
+  "elevenlabs/eleven-v4": {
+    "slugowner": "elevenlabs",
+    "slugproject": "eleven v4",
+    "cleanslugowner": "elevenlabs",
+    "cleanslugproject": "eleven-v4",
+    "parameters": [
+      {
+        "items": [
+          {
+            "id": "prompt",
+            "type": "textarea",
+            "label": "prompt",
+            "required": true,
+            "defaultvalue": "",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": []
+          },
+          {
+            "id": "voice",
+            "type": "select",
+            "label": "voice",
+            "required": true,
+            "defaultvalue": "alice",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": [
+              {
+                "text": "Adam",
+                "value": "adam"
+              },
+              {
+                "text": "Alice",
+                "value": "alice"
+              },
+              {
+                "text": "Bella",
+                "value": "bella"
+              },
+              {
+                "text": "Bill",
+                "value": "bill"
+              }
+            ]
+          },
+          {
+            "id": "outputFormat",
+            "type": "select",
+            "label": "outputFormat",
+            "required": true,
+            "defaultvalue": "mp3_44100_128",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": [
+              {
+                "text": "mp3_22050_32",
+                "value": "mp3_22050_32"
+              },
+              {
+                "text": "mp3_44100_32",
+                "value": "mp3_44100_32"
+              },
+              {
+                "text": "mp3_44100_64",
+                "value": "mp3_44100_64"
+              },
+              {
+                "text": "mp3_44100_96",
+                "value": "mp3_44100_96"
+              }
+            ]
+          },
+          {
+            "id": "languageCode",
+            "type": "select",
+            "label": "Language",
+            "required": false,
+            "defaultvalue": "auto",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": [
+              {
+                "text": "Auto",
+                "value": "auto"
+              },
+              {
+                "text": "Afrikaans",
+                "value": "af"
+              },
+              {
+                "text": "Amharic",
+                "value": "am"
+              },
+              {
+                "text": "Arabic",
+                "value": "ar"
+              }
+            ]
+          },
+          {
+            "id": "timestamps",
+            "type": "select",
+            "label": "Timestamps",
+            "required": false,
+            "defaultvalue": "false",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": [
+              {
+                "text": "False",
+                "value": "false"
+              },
+              {
+                "text": "True",
+                "value": "true"
+              }
+            ]
+          },
+          {
+            "id": "applyTextNormalization",
+            "type": "select",
+            "label": "Text Normalization",
+            "required": false,
+            "defaultvalue": "auto",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": [
+              {
+                "text": "Auto",
+                "value": "auto"
+              },
+              {
+                "text": "On",
+                "value": "on"
+              },
+              {
+                "text": "Off",
+                "value": "off"
+              }
+            ]
+          },
+          {
+            "id": "stability",
+            "type": "float",
+            "label": "Stability",
+            "required": false,
+            "defaultvalue": "0.5",
+            "minvalue": "0",
+            "maxvalue": "1",
+            "incrementby": "0.01",
+            "options": []
+          },
+          {
+            "id": "similarityBoost",
+            "type": "float",
+            "label": "Similarity",
+            "required": false,
+            "defaultvalue": "0.75",
+            "minvalue": "0",
+            "maxvalue": "1",
+            "incrementby": "0.01",
+            "options": []
+          },
+          {
+            "id": "seed",
+            "type": "float",
+            "label": "Seed",
+            "required": false,
+            "defaultvalue": "",
+            "minvalue": "0",
+            "maxvalue": "4294967295",
+            "incrementby": "1",
+            "options": []
+          }
+        ]
+      }
+    ],
+    "dynamicprice": [
+      {
+        "inputs": {},
+        "price": 0.00008,
+        "priceMethod": "per-input-character"
+      }
+    ],
+    "retiretime": null
+  },
+  "topaz/image-upscale": {
+    "slugowner": "topaz",
+    "slugproject": "image upscale",
+    "cleanslugowner": "topaz",
+    "cleanslugproject": "image-upscale",
+    "parameters": [
+      {
+        "items": [
+          {
+            "id": "inputImage",
+            "type": "combinefileinput",
+            "label": "Input Image",
+            "required": true,
+            "defaultvalue": "",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "maxinputlength": 1,
+            "options": []
+          },
+          {
+            "id": "prompt",
+            "type": "textarea",
+            "label": "prompt",
+            "required": false,
+            "defaultvalue": "",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": []
+          },
+          {
+            "id": "upscaleModel",
+            "type": "select",
+            "label": "upscale model",
+            "required": true,
+            "defaultvalue": "standard-2",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": [
+              {
+                "value": "standard-2",
+                "text": "standard-2"
+              },
+              {
+                "value": "wonder-4",
+                "text": "wonder-4"
+              },
+              {
+                "value": "bloom-2",
+                "text": "bloom-2"
+              }
+            ]
+          },
+          {
+            "id": "upscaleFactor",
+            "type": "select",
+            "label": "upscale factor",
+            "required": true,
+            "defaultvalue": "2",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": [
+              {
+                "value": "2",
+                "text": "2"
+              },
+              {
+                "value": "4",
+                "text": "4"
+              }
+            ]
+          },
+          {
+            "id": "outputWidth",
+            "type": "text",
+            "label": "output width",
+            "required": false,
+            "defaultvalue": "",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": []
+          },
+          {
+            "id": "outputHeight",
+            "type": "text",
+            "label": "output height",
+            "required": false,
+            "defaultvalue": "",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": []
+          },
+          {
+            "id": "cropToFill",
+            "type": "select",
+            "label": "crop to fill",
+            "required": false,
+            "defaultvalue": "false",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": [
+              {
+                "value": "false",
+                "text": "false"
+              },
+              {
+                "value": "true",
+                "text": "true"
+              }
+            ]
+          },
+          {
+            "id": "outputFormat",
+            "type": "select",
+            "label": "output format",
+            "required": false,
+            "defaultvalue": "jpeg",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": [
+              {
+                "value": "jpeg",
+                "text": "jpeg"
+              },
+              {
+                "value": "png",
+                "text": "png"
+              },
+              {
+                "value": "tiff",
+                "text": "tiff"
+              }
+            ]
+          },
+          {
+            "id": "sharpen",
+            "type": "float",
+            "label": "sharpen",
+            "required": false,
+            "defaultvalue": "",
+            "minvalue": "0",
+            "maxvalue": "1",
+            "incrementby": "0.01",
+            "options": []
+          },
+          {
+            "id": "fixCompression",
+            "type": "float",
+            "label": "fix compression",
+            "required": false,
+            "defaultvalue": "",
+            "minvalue": "0",
+            "maxvalue": "1",
+            "incrementby": "0.01",
+            "options": []
+          },
+          {
+            "id": "denoise",
+            "type": "float",
+            "label": "denoise",
+            "required": false,
+            "defaultvalue": "",
+            "minvalue": "0",
+            "maxvalue": "1",
+            "incrementby": "0.01",
+            "options": []
+          },
+          {
+            "id": "subjectDetection",
+            "type": "select",
+            "label": "subject detection",
+            "required": false,
+            "defaultvalue": "All",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": [
+              {
+                "value": "All",
+                "text": "All"
+              },
+              {
+                "value": "Foreground",
+                "text": "Foreground"
+              },
+              {
+                "value": "Background",
+                "text": "Background"
+              }
+            ]
+          },
+          {
+            "id": "faceEnhancement",
+            "type": "select",
+            "label": "face enhancement",
+            "required": false,
+            "defaultvalue": "true",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": [
+              {
+                "value": "true",
+                "text": "true"
+              },
+              {
+                "value": "false",
+                "text": "false"
+              }
+            ]
+          },
+          {
+            "id": "faceEnhancementStrength",
+            "type": "float",
+            "label": "face enhancement strength",
+            "required": false,
+            "defaultvalue": "",
+            "minvalue": "0",
+            "maxvalue": "1",
+            "incrementby": "0.01",
+            "options": []
+          },
+          {
+            "id": "faceEnhancementCreativity",
+            "type": "float",
+            "label": "face enhancement creativity",
+            "required": false,
+            "defaultvalue": "",
+            "minvalue": "0",
+            "maxvalue": "1",
+            "incrementby": "0.01",
+            "options": []
+          },
+          {
+            "id": "autoprompt",
+            "type": "select",
+            "label": "autoprompt",
+            "required": false,
+            "defaultvalue": "true",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": [
+              {
+                "value": "true",
+                "text": "true"
+              },
+              {
+                "value": "false",
+                "text": "false"
+              }
+            ]
+          },
+          {
+            "id": "colorPreservation",
+            "type": "select",
+            "label": "color preservation",
+            "required": false,
+            "defaultvalue": "true",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": [
+              {
+                "value": "true",
+                "text": "true"
+              },
+              {
+                "value": "false",
+                "text": "false"
+              }
+            ]
+          },
+          {
+            "id": "creativity",
+            "type": "select",
+            "label": "creativity",
+            "required": false,
+            "defaultvalue": "3",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": [
+              {
+                "value": "1",
+                "text": "1"
+              },
+              {
+                "value": "2",
+                "text": "2"
+              },
+              {
+                "value": "3",
+                "text": "3"
+              },
+              {
+                "value": "4",
+                "text": "4"
+              },
+              {
+                "value": "5",
+                "text": "5"
+              },
+              {
+                "value": "6",
+                "text": "6"
+              },
+              {
+                "value": "7",
+                "text": "7"
+              },
+              {
+                "value": "8",
+                "text": "8"
+              },
+              {
+                "value": "9",
+                "text": "9"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "dynamicprice": [
+      {
+        "inputs": {},
+        "price": 0,
+        "priceMethod": "reported-price"
+      }
+    ],
+    "retiretime": null
+  },
+  "bytedance/seedance-2-6": {
+    "slugowner": "ByteDance",
+    "slugproject": "seedance 2.6",
+    "cleanslugowner": "bytedance",
+    "cleanslugproject": "seedance-2-6",
+    "parameters": [
+      {
+        "items": [
+          {
+            "id": "inputImage",
+            "type": "combinefileinput",
+            "label": "first_frame_image",
+            "maxinputlength": 1
+          },
+          {
+            "id": "prompt",
+            "type": "textarea",
+            "label": "Prompt"
+          },
+          {
+            "id": "resolution",
+            "type": "select",
+            "label": "Resolution",
+            "required": true,
+            "defaultvalue": "720p",
+            "options": [
+              {
+                "value": "720p",
+                "text": "720p"
+              },
+              {
+                "value": "1080p",
+                "text": "1080p"
+              },
+              {
+                "value": "1080p-wiro",
+                "text": "1080p Wiro"
+              },
+              {
+                "value": "4k",
+                "text": "4k"
+              },
+              {
+                "value": "4k-wiro",
+                "text": "4K Wiro"
+              }
+            ]
+          },
+          {
+            "id": "duration",
+            "type": "select",
+            "label": "Duration",
+            "required": true,
+            "defaultvalue": "4",
+            "options": [
+              {
+                "value": "4",
+                "text": "4"
+              },
+              {
+                "value": "5",
+                "text": "5"
+              },
+              {
+                "value": "6",
+                "text": "6"
+              },
+              {
+                "value": "7",
+                "text": "7"
+              },
+              {
+                "value": "8",
+                "text": "8"
+              },
+              {
+                "value": "9",
+                "text": "9"
+              },
+              {
+                "value": "10",
+                "text": "10"
+              },
+              {
+                "value": "11",
+                "text": "11"
+              },
+              {
+                "value": "12",
+                "text": "12"
+              },
+              {
+                "value": "13",
+                "text": "13"
+              },
+              {
+                "value": "14",
+                "text": "14"
+              },
+              {
+                "value": "15",
+                "text": "15"
+              },
+              {
+                "value": "16",
+                "text": "16"
+              },
+              {
+                "value": "17",
+                "text": "17"
+              },
+              {
+                "value": "18",
+                "text": "18"
+              },
+              {
+                "value": "19",
+                "text": "19"
+              },
+              {
+                "value": "20",
+                "text": "20"
+              },
+              {
+                "value": "21",
+                "text": "21"
+              },
+              {
+                "value": "22",
+                "text": "22"
+              },
+              {
+                "value": "23",
+                "text": "23"
+              },
+              {
+                "value": "24",
+                "text": "24"
+              },
+              {
+                "value": "25",
+                "text": "25"
+              },
+              {
+                "value": "26",
+                "text": "26"
+              },
+              {
+                "value": "27",
+                "text": "27"
+              },
+              {
+                "value": "28",
+                "text": "28"
+              },
+              {
+                "value": "29",
+                "text": "29"
+              },
+              {
+                "value": "30",
+                "text": "30"
+              }
+            ]
+          },
+          {
+            "id": "inputImageLast",
+            "type": "combinefileinput",
+            "label": "last_frame_image",
+            "maxinputlength": 1
+          },
+          {
+            "id": "inputImageReference",
+            "type": "combinefileinput",
+            "label": "reference_images",
+            "maxinputlength": 30
+          },
+          {
+            "id": "ratio",
+            "type": "select",
+            "label": "Ratio",
+            "defaultvalue": "adaptive",
+            "options": [
+              {
+                "value": "adaptive",
+                "text": "adaptive"
+              },
+              {
+                "value": "16:9",
+                "text": "16:9"
+              },
+              {
+                "value": "4:3",
+                "text": "4:3"
+              },
+              {
+                "value": "1:1",
+                "text": "1:1"
+              },
+              {
+                "value": "3:4",
+                "text": "3:4"
+              },
+              {
+                "value": "9:16",
+                "text": "9:16"
+              },
+              {
+                "value": "21:9",
+                "text": "21:9"
+              }
+            ]
+          },
+          {
+            "id": "generateAudio",
+            "type": "select",
+            "label": "Generate audio",
+            "defaultvalue": "false",
+            "options": [
+              {
+                "value": "true",
+                "text": "true"
+              },
+              {
+                "value": "false",
+                "text": "false"
+              }
+            ]
+          },
+          {
+            "id": "outputFormat",
+            "type": "select",
+            "label": "Output format",
+            "defaultvalue": "mp4",
+            "options": [
+              {
+                "value": "mp4",
+                "text": "mp4"
+              },
+              {
+                "value": "mov",
+                "text": "mov"
+              }
+            ]
+          },
+          {
+            "id": "promptEnhancement",
+            "type": "select",
+            "label": "Prompt enhancement",
+            "defaultvalue": "false",
+            "options": [
+              {
+                "value": "true",
+                "text": "true"
+              },
+              {
+                "value": "false",
+                "text": "false"
+              }
+            ]
+          },
+          {
+            "id": "seed",
+            "type": "text",
+            "label": "Seed"
+          },
+          {
+            "id": "returnLastFrame",
+            "type": "select",
+            "label": "Return last frame",
+            "defaultvalue": "false",
+            "options": [
+              {
+                "value": "true",
+                "text": "true"
+              },
+              {
+                "value": "false",
+                "text": "false"
+              }
+            ]
+          },
+          {
+            "id": "watermark",
+            "type": "select",
+            "label": "Watermark",
+            "defaultvalue": "false",
+            "options": [
+              {
+                "value": "true",
+                "text": "true"
+              },
+              {
+                "value": "false",
+                "text": "false"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "dynamicprice": [
+      {
+        "inputs": {
+          "duration": "4",
+          "resolution": "720p"
+        },
+        "price": 1.28,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "5",
+          "resolution": "720p"
+        },
+        "price": 1.59,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "10",
+          "resolution": "720p"
+        },
+        "price": 3.18,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "4",
+          "resolution": "1080p"
+        },
+        "price": 3.14,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "5",
+          "resolution": "1080p"
+        },
+        "price": 3.93,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "10",
+          "resolution": "1080p"
+        },
+        "price": 7.81,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "4",
+          "resolution": "4k"
+        },
+        "price": 5.11,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "5",
+          "resolution": "4k"
+        },
+        "price": 6.38,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "10",
+          "resolution": "4k"
+        },
+        "price": 12.69,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "4",
+          "resolution": "1080p-wiro"
+        },
+        "price": 1.58,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "5",
+          "resolution": "1080p-wiro"
+        },
+        "price": 1.96,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "10",
+          "resolution": "1080p-wiro"
+        },
+        "price": 3.91,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "4",
+          "resolution": "4k-wiro"
+        },
+        "price": 3.75,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "5",
+          "resolution": "4k-wiro"
+        },
+        "price": 4.69,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "10",
+          "resolution": "4k-wiro"
+        },
+        "price": 9.33,
+        "priceMethod": "per-run"
+      }
+    ]
+  },
+  "bytedance/seedance-2-6-advanced": {
+    "slugowner": "ByteDance",
+    "slugproject": "seedance 2.6 advanced",
+    "cleanslugowner": "bytedance",
+    "cleanslugproject": "seedance-2-6-advanced",
+    "parameters": [
+      {
+        "items": [
+          {
+            "id": "inputImage",
+            "type": "combinefileinput",
+            "label": "first_frame_image",
+            "maxinputlength": 1
+          },
+          {
+            "id": "prompt",
+            "type": "textarea",
+            "label": "Prompt"
+          },
+          {
+            "id": "inputImageReference",
+            "type": "combinefileinput",
+            "label": "reference_images",
+            "maxinputlength": 30
+          },
+          {
+            "id": "inputVideo",
+            "type": "combinefileinput",
+            "label": "reference_videos",
+            "maxinputlength": 10
+          },
+          {
+            "id": "resolution",
+            "type": "select",
+            "label": "Resolution",
+            "required": true,
+            "defaultvalue": "720p",
+            "options": [
+              {
+                "value": "720p",
+                "text": "720p"
+              },
+              {
+                "value": "1080p",
+                "text": "1080p"
+              },
+              {
+                "value": "1080p-wiro",
+                "text": "1080p Wiro"
+              },
+              {
+                "value": "4k",
+                "text": "4k"
+              },
+              {
+                "value": "4k-wiro",
+                "text": "4K Wiro"
+              }
+            ]
+          },
+          {
+            "id": "duration",
+            "type": "select",
+            "label": "Duration",
+            "required": true,
+            "defaultvalue": "auto",
+            "options": [
+              {
+                "value": "auto",
+                "text": "auto"
+              },
+              {
+                "value": "4",
+                "text": "4"
+              },
+              {
+                "value": "5",
+                "text": "5"
+              },
+              {
+                "value": "6",
+                "text": "6"
+              },
+              {
+                "value": "7",
+                "text": "7"
+              },
+              {
+                "value": "8",
+                "text": "8"
+              },
+              {
+                "value": "9",
+                "text": "9"
+              },
+              {
+                "value": "10",
+                "text": "10"
+              },
+              {
+                "value": "11",
+                "text": "11"
+              },
+              {
+                "value": "12",
+                "text": "12"
+              },
+              {
+                "value": "13",
+                "text": "13"
+              },
+              {
+                "value": "14",
+                "text": "14"
+              },
+              {
+                "value": "15",
+                "text": "15"
+              },
+              {
+                "value": "16",
+                "text": "16"
+              },
+              {
+                "value": "17",
+                "text": "17"
+              },
+              {
+                "value": "18",
+                "text": "18"
+              },
+              {
+                "value": "19",
+                "text": "19"
+              },
+              {
+                "value": "20",
+                "text": "20"
+              },
+              {
+                "value": "21",
+                "text": "21"
+              },
+              {
+                "value": "22",
+                "text": "22"
+              },
+              {
+                "value": "23",
+                "text": "23"
+              },
+              {
+                "value": "24",
+                "text": "24"
+              },
+              {
+                "value": "25",
+                "text": "25"
+              },
+              {
+                "value": "26",
+                "text": "26"
+              },
+              {
+                "value": "27",
+                "text": "27"
+              },
+              {
+                "value": "28",
+                "text": "28"
+              },
+              {
+                "value": "29",
+                "text": "29"
+              },
+              {
+                "value": "30",
+                "text": "30"
+              }
+            ]
+          },
+          {
+            "id": "taskType",
+            "type": "select",
+            "label": "Task type",
+            "defaultvalue": "auto",
+            "options": [
+              {
+                "value": "auto",
+                "text": "auto"
+              },
+              {
+                "value": "reference",
+                "text": "reference"
+              },
+              {
+                "value": "edit",
+                "text": "edit"
+              },
+              {
+                "value": "extend",
+                "text": "extend"
+              }
+            ]
+          },
+          {
+            "id": "inputImageLast",
+            "type": "combinefileinput",
+            "label": "last_frame_image",
+            "maxinputlength": 1
+          },
+          {
+            "id": "inputAudio",
+            "type": "combinefileinput",
+            "label": "reference_audios",
+            "maxinputlength": 10
+          },
+          {
+            "id": "ratio",
+            "type": "select",
+            "label": "Ratio",
+            "defaultvalue": "adaptive",
+            "options": [
+              {
+                "value": "adaptive",
+                "text": "adaptive"
+              },
+              {
+                "value": "16:9",
+                "text": "16:9"
+              },
+              {
+                "value": "4:3",
+                "text": "4:3"
+              },
+              {
+                "value": "1:1",
+                "text": "1:1"
+              },
+              {
+                "value": "3:4",
+                "text": "3:4"
+              },
+              {
+                "value": "9:16",
+                "text": "9:16"
+              },
+              {
+                "value": "21:9",
+                "text": "21:9"
+              }
+            ]
+          },
+          {
+            "id": "generateAudio",
+            "type": "select",
+            "label": "Generate audio",
+            "defaultvalue": "false",
+            "options": [
+              {
+                "value": "true",
+                "text": "true"
+              },
+              {
+                "value": "false",
+                "text": "false"
+              }
+            ]
+          },
+          {
+            "id": "outputFormat",
+            "type": "select",
+            "label": "Output format",
+            "defaultvalue": "mp4",
+            "options": [
+              {
+                "value": "mp4",
+                "text": "mp4"
+              },
+              {
+                "value": "mov",
+                "text": "mov"
+              }
+            ]
+          },
+          {
+            "id": "promptEnhancement",
+            "type": "select",
+            "label": "Prompt enhancement",
+            "defaultvalue": "false",
+            "options": [
+              {
+                "value": "true",
+                "text": "true"
+              },
+              {
+                "value": "false",
+                "text": "false"
+              }
+            ]
+          },
+          {
+            "id": "seed",
+            "type": "text",
+            "label": "Seed"
+          },
+          {
+            "id": "returnLastFrame",
+            "type": "select",
+            "label": "Return last frame",
+            "defaultvalue": "false",
+            "options": [
+              {
+                "value": "true",
+                "text": "true"
+              },
+              {
+                "value": "false",
+                "text": "false"
+              }
+            ]
+          },
+          {
+            "id": "watermark",
+            "type": "select",
+            "label": "Watermark",
+            "defaultvalue": "false",
+            "options": [
+              {
+                "value": "true",
+                "text": "true"
+              },
+              {
+                "value": "false",
+                "text": "false"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "dynamicprice": [
+      {
+        "inputs": {},
+        "price": 0,
+        "priceMethod": "reported-price",
+        "estimate": {
+          "values": {
+            "px": {
+              "by": "resolution",
+              "table": {
+                "720p": {
+                  "by": "ratio",
+                  "table": {
+                    "adaptive": 921600,
+                    "16:9": 921600,
+                    "9:16": 921600,
+                    "1:1": 921600,
+                    "4:3": 927408,
+                    "3:4": 927408,
+                    "21:9": 926100
+                  }
+                },
+                "1080p": {
+                  "by": "ratio",
+                  "table": {
+                    "adaptive": 2073600,
+                    "16:9": 2073600,
+                    "9:16": 2073600,
+                    "1:1": 2073600,
+                    "4:3": 2076672,
+                    "3:4": 2076672,
+                    "21:9": 2086876
+                  }
+                },
+                "4k": {
+                  "by": "ratio",
+                  "table": {
+                    "adaptive": 8294400,
+                    "16:9": 8294400,
+                    "9:16": 8294400,
+                    "1:1": 8294400,
+                    "4:3": 8295044,
+                    "3:4": 8295044,
+                    "21:9": 8294628
+                  }
+                },
+                "1080p-wiro": {
+                  "by": "ratio",
+                  "table": {
+                    "adaptive": 2073600,
+                    "16:9": 2073600,
+                    "9:16": 2073600,
+                    "1:1": 2073600,
+                    "4:3": 2076672,
+                    "3:4": 2076672,
+                    "21:9": 2086876
+                  }
+                },
+                "4k-wiro": {
+                  "by": "ratio",
+                  "table": {
+                    "adaptive": 2073600,
+                    "16:9": 2073600,
+                    "9:16": 2073600,
+                    "1:1": 2073600,
+                    "4:3": 2076672,
+                    "3:4": 2076672,
+                    "21:9": 2086876
+                  }
+                }
+              }
+            },
+            "out": "duration + 1 / 24",
+            "videoOut": "duration + 1 / 24",
+            "clip": "min(in.video, 30)"
+          },
+          "parts": [
+            {
+              "when": "n.inputVideo == 0 and ratio != \"adaptive\"",
+              "rate": {
+                "by": "resolution",
+                "table": {
+                  "720p": 0.000014625,
+                  "1080p": 0.000016,
+                  "4k": 0.0000065,
+                  "1080p-wiro": 0.000008,
+                  "4k-wiro": 0.0000184
+                }
+              },
+              "quantity": "(px * out * 24 / 1024) * slack"
+            },
+            {
+              "when": "n.inputVideo == 0 and ratio == \"adaptive\"",
+              "rate": {
+                "by": "resolution",
+                "table": {
+                  "720p": 0.000014625,
+                  "1080p": 0.000016,
+                  "4k": 0.0000065,
+                  "1080p-wiro": 0.000008,
+                  "4k-wiro": 0.0000184
+                }
+              },
+              "quantity": "(pxAdaptive * out * 24 / 1024) * slack"
+            },
+            {
+              "when": "n.inputVideo > 0 and ratio != \"adaptive\" and taskType != \"edit\"",
+              "rate": {
+                "by": "resolution",
+                "table": {
+                  "720p": 0.00000875,
+                  "1080p": 0.000009625,
+                  "4k": 0.000004,
+                  "1080p-wiro": 0.0000048125,
+                  "4k-wiro": 0.00001106875
+                }
+              },
+              "quantity": "(px * (clip + max(videoOut ?? clip, editOut)) * 24 / 1024) * slack"
+            },
+            {
+              "when": "n.inputVideo > 0 and ratio != \"adaptive\" and taskType == \"edit\"",
+              "rate": {
+                "by": "resolution",
+                "table": {
+                  "720p": 0.00000875,
+                  "1080p": 0.000009625,
+                  "4k": 0.000004,
+                  "1080p-wiro": 0.0000048125,
+                  "4k-wiro": 0.00001106875
+                }
+              },
+              "quantity": "(px * (clip + clip) * 24 / 1024) * slack"
+            },
+            {
+              "when": "n.inputVideo > 0 and ratio == \"adaptive\" and taskType != \"edit\"",
+              "rate": {
+                "by": "resolution",
+                "table": {
+                  "720p": 0.00000875,
+                  "1080p": 0.000009625,
+                  "4k": 0.000004,
+                  "1080p-wiro": 0.0000048125,
+                  "4k-wiro": 0.00001106875
+                }
+              },
+              "quantity": "(pxAdaptive * (clip + max(videoOut ?? clip, editOut)) * 24 / 1024) * slack"
+            },
+            {
+              "when": "n.inputVideo > 0 and ratio == \"adaptive\" and taskType == \"edit\"",
+              "rate": {
+                "by": "resolution",
+                "table": {
+                  "720p": 0.00000875,
+                  "1080p": 0.000009625,
+                  "4k": 0.000004,
+                  "1080p-wiro": 0.0000048125,
+                  "4k-wiro": 0.00001106875
+                }
+              },
+              "quantity": "(pxAdaptive * (clip + clip) * 24 / 1024) * slack"
+            },
+            {
+              "when": "resolution == \"4k-wiro\" and n.inputVideo == 0",
+              "rate": 0.0345,
+              "quantity": "out"
+            },
+            {
+              "when": "resolution == \"4k-wiro\" and n.inputVideo > 0 and taskType != \"edit\"",
+              "rate": 0.0345,
+              "quantity": "max(videoOut ?? clip, editOut)"
+            },
+            {
+              "when": "resolution == \"4k-wiro\" and n.inputVideo > 0 and taskType == \"edit\"",
+              "rate": 0.0345,
+              "quantity": "clip"
+            }
+          ],
+          "typical": {
+            "out": "10 + 1 / 24",
+            "in.video": 10,
+            "pxAdaptive": {
+              "by": "resolution",
+              "table": {
+                "720p": 921600,
+                "1080p": 2073600,
+                "4k": 8294400,
+                "1080p-wiro": 2073600,
+                "4k-wiro": 2073600
+              }
+            },
+            "editOut": 0,
+            "slack": 1
+          }
+        }
+      }
+    ]
+  },
+  "klingai/kling-v4": {
+    "slugowner": "klingai",
+    "slugproject": "kling v4",
+    "cleanslugowner": "klingai",
+    "cleanslugproject": "kling-v4",
+    "parameters": [
+      {
+        "items": [
+          {
+            "id": "inputImage",
+            "type": "combinefileinput",
+            "label": "First Frame",
+            "maxinputlength": 1
+          },
+          {
+            "id": "prompt",
+            "type": "textarea",
+            "label": "prompt"
+          },
+          {
+            "id": "duration",
+            "type": "select",
+            "label": "duration",
+            "required": true,
+            "defaultvalue": "3",
+            "options": [
+              {
+                "value": "3",
+                "text": "3"
+              },
+              {
+                "value": "4",
+                "text": "4"
+              },
+              {
+                "value": "5",
+                "text": "5"
+              },
+              {
+                "value": "6",
+                "text": "6"
+              },
+              {
+                "value": "7",
+                "text": "7"
+              },
+              {
+                "value": "8",
+                "text": "8"
+              },
+              {
+                "value": "9",
+                "text": "9"
+              },
+              {
+                "value": "10",
+                "text": "10"
+              },
+              {
+                "value": "11",
+                "text": "11"
+              },
+              {
+                "value": "12",
+                "text": "12"
+              },
+              {
+                "value": "13",
+                "text": "13"
+              },
+              {
+                "value": "14",
+                "text": "14"
+              },
+              {
+                "value": "15",
+                "text": "15"
+              },
+              {
+                "value": "16",
+                "text": "16"
+              },
+              {
+                "value": "17",
+                "text": "17"
+              },
+              {
+                "value": "18",
+                "text": "18"
+              },
+              {
+                "value": "19",
+                "text": "19"
+              },
+              {
+                "value": "20",
+                "text": "20"
+              },
+              {
+                "value": "21",
+                "text": "21"
+              },
+              {
+                "value": "22",
+                "text": "22"
+              },
+              {
+                "value": "23",
+                "text": "23"
+              },
+              {
+                "value": "24",
+                "text": "24"
+              },
+              {
+                "value": "25",
+                "text": "25"
+              },
+              {
+                "value": "26",
+                "text": "26"
+              },
+              {
+                "value": "27",
+                "text": "27"
+              },
+              {
+                "value": "28",
+                "text": "28"
+              },
+              {
+                "value": "29",
+                "text": "29"
+              },
+              {
+                "value": "30",
+                "text": "30"
+              }
+            ]
+          },
+          {
+            "id": "resolution",
+            "type": "select",
+            "label": "resolution",
+            "required": true,
+            "defaultvalue": "720p",
+            "options": [
+              {
+                "value": "720p",
+                "text": "720p"
+              },
+              {
+                "value": "1080p",
+                "text": "1080p"
+              },
+              {
+                "value": "4k",
+                "text": "4k"
+              },
+              {
+                "value": "4k-wiro",
+                "text": "4K Wiro"
+              }
+            ]
+          },
+          {
+            "id": "dynamicRange",
+            "type": "select",
+            "label": "dynamicRange",
+            "defaultvalue": "sdr",
+            "options": [
+              {
+                "value": "sdr",
+                "text": "sdr"
+              },
+              {
+                "value": "hdr",
+                "text": "hdr"
+              }
+            ]
+          },
+          {
+            "id": "inputImageMiddle",
+            "type": "combinefileinput",
+            "label": "Middle Frames",
+            "maxinputlength": 8
+          },
+          {
+            "id": "inputImageLast",
+            "type": "combinefileinput",
+            "label": "Last Frame",
+            "maxinputlength": 1
+          },
+          {
+            "id": "ratio",
+            "type": "select",
+            "label": "ratio",
+            "defaultvalue": "16:9",
+            "options": [
+              {
+                "value": "21:9",
+                "text": "21:9"
+              },
+              {
+                "value": "16:9",
+                "text": "16:9"
+              },
+              {
+                "value": "9:16",
+                "text": "9:16"
+              },
+              {
+                "value": "1:1",
+                "text": "1:1"
+              },
+              {
+                "value": "4:3",
+                "text": "4:3"
+              },
+              {
+                "value": "3:4",
+                "text": "3:4"
+              }
+            ]
+          },
+          {
+            "id": "watermark",
+            "type": "select",
+            "label": "watermark",
+            "defaultvalue": "false",
+            "options": [
+              {
+                "value": "false",
+                "text": "false"
+              },
+              {
+                "value": "true",
+                "text": "true"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "dynamicprice": [
+      {
+        "inputs": {
+          "duration": "4",
+          "resolution": "720p"
+        },
+        "price": 0.628,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "5",
+          "resolution": "720p"
+        },
+        "price": 0.785,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "10",
+          "resolution": "720p"
+        },
+        "price": 1.57,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "4",
+          "resolution": "1080p",
+          "dynamicRange": "sdr"
+        },
+        "price": 0.94,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "5",
+          "resolution": "1080p",
+          "dynamicRange": "sdr"
+        },
+        "price": 1.175,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "10",
+          "resolution": "1080p",
+          "dynamicRange": "sdr"
+        },
+        "price": 2.35,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "4",
+          "resolution": "1080p",
+          "dynamicRange": "hdr"
+        },
+        "price": 1.128,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "5",
+          "resolution": "1080p",
+          "dynamicRange": "hdr"
+        },
+        "price": 1.41,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "10",
+          "resolution": "1080p",
+          "dynamicRange": "hdr"
+        },
+        "price": 2.82,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "4",
+          "resolution": "4k",
+          "dynamicRange": "sdr"
+        },
+        "price": 2.196,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "5",
+          "resolution": "4k",
+          "dynamicRange": "sdr"
+        },
+        "price": 2.745,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "10",
+          "resolution": "4k",
+          "dynamicRange": "sdr"
+        },
+        "price": 5.49,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "4",
+          "resolution": "4k",
+          "dynamicRange": "hdr"
+        },
+        "price": 2.508,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "5",
+          "resolution": "4k",
+          "dynamicRange": "hdr"
+        },
+        "price": 3.135,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "10",
+          "resolution": "4k",
+          "dynamicRange": "hdr"
+        },
+        "price": 6.27,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "4",
+          "resolution": "4k-wiro"
+        },
+        "price": 1.19,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "5",
+          "resolution": "4k-wiro"
+        },
+        "price": 1.49,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "10",
+          "resolution": "4k-wiro"
+        },
+        "price": 2.98,
+        "priceMethod": "per-run"
+      }
+    ]
+  },
+  "klingai/kling-v4-reference": {
+    "slugowner": "klingai",
+    "slugproject": "kling v4 reference",
+    "cleanslugowner": "klingai",
+    "cleanslugproject": "kling-v4-reference",
+    "parameters": [
+      {
+        "items": [
+          {
+            "id": "inputImage",
+            "type": "combinefileinput",
+            "label": "First Frame",
+            "maxinputlength": 1
+          },
+          {
+            "id": "inputImageReference",
+            "type": "combinefileinput",
+            "label": "Reference Images",
+            "maxinputlength": 10
+          },
+          {
+            "id": "prompt",
+            "type": "textarea",
+            "label": "prompt",
+            "required": true
+          },
+          {
+            "id": "duration",
+            "type": "select",
+            "label": "duration",
+            "required": true,
+            "defaultvalue": "3",
+            "options": [
+              {
+                "value": "3",
+                "text": "3"
+              },
+              {
+                "value": "4",
+                "text": "4"
+              },
+              {
+                "value": "5",
+                "text": "5"
+              },
+              {
+                "value": "6",
+                "text": "6"
+              },
+              {
+                "value": "7",
+                "text": "7"
+              },
+              {
+                "value": "8",
+                "text": "8"
+              },
+              {
+                "value": "9",
+                "text": "9"
+              },
+              {
+                "value": "10",
+                "text": "10"
+              },
+              {
+                "value": "11",
+                "text": "11"
+              },
+              {
+                "value": "12",
+                "text": "12"
+              },
+              {
+                "value": "13",
+                "text": "13"
+              },
+              {
+                "value": "14",
+                "text": "14"
+              },
+              {
+                "value": "15",
+                "text": "15"
+              },
+              {
+                "value": "16",
+                "text": "16"
+              },
+              {
+                "value": "17",
+                "text": "17"
+              },
+              {
+                "value": "18",
+                "text": "18"
+              },
+              {
+                "value": "19",
+                "text": "19"
+              },
+              {
+                "value": "20",
+                "text": "20"
+              },
+              {
+                "value": "21",
+                "text": "21"
+              },
+              {
+                "value": "22",
+                "text": "22"
+              },
+              {
+                "value": "23",
+                "text": "23"
+              },
+              {
+                "value": "24",
+                "text": "24"
+              },
+              {
+                "value": "25",
+                "text": "25"
+              },
+              {
+                "value": "26",
+                "text": "26"
+              },
+              {
+                "value": "27",
+                "text": "27"
+              },
+              {
+                "value": "28",
+                "text": "28"
+              },
+              {
+                "value": "29",
+                "text": "29"
+              },
+              {
+                "value": "30",
+                "text": "30"
+              }
+            ]
+          },
+          {
+            "id": "resolution",
+            "type": "select",
+            "label": "resolution",
+            "required": true,
+            "defaultvalue": "720p",
+            "options": [
+              {
+                "value": "720p",
+                "text": "720p"
+              },
+              {
+                "value": "1080p",
+                "text": "1080p"
+              },
+              {
+                "value": "4k",
+                "text": "4k"
+              },
+              {
+                "value": "4k-wiro",
+                "text": "4K Wiro"
+              }
+            ]
+          },
+          {
+            "id": "dynamicRange",
+            "type": "select",
+            "label": "dynamicRange",
+            "defaultvalue": "sdr",
+            "options": [
+              {
+                "value": "sdr",
+                "text": "sdr"
+              },
+              {
+                "value": "hdr",
+                "text": "hdr"
+              }
+            ]
+          },
+          {
+            "id": "inputImageMiddle",
+            "type": "combinefileinput",
+            "label": "Middle Frames",
+            "maxinputlength": 8
+          },
+          {
+            "id": "inputImageLast",
+            "type": "combinefileinput",
+            "label": "Last Frame",
+            "maxinputlength": 1
+          },
+          {
+            "id": "inputVideo",
+            "type": "combinefileinput",
+            "label": "Reference Videos",
+            "maxinputlength": 5
+          },
+          {
+            "id": "inputVideoBase",
+            "type": "combinefileinput",
+            "label": "Base Video",
+            "maxinputlength": 1
+          },
+          {
+            "id": "inputAll",
+            "type": "combinefileinput",
+            "label": "Voice",
+            "maxinputlength": 3
+          },
+          {
+            "id": "ratio",
+            "type": "select",
+            "label": "ratio",
+            "defaultvalue": "adaptive",
+            "options": [
+              {
+                "value": "adaptive",
+                "text": "adaptive"
+              },
+              {
+                "value": "21:9",
+                "text": "21:9"
+              },
+              {
+                "value": "16:9",
+                "text": "16:9"
+              },
+              {
+                "value": "9:16",
+                "text": "9:16"
+              },
+              {
+                "value": "1:1",
+                "text": "1:1"
+              },
+              {
+                "value": "4:3",
+                "text": "4:3"
+              },
+              {
+                "value": "3:4",
+                "text": "3:4"
+              }
+            ]
+          },
+          {
+            "id": "audio",
+            "type": "select",
+            "label": "audio",
+            "defaultvalue": "native",
+            "options": [
+              {
+                "value": "native",
+                "text": "native"
+              },
+              {
+                "value": "original",
+                "text": "original"
+              }
+            ]
+          },
+          {
+            "id": "watermark",
+            "type": "select",
+            "label": "watermark",
+            "defaultvalue": "false",
+            "options": [
+              {
+                "value": "false",
+                "text": "false"
+              },
+              {
+                "value": "true",
+                "text": "true"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "dynamicprice": [
+      {
+        "inputs": {},
+        "price": 0,
+        "priceMethod": "reported-price",
+        "estimate": {
+          "parts": [
+            {
+              "when": "n.inputVideo + n.inputVideoBase == 0",
+              "rate": {
+                "by": "resolution",
+                "table": {
+                  "720p": 0.157,
+                  "1080p": 0.235,
+                  "4k": 0.549,
+                  "4k-wiro": 0.29785
+                }
+              },
+              "quantity": "duration"
+            },
+            {
+              "when": "n.inputVideo + n.inputVideoBase > 0",
+              "rate": {
+                "by": "resolution",
+                "table": {
+                  "720p": 0.094,
+                  "1080p": 0.141,
+                  "4k": 0.329,
+                  "4k-wiro": 0.16215
+                }
+              },
+              "quantity": "max(2 * duration, in.video + duration)"
+            },
+            {
+              "when": "dynamicRange == \"hdr\"",
+              "rate": {
+                "by": "resolution",
+                "table": {
+                  "720p": 0,
+                  "1080p": 0.047,
+                  "4k": 0.078,
+                  "4k-wiro": 0
+                }
+              },
+              "quantity": "duration"
+            },
+            {
+              "rate": 0.007,
+              "quantity": "n.inputAll"
+            },
+            {
+              "when": "resolution == \"4k-wiro\" and n.inputVideo + n.inputVideoBase > 0",
+              "rate": 0.0276,
+              "quantity": "duration"
+            }
+          ],
+          "typical": {
+            "in.video": "duration"
+          }
+        }
+      }
+    ]
+  },
+  "google/gemini-omni-flash": {
+    "slugowner": "google",
+    "slugproject": "gemini-omni-flash",
+    "cleanslugowner": "google",
+    "cleanslugproject": "gemini-omni-flash",
+    "parameters": [
+      {
+        "items": [
+          {
+            "id": "inputImage",
+            "type": "combinefileinput",
+            "label": "Input Image",
+            "maxinputlength": 1
+          },
+          {
+            "id": "prompt",
+            "type": "textarea",
+            "label": "prompt",
+            "required": true
+          },
+          {
+            "id": "duration",
+            "type": "select",
+            "label": "Duration",
+            "required": true,
+            "defaultvalue": "3",
+            "options": [
+              {
+                "value": "3",
+                "text": "3"
+              },
+              {
+                "value": "4",
+                "text": "4"
+              },
+              {
+                "value": "5",
+                "text": "5"
+              },
+              {
+                "value": "6",
+                "text": "6"
+              },
+              {
+                "value": "7",
+                "text": "7"
+              },
+              {
+                "value": "8",
+                "text": "8"
+              },
+              {
+                "value": "9",
+                "text": "9"
+              },
+              {
+                "value": "10",
+                "text": "10"
+              },
+              {
+                "value": "11",
+                "text": "11"
+              },
+              {
+                "value": "12",
+                "text": "12"
+              },
+              {
+                "value": "13",
+                "text": "13"
+              },
+              {
+                "value": "14",
+                "text": "14"
+              },
+              {
+                "value": "15",
+                "text": "15"
+              }
+            ]
+          },
+          {
+            "id": "resolution",
+            "type": "select",
+            "label": "Resolution",
+            "required": true,
+            "defaultvalue": "360p",
+            "options": [
+              {
+                "value": "360p",
+                "text": "360p"
+              },
+              {
+                "value": "720p",
+                "text": "720p"
+              },
+              {
+                "value": "1080p",
+                "text": "1080p"
+              },
+              {
+                "value": "4k",
+                "text": "4k"
+              },
+              {
+                "value": "4k-wiro",
+                "text": "4K Wiro"
+              }
+            ]
+          },
+          {
+            "id": "inputImageLast",
+            "type": "combinefileinput",
+            "label": "Last Frame",
+            "maxinputlength": 1
+          },
+          {
+            "id": "aspectRatio",
+            "type": "select",
+            "label": "Aspect Ratio",
+            "defaultvalue": "auto",
+            "options": [
+              {
+                "value": "auto",
+                "text": "auto"
+              },
+              {
+                "value": "16:9",
+                "text": "16:9"
+              },
+              {
+                "value": "9:16",
+                "text": "9:16"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "dynamicprice": [
+      {
+        "inputs": {
+          "duration": "4",
+          "resolution": "360p"
+        },
+        "price": 0.103,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "4",
+          "resolution": "720p"
+        },
+        "price": 0.289,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "4",
+          "resolution": "1080p"
+        },
+        "price": 0.428,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "4",
+          "resolution": "4k"
+        },
+        "price": 0.845,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "5",
+          "resolution": "360p"
+        },
+        "price": 0.126,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "5",
+          "resolution": "720p"
+        },
+        "price": 0.358,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "5",
+          "resolution": "1080p"
+        },
+        "price": 0.532,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "5",
+          "resolution": "4k"
+        },
+        "price": 1.053,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "10",
+          "resolution": "360p"
+        },
+        "price": 0.242,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "10",
+          "resolution": "720p"
+        },
+        "price": 0.706,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "10",
+          "resolution": "1080p"
+        },
+        "price": 1.053,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "10",
+          "resolution": "4k"
+        },
+        "price": 2.096,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "4",
+          "resolution": "4k-wiro"
+        },
+        "price": 0.6,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "5",
+          "resolution": "4k-wiro"
+        },
+        "price": 0.75,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "duration": "10",
+          "resolution": "4k-wiro"
+        },
+        "price": 1.49,
+        "priceMethod": "per-run"
+      }
+    ]
+  },
+  "google/gemini-omni-flash-r2v": {
+    "slugowner": "google",
+    "slugproject": "gemini-omni-flash-r2v",
+    "cleanslugowner": "google",
+    "cleanslugproject": "gemini-omni-flash-r2v",
+    "parameters": [
+      {
+        "items": [
+          {
+            "id": "inputImage",
+            "type": "combinefileinput",
+            "label": "Input Images",
+            "maxinputlength": 6
+          },
+          {
+            "id": "mode",
+            "type": "select",
+            "label": "Mode",
+            "required": true,
+            "defaultvalue": "reference",
+            "options": [
+              {
+                "value": "reference",
+                "text": "Reference to Video"
+              },
+              {
+                "value": "edit",
+                "text": "Video Edit"
+              },
+              {
+                "value": "extend",
+                "text": "Video Extend"
+              }
+            ]
+          },
+          {
+            "id": "prompt",
+            "type": "textarea",
+            "label": "prompt",
+            "required": true
+          },
+          {
+            "id": "duration",
+            "type": "number",
+            "label": "Duration",
+            "required": true,
+            "defaultvalue": "3",
+            "minvalue": "3",
+            "maxvalue": "15",
+            "incrementby": "1"
+          },
+          {
+            "id": "resolution",
+            "type": "select",
+            "label": "Resolution",
+            "required": true,
+            "defaultvalue": "360p",
+            "options": [
+              {
+                "value": "360p",
+                "text": "360p"
+              },
+              {
+                "value": "720p",
+                "text": "720p"
+              },
+              {
+                "value": "1080p",
+                "text": "1080p"
+              },
+              {
+                "value": "4k",
+                "text": "4k"
+              },
+              {
+                "value": "4k-wiro",
+                "text": "4K Wiro"
+              }
+            ]
+          },
+          {
+            "id": "inputVideo",
+            "type": "combinefileinput",
+            "label": "Input Video",
+            "maxinputlength": 1
+          },
+          {
+            "id": "aspectRatio",
+            "type": "select",
+            "label": "Aspect Ratio",
+            "defaultvalue": "auto",
+            "options": [
+              {
+                "value": "auto",
+                "text": "auto"
+              },
+              {
+                "value": "16:9",
+                "text": "16:9"
+              },
+              {
+                "value": "9:16",
+                "text": "9:16"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "dynamicprice": [
+      {
+        "inputs": {},
+        "price": 0,
+        "priceMethod": "reported-price",
+        "estimate": {
+          "parts": [
+            {
+              "when": "mode == \"reference\"",
+              "rate": {
+                "by": "resolution",
+                "table": {
+                  "360p": 0.023,
+                  "720p": 0.07,
+                  "1080p": 0.104,
+                  "4k": 0.209,
+                  "4k-wiro": 0.1472
+                }
+              },
+              "quantity": "duration"
+            },
+            {
+              "when": "mode == \"edit\"",
+              "rate": {
+                "by": "resolution",
+                "table": {
+                  "360p": 0.023,
+                  "720p": 0.07,
+                  "1080p": 0.104,
+                  "4k": 0.209,
+                  "4k-wiro": 0.1472
+                }
+              },
+              "quantity": "min(in.video, 15)"
+            },
+            {
+              "when": "mode == \"extend\"",
+              "rate": {
+                "by": "resolution",
+                "table": {
+                  "360p": 0.023,
+                  "720p": 0.07,
+                  "1080p": 0.104,
+                  "4k": 0.209,
+                  "4k-wiro": 0.1472
+                }
+              },
+              "quantity": "duration"
+            },
+            {
+              "when": "mode == \"edit\"",
+              "rate": 0.009,
+              "quantity": "min(in.video, 15)"
+            },
+            {
+              "when": "mode == \"extend\"",
+              "rate": 0.009,
+              "quantity": "in.video"
+            },
+            {
+              "rate": 1,
+              "quantity": "inputBase"
+            },
+            {
+              "rate": 0.0025,
+              "quantity": "n.inputImage"
+            },
+            {
+              "when": "mode == \"extend\" and resolution == \"4k-wiro\"",
+              "rate": 0.0276,
+              "quantity": "in.video"
+            }
+          ],
+          "typical": {
+            "in.video": 7,
+            "inputBase": 0.004
+          }
+        }
+      }
+    ]
+  },
+  "minimax/h3": {
+    "slugowner": "MiniMax",
+    "slugproject": "h3",
+    "cleanslugowner": "minimax",
+    "cleanslugproject": "h3",
+    "parameters": [
+      {
+        "items": [
+          {
+            "id": "inputImage",
+            "type": "combinefileinput",
+            "label": "First Frame Image",
+            "maxinputlength": 1
+          },
+          {
+            "id": "prompt",
+            "type": "textarea",
+            "label": "Prompt",
+            "required": true
+          },
+          {
+            "id": "duration",
+            "type": "number",
+            "label": "Duration (seconds)",
+            "required": true,
+            "defaultvalue": "5",
+            "minvalue": "4",
+            "maxvalue": "15",
+            "incrementby": "1"
+          },
+          {
+            "id": "resolution",
+            "type": "select",
+            "label": "Resolution",
+            "required": true,
+            "defaultvalue": "768P",
+            "options": [
+              {
+                "value": "768P",
+                "text": "768P"
+              },
+              {
+                "value": "1080P-Wiro",
+                "text": "1080p Wiro"
+              },
+              {
+                "value": "2K",
+                "text": "2K"
+              }
+            ]
+          },
+          {
+            "id": "inputImageLast",
+            "type": "combinefileinput",
+            "label": "Last Frame Image",
+            "maxinputlength": 1
+          },
+          {
+            "id": "ratio",
+            "type": "select",
+            "label": "Aspect Ratio",
+            "defaultvalue": "16:9",
+            "options": [
+              {
+                "value": "21:9",
+                "text": "21:9"
+              },
+              {
+                "value": "16:9",
+                "text": "16:9"
+              },
+              {
+                "value": "4:3",
+                "text": "4:3"
+              },
+              {
+                "value": "1:1",
+                "text": "1:1"
+              },
+              {
+                "value": "3:4",
+                "text": "3:4"
+              },
+              {
+                "value": "9:16",
+                "text": "9:16"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "dynamicprice": [
+      {
+        "inputs": {
+          "resolution": "768P",
+          "duration": "4"
+        },
+        "price": 0.32,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "resolution": "768P",
+          "duration": "5"
+        },
+        "price": 0.4,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "resolution": "768P",
+          "duration": "10"
+        },
+        "price": 0.8,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "resolution": "2K",
+          "duration": "4"
+        },
+        "price": 0.52,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "resolution": "2K",
+          "duration": "5"
+        },
+        "price": 0.65,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "resolution": "2K",
+          "duration": "10"
+        },
+        "price": 1.3,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "resolution": "1080P-Wiro",
+          "duration": "4"
+        },
+        "price": 0.44,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "resolution": "1080P-Wiro",
+          "duration": "5"
+        },
+        "price": 0.55,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "resolution": "1080P-Wiro",
+          "duration": "10"
+        },
+        "price": 1.09,
+        "priceMethod": "per-run"
+      }
+    ]
+  },
+  "minimax/h3-r2v": {
+    "slugowner": "MiniMax",
+    "slugproject": "h3-r2v",
+    "cleanslugowner": "minimax",
+    "cleanslugproject": "h3-r2v",
+    "parameters": [
+      {
+        "items": [
+          {
+            "id": "inputImage",
+            "type": "combinefileinput",
+            "label": "Reference Images",
+            "maxinputlength": 9
+          },
+          {
+            "id": "inputVideo",
+            "type": "combinefileinput",
+            "label": "Reference Videos",
+            "maxinputlength": 3
+          },
+          {
+            "id": "inputAudio",
+            "type": "combinefileinput",
+            "label": "Reference Audios",
+            "maxinputlength": 3
+          },
+          {
+            "id": "prompt",
+            "type": "textarea",
+            "label": "Prompt",
+            "required": true
+          },
+          {
+            "id": "duration",
+            "type": "number",
+            "label": "Duration (seconds)",
+            "required": true,
+            "defaultvalue": "5",
+            "minvalue": "4",
+            "maxvalue": "15",
+            "incrementby": "1"
+          },
+          {
+            "id": "ratio",
+            "type": "select",
+            "label": "Aspect Ratio",
+            "defaultvalue": "adaptive",
+            "options": [
+              {
+                "value": "adaptive",
+                "text": "adaptive"
+              },
+              {
+                "value": "21:9",
+                "text": "21:9"
+              },
+              {
+                "value": "16:9",
+                "text": "16:9"
+              },
+              {
+                "value": "4:3",
+                "text": "4:3"
+              },
+              {
+                "value": "1:1",
+                "text": "1:1"
+              },
+              {
+                "value": "3:4",
+                "text": "3:4"
+              },
+              {
+                "value": "9:16",
+                "text": "9:16"
+              }
+            ]
+          },
+          {
+            "id": "resolution",
+            "type": "select",
+            "label": "Resolution",
+            "required": true,
+            "defaultvalue": "768P",
+            "options": [
+              {
+                "value": "768P",
+                "text": "768P"
+              },
+              {
+                "value": "1080P-Wiro",
+                "text": "1080p Wiro"
+              },
+              {
+                "value": "2K",
+                "text": "2K"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "dynamicprice": [
+      {
+        "inputs": {},
+        "price": 0,
+        "priceMethod": "reported-price",
+        "estimate": {
+          "parts": [
+            {
+              "rate": {
+                "by": "resolution",
+                "table": {
+                  "768P": 0.08,
+                  "2K": 0.13,
+                  "1080P-Wiro": 0.11
+                }
+              },
+              "quantity": "duration + in.video"
+            },
+            {
+              "rate": {
+                "by": "resolution",
+                "table": {
+                  "768P": 0.04,
+                  "2K": 0.04,
+                  "1080P-Wiro": 0.055
+                }
+              },
+              "quantity": "max(0, n.inputImage - 5)"
+            }
+          ],
+          "typical": {
+            "in.video": "min(duration, 15)"
+          }
+        }
+      }
+    ]
+  },
+  "bytedance/seedream-5-5-uncensored-advanced": {
+    "id": "2058",
+    "uuid": null,
+    "title": "Seedream 5.5 Uncensored Advanced",
+    "slugowner": "ByteDance",
+    "slugproject": "seedream 5.5 uncensored advanced",
+    "description": "ByteDance Seedream 5.5 Uncensored Advanced generates images or edits up to 10 references from one prompt, with JPEG or transparent PNG output options.",
+    "image": "https://cdn.wiro.ai/uploads/models/bytedance-seedream-5-5-uncensored-advanced-cover.webp",
+    "computingtime": "60 seconds",
+    "readme": "\r\n\r\n## Overview\r\n\r\nSeedream 5.5 Uncensored Advanced is an image generation and editing model by ByteDance.\r\nIt turns a written prompt into a new image, or applies the prompt as an edit to your reference images.\r\nIt’s built for repeatable edits, so you can refine one image over many rounds with less drift.\r\nIt can also produce RGBA outputs, which helps when you need clean cutouts without manual background removal.\r\n\r\n\r\n## What you can build\r\n\r\n- Product cutouts and catalog images with transparent backgrounds\r\n- Character-consistent concept art iterations across multiple edit rounds\r\n- Poster and banner concepts with clearer small text than older image models\r\n- Fashion, editorial, and lifestyle photo-style generation from text\r\n- Multi-reference compositing, like combining pose, outfit, and background references\r\n- Sticker packs, icons, and UI illustration assets with alpha transparency\r\n\r\n\r\n## Inputs\r\n\r\n- A required written prompt that describes what to generate or how to change your references. ByteDance docs recommend staying under about 600 English words or 300 Chinese characters.\r\n- Optional reference images you want to edit or combine. You can provide up to 10 images per run. Use common formats like JPEG, PNG, or WEBP.\r\n- A required output width in pixels. The allowed width depends on total pixel area and aspect ratio limits.\r\n- A required output height in pixels. The width × height area must be between 921,600 and 4,624,220 pixels.\r\n- Optional background behavior. You can let the model decide, force an opaque background, or request a transparent background.\r\n- Optional output file format selection. You can request JPEG or PNG.\r\n- Optional watermark toggle. When enabled, the output includes an “AI generated” mark in the lower-right corner.\r\n\r\n\r\n## Outputs\r\n\r\n- One generated image in JPEG or PNG format.\r\n- If you request a transparent background, the output is a PNG with an alpha channel (RGBA).\r\n- The response includes a downloadable image file and basic file metadata, such as MIME type and file size.\r\n\r\n\r\n## Recommended settings\r\n\r\n- For stickers, icons, and product cutouts: request a transparent background and choose PNG.\r\n- For long multi-round edit chains: keep the background opaque while you iterate, then switch to transparency at the end if needed.\r\n- For extreme aspect ratios: stay within a 1:16 to 16:1 width-to-height ratio to avoid rejected requests.\r\n\r\n\r\n## Limitations\r\n\r\n- You can provide up to 10 reference images per run. Extra images may be ignored on some deployments.\r\n- Output dimensions must follow both pixel-area limits (921,600 to 4,624,220 pixels) and aspect ratio limits (1:16 to 16:1).\r\n- Transparent output requires PNG. JPEG can’t store transparency.\r\n- Low-quality inputs reduce edit accuracy. Blurry photos, heavy compression, screenshots, or noisy scans can cause artifacts.\r\n- If you want stable multi-turn editing, you must feed the last output image back as the next reference.\r\n\r\n\r\n## Safety & compliance\r\n\r\n- Some hosts apply safety checks to prompts and reference images. A request may be blocked even if the model can generate it.\r\n- Don’t upload images you don’t own or have rights to use.\r\n- Don’t generate illegal sexual content. This includes any sexual content involving minors.\r\n- Don’t use the model to create non-consensual intimate imagery or to impersonate real, identifiable people.\r\n",
+    "categories": [
+      "tool",
+      "partner",
+      "ByteDance",
+      "image-to-image",
+      "text-to-image",
+      "price-list",
+      "nogpu-pipeline",
+      "image-editing",
+      "image-compare"
+    ],
+    "parameters": [
+      {
+        "title": "",
+        "subtitle": "",
+        "items": [
+          {
+            "advanced": false,
+            "type": "combinefileinput",
+            "class": "is-12",
+            "required": false,
+            "rows": "4",
+            "id": "inputImage",
+            "placeholder": "input image",
+            "label": "input image",
+            "defaultvalue": "https://cdn.wiro.ai/uploads/sampleinputs/bytedance-seedream-5-5-uncensored-advanced-sampleinput-1.webp",
+            "value": "https://cdn.wiro.ai/uploads/sampleinputs/bytedance-seedream-5-5-uncensored-advanced-sampleinput-1.webp",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "optionsLoad": "",
+            "options": [],
+            "note": "Optional. Up to 10 images to edit or combine. Without an image, the model generates from the prompt.",
+            "maxinputlength": 10
+          },
+          {
+            "advanced": false,
+            "type": "textarea",
+            "class": "is-12",
+            "required": true,
+            "rows": "4",
+            "id": "prompt",
+            "placeholder": "prompt",
+            "label": "prompt",
+            "defaultvalue": "Keep the same woman, her face and long black hair exactly the same. She now wears black lace lingerie and sits sideways on the wide window ledge of a luxurious Paris hotel suite at night, one knee raised, leaning back against the window frame and looking at the camera with a soft confident smile, the illuminated Eiffel Tower glowing through the glass beside her, warm lamplight, high-end fashion editorial photo.",
+            "value": "Keep the same woman, her face and long black hair exactly the same. She now wears black lace lingerie and sits sideways on the wide window ledge of a luxurious Paris hotel suite at night, one knee raised, leaning back against the window frame and looking at the camera with a soft confident smile, the illuminated Eiffel Tower glowing through the glass beside her, warm lamplight, high-end fashion editorial photo.",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "optionsLoad": "",
+            "options": [],
+            "note": "Required."
+          },
+          {
+            "advanced": false,
+            "type": "number",
+            "class": "is-4",
+            "required": true,
+            "rows": "1",
+            "id": "width",
+            "placeholder": "width",
+            "label": "width",
+            "defaultvalue": "1024",
+            "value": "1024",
+            "minvalue": "240",
+            "maxvalue": "8601",
+            "incrementby": "1",
+            "optionsLoad": "",
+            "options": [],
+            "note": "Required. Output width in pixels. Width x height must be between 921,600 and 4,624,220 pixels, with a ratio between 1:16 and 16:1."
+          },
+          {
+            "advanced": false,
+            "type": "number",
+            "class": "is-4",
+            "required": true,
+            "rows": "1",
+            "id": "height",
+            "placeholder": "height",
+            "label": "height",
+            "defaultvalue": "1024",
+            "value": "1024",
+            "minvalue": "240",
+            "maxvalue": "8601",
+            "incrementby": "1",
+            "optionsLoad": "",
+            "options": [],
+            "note": "Required. Output height in pixels. Width x height must be between 921,600 and 4,624,220 pixels, with a ratio between 1:16 and 16:1."
+          },
+          {
+            "advanced": true,
+            "type": "select",
+            "class": "is-12",
+            "required": false,
+            "rows": "4",
+            "id": "background",
+            "placeholder": "background",
+            "label": "background",
+            "defaultvalue": "auto",
+            "value": "auto",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "optionsLoad": "",
+            "options": [
+              {
+                "text": "auto",
+                "value": "auto"
+              },
+              {
+                "text": "transparent",
+                "value": "transparent"
+              },
+              {
+                "text": "opaque",
+                "value": "opaque"
+              }
+            ],
+            "note": "Optional. Default auto. Transparent returns a png with a transparent background, for stickers, icons and product cutouts."
+          },
+          {
+            "advanced": true,
+            "type": "select",
+            "class": "is-12",
+            "required": false,
+            "rows": "4",
+            "id": "outputFormat",
+            "placeholder": "output format",
+            "label": "output format",
+            "defaultvalue": "jpeg",
+            "value": "jpeg",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "optionsLoad": "",
+            "options": [
+              {
+                "text": "jpeg",
+                "value": "jpeg"
+              },
+              {
+                "text": "png",
+                "value": "png"
+              }
+            ],
+            "note": "Optional. Default jpeg."
+          },
+          {
+            "advanced": true,
+            "type": "select",
+            "class": "is-12",
+            "required": false,
+            "rows": "4",
+            "id": "watermark",
+            "placeholder": "watermark",
+            "label": "watermark",
+            "defaultvalue": "false",
+            "value": "false",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "optionsLoad": "",
+            "options": [
+              {
+                "text": "false",
+                "value": "false"
+              },
+              {
+                "text": "true",
+                "value": "true"
+              }
+            ],
+            "note": "Optional. Default false. Adds an \"AI generated\" mark in the lower-right corner."
+          }
+        ]
+      }
+    ],
+    "inspire": [
+      {
+        "inputImage": "https://cdn.wiro.ai/uploads/sampleinputs/bytedance-seedream-5-5-uncensored-advanced-sampleinput-1.webp",
+        "prompt": "Keep the same woman, her face and long black hair exactly the same. She now wears black lace lingerie and sits sideways on the wide window ledge of a luxurious Paris hotel suite at night, one knee raised, leaning back against the window frame and looking at the camera with a soft confident smile, the illuminated Eiffel Tower glowing through the glass beside her, warm lamplight, high-end fashion editorial photo."
+      },
+      {
+        "inputImage": "https://cdn.wiro.ai/uploads/sampleinputs/bytedance-seedream-5-5-uncensored-advanced-sampleinput-2.webp",
+        "prompt": "Keep the same woman, her face and braided hair exactly the same, without the helmet. She now wears a white bikini and stands at the bow of a sailing yacht off the Amalfi coast, one hand holding the rigging line, her body turned slightly and looking at the camera with a bright smile, the wind moving her braid, steep cliffs and a pastel cliffside village behind her in warm afternoon sun, high-end fashion editorial photo."
+      },
+      {
+        "inputImage": "https://cdn.wiro.ai/uploads/sampleinputs/bytedance-seedream-5-5-uncensored-advanced-sampleinput-3.webp",
+        "prompt": "Keep the same woman, her face and blonde wavy hair exactly the same. She now wears champagne silk lingerie and stands at the floor-to-ceiling window of a modern minimalist Manhattan penthouse at blue hour, with the glowing New York skyline and city lights behind her, high-end fashion editorial photo."
+      },
+      {
+        "inputImage": "https://cdn.wiro.ai/uploads/sampleinputs/bytedance-seedream-5-5-uncensored-advanced-sampleinput-4.webp",
+        "prompt": "Keep the same woman, her face and long black hair exactly the same, without the helmet and goggles. She now wears a black bikini and relaxes in a steaming outdoor hot tub at a snowy ski chalet, with snow-covered pines and mountains around her on a sunny winter day."
+      }
+    ],
+    "samples": [
+      {
+        "outputs": [
+          {
+            "url": "https://cdn.wiro.ai/uploads/models/bytedance-seedream-5-5-uncensored-advanced-sample-1.webp",
+            "name": "bytedance-seedream-5-5-uncensored-advanced-sample-1.webp",
+            "width": 1584,
+            "height": 2816
+          }
+        ],
+        "inputs": {
+          "inputImage": "https://cdn.wiro.ai/uploads/sampleinputs/bytedance-seedream-5-5-uncensored-advanced-sampleinput-1.webp",
+          "prompt": "Keep the same woman, her face and long black hair exactly the same. She now wears black lace lingerie and sits sideways on the wide window ledge of a luxurious Paris hotel suite at night, one knee raised, leaning back against the window frame and looking at the camera with a soft confident smile, the illuminated Eiffel Tower glowing through the glass beside her, warm lamplight, high-end fashion editorial photo."
+        },
+        "inputSizes": {
+          "https://cdn.wiro.ai/uploads/sampleinputs/bytedance-seedream-5-5-uncensored-advanced-sampleinput-1.webp": {
+            "width": 1584,
+            "height": 2816
+          }
+        }
+      },
+      {
+        "outputs": [
+          {
+            "url": "https://cdn.wiro.ai/uploads/models/bytedance-seedream-5-5-uncensored-advanced-sample-2.webp",
+            "name": "bytedance-seedream-5-5-uncensored-advanced-sample-2.webp",
+            "width": 1584,
+            "height": 2816
+          }
+        ],
+        "inputs": {
+          "inputImage": "https://cdn.wiro.ai/uploads/sampleinputs/bytedance-seedream-5-5-uncensored-advanced-sampleinput-2.webp",
+          "prompt": "Keep the same woman, her face and braided hair exactly the same, without the helmet. She now wears a white bikini and stands at the bow of a sailing yacht off the Amalfi coast, one hand holding the rigging line, her body turned slightly and looking at the camera with a bright smile, the wind moving her braid, steep cliffs and a pastel cliffside village behind her in warm afternoon sun, high-end fashion editorial photo."
+        },
+        "inputSizes": {
+          "https://cdn.wiro.ai/uploads/sampleinputs/bytedance-seedream-5-5-uncensored-advanced-sampleinput-2.webp": {
+            "width": 1584,
+            "height": 2816
+          }
+        }
+      },
+      {
+        "outputs": [
+          {
+            "url": "https://cdn.wiro.ai/uploads/models/bytedance-seedream-5-5-uncensored-advanced-sample-3.webp",
+            "name": "bytedance-seedream-5-5-uncensored-advanced-sample-3.webp",
+            "width": 1584,
+            "height": 2816
+          }
+        ],
+        "inputs": {
+          "inputImage": "https://cdn.wiro.ai/uploads/sampleinputs/bytedance-seedream-5-5-uncensored-advanced-sampleinput-3.webp",
+          "prompt": "Keep the same woman, her face and blonde wavy hair exactly the same. She now wears champagne silk lingerie and stands at the floor-to-ceiling window of a modern minimalist Manhattan penthouse at blue hour, with the glowing New York skyline and city lights behind her, high-end fashion editorial photo."
+        },
+        "inputSizes": {
+          "https://cdn.wiro.ai/uploads/sampleinputs/bytedance-seedream-5-5-uncensored-advanced-sampleinput-3.webp": {
+            "width": 1584,
+            "height": 2816
+          }
+        }
+      },
+      {
+        "outputs": [
+          {
+            "url": "https://cdn.wiro.ai/uploads/models/bytedance-seedream-5-5-uncensored-advanced-sample-4.webp",
+            "name": "bytedance-seedream-5-5-uncensored-advanced-sample-4.webp",
+            "width": 1584,
+            "height": 2816
+          }
+        ],
+        "inputs": {
+          "inputImage": "https://cdn.wiro.ai/uploads/sampleinputs/bytedance-seedream-5-5-uncensored-advanced-sampleinput-4.webp",
+          "prompt": "Keep the same woman, her face and long black hair exactly the same, without the helmet and goggles. She now wears a black bikini and relaxes in a steaming outdoor hot tub at a snowy ski chalet, with snow-covered pines and mountains around her on a sunny winter day."
+        },
+        "inputSizes": {
+          "https://cdn.wiro.ai/uploads/sampleinputs/bytedance-seedream-5-5-uncensored-advanced-sampleinput-4.webp": {
+            "width": 1584,
+            "height": 2816
+          }
+        }
+      }
+    ],
+    "time": "1794576109",
+    "taskid": null,
+    "basemodelid": null,
+    "marketplace": 1,
+    "trainallowed": 0,
+    "cps": 0,
+    "ownercpt": "0.000000000000",
+    "onlymembers": "1",
+    "generatesettings": [],
+    "tags": [
+      "ByteDance"
+    ],
+    "averagepoint": "3.22",
+    "commentcount": "1",
+    "ratedusercount": "27",
+    "priority": "1",
+    "license": [],
+    "licenseupdate": "1747394282",
+    "dynamicprice": [
+      {
+        "inputs": {},
+        "price": 0,
+        "priceMethod": "reported-price",
+        "note": "$0.01 per input image, plus $0.025 per output image up to 2,601,123 pixels (for example 1536x1536) and $0.04375 per output image above that, up to 4,624,220 pixels.",
+        "estimate": {
+          "parts": [
+            {
+              "rate": 0.01,
+              "quantity": "n.inputImage"
+            },
+            {
+              "when": "width * height <= 2601123",
+              "rate": 0.025,
+              "quantity": 1
+            },
+            {
+              "when": "width * height > 2601123",
+              "rate": 0.04375,
+              "quantity": 1
+            }
+          ]
+        }
+      }
+    ],
+    "cleanslugowner": "bytedance",
+    "cleanslugproject": "seedream-5-5-uncensored-advanced",
+    "llm_thinking_regex": null,
+    "seotitle": "Seedream 5.5 Uncensored Advanced API: Pricing, Sample Image, Docs",
+    "seodescription": "Seedream 5.5 Uncensored Advanced makes images and edits references, with transparent PNG output. Try Seedream 5.5 Uncensored Advanced by ByteDance on Wiro now.",
+    "noindex": 0,
+    "modifiedtime": "1796215266",
+    "retiretime": null,
+    "successorid": null,
+    "taskstat": {
+      "id": "1595",
+      "runcount": "597411",
+      "elapsedseconds": "19000879.000000000000",
+      "successcount": "546411",
+      "errorcount": "50924",
+      "lastruntime": "1798463516",
+      "modelid": "2058",
+      "chargeaverage": 0.04785116345510751
+    },
+    "quegroupcps": 0,
+    "approximatelycost": 0,
+    "isfavorite": false,
+    "discount": null,
+    "piiprotection": true
+  }
+}

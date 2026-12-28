@@ -4,7 +4,6 @@ import { projectRoots } from '@lines/shared';
 import { useStore } from '../store';
 import { useIsPhone } from '../lib/layout';
 import { useIsGuest } from '../lib/can';
-import { BestOnDesktop } from './BestOnDesktop';
 import { FileTree } from './FileTree';
 import { isHtmlPath } from '../lib/language';
 // The editor (and its monacoSetup import) lives in FilesView; this module is
@@ -29,19 +28,11 @@ export function MonacoPreviewModal() {
   // Root the tree at the root that contains the previewed file — any root of any
   // open project, since a project spans several. A file outside every root, or
   // an HTML page, gets the full width instead: the tree would show a folder the
-  // file is not in, and a rendered page wants the room.
+  // file is not in, and a rendered page wants the room. A phone has none for it.
   const treeRoot =
-    path && !isHtmlPath(path)
+    path && !isPhone && !isHtmlPath(path)
       ? projects.flatMap(projectRoots).find((r) => path === r || path.startsWith(r + '/'))
       : undefined;
-
-  if (isPhone) {
-    return (
-      <Modal opened={filePreview !== null} onClose={closeFilePreview} fullScreen>
-        <BestOnDesktop what="Reading source" onClose={closeFilePreview} />
-      </Modal>
-    );
-  }
 
   return (
     <Modal
@@ -63,7 +54,7 @@ export function MonacoPreviewModal() {
         </Group>
       }
     >
-      <Group align="stretch" gap={0} wrap="nowrap" h="calc(100vh - 70px)">
+      <Group align="stretch" gap={0} wrap="nowrap" h="calc(100dvh - 70px)">
         {treeRoot && (
           <Box
             w={260}

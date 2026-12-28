@@ -96,6 +96,12 @@ skew safe: an old bridge answers a bare 400, which the client shows as "restart
 or update the bridge". `file` is unchanged, so text and unknown binaries still
 get 415 "Binary files cannot be previewed.".
 
+File previews in replies read the same `media` kind by byte range, not whole files. A clip's
+index (`moov`) and a few key frames are read through `readMediaChunk`, and `VideoDecoder` draws stills
+from them (`mp4Frames`, `filePreview`); only a clip the browser cannot read that way is loaded whole.
+`useMediaUrl` uses the same helper. Nothing is added to the bridge for this: it serves the same
+stretches of the same files.
+
 Writing (`writeFile`) is the one non-read kind. `file` replies carry the file's
 `mtimeMs`; the editor sends it back as `expectedMtimeMs`. If the file's mtime has
 moved on (the agent edited it meanwhile) the bridge answers 409 with the current
@@ -201,6 +207,12 @@ fallback.
   BOM or non-UTF-8 file can change on save.
 - The browser buffers the whole file (chunks plus Blob), so the 200 MB cap bounds
   memory; video plays only after every chunk arrives.
+- A file preview reads only what it needs: a clip's index and at most eight key frames by byte
+  range, a picture whole up to 10 MB, a sound whole up to 2 MB for its shape. A clip is loaded whole
+  (up to 8 MB) only when its index cannot be read. Each preview request waits for the one before it,
+  and a request nobody is waiting for any more is never sent.
+- A preview's index reads are bounded before they are made: the index is capped at 8 MB, a frame at
+  4 MB, and any size or count that does not fit the file ends in no preview.
 
 ## Architectural rules
 

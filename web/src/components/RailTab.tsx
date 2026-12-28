@@ -1,9 +1,10 @@
 import type { ComponentType, CSSProperties } from 'react';
 import { Tooltip, UnstyledButton } from '@mantine/core';
-import { IconFolders, IconMessage2 } from '@tabler/icons-react';
+import { IconFolders, IconMessage2, IconPhoto } from '@tabler/icons-react';
 import type { SessionMeta } from '@lines/shared';
 import { useStore } from '../store';
 import { sessionRowMeta } from '../lib/format';
+import { useGenEnabled } from '../lib/gen';
 import { MOD } from '../lib/platform';
 import { hiddenChat } from '../lib/sidePanels';
 
@@ -34,13 +35,20 @@ export function RailTab({ projects }: { /** The projects panel is hidden. */ pro
   const session = useStore((s) => (chatId ? (s.sessions[chatId] ?? null) : null));
   const setProjectsHidden = useStore((s) => s.setProjectsHidden);
   const setChatHidden = useStore((s) => s.setChatHidden);
+  // The hidden panel comes back as what it was.
+  const genEnabled = useGenEnabled();
+  const assets = useStore((s) => s.assetsOpen) && genEnabled;
   if (!projects && !chatId) return null;
   const status = chatStatus(session);
   return (
     <div className="lines-rail-tab" data-beside={!projects || undefined}>
       <span className="lines-rail-tab-shape" aria-hidden />
       {projects && (
-        <TabButton label={`Show projects (${MOD}B)`} icon={IconFolders} onClick={() => setProjectsHidden(false)} />
+        <TabButton
+          label={`Show ${assets ? 'assets' : 'projects'} (${MOD}B)`}
+          icon={assets ? IconPhoto : IconFolders}
+          onClick={() => setProjectsHidden(false)}
+        />
       )}
       {chatId && (
         <TabButton

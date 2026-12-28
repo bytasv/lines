@@ -1,11 +1,14 @@
 import {
+  ASSET_DELETE_TOOL,
+  GEN_KINDS,
+  GEN_PROPOSE_TOOL,
   hasEstimatedSpend,
   isSessionActive,
   isSessionMuted,
   packageStepReady,
   resolveStepContent,
 } from '@lines/shared';
-import type { ModelOption, SessionGroup, SessionMeta, SessionSort, SessionStatus, StepContent, WorkflowDef, WorkflowStep } from '@lines/shared';
+import type { GenKind, GenModel, ModelOption, ModelSpendMap, SessionGroup, SessionMeta, SessionSort, SessionStatus, StepContent, WorkflowDef, WorkflowStep } from '@lines/shared';
 import { START_SESSION_TOOL } from './startSession.ts';
 
 const STATUS_META: Record<SessionStatus, { color: string; label: string }> = {
@@ -109,8 +112,11 @@ export function sessionStatusDetail(
   if (opts.finished) return null;
   if (session.status === 'waiting-permission') {
     const tool = session.pendingPermissionTool;
-    return !tool || tool === 'AskUserQuestion' || tool === 'ExitPlanMode' || tool === START_SESSION_TOOL
-      ? null : tool;
+    return !tool || tool === 'AskUserQuestion' || tool === 'ExitPlanMode' || tool === START_SESSION_TOOL || tool === GEN_PROPOSE_TOOL
+      ? null
+      : tool === ASSET_DELETE_TOOL
+        ? 'delete assets'
+        : tool;
   }
   if (session.status === 'error') return session.errorMessage ?? null;
   if (session.interruptedAt && !isSessionActive(session.status)) return 'can continue';
@@ -208,6 +214,7 @@ export function waitingPermissionMeta(tool?: string): { label: string; color: st
       return { label: 'plan ready', color: 'violet' };
     case 'AskUserQuestion':
     case START_SESSION_TOOL:
+    case GEN_PROPOSE_TOOL:
       return { label: 'needs answer', color: 'teal' };
     default:
       return { label: 'needs permission', color: 'yellow' };
@@ -482,6 +489,20 @@ export function withLiveSpend(
     usd: baseUsd == null && live == null ? undefined : (baseUsd ?? 0) + (live?.costUsd ?? 0),
     estimated: baseEstimated || live != null,
   };
+}
+
+/**
+ * What of a session's spend went on generations, by what they made. `null`: by a model
+ * that is no longer offered, or not read yet. Empty when nothing was generated.
+ */
+export function genSpendByKind(spend: ModelSpendMap | undefined, models: readonly Pick<GenModel, 'slug' | 'kind'>[]): { kind: GenKind | null; usd: number }[] {
+  const sums = new Map<GenKind | null, number>();
+  for (const [id, { costUsd }] of Object.entries(spend ?? {})) {
+    if (!id.startsWith('wiro:') || costUsd <= 0) continue;
+    const kind = models.find((m) => m.slug === id.slice('wiro:'.length))?.kind ?? null;
+    sums.set(kind, (sums.get(kind) ?? 0) + costUsd);
+  }
+  return [...GEN_KINDS, null].flatMap((kind) => (sums.has(kind) ? [{ kind, usd: sums.get(kind)! }] : []));
 }
 
 /** What the turn running now, or the last one, cost: "this turn ~$0.12". Null with neither. */

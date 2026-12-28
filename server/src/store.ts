@@ -3,6 +3,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { APP_ROOT } from './workerProtocol.ts';
 import { WORKTREE_ROOT } from './worktrees.ts';
+import type { GenJobsFile } from './genAi.ts';
 import type {
   GuardAllowEntry,
   McpConnection,
@@ -370,6 +371,8 @@ export function createStore(root: string, options: { sharedRoot?: string } = {})
   const WATERMARKS_FILE = path.join(root, 'sync-watermarks.json');
   const SYNC_LOG_FILE = path.join(root, 'sync-log.jsonl');
   const SYNC_OUTBOX_FILE = path.join(root, 'sync-outbox.json');
+  /** Gen AI jobs this machine follows, each with the key that reads it: 0600. */
+  const GEN_JOBS_FILE = path.join(root, 'gen-jobs.json');
 
   fs.mkdirSync(TRANSCRIPTS, { recursive: true });
   fs.mkdirSync(ATTACHMENTS, { recursive: true });
@@ -1041,6 +1044,19 @@ export function createStore(root: string, options: { sharedRoot?: string } = {})
 
     saveSyncOutbox(outbox: SyncOutbox) {
       writeJson(SYNC_OUTBOX_FILE, outbox);
+    },
+
+    /** Missing or torn reads as nothing open: storage still has every job, only its end is not written here. */
+    loadGenJobs(): GenJobsFile {
+      const raw = readJson<Partial<GenJobsFile> | null>(GEN_JOBS_FILE, null);
+      return { ...(raw?.enabled === true ? { enabled: true } : {}), jobs: Array.isArray(raw?.jobs) ? raw.jobs : [] };
+    },
+
+    /** Written beside and moved over: a crash mid-write must not lose the key of a job that is being paid for. */
+    saveGenJobs(file: GenJobsFile) {
+      const tmp = `${GEN_JOBS_FILE}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(file, null, 2), { mode: 0o600 });
+      fs.renameSync(tmp, GEN_JOBS_FILE);
     },
 
     /**

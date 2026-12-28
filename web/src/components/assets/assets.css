@@ -1,0 +1,266 @@
+/* The asset library: its browser in the sidebar, its tabs, and a phone's layer. */
+
+/* The browser. */
+.lines-gen-browser { height: 100%; display: flex; flex-direction: column; }
+.lines-gen-browser .lines-search-field input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: var(--mantine-color-text); font: inherit; }
+.lines-gen-browser .lines-search-field input::placeholder { color: var(--mantine-color-dimmed); }
+.lines-gen-browser-list { position: relative; flex: 1; min-height: 0; overflow-y: auto; outline: none; -webkit-user-select: none; user-select: none; padding: 4px 6px 12px; scrollbar-width: thin; scrollbar-color: var(--lines-selected) transparent; }
+.lines-gen-browser .lines-row { align-items: center; min-height: 30px; padding-block: 3px; cursor: pointer; outline: none; }
+.lines-gen-browser .lines-row:focus-visible { box-shadow: inset 0 0 0 1px var(--mantine-color-dimmed); }
+.lines-gen-browser .lines-row[data-over] { background: var(--lines-selected); box-shadow: inset 0 0 0 1px var(--mantine-color-dimmed); }
+.lines-gen-browser .lines-row[data-picked] { background: var(--lines-selected); }
+.lines-gen-browser .lines-row > svg { flex-shrink: 0; color: var(--mantine-color-dimmed); }
+.lines-gen-browser .lines-row-kebab { top: 3px; }
+.lines-gen-browser .lines-gen-twist { display: flex; align-items: center; justify-content: center; width: 14px; height: 20px; margin: 0 -4px 0 -2px; flex-shrink: 0; color: var(--mantine-color-dimmed); }
+.lines-gen-browser .lines-gen-twist:hover { color: var(--mantine-color-text); }
+.lines-gen-browser .lines-gen-rename { flex: 1; min-width: 0; height: 20px; padding: 0 5px; margin-left: -5px; border: 0; border-radius: 4px; outline: 1px solid var(--mantine-color-dimmed); background: var(--lines-hover); color: var(--mantine-color-text); font: inherit; font-size: 13px; -webkit-user-select: text; user-select: text; }
+/* By their words, not equally: with its icon, "Images" would touch the ends of a quarter of the sidebar. */
+.lines-gen-browser .lines-gen-kinds [role='radiogroup'] [role='radio'] { flex: 1 1 auto; padding: 0 6px; }
+.lines-gen-browser-label { display: flex; align-items: center; justify-content: space-between; height: 28px; margin-top: 8px; padding: 0 2px 0 6px; }
+.lines-gen-mini { position: relative; display: flex; align-items: center; justify-content: center; flex-shrink: 0; overflow: hidden; border-radius: 4px; background: var(--lines-hover); color: var(--mantine-color-dimmed); }
+.lines-gen-mini-on { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(12, 12, 12, 0.66); color: #fff; }
+.lines-gen-mini-play { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.28); color: #fff; }
+
+/* As the Sessions / Files switch stands (Sidebar.tsx): the window's 68px bottom row. */
+.lines-gen-browser-foot { flex: 0 0 auto; height: 68px; margin: 0 6px; padding: 13px 8px 14px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; border-top: 1px solid var(--lines-hairline); }
+.lines-gen-spend { height: 3px; margin-top: 7px; border-radius: 2px; background: var(--lines-selected); }
+.lines-gen-spend > div { height: 100%; border-radius: 2px; background: var(--mantine-color-dimmed); transition: width 300ms ease; }
+
+/* The library while the machine is off (OfflineAssets.tsx), over the splash. */
+.lines-gen-offline { position: fixed; inset: 0; z-index: 260; display: flex; flex-direction: column; background: var(--lines-chrome); color: var(--mantine-color-text); }
+.lines-gen-off { flex: none; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 16px; border-bottom: 1px solid var(--lines-hairline); }
+.lines-gen-offline-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 288px minmax(0, 1fr); }
+.lines-gen-offline-side { min-height: 0; padding-left: 8px; }
+.lines-gen-offline-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 0 8px 8px var(--lines-card-gap, 8px); }
+.lines-gen-offline-strip { flex: none; height: 54px; display: flex; align-items: flex-end; }
+.lines-gen-offline-card { flex: 1; min-height: 0; }
+.lines-gen-offline-phone { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+/* A folder's and an asset's tab. */
+.lines-gen-tab-rename { width: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--mantine-color-text); font: inherit; }
+.lines-gen-view { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); height: 100%; }
+/* As a session's and a file's: no line under it. */
+.lines-gen-view-head { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 12px 0 16px; }
+.lines-gen-view-body { display: grid; grid-template-columns: minmax(0, 1fr) 292px; min-height: 0; }
+/* Too narrow for both, as beside a wide Assets: what made it goes under it. */
+.lines-gen-view { container-type: inline-size; }
+@container (max-width: 720px) { .lines-gen-view-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(220px, 1fr) auto; overflow-y: auto; } .lines-gen-view-body > .lines-gen-side { border-left: 0; padding-top: 12px; overflow: visible; } }
+.lines-gen-stage-fit { container-type: size; display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 100%; height: 100%; padding: 12px 16px; }
+.lines-gen-stage-face { position: relative; width: min(100cqw, 100cqh * var(--gen-ratio)); border-radius: 10px; overflow: hidden; }
+.lines-gen-stage-face > .lines-gen-play { border: 0; padding: 0; cursor: pointer; }
+.lines-gen-thumb-sound { display: flex; align-items: center; height: 100%; padding: 18px; box-sizing: border-box; }
+.lines-gen-tab-icon { display: flex; align-items: center; justify-content: center; flex: 0 0 16px; color: var(--mantine-color-dimmed); }
+.lines-gen-stage { display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 0; }
+/* Tags (Tags.tsx). */
+.lines-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.lines-tag { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; height: 22px; padding: 0 3px 0 8px; border-radius: 11px; background: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.08)); color: var(--mantine-color-text); font-size: 11.5px; line-height: 22px; white-space: nowrap; }
+.lines-tag[data-some] { opacity: 0.6; }
+.lines-tag[data-plain] { padding: 0 8px; }
+.lines-tag button { font-size: inherit; line-height: inherit; }
+.lines-tag-off.lines-tag-off { display: flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 8px; color: var(--mantine-color-dimmed); }
+.lines-tag-off:hover { background: light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.12)); color: var(--mantine-color-text); }
+.lines-tags > input { flex: 1 1 70px; min-width: 60px; height: 22px; padding: 0 4px; border: 0; outline: none; background: none; color: var(--mantine-color-text); font: inherit; font-size: 11.5px; }
+.lines-tags > input::placeholder { color: var(--mantine-color-dimmed); }
+.lines-tags:not(:focus-within) > .lines-tags-offered { display: none; }
+.lines-tags-offered { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 4px; padding-top: 3px; }
+.lines-tags-offered > button { height: 20px; padding: 0 7px; border: 1px dashed var(--mantine-color-default-border); border-radius: 10px; color: var(--mantine-color-dimmed); font-size: 11px; line-height: 18px; }
+.lines-tags-offered > button:is(:hover, [data-active]) { color: var(--mantine-color-text); border-style: solid; }
+/* A phone zooms in on a field with smaller letters. */
+@media (hover: none) { .lines-tags > input { font-size: 16px; } }
+/* Tags to tick (TagPicker.tsx). */
+.lines-ticks { display: flex; flex-direction: column; gap: 6px; }
+.lines-ticks > .lines-search-field { flex: none; }
+:is(.lines-ticks, .lines-tag-list, .lines-gen-view-search) input:not([type='checkbox']) { flex: 1; min-width: 0; padding: 0; border: 0; outline: none; background: none; color: var(--mantine-color-text); font: inherit; }
+:is(.lines-ticks, .lines-tag-list, .lines-gen-view-search) input::placeholder { color: var(--mantine-color-dimmed); }
+.lines-ticks-list { max-height: 276px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--lines-selected) transparent; }
+.lines-tick { display: flex; align-items: center; gap: 9px; box-sizing: border-box; width: 100%; min-height: 30px; padding: 0 8px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+.lines-tick:is(:hover, [data-active]) { background: var(--lines-hover); }
+.lines-tick > svg { flex: 0 0 16px; color: var(--mantine-color-dimmed); }
+.lines-tick > .lines-gen-oneline { flex: 1; min-width: 0; }
+.lines-tick-note { color: var(--mantine-color-dimmed); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lines-ticks-foot { display: flex; align-items: center; gap: 9px; box-sizing: border-box; width: calc(100% + 12px); min-height: 34px; margin: 6px -6px -6px; padding: 3px 15px; border-top: 1px solid var(--mantine-color-default-border); font-size: 13px; }
+.lines-ticks-foot:hover { background: var(--lines-hover); }
+.lines-gen-browser .lines-tags-none { display: flex; align-items: center; padding-left: 8px; color: var(--mantine-color-dimmed); font-size: 12px; }
+/* A name being typed (TagName.tsx). */
+.lines-tag-naming { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.lines-tag-naming > input:not([type='checkbox']) { flex: 1; min-width: 0; max-width: 220px; height: 22px; box-sizing: border-box; margin-left: -5px; padding: 0 5px; border: 0; border-radius: 4px; outline: 1px solid var(--mantine-color-dimmed); background: var(--lines-hover); color: var(--mantine-color-text); font: inherit; font-size: 13px; -webkit-user-select: text; user-select: text; }
+.lines-tag-naming > input[aria-invalid]:not([type='checkbox']) { outline-color: var(--mantine-color-red-6); }
+.lines-tag-naming > span { flex: none; color: var(--mantine-color-red-6); font-size: 11px; white-space: nowrap; }
+/* All of them (ManageTags.tsx). */
+.lines-tag-list { display: flex; flex-direction: column; gap: 10px; }
+.lines-tag-lines { height: min(396px, 52vh); margin: 0 -8px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--lines-selected) transparent; }
+.lines-tag-line { display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: 100%; height: 36px; padding: 0 8px; border-radius: 6px; font-size: 13px; }
+.lines-tag-line[data-head] { height: 26px; padding: 0; color: var(--mantine-color-dimmed); font-size: 11.5px; }
+.lines-tag-line:not([data-head]):hover { background: var(--lines-hover); }
+.lines-tag-line-name { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; font-size: inherit; }
+.lines-tag-line-name > svg { flex: none; color: var(--mantine-color-dimmed); }
+.lines-tag-line-count { flex: 0 0 48px; color: var(--mantine-color-dimmed); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
+[data-head] > .lines-tag-line-count { font-size: inherit; }
+.lines-tag-line-side { flex: 0 0 62px; display: flex; justify-content: flex-end; }
+.lines-tag-line-acts { opacity: 0; }
+.lines-tag-line:is(:hover, :focus-within) > .lines-tag-line-acts { opacity: 1; }
+/* Over what was found (ResultsBar.tsx). */
+.lines-gen-results { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px 0 16px; border-block: 1px solid var(--lines-hairline); }
+:has(> .lines-gen-results) + .lines-gen-scroll { padding-top: 14px; }
+.lines-gen-results > .lines-tag { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.lines-gen-view-search { flex: 0 1 172px; min-width: 84px; height: 28px; box-sizing: border-box; }
+.lines-gen-view-head > svg { flex-shrink: 0; }
+/* What its header has room for: first the types' words go, then the buttons'. */
+@container (max-width: 880px) { .lines-gen-view-head .lines-gen-kind-word { display: none; } }
+@container (max-width: 640px) { .lines-gen-view-head :is(.lines-gen-sort-word, .mantine-Button-label) { display: none; } .lines-gen-view-head .mantine-Button-section { margin: 0; } }
+/* What was just done, and the way back (LibraryNote.tsx). Over a dialog: it is where some of it is done. */
+.lines-gen-note { position: fixed; left: 50%; bottom: 24px; z-index: 320; display: flex; align-items: center; gap: 14px; max-width: min(560px, calc(100vw - 48px)); box-sizing: border-box; padding: 9px 14px; transform: translateX(-50%); border: 1px solid var(--mantine-color-default-border); border-radius: 10px; background: var(--mantine-color-body); color: var(--mantine-color-text); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35); font-size: 12.5px; }
+.lines-gen-note > span { min-width: 0; overflow-wrap: anywhere; }
+.lines-gen-note > [data-error] { color: var(--mantine-color-red-6); }
+.lines-gen-note > button { flex: none; font-size: 12.5px; font-weight: 600; }
+/* A generation on its way (GoingRun.tsx). */
+@keyframes lines-gen-turning { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: no-preference) { .lines-gen-turning { animation: lines-gen-turning 1.2s linear infinite; } }
+.lines-gen-tile:hover .lines-gen-tile-badge[data-stays] { display: flex; }
+.lines-gen-run-facts { display: grid; gap: 3px; margin: 0; padding-top: 7px; border-top: 1px solid var(--lines-hairline); font-size: 11.5px; line-height: 15px; }
+.lines-gen-run-facts > div { display: grid; grid-template-columns: 82px 1fr; gap: 10px; }
+.lines-gen-run-facts dt { color: var(--mantine-color-dimmed); }
+.lines-gen-run-facts dd { margin: 0; overflow-wrap: anywhere; }
+/* The library to choose from (AssetPicker.tsx). */
+.lines-gen-choose { display: flex; flex-direction: column; gap: 10px; height: min(560px, 72vh); }
+.mantine-Modal-content[data-full-screen] .lines-gen-choose { height: calc(100dvh - 84px); }
+.lines-gen-choose-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.lines-gen-choose-bar > .lines-search-field { flex: 1 1 180px; }
+.lines-gen-choose-bar input { flex: 1; min-width: 0; padding: 0; border: 0; outline: none; background: none; color: var(--mantine-color-text); font: inherit; }
+.lines-gen-choose-list { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); align-content: start; gap: 12px 10px; padding: 3px; }
+.lines-gen-choose-item { min-width: 0; }
+.lines-gen-choose-item .lines-gen-choose-face { display: block; aspect-ratio: 4 / 3; border-radius: 8px; }
+.lines-gen-choose-item[aria-pressed='true'] .lines-gen-choose-face { box-shadow: 0 0 0 2px var(--mantine-color-text); }
+.lines-gen-choose-item[aria-disabled='true'] { opacity: 0.45; cursor: default; }
+.lines-gen-choose-on { position: absolute; left: 6px; top: 6px; display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 10px; background: #fff; color: #111; }
+.lines-gen-choose-foot { display: flex; align-items: center; gap: 8px; }
+/* A file's preview (MediaStage.tsx): the stage in all of the room, a sound in its middle. */
+.lines-media-stage { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; min-height: 0; }
+/* A picture's (PictureStage.tsx): the whole of it is there for one zoomed in. */
+.lines-gen-zoom { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; overflow: hidden; user-select: none; }
+.lines-gen-zoom-picture { flex: none; overflow: hidden; cursor: default; }
+.lines-gen-zoom[data-zoomed] { touch-action: none; }
+.lines-gen-zoom[data-zoomed] > .lines-gen-zoom-picture { cursor: grab; }
+.lines-gen-zoom[data-zoomed]:active, .lines-gen-zoom[data-zoomed]:active > .lines-gen-zoom-picture { cursor: grabbing; }
+/* Its slider: there while the pointer is, and for as long as it is zoomed in. */
+.lines-gen-zoom-bar { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 3px; border: 1px solid var(--composer-glass-border); border-radius: 16px; background: var(--composer-glass-menu); box-shadow: 0 4px 14px var(--composer-shadow); backdrop-filter: blur(18px) saturate(1.5); cursor: default; opacity: 0; transition: opacity 150ms ease; }
+.lines-gen-zoom:hover > .lines-gen-zoom-bar, .lines-gen-zoom[data-zoomed] > .lines-gen-zoom-bar, .lines-gen-zoom-bar:active, .lines-gen-zoom-bar:has(:focus-visible) { opacity: 1; }
+@media (hover: none) { .lines-gen-zoom-bar { opacity: 1; } }
+/* The theme's own track is lost on glass with a picture under it. */
+.lines-gen-zoom > .lines-gen-zoom-bar .mantine-Slider-root { --slider-track-bg: light-dark(rgba(0, 0, 0, 0.16), rgba(255, 255, 255, 0.2)); }
+.lines-gen-zoom-bar > button { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 12px; color: var(--composer-muted); transition: background 100ms ease, color 100ms ease; }
+.lines-gen-zoom-bar > button:hover { background: var(--composer-quiet-hover); color: var(--composer-text); }
+.lines-gen-zoom-bar > button[aria-disabled='true'] { background: none; color: var(--composer-muted); opacity: 0.4; cursor: default; }
+/* 3D (ModelStage.tsx): its picture, until it is there itself. */
+.lines-gen-model { position: relative; flex: none; overflow: hidden; border-radius: 10px; background: var(--lines-hover); }
+.lines-gen-model > canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; touch-action: none; cursor: grab; }
+.lines-gen-model > canvas:active { cursor: grabbing; }
+.lines-gen-model[data-state='open'] > canvas { opacity: 1; }
+.lines-gen-model[data-state='reading']::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: linear-gradient(90deg, transparent, var(--mantine-color-dimmed), transparent) 0 0 / 40% 100% no-repeat; animation: lines-gen-model-reading 1.1s linear infinite; }
+@keyframes lines-gen-model-reading { from { background-position: -60% 0; } to { background-position: 160% 0; } }
+.lines-gen-model-failed { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 14px; background: var(--lines-card); color: var(--mantine-color-dimmed); text-align: center; }
+@media (prefers-reduced-motion: no-preference) { .lines-gen-zoom-picture[data-smooth] { transition: transform 160ms ease-out, border-radius 160ms ease-out; } }
+.lines-gen-side { display: flex; flex-direction: column; gap: 14px; min-height: 0; padding: 4px 16px 16px; overflow-y: auto; }
+.lines-gen-scroll { position: relative; min-height: 0; overflow-y: auto; outline: none; -webkit-user-select: none; user-select: none; padding: 6px 16px 24px; }
+.lines-gen-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px 14px; align-content: start; }
+.lines-gen-grid + .lines-gen-grid { margin-top: 18px; }
+.lines-gen-asset { min-width: 0; border-radius: 8px; outline: none; }
+.lines-gen-thumb { position: relative; aspect-ratio: 4 / 3; border-radius: 8px; overflow: hidden; background: var(--lines-hover); cursor: pointer; }
+.lines-gen-asset:hover .lines-gen-thumb { box-shadow: 0 0 0 1px var(--mantine-color-dimmed); }
+.lines-gen-asset:focus-visible .lines-gen-thumb { box-shadow: 0 0 0 2px var(--lines-card), 0 0 0 4px var(--mantine-color-dimmed); }
+/* Picked with others: its check, there to click on any of them while the pointer is on it, or while something is picked. */
+.lines-gen-asset[data-picked] > .lines-gen-thumb { box-shadow: 0 0 0 2px var(--lines-card), 0 0 0 4px var(--mantine-color-text); }
+.lines-gen-check { position: absolute; top: 8px; left: 8px; display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 20px; height: 20px; border: 1.5px solid rgba(255, 255, 255, 0.85); border-radius: 50%; background: rgba(20, 20, 20, 0.35); color: #111; opacity: 0; pointer-events: none; transition: opacity 120ms ease; }
+.lines-gen-asset:hover .lines-gen-check, .lines-gen-check:focus-visible, .lines-gen-scroll[data-picking] .lines-gen-check { opacity: 1; pointer-events: auto; }
+/* What can be done is in the header then, for all of them. */
+.lines-gen-scroll[data-picking] .lines-gen-tile-shade { display: none; }
+.lines-gen-check[aria-checked='true'] { border-color: #fff; background: #fff; }
+/* One drawn from empty space, over what it picks. */
+.lines-gen-box { position: absolute; z-index: 3; box-sizing: border-box; border: 1px solid var(--mantine-color-dimmed); border-radius: 3px; background: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.08)); pointer-events: none; }
+[data-boxing] > :not(.lines-gen-box) { pointer-events: none; }
+.lines-gen-asset-name { display: block; margin-top: 7px; font-size: 12px; line-height: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lines-gen-asset-meta { display: block; margin-top: 1px; font-size: 11px; line-height: 14px; color: var(--mantine-color-dimmed); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lines-gen-grid .lines-gen-folder { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; border-radius: 8px; background: var(--lines-hover); font-size: 12.5px; color: var(--mantine-color-text); }
+.lines-gen-asset[data-menu-open] > .lines-gen-thumb, .lines-gen-pane-grid > .lines-gen-tile[data-menu-open] { box-shadow: 0 0 0 2px var(--mantine-color-dimmed); }
+.lines-gen-grid .lines-gen-folder:is(:hover, [data-menu-open]) { background: var(--lines-selected); }
+.lines-gen-grid .lines-gen-folder[data-over] { background: var(--lines-selected); box-shadow: inset 0 0 0 1px var(--mantine-color-dimmed); }
+.lines-gen-facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; font-size: 12px; line-height: 16px; }
+.lines-gen-facts dt { color: var(--mantine-color-dimmed); }
+.lines-gen-facts dd { margin: 0; text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.lines-gen-name { border: 0; padding: 3px 6px; margin: -3px -6px; border-radius: 5px; background: transparent; color: var(--mantine-color-text); font: inherit; font-size: 13.5px; font-weight: 600; outline: none; min-width: 0; field-sizing: content; max-width: 420px; }
+.lines-gen-name:hover { background: var(--lines-hover); }
+.lines-gen-name:focus { background: var(--lines-selected); }
+.lines-gen-view .lines-gen-crumb { font-size: 12px; line-height: 16px; color: var(--mantine-color-dimmed); border-radius: 4px; white-space: nowrap; }
+.lines-gen-view .lines-gen-crumb:hover { color: var(--mantine-color-text); }
+
+/* The rail: its marker is the machines' own, and stands for what the side panel shows. */
+.lines-gen-rail { position: relative; display: block; }
+.lines-gen-rail > .lines-rail-pill { left: -14px; }
+.lines-gen-rail:hover > .lines-rail-pill { opacity: 1; }
+.lines-gen-rail[data-active] > .lines-rail-pill { opacity: 1; top: 6px; height: 28px; background: var(--mantine-color-text); }
+.lines-gen-rail[data-active] .lines-rail-action { background: var(--lines-selected); color: var(--mantine-color-text); }
+/* Assets has the marker: the machine in front keeps its place, quieter. */
+.lines-rail[data-assets] .lines-rail-machine[data-active]:not(:hover) .lines-rail-pill { opacity: 0; }
+.lines-rail[data-assets] .lines-rail-machine[data-active] .lines-rail-pill { top: 16px; height: 8px; background: var(--mantine-color-dimmed); }
+.lines-rail[data-assets] .lines-rail-machine[data-active]:not(:hover) .lines-rail-button { background: var(--lines-hover); box-shadow: none; }
+.lines-rail[data-assets] .lines-rail-machine[data-active] .lines-rail-name { color: var(--mantine-color-dimmed); }
+/* Blue while something runs; a green dot for what finished unseen, as on the logo. */
+.lines-gen-rail > .lines-rail-badge { bottom: 1px; right: -1px; min-width: 16px; height: 16px; background: var(--mantine-color-blue-6); color: #fff; font-variant-numeric: tabular-nums; pointer-events: none; }
+.lines-gen-rail-done { position: absolute; right: 4px; bottom: 5px; box-sizing: border-box; width: 11px; height: 11px; border: 2px solid var(--lines-rail); border-radius: 50%; background: var(--mantine-color-green-6) padding-box; pointer-events: none; }
+
+/* A phone. */
+
+.lines-gen-pscopes { flex: none; padding: 4px 14px 6px; }
+.lines-gen-pgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 6px; padding: 4px 6px 6px; }
+.lines-gen-pgrid .lines-gen-pt { display: block; min-width: 0; }
+.lines-gen-pt-face { position: relative; display: flex; align-items: center; aspect-ratio: 1; box-sizing: border-box; overflow: hidden; border-radius: 10px; background: var(--composer-card); }
+.lines-gen-pt-face[data-sound] { padding: 0 12px; }
+.lines-gen-pt-face .lines-gen-tile-badge { left: 6px; bottom: 6px; padding: 1px 5px; font-size: 10px; }
+.lines-gen-pt-name { display: flex; margin-top: 4px; padding: 0 2px; white-space: nowrap; font-size: 11px; line-height: 14px; color: var(--composer-muted); }
+.lines-gen-pt-name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.lines-gen-pname { flex: 1; min-width: 0; height: 28px; padding: 0 6px; margin-left: -6px; border: 0; border-radius: 7px; outline: 0; background: var(--lines-selected); color: var(--mantine-color-text); font: inherit; font-size: 15px; }
+.lines-gen-pempty { padding: 0 6px 6px 38px; font-size: 12px; line-height: 16px; color: var(--composer-faint); }
+/* Full screen: a picture as wide as the phone, or as tall as there is room for. */
+.lines-gen-slide { container-type: size; }
+.lines-gen-slide-face { position: relative; width: min(100cqw, 100cqh * var(--gen-ratio)); aspect-ratio: var(--gen-ratio); overflow: hidden; }
+.lines-gen-slide-face > .lines-gen-play { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; display: flex; align-items: center; justify-content: center; border-radius: 28px; background: rgba(20,20,20,0.55); backdrop-filter: blur(8px); color: #fff; transition: opacity 150ms ease; }
+.lines-gen-slide-face > .lines-gen-play[data-playing] { opacity: 0; }
+.lines-gen-slide-sound { width: calc(100cqw - 48px); padding: 26px 18px; box-sizing: border-box; border-radius: 12px; background: var(--composer-card); box-shadow: var(--phone-skin-edge); }
+.lines-gen-viewer-foot .lines-gen-said { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 100%; font-size: 13px; line-height: 18px; text-align: center; text-wrap: balance; color: var(--phone-strong); }
+.lines-gen-viewer-foot .lines-gen-said[data-open] { -webkit-line-clamp: 9; }
+.lines-gen-acts { width: 100%; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+
+
+/* What an agent wants deleted, on its card (AssetsGoing.tsx). */
+.lines-gen-going { display: flex; flex-direction: column; gap: 8px; }
+.lines-gen-going > p { margin: 0; font-size: 12px; line-height: 16px; color: var(--mantine-color-dimmed); overflow-wrap: anywhere; }
+.lines-gen-going-faces { display: flex; flex-wrap: wrap; gap: 6px; }
+.lines-gen-going-faces > button { display: block; padding: 0; border: 0; border-radius: 6px; background: none; cursor: zoom-in; }
+.lines-gen-going-faces > button:hover { box-shadow: 0 0 0 1px var(--mantine-color-dimmed); }
+
+/* A session's assets beside its chat (AssetsPane.tsx). */
+.lines-gen-count { margin-left: 5px; font-weight: 400; color: var(--mantine-color-dimmed); font-variant-numeric: tabular-nums; }
+.lines-gen-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }
+.lines-gen-pane-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 8px; flex-shrink: 0; }
+.lines-gen-pane > .lines-gen-pane-bar { padding: 10px 8px 0 16px; }
+/* Beside the switches, at the far end of their row. */
+:not(.lines-gen-pane) > .lines-gen-pane-bar { margin: 0 -8px 0 auto; }
+.lines-gen-pane-more { display: flex; align-items: center; gap: 2px; flex-shrink: 0; margin-left: auto; }
+.lines-gen-pane-model { max-width: 112px; overflow: hidden; text-overflow: ellipsis; }
+.lines-gen-pane-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 20px; }
+.lines-gen-pane-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.lines-gen-pane-grid > .lines-gen-tile { aspect-ratio: 4 / 3; border-radius: 8px; background: var(--lines-hover); }
+.lines-gen-pane-grid > .lines-gen-tile:focus-visible { outline: 2px solid var(--mantine-color-dimmed); outline-offset: 2px; }
+.lines-gen-pane-name { position: absolute; left: 9px; right: 9px; bottom: 8px; display: flex; justify-content: space-between; gap: 8px; color: #f0f0f0; font-size: 11.5px; font-weight: 500; line-height: 14px; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7); pointer-events: none; }
+.lines-gen-pane-name > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lines-gen-pane-name > :last-child { flex-shrink: 0; font-weight: 400; opacity: 0.8; }
+/* The name over a clip or 3D that goes along under the pointer. */
+.lines-gen-pane-grid > .lines-gen-tile[data-scrubbing] > .lines-gen-tile-shade { background: linear-gradient(to bottom, transparent 62%, rgba(0, 0, 0, 0.55)); }
+.lines-gen-pane-none { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 96px 0; }
+/* Four stay readable down to here. */
+@container (max-width: 520px) { .lines-gen-pane-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container (max-width: 400px) { .lines-gen-pane-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 480px) { .lines-gen-pane-bar .lines-gen-count { display: none; } }
+/* After a file's link in a reply (AddToAssets.tsx). */
+.lines-add-asset.lines-add-asset { margin-left: 3px; vertical-align: -4px; opacity: 0.6; }
+.lines-add-asset:is(:hover, :focus-visible, [data-in]) { opacity: 1; }

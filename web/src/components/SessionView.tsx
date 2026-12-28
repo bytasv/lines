@@ -76,6 +76,8 @@ import {
 } from '../lib/can';
 import { SHARING_ENABLED } from '../lib/shares';
 import { useDevices } from '../lib/devices';
+import { useGenEnabled, useGenStore, usePresses } from '../lib/gen';
+import { AssetsPane, AssetsToggle, useSessionAssets } from './assets/AssetsPane';
 import { presetOfCaps } from '@lines/shared';
 
 /** Past this, the wait is worth explaining and a manual re-send is offered. */
@@ -204,13 +206,19 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
   const [composerEmpty, setComposerEmpty] = useState(false);
   const sending = useStore((s) => (s.sendingPrompts[sessionId]?.length ?? 0) > 0);
   const offlineQueued = useStore((s) => s.queuedPrompts.some((q) => q.sessionId === sessionId));
-  // The pane beside the chat, the plan or the design: kept per session, across reloads (lib/sessionPane.ts).
+  // The pane beside the chat, the plan, the assets or the design: kept per session, across reloads (lib/sessionPane.ts).
   const kubi = useKubiOrigin();
   const view = usePaneView(sessionId);
   const plans = useSessionPlans(sessionId);
   const latestPlan = plans.at(-1);
   usePlanAutoOpen(sessionId, latestPlan, session?.permissionMode === 'plan' && session.planDesign === true);
   const planOpen = !isPhone && view === 'plan' && !!latestPlan;
+  const assets = useSessionAssets(sessionId);
+  // Before the library is read, there is no saying whether it has any.
+  const libraryLoaded = useGenStore((s) => s.libraryLoaded);
+  const genEnabled = useGenEnabled();
+  const hasAssets = assets.all.length + assets.running.length > 0;
+  const assetsOpen = !isPhone && view === 'assets' && genEnabled && (hasAssets || !libraryLoaded);
   const latestPlanId = latestPlan?.requestId;
   useEffect(() => {
     if (planOpen && latestPlanId) notePlanShown(sessionId, latestPlanId);
@@ -224,19 +232,22 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
   // claims the request (lib/kubiRequests.ts). Without the pane nothing claims it,
   // and the bridge tells the agent so.
   const designRequested = useKubiRequests(sessionId).length > 0;
-  // Its editor may still run behind an open plan, and answers from there.
-  const designBehind = !!useKubiHost(sessionId) && planOpen;
+  // Its editor may still run behind an open plan or the assets, and answers from there.
+  const designBehind = !!useKubiHost(sessionId) && (planOpen || assetsOpen);
   useEffect(() => {
     if (designRequested && designAvailable && !designBehind) setPaneView(sessionId, 'design');
   }, [designRequested, designAvailable, designBehind, sessionId]);
 
   if (!session) return null;
   const designOpen = view === 'design' && designAvailable && !!kubi;
-  const paneOpen = planOpen || designOpen;
+  const paneOpen = planOpen || assetsOpen || designOpen;
   // Nothing has happened here yet: offer the workflows in place of the empty
   // transcript. Stays up while a picked workflow waits for its first prompt.
+  // A generation pressed in a new session is its first row.
+  const generating = usePresses(sessionId).length > 0;
   const showPicker =
     canCreate &&
+    !generating &&
     showsNewSessionView(session, { loaded: !!loaded, events: events?.length ?? 0, sending, offlineQueued });
   // Both halves matter: the server says a sign-in is required, and the client
   // still is signed out — so a re-login elsewhere retires the button with no
@@ -324,7 +335,8 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
   const designToggle = designAvailable && showsDesignToggle(session) && (
     <DesignToggle open={false} unseen={unseenDesigns} onClick={() => setPaneView(sessionId, 'design')} />
   );
-  const closedToggles = !paneOpen && !!(planToggle || designToggle);
+  const assetsToggle = !isPhone && hasAssets && <AssetsToggle open={false} count={assets.all.length} onClick={() => setPaneView(sessionId, 'assets')} />;
+  const closedToggles = !paneOpen && !!(planToggle || assetsToggle || designToggle);
   // One row, the pane open or closed. One line at any width: the name side shrinks and
   // ellipsizes, the trailing actions never wrap under it. It shares the transcript's
   // column; the right margin puts the last word or icon, not its button's box, on its edge.
@@ -381,6 +393,7 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
         {closedToggles && (
           <PaneToggles>
             {planToggle}
+            {assetsToggle}
             {designToggle}
           </PaneToggles>
         )}
@@ -545,8 +558,22 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
       key="plan"
       session={session}
       plans={plans}
-      designToggle={designToggle}
+      designToggle={
+        <>
+          {assetsToggle}
+          {designToggle}
+        </>
+      }
       onClose={() => dismissPlan(sessionId)}
+    />
+  ) : assetsOpen ? (
+    <AssetsPane
+      key={`assets-${sessionId}`}
+      sessionId={sessionId}
+      assets={assets}
+      planToggle={planToggle}
+      designToggle={designToggle}
+      onClose={() => closePane(sessionId)}
     />
   ) : designOpen ? (
     // Keyed: the pane mounts fresh per session, so its save guard's baseline is always this session's.
@@ -554,7 +581,12 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
       key={`design-${sessionId}`}
       session={session}
       origin={kubi}
-      planToggle={planToggle}
+      planToggle={
+        <>
+          {planToggle}
+          {assetsToggle}
+        </>
+      }
       onClose={() => closePane(sessionId)}
     />
   ) : null;

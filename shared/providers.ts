@@ -28,6 +28,13 @@ export interface ProviderCapabilities {
   planMode: boolean;
   /** A queued prompt can be delivered into a turn already running ("Send now"). */
   interject: boolean;
+  /**
+   * A PDF can ride such a message. Claude's CLI reads one in an ordinary prompt
+   * but drops it, without a word, from a message that joins the turn between tool
+   * calls (measured on 2.1.325, server/scripts/spike-interject-ack.ts). Codex is
+   * told the file's path instead.
+   */
+  interjectPdf: boolean;
   /** The conversation can be compacted. */
   compact: boolean;
   /** The session reports context occupancy, so the ring has a denominator. */
@@ -72,6 +79,7 @@ const ANTHROPIC: ProviderCapabilities = {
   approvals: true,
   planMode: true,
   interject: true,
+  interjectPdf: false,
   compact: true,
   contextWindow: true,
   rewind: true,
@@ -118,6 +126,7 @@ const OPENAI: ProviderCapabilities = {
   approvals: true,
   planMode: true,
   interject: true,
+  interjectPdf: true,
   compact: true,
   contextWindow: true,
   rewind: true,
@@ -199,4 +208,12 @@ export function equivalentModel(id: string, provider: ModelProvider): string {
   if (providerForModel(resolved) === provider) return resolved;
   const mapped = TIER_MAP[resolved];
   return mapped && providerForModel(mapped) === provider ? mapped : id;
+}
+
+/** Whether a message with these attachments can join a turn that is already running. */
+export function canInterjectWith(
+  caps: Pick<ProviderCapabilities, 'interject' | 'interjectPdf'>,
+  attachments: readonly { mediaType: string }[] = [],
+): boolean {
+  return caps.interject && (caps.interjectPdf || !attachments.some((a) => a.mediaType === 'application/pdf'));
 }

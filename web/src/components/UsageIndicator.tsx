@@ -691,9 +691,9 @@ const UsageTrigger = forwardRef<
   );
 });
 
-/** Spend keyed by model, narrowed to one provider's models. */
+/** Spend keyed by model, narrowed to one provider's models. A generation (`wiro:…`) is on no plan: Assets says what those cost. */
 function rowsFor(spend: Record<string, ModelSpend>, provider: ModelProvider): [string, ModelSpend][] {
-  return sortedSpend(spend).filter(([id]) => providerForModel(id) === provider);
+  return sortedSpend(spend).filter(([id]) => !id.startsWith('wiro:') && providerForModel(id) === provider);
 }
 
 /**
