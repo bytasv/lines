@@ -16,7 +16,7 @@
     "start:worker": "tsx src/worker.ts",
     "typecheck": "tsc --noEmit",
     "test": "npm run test:unit && npm run test:dev-runtime",
-    "test:unit": "tsx --test --test-timeout=120000 src/*.test.ts",
+    "test:unit": "node scripts/own-temp.mjs tsx --test --test-timeout=120000 src/*.test.ts",
     "test:dev-runtime": "node --test --test-timeout=180000 scripts/dev-runtime.test.mjs",
     "migrate": "tsx scripts/migrate-user.ts",
     "repair:spend": "tsx scripts/repair-spend.ts",
