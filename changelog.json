@@ -1218,5 +1218,10 @@
       ]
     }
   ],
-  "desktopPending": []
+  "desktopPending": [
+    {
+      "text": "Suggested replies no longer go missing under some messages that offer a next step, like “Say go and I'll start”.",
+      "image": "desktop-next-replies-not-missing.png"
+    }
+  ]
 }

@@ -162,6 +162,11 @@ for (const [name, answer, expected] of [
   ['repeats and a fourth', 'A\nA\nB\nC\nD', ['A', 'B', 'C']],
   ['NONE', 'NONE', []],
   ['NONE with a reason', 'NONE\nIt only reports.', []],
+  [
+    'replies, then NONE',
+    'Yes, go with steps 1 and 2\nGo, at 720p\nNONE',
+    ['Yes, go with steps 1 and 2', 'Go, at 720p'],
+  ],
   ['no answer', null, []],
 ] as const) {
   test(`parseReplies: ${name}`, () => assert.deepEqual(parseReplies(answer), expected));

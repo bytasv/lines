@@ -33,7 +33,8 @@ per option. A tap sends exactly the words shown. Off in Settings → Transcript,
    failed, the setting is off, `waitsForUser` is false, or the turn's text is empty.
 2. `lastTurn` takes the text the agent said after its last tool call. The helper (Haiku, or GPT for a GPT session,
    through `sessions.helper`) gets the last 3,000 characters in `<message>` tags.
-3. `parseReplies` keeps up to three short lines, drops questions, slash commands and anything over 40 characters.
+3. `parseReplies` reads the lines before a `NONE` line as replies; `NONE` ends the list, and what follows it is
+   an explanation. It keeps up to three short lines, dropping questions, slash commands and anything over 40 characters.
 4. Nothing is written if the session moved on, was deleted, or the turn's result is no longer the last one. The
    check has no `await` before the emit. A `reply-suggestions` event is appended with the result's seq.
 5. The web scan (`currentSuggestions`) shows the replies only while the last `result` is the one they name and
