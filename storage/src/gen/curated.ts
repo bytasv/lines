@@ -35,7 +35,11 @@ export const CURATED: CuratedModel[] = [
     blurb: 'Cheap drafts, natural light', seconds: 15, hide: ['watermark'],
   },
   {
-    slug: 'bytedance/seedream-5-5-uncensored-advanced', name: 'Seedream 5.5 Uncensored', maker: 'ByteDance', kind: 'image', restricted: true,
+    slug: 'bytedance/seedream-5-5-uncensored', name: 'Seedream 5.5 Uncensored', maker: 'ByteDance', kind: 'image', restricted: true,
+    blurb: 'Makes a picture, or edits one of yours', seconds: 15, hide: ['watermark'],
+  },
+  {
+    slug: 'bytedance/seedream-5-5-uncensored-advanced', name: 'Seedream 5.5 Uncensored Advanced', maker: 'ByteDance', kind: 'image', restricted: true,
     blurb: 'Edits or combines up to 10 pictures, any size', seconds: 15, hide: ['watermark'],
   },
   {

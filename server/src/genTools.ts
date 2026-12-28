@@ -249,7 +249,7 @@ export async function runGenTool(
         return ok((await gen.models()).filter((m) => !args.type || m.kind === args.type).map(modelRow));
       case 'gen_get_model': {
         const slug = str(args.modelSlug);
-        const m = (await gen.models()).find((x) => x.slug === slug);
+        const m = (await gen.models(slug)).find((x) => x.slug === slug);
         return m ? ok(modelView(m, args.with === 'references' || args.with === 'frames' ? args.with : 'none')) : fail(`There is no model "${slug}". Take a \`slug\` from gen_list_models.`);
       }
       case 'gen_job_status': {

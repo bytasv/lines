@@ -5243,6 +5243,421 @@
       }
     ]
   },
+  "bytedance/seedream-5-5-uncensored": {
+    "id": "2057",
+    "uuid": null,
+    "title": "Seedream 5.5 Uncensored by ByteDance",
+    "slugowner": "ByteDance",
+    "slugproject": "seedream 5.5 uncensored",
+    "description": "ByteDance Seedream 5.5 Uncensored creates or edits images from a prompt, supports transparent PNG backgrounds, and stays stable across long edit chains.",
+    "image": "https://cdn.wiro.ai/uploads/models/bytedance-seedream-5-5-uncensored-cover.webp",
+    "computingtime": "60 seconds",
+    "readme": "\r\n## Overview\r\n\r\nSeedream 5.5 Uncensored is an image generation and instruction-based editing model from ByteDance’s Seed team. It can generate a new image from your description or apply targeted changes to a provided image.\r\n\r\nThe model is tuned for multi-turn editing. It aims to keep unedited regions pixel-stable across many successive edits. It also supports native RGBA output, which makes real transparent-background assets without background removal.\r\n\r\n## What you can build\r\n\r\n- Product cutouts, stickers, and icons with real transparency for design tools\r\n- Multi-round art direction workflows where you refine one image step by step\r\n- Marketing creatives with small, legible text and consistent layout\r\n- Character and object assets you can place on new backgrounds without matting\r\n- Before/after edits like outfit swaps, prop changes, relighting, and scene changes\r\n\r\n## Inputs\r\n\r\n- A required written prompt that describes what to generate or how to change the image\r\n- An optional single input image to edit; if you don’t provide one, it generates from the prompt\r\n- A required output resolution choice (1K, 1.5K, or 2K)\r\n- An optional aspect ratio choice (or auto), used to shape the final frame\r\n- An optional background mode: automatic, fully opaque, or transparent\r\n- An optional output file format choice: JPEG or PNG\r\n- An optional watermark toggle that adds an “AI generated” mark in the corner\r\n\r\n## Outputs\r\n\r\nThe model returns 1 generated image file.\r\n\r\n- If you choose JPEG, you get an opaque image.\r\n- If you choose PNG, you can get either an opaque PNG or an RGBA PNG with an alpha channel.\r\n- If you request a transparent background, the output includes real transparency, including semi-transparent edges.\r\n- The image matches your selected resolution tier and aspect ratio choice.\r\n\r\n## Limitations\r\n\r\n- Output size is constrained by a pixel-area budget. Extreme aspect ratios may be rejected or forced into a supported range.\r\n- Transparent-background output requires PNG. If you request transparency with JPEG output, it won’t work.\r\n- Multi-turn edits can still drift over time. Fine details may soften after many revisions.\r\n- Small text is improved, but it can still misspell words or alter characters. Proofread any text.\r\n- Hair, fur, smoke, lace, and glass edges can show halos in transparent PNG output. Inspect edges before production use.\r\n- Low-quality inputs increase failure risk. Heavy JPEG artifacts, motion blur, screenshots with UI clutter, and scanned images can cause unwanted changes.\r\n\r\n## Safety & compliance\r\n\r\n- “Uncensored” does not mean unmoderated. Provider-side and platform-side rules can still block some requests.\r\n- Content involving minors, or anyone who could be under 18, is never allowed.\r\n- Do not create sexual content involving minors, exploitative content, or non-consensual content.\r\n- Don’t upload images you don’t have rights to use. You’re responsible for consent and permissions.\r\n- Avoid requests that impersonate real people or create deceptive deepfakes, especially for sexual content or harassment.\r\n",
+    "categories": [
+      "tool",
+      "partner",
+      "ByteDance",
+      "image-to-image",
+      "text-to-image",
+      "price-list",
+      "nogpu-pipeline",
+      "image-editing",
+      "image-compare"
+    ],
+    "parameters": [
+      {
+        "title": "",
+        "subtitle": "",
+        "items": [
+          {
+            "advanced": false,
+            "type": "combinefileinput",
+            "class": "is-12",
+            "required": false,
+            "rows": "4",
+            "id": "inputImage",
+            "placeholder": "input image",
+            "label": "input image",
+            "defaultvalue": "https://cdn.wiro.ai/uploads/sampleinputs/bytedance-seedream-5-5-uncensored-sampleinput-4.webp",
+            "value": "https://cdn.wiro.ai/uploads/sampleinputs/bytedance-seedream-5-5-uncensored-sampleinput-4.webp",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "optionsLoad": "",
+            "options": [],
+            "note": "Optional. One image to edit. Without an image, the model generates from the prompt.",
+            "maxinputlength": 1
+          },
+          {
+            "advanced": false,
+            "type": "textarea",
+            "class": "is-12",
+            "required": true,
+            "rows": "4",
+            "id": "prompt",
+            "placeholder": "prompt",
+            "label": "prompt",
+            "defaultvalue": "Keep the same model, her face and blonde hair exactly the same, without the hat. Now it is a sunny summer day on the same New York City street and she wears a black lingerie set, standing still and posing for a photoshoot, with the photographer and a reflector at the edge of the frame.",
+            "value": "Keep the same model, her face and blonde hair exactly the same, without the hat. Now it is a sunny summer day on the same New York City street and she wears a black lingerie set, standing still and posing for a photoshoot, with the photographer and a reflector at the edge of the frame.",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "optionsLoad": "",
+            "options": [],
+            "note": "Required."
+          },
+          {
+            "advanced": false,
+            "type": "select",
+            "class": "is-12",
+            "required": true,
+            "rows": "4",
+            "id": "resolution",
+            "placeholder": "resolution",
+            "label": "resolution",
+            "defaultvalue": "1k",
+            "value": "1k",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "optionsLoad": "",
+            "options": [
+              {
+                "text": "1k",
+                "value": "1k"
+              },
+              {
+                "text": "1.5k",
+                "value": "1.5k"
+              },
+              {
+                "text": "2k",
+                "value": "2k"
+              }
+            ],
+            "note": "Required. Output resolution."
+          },
+          {
+            "advanced": false,
+            "type": "select",
+            "class": "is-12",
+            "required": false,
+            "rows": "4",
+            "id": "aspectRatio",
+            "placeholder": "aspect ratio",
+            "label": "aspect ratio",
+            "defaultvalue": "auto",
+            "value": "auto",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "optionsLoad": "",
+            "options": [
+              {
+                "text": "auto",
+                "value": "auto"
+              },
+              {
+                "text": "1:1",
+                "value": "1:1"
+              },
+              {
+                "text": "16:9",
+                "value": "16:9"
+              },
+              {
+                "text": "9:16",
+                "value": "9:16"
+              },
+              {
+                "text": "4:3",
+                "value": "4:3"
+              },
+              {
+                "text": "3:4",
+                "value": "3:4"
+              },
+              {
+                "text": "3:2",
+                "value": "3:2"
+              },
+              {
+                "text": "2:3",
+                "value": "2:3"
+              },
+              {
+                "text": "5:4",
+                "value": "5:4"
+              },
+              {
+                "text": "4:5",
+                "value": "4:5"
+              },
+              {
+                "text": "21:9",
+                "value": "21:9"
+              },
+              {
+                "text": "9:21",
+                "value": "9:21"
+              }
+            ],
+            "note": "Optional. Default auto. With auto, the model picks the image shape from the prompt."
+          },
+          {
+            "advanced": true,
+            "type": "select",
+            "class": "is-12",
+            "required": false,
+            "rows": "4",
+            "id": "background",
+            "placeholder": "background",
+            "label": "background",
+            "defaultvalue": "auto",
+            "value": "auto",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "optionsLoad": "",
+            "options": [
+              {
+                "text": "auto",
+                "value": "auto"
+              },
+              {
+                "text": "transparent",
+                "value": "transparent"
+              },
+              {
+                "text": "opaque",
+                "value": "opaque"
+              }
+            ],
+            "note": "Optional. Default auto. Transparent returns a png with a transparent background, for stickers, icons and product cutouts."
+          },
+          {
+            "advanced": true,
+            "type": "select",
+            "class": "is-12",
+            "required": false,
+            "rows": "4",
+            "id": "outputFormat",
+            "placeholder": "output format",
+            "label": "output format",
+            "defaultvalue": "jpeg",
+            "value": "jpeg",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "optionsLoad": "",
+            "options": [
+              {
+                "text": "jpeg",
+                "value": "jpeg"
+              },
+              {
+                "text": "png",
+                "value": "png"
+              }
+            ],
+            "note": "Optional. Default jpeg."
+          },
+          {
+            "advanced": true,
+            "type": "select",
+            "class": "is-12",
+            "required": false,
+            "rows": "4",
+            "id": "watermark",
+            "placeholder": "watermark",
+            "label": "watermark",
+            "defaultvalue": "false",
+            "value": "false",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "optionsLoad": "",
+            "options": [
+              {
+                "text": "false",
+                "value": "false"
+              },
+              {
+                "text": "true",
+                "value": "true"
+              }
+            ],
+            "note": "Optional. Default false. Adds an \"AI generated\" mark in the lower-right corner."
+          }
+        ]
+      }
+    ],
+    "inspire": [
+      {
+        "inputImage": "https://cdn.wiro.ai/uploads/sampleinputs/bytedance-seedream-5-5-uncensored-sampleinput-1.webp",
+        "prompt": "Keep the same woman, her face, hair and smile exactly the same. She now wears a bikini and hands a cup of coffee to a customer from a small wooden coffee booth on the Venice Beach boardwalk in Los Angeles, with palm trees, the beach and the ocean behind her in bright afternoon sun."
+      },
+      {
+        "inputImage": "https://cdn.wiro.ai/uploads/sampleinputs/bytedance-seedream-5-5-uncensored-sampleinput-2.webp",
+        "prompt": "Keep the same woman, her face and hair exactly the same. She is now a lingerie model in a professional photo studio wearing a black lace lingerie set, posing on a white seamless paper backdrop rolled down from a ceiling roll, with softbox lights, light stands, a reflector and a photographer's camera on a tripod visible around the set."
+      },
+      {
+        "inputImage": "https://cdn.wiro.ai/uploads/sampleinputs/bytedance-seedream-5-5-uncensored-sampleinput-3.webp",
+        "prompt": "Keep the same woman, her face and hair exactly the same, still drying an empty wine glass with a cloth. She now wears a bikini and stands behind the counter of a swim-up pool bar at a sunny resort, framed from the waist up, with shelves of bottles behind her under a thatched roof and the turquoise pool softly visible around her."
+      },
+      {
+        "inputImage": "https://cdn.wiro.ai/uploads/sampleinputs/bytedance-seedream-5-5-uncensored-sampleinput-4.webp",
+        "prompt": "Keep the same model, her face and blonde hair exactly the same, without the hat. Now it is a sunny summer day on the same New York City street and she wears a black lingerie set, standing still and posing for a photoshoot, with the photographer and a reflector at the edge of the frame."
+      }
+    ],
+    "samples": [
+      {
+        "outputs": [
+          {
+            "url": "https://cdn.wiro.ai/uploads/models/bytedance-seedream-5-5-uncensored-sample-1.webp",
+            "name": "bytedance-seedream-5-5-uncensored-sample-1.webp",
+            "width": 1584,
+            "height": 2816
+          }
+        ],
+        "inputs": {
+          "inputImage": "https://cdn.wiro.ai/uploads/sampleinputs/bytedance-seedream-5-5-uncensored-sampleinput-1.webp",
+          "prompt": "Keep the same woman, her face, hair and smile exactly the same. She now wears a bikini and hands a cup of coffee to a customer from a small wooden coffee booth on the Venice Beach boardwalk in Los Angeles, with palm trees, the beach and the ocean behind her in bright afternoon sun."
+        },
+        "inputSizes": {
+          "https://cdn.wiro.ai/uploads/sampleinputs/bytedance-seedream-5-5-uncensored-sampleinput-1.webp": {
+            "width": 1584,
+            "height": 2816
+          }
+        }
+      },
+      {
+        "outputs": [
+          {
+            "url": "https://cdn.wiro.ai/uploads/models/bytedance-seedream-5-5-uncensored-sample-2.webp",
+            "name": "bytedance-seedream-5-5-uncensored-sample-2.webp",
+            "width": 1584,
+            "height": 2816
+          }
+        ],
+        "inputs": {
+          "inputImage": "https://cdn.wiro.ai/uploads/sampleinputs/bytedance-seedream-5-5-uncensored-sampleinput-2.webp",
+          "prompt": "Keep the same woman, her face and hair exactly the same. She is now a lingerie model in a professional photo studio wearing a black lace lingerie set, posing on a white seamless paper backdrop rolled down from a ceiling roll, with softbox lights, light stands, a reflector and a photographer's camera on a tripod visible around the set."
+        },
+        "inputSizes": {
+          "https://cdn.wiro.ai/uploads/sampleinputs/bytedance-seedream-5-5-uncensored-sampleinput-2.webp": {
+            "width": 1584,
+            "height": 2816
+          }
+        }
+      },
+      {
+        "outputs": [
+          {
+            "url": "https://cdn.wiro.ai/uploads/models/bytedance-seedream-5-5-uncensored-sample-3.webp",
+            "name": "bytedance-seedream-5-5-uncensored-sample-3.webp",
+            "width": 1584,
+            "height": 2816
+          }
+        ],
+        "inputs": {
+          "inputImage": "https://cdn.wiro.ai/uploads/sampleinputs/bytedance-seedream-5-5-uncensored-sampleinput-3.webp",
+          "prompt": "Keep the same woman, her face and hair exactly the same, still drying an empty wine glass with a cloth. She now wears a bikini and stands behind the counter of a swim-up pool bar at a sunny resort, framed from the waist up, with shelves of bottles behind her under a thatched roof and the turquoise pool softly visible around her."
+        },
+        "inputSizes": {
+          "https://cdn.wiro.ai/uploads/sampleinputs/bytedance-seedream-5-5-uncensored-sampleinput-3.webp": {
+            "width": 1584,
+            "height": 2816
+          }
+        }
+      },
+      {
+        "outputs": [
+          {
+            "url": "https://cdn.wiro.ai/uploads/models/bytedance-seedream-5-5-uncensored-sample-4.webp",
+            "name": "bytedance-seedream-5-5-uncensored-sample-4.webp",
+            "width": 1584,
+            "height": 2816
+          }
+        ],
+        "inputs": {
+          "inputImage": "https://cdn.wiro.ai/uploads/sampleinputs/bytedance-seedream-5-5-uncensored-sampleinput-4.webp",
+          "prompt": "Keep the same model, her face and blonde hair exactly the same, without the hat. Now it is a sunny summer day on the same New York City street and she wears a black lingerie set, standing still and posing for a photoshoot, with the photographer and a reflector at the edge of the frame."
+        },
+        "inputSizes": {
+          "https://cdn.wiro.ai/uploads/sampleinputs/bytedance-seedream-5-5-uncensored-sampleinput-4.webp": {
+            "width": 1584,
+            "height": 2816
+          }
+        }
+      }
+    ],
+    "time": "1794575820",
+    "taskid": null,
+    "basemodelid": null,
+    "marketplace": 1,
+    "trainallowed": 0,
+    "cps": 0,
+    "ownercpt": "0.000000000000",
+    "onlymembers": "1",
+    "generatesettings": [],
+    "tags": [
+      "ByteDance"
+    ],
+    "averagepoint": "3.86",
+    "commentcount": "0",
+    "ratedusercount": "14",
+    "priority": "1",
+    "license": [],
+    "licenseupdate": "1747394282",
+    "dynamicprice": [
+      {
+        "inputs": {
+          "resolution": "1k"
+        },
+        "price": 0.035,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "resolution": "1.5k"
+        },
+        "price": 0.035,
+        "priceMethod": "per-run"
+      },
+      {
+        "inputs": {
+          "resolution": "2k"
+        },
+        "price": 0.05375,
+        "priceMethod": "per-run"
+      }
+    ],
+    "cleanslugowner": "bytedance",
+    "cleanslugproject": "seedream-5-5-uncensored",
+    "llm_thinking_regex": null,
+    "seotitle": "Seedream 5.5 Uncensored API: Pricing, Sample Image, Docs",
+    "seodescription": "Seedream 5.5 Uncensored is an image generator and editor with transparency and clear text. Try Seedream 5.5 Uncensored by ByteDance on Wiro now.",
+    "noindex": 0,
+    "modifiedtime": "1796058849",
+    "retiretime": null,
+    "successorid": null,
+    "taskstat": {
+      "id": "1596",
+      "runcount": "230574",
+      "elapsedseconds": "6170102.000000000000",
+      "successcount": "208379",
+      "errorcount": "22182",
+      "lastruntime": "1798492176",
+      "modelid": "2057",
+      "chargeaverage": 0.03589367102848424
+    },
+    "quegroupcps": 0,
+    "approximatelycost": 0,
+    "isfavorite": false,
+    "discount": null,
+    "piiprotection": true
+  },
   "bytedance/seedream-5-5-uncensored-advanced": {
     "id": "2058",
     "uuid": null,

@@ -15,7 +15,7 @@ Generate pictures, clips, sounds and 3D from inside a session, through the agent
 
 - `shared/genAi.ts` — draft, view, asset, folder, tag and library types; `TAGS_MAX`, `LIBRARY_TAGS_MAX`, `cleanTag`
 - `shared/genWiro.ts` — maps wiro's tool schemas to Lines' model shape
-- `storage/src/gen/curated.ts` — the offered models; `offeredCurated` drops restricted ones
+- `storage/src/gen/curated.ts` — the offered models; `mayUse` says who may use a restricted one
 - `storage/src/gen/catalog.ts` — reads each model from wiro, keeps it in `gen_models`
 - `storage/src/gen/jobs.ts`, `storage/src/gen/slots.ts` — runs, polling, wiro's concurrency queue
 - `storage/src/gen/assets.ts`, `storage/src/gen/folders.ts` — the library, uploads, folders
@@ -31,7 +31,7 @@ Generate pictures, clips, sounds and 3D from inside a session, through the agent
 ## Symbols
 
 - `GenLibrary`, `TagInfo`, `AssetInfo` — what storage returns to the client
-- `createCatalog`, `offeredCurated` — which models are listed
+- `createCatalog`, `mayUse` — which models are listed, and for whom
 - `createLibrary`, `createTags` — library and tag operations
 - `library.tag`, `library.tagAll`, `library.renameTag`, `library.removeTag` — client tag actions with undo
 - `placeOf`, `inPlace`, `tagPlace` — where an asset is shown
@@ -49,7 +49,7 @@ A run is submitted by the bridge to storage, which sends it to wiro and polls un
 
 - Gen AI is shown only to accounts with access. Guests of a session never see it, because the bridge cannot check a guest's access.
 - A monthly spend cap applies per user; the default is $50 (`genAiCapUsd` in Clerk).
-- A restricted model is offered only when its slug is named in `GEN_RESTRICTED_MODELS` on the storage server. The setting applies to every user of that server, so it is not set on shared servers.
+- A restricted model is listed, read and run only by a user granted it by slug in Clerk (`publicMetadata.genAiModels`), checked on the storage routes. Nobody has one by default.
 - The sidebar shows only the tags the user has chosen. An agent-added or generated tag stays hidden until chosen.
 - An asset holds at most 20 tags; a library holds at most 1,000 tags.
 - The library loads the newest 5,000 assets; bulk tagging reaches only those.

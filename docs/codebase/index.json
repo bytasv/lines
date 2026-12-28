@@ -6541,7 +6541,7 @@
         "GenLibrary",
         "TagInfo",
         "createCatalog",
-        "offeredCurated",
+        "mayUse",
         "createLibrary",
         "createTags",
         "library",
@@ -6559,7 +6559,7 @@
       "businessRules": [
         "Gen AI only for accounts with access; never shown to guests",
         "Monthly spend cap per user, default $50",
-        "Restricted models only when named in GEN_RESTRICTED_MODELS on storage",
+        "Restricted models only for users granted them by slug in Clerk (genAiModels)",
         "Sidebar shows only tags the user chose",
         "At most 20 tags per asset and 1000 per library",
         "Library loads the newest 5000 assets; bulk tagging reaches only those"

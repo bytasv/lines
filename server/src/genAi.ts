@@ -270,9 +270,14 @@ export class GenAi {
     return new Error(!res && !this.deps.token() ? NO_TOKEN : (errorOf(res?.body) ?? `${otherwise} Try again in a moment.`));
   }
 
-  /** Every model on offer. Kept for a while: an agent asks several times over one card. */
-  async models(): Promise<GenModel[]> {
-    if (this.catalogue && Date.now() - this.catalogue.at < MODELS_TTL_MS) return this.catalogue.models;
+  /**
+   * Every model on offer. Kept for a while: an agent asks several times over one card.
+   * One that is `wanted` and not in the kept list is looked for anew: it may have been
+   * added, or switched on for this user, since.
+   */
+  async models(wanted?: string): Promise<GenModel[]> {
+    const kept = this.catalogue;
+    if (kept && Date.now() - kept.at < MODELS_TTL_MS && (!wanted || kept.models.some((m) => m.slug === wanted))) return kept.models;
     const res = await this.call('GET', '/gen/models');
     const models = res?.status === 200 ? (res.body as { models?: GenModel[] } | null)?.models : undefined;
     if (Array.isArray(models) && models.length) {
@@ -391,8 +396,8 @@ export class GenAi {
   async propose(input: Record<string, unknown>): Promise<{ ok: true; input: Record<string, unknown> } | { ok: false; message: string }> {
     if (!this.enabled) return { ok: false, message: OFF };
     try {
-      const models = await this.models();
       const slug = text(input.modelSlug) || text(input.model);
+      const models = await this.models(slug);
       const m = models.find((x) => x.slug === slug);
       if (!m) return { ok: false, message: `There is no model "${slug}". Take a \`slug\` from gen_list_models.` };
 
@@ -465,7 +470,7 @@ export class GenAi {
     if (!this.deps.token()) return { ok: false, reason: NO_TOKEN };
 
     const slug = (press.answer as Partial<GenDraft> | null)?.model;
-    const m = (await this.models()).find((x) => x.slug === slug);
+    const m = (await this.models(slug)).find((x) => x.slug === slug);
     if (!m) return { ok: false, reason: 'That model is no longer offered. Pick another one.' };
     const draft = normalizeGenAnswer(m, press.answer);
     if (!draft) return { ok: false, reason: 'That generation could not be read.' };

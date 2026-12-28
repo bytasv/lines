@@ -335,6 +335,22 @@ export function AssetBrowser({
       </div>
     ) : null;
 
+  /** Folds a row that holds others, without opening it. */
+  const twist = (id: string, name: string) => (
+    <span
+      className="lines-gen-twist"
+      role="button"
+      aria-label={`${isOpen(id) ? 'Fold' : 'Unfold'} ${name}`}
+      onClick={(e) => {
+        stop(e);
+        toggle(id);
+      }}
+      onDoubleClick={stop}
+    >
+      <IconChevronRight size={12} style={{ transform: isOpen(id) ? 'rotate(90deg)' : undefined, transition: 'transform 120ms' }} />
+    </span>
+  );
+
   const folderRow = (f: AssetFolderInfo, depth: number): ReactNode => {
     const ref = folderRef(f.id);
     const unfolded = isOpen(f.id);
@@ -376,18 +392,7 @@ export function AssetBrowser({
           }}
           {...drop(f.id)}
         >
-          <span
-            className="lines-gen-twist"
-            role="button"
-            aria-label={`${unfolded ? 'Fold' : 'Unfold'} ${f.name}`}
-            onClick={(e) => {
-              stop(e);
-              toggle(f.id);
-            }}
-            onDoubleClick={stop}
-          >
-            <IconChevronRight size={12} style={{ transform: unfolded ? 'rotate(90deg)' : undefined, transition: 'transform 120ms' }} />
-          </span>
+          {twist(f.id, f.name)}
           {f.generations ? <IconSparkles size={14} /> : unfolded ? <IconFolderOpen size={14} /> : <IconFolder size={14} />}
           {isNaming(f.id) ? (
             nameField(f.name, (name) => void library.renameFolder(f.id, name))
@@ -583,7 +588,8 @@ export function AssetBrowser({
           <>
             {running.length > 0 && (
               <>
-                {listRow(GOING, <IconHourglass size={14} />, 'In progress', {
+                {listRow(GOING, <>{twist(GOING, 'In progress')}<IconHourglass size={14} /></>, 'In progress', {
+                  style: indent(0),
                   'aria-expanded': isOpen(GOING),
                   onClick: (e: MouseEvent) => {
                     // As a folder's: on screen already, it folds instead.

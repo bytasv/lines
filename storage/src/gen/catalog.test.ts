@@ -98,6 +98,23 @@ describe('a restricted model', () => {
     assert.equal(mayUse('bytedance/seedream-5-5', []), true);
   });
 
+  test('one granted does not bring the other', () => {
+    const PLAIN = 'bytedance/seedream-5-5-uncensored';
+    assert.equal(mayUse(PLAIN, []), false);
+    assert.equal(mayUse(PLAIN, [SEEDREAM]), false);
+    assert.equal(mayUse(PLAIN, [PLAIN]), true);
+    assert.equal(mayUse(SEEDREAM, [PLAIN]), false);
+  });
+
+  test('the plain one takes a single image, and its own resolutions and aspects', async () => {
+    const m = (await fixtureCatalog().get('bytedance/seedream-5-5-uncensored'))!;
+    const params = paramsFor(m);
+    assert.deepEqual(params.find((p) => p.id === 'resolution')!.options!.map((o) => o.value), ['1k', '1.5k', '2k']);
+    assert.ok(params.some((p) => p.id === 'aspect'));
+    assert.ok(!params.some((p) => p.id === 'watermark'));
+    assert.equal(m.references?.takes.image?.max, 1);
+  });
+
   test('takes width and height, offers the picker aspects, and drops the watermark', async () => {
     const m = (await fixtureCatalog().get(SEEDREAM))!;
     assert.equal(m.kind, 'image');

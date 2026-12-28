@@ -44,6 +44,7 @@ class Storage {
   /** The run goes through and its answer is lost, or nothing is there at all. */
   down: 'after' | 'all' | null = null;
   assets: Record<string, unknown>[] = [];
+  models = MODELS;
   file = 'picture';
 
   fetch = (async (url: string | URL, init: RequestInit = {}) => {
@@ -55,7 +56,7 @@ class Storage {
     const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
     if (pathname === '/file') return new Response(this.file);
     if (pathname === '/gen/access') return json(200, { enabled: this.enabled, spentUsd: 0, capUsd: 50 });
-    if (pathname === '/gen/models') return json(200, { models: MODELS });
+    if (pathname === '/gen/models') return json(200, { models: this.models });
     if (pathname === '/assets') return json(200, { assets: this.assets, folders: [{ id: 'hero', name: 'Hero', parent: null }, { id: 'two', name: 'Two', parent: 'hero' }] });
     if (pathname === '/assets/made') return json(200, { asset: { id: 'made-1', name: new URL(url).searchParams.get('name'), about: Object.fromEntries(new URL(url).searchParams) } });
     if (pathname.endsWith('/speech')) return json(200, { data: '' });
@@ -221,6 +222,16 @@ describe('a run', () => {
     assert.match(((await h.submit({ answer: draftFor(NANO) })) as { reason: string }).reason, /Write a prompt/);
     assert.match(((await h.submit({ answer: { model: 'no/such' } })) as { reason: string }).reason, /no longer offered/);
     assert.ok(!h.storage.calls.some((c) => c.method === 'POST'));
+  });
+
+  test('a model switched on since the list was read can run', async () => {
+    const h = harness();
+    h.storage.models = MODELS.filter((m) => m.slug !== NANO.slug);
+    await h.gen.models();
+    h.storage.models = MODELS;
+    assert.ok((await h.submit()).ok);
+    await h.gen.models(NANO.slug);
+    assert.equal(h.storage.calls.filter((c) => c.path === '/gen/models').length, 2, 'and the list is kept again');
   });
 
   test('without the flag nothing is sent', async () => {
