@@ -114,6 +114,10 @@ describe('kubiPrep', () => {
     assert.equal(kubiPrep(items, true).preparing, false);
   });
 
+  test('building in 3D is not one either: each scene shows as it lands', () => {
+    assert.equal(kubiPrep([user, group(tool('s1', 'mcp__lines__edit_3d', { name: 'Bench' }))], true).preparing, false);
+  });
+
   test('a finished turn prepares nothing', () => {
     assert.equal(kubiPrep([user, group(list('l1', { isError: true }))], false).preparing, false);
   });

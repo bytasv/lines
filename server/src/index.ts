@@ -23,7 +23,7 @@ for (const envFile of [
   if (fs.existsSync(envFile)) dotenv.config({ path: envFile });
 }
 import { WebSocketServer, WebSocket } from 'ws';
-import type { Actor, ClientMessage, KubiCaptureInput, ServerMessage, SocketAccess, UserUiSettings } from '@lines/shared';
+import type { Actor, ClientMessage, KubiCaptureInput, KubiSceneInput, ServerMessage, SocketAccess, UserUiSettings } from '@lines/shared';
 import { smartRoutingIssues } from './turnRouting.ts';
 import {
   APP_PROTOCOL_VERSION,
@@ -40,6 +40,7 @@ import {
   normalizeRootPath,
   capsForPreset,
   projectRoots,
+  rootsForCwd,
   sanitizeSessionLayout,
   SHARE_PRESETS,
   isLinesSession,
@@ -103,6 +104,7 @@ import { KubiDesignRelay, kubiDesignEnabled, unseenChange, type KubiRelayOp } fr
 import { isCodexSession } from './sessions.ts';
 import { ensureLinesSession, linesRefusal, promptLines } from './linesSession.ts';
 import { captureForAgent, kubiRepo, kubiWebOrigin } from './kubiCapture.ts';
+import { sceneForAgent } from './kubiScene.ts';
 import { KubiPreviews } from './kubiPreview.ts';
 import { gitToplevel, KubiRunnerManager, kubiSetupMissingText, productionRunner, type KubiRunnerOptions } from './kubiRunner.ts';
 import { AGENT_AUTH_WAIT_MS, McpAuthPending, type McpAuthSettled } from './mcpAuth.ts';
@@ -1697,6 +1699,10 @@ function mcpToolSession(ctx: UserContext, sessionId: string, signal: AbortSignal
               relay,
               signal,
             }),
+          kubiScene: (input: KubiSceneInput) => {
+            const cwd = ctx.sessions.get(sessionId)?.cwd ?? '';
+            return sceneForAgent({ sessionId, input, cwd, roots: cwd ? rootsForCwd(ctx.store.loadProjects(), cwd) : [], relay });
+          },
         }
       : {}),
   };

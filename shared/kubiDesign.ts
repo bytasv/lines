@@ -273,6 +273,8 @@ export interface KubiCanvasResult {
   subtrees?: { id: string; outline: string }[];
   /** With `query`: layers found by name or text. */
   matches?: { id: string; name: string; path: string; width: number | null; height: number | null; text?: string }[];
+  /** The 3D scenes among the layers the read is about, whole: no outline or code shows what is in one. */
+  scenes?: KubiSceneLayer[];
 }
 
 /** Most generated code one read passes to the agent, across all layers. */
@@ -384,9 +386,9 @@ export function narrowCanvasResult(data: unknown): KubiCanvasResult | null {
   };
 }
 
-/** The subtrees and matches of a canvas read, capped; nothing when there are none. */
-function deepOf(d: Record<string, unknown>): Pick<KubiCanvasResult, 'subtrees' | 'matches'> {
-  const out: Pick<KubiCanvasResult, 'subtrees' | 'matches'> = {};
+/** The subtrees, matches and 3D scenes of a canvas read, capped; nothing when there are none. */
+function deepOf(d: Record<string, unknown>): Pick<KubiCanvasResult, 'subtrees' | 'matches' | 'scenes'> {
+  const out: Pick<KubiCanvasResult, 'subtrees' | 'matches' | 'scenes'> = {};
   if (Array.isArray(d.subtrees)) {
     const subtrees = d.subtrees.slice(0, KUBI_READ_IDS_MAX).flatMap((raw) => {
       const t = raw as { id?: unknown; outline?: unknown } | null;
@@ -414,6 +416,16 @@ function deepOf(d: Record<string, unknown>): Pick<KubiCanvasResult, 'subtrees' |
       ];
     });
     out.matches = matches;
+  }
+  if (Array.isArray(d.scenes)) {
+    const scenes = d.scenes.slice(0, KUBI_READ_IDS_MAX).flatMap((raw): KubiSceneLayer[] => {
+      const layer = raw as Record<string, unknown> | null;
+      const id = layer ? layerId(layer.id) : null;
+      const scene = id ? narrowScene(raw) : null;
+      const more = layer ? count(layer.more) : null;
+      return id && scene ? [{ id, name: oneLine(layer!.name, DESIGN_NAME_MAX) || '3D scene', ...scene, ...(more ? { more } : {}) }] : [];
+    });
+    if (scenes.length) out.scenes = scenes;
   }
   return out;
 }
@@ -713,6 +725,329 @@ export function narrowDeleteResult(data: unknown): KubiDeleteResult | null {
   };
 }
 
+// ---------------------------------------------------------------------------
+// 3D scenes: `edit_3d`
+// ---------------------------------------------------------------------------
+//
+// A scene is one layer of the document holding plain data: objects with a place,
+// a turn, a size and a colour. The agent sends the objects it changes, by id; Kubi
+// keeps the rest as they are, and answers with the whole scene and a picture. A
+// `.glb` the agent names is read by the bridge (server/src/kubiScene.ts) and handed
+// to the claiming tab by id, the way captures are.
+
+export const KUBI_SCENE_KINDS = ['model', 'box', 'cylinder', 'sphere', 'cone'] as const;
+export type KubiSceneKind = (typeof KUBI_SCENE_KINDS)[number];
+export const KUBI_SCENE_VIEWS = ['corner', 'front', 'side', 'top', 'camera'] as const;
+export type KubiSceneView = (typeof KUBI_SCENE_VIEWS)[number];
+/** x, y, z: metres, or degrees for a rotation. */
+export type KubiVector = [number, number, number];
+
+/** One object as the scene holds it. */
+export interface KubiSceneObject {
+  id: string;
+  name: string;
+  kind: KubiSceneKind;
+  /** A model's file, as the document keeps it. */
+  src?: string;
+  position: KubiVector;
+  rotation: KubiVector;
+  size: KubiVector;
+  color?: string;
+}
+
+export interface KubiScene {
+  objects: KubiSceneObject[];
+  view: KubiSceneView;
+  camera?: { position: KubiVector; target: KubiVector };
+  background?: string;
+  grid: boolean;
+}
+
+/** A scene in a canvas read. `more`: objects left out, past what one read carries. */
+export type KubiSceneLayer = KubiScene & { id: string; name: string; more?: number };
+
+/** What one call says about one object: only what is given changes. */
+export interface KubiSceneObjectInput {
+  id: string;
+  name?: string;
+  kind?: KubiSceneKind;
+  /** A `.glb` in the session's folders; relayed, the key of one of the request's `files`. */
+  file?: string;
+  /** The share of the file's triangles to keep. */
+  detail?: number;
+  src?: string;
+  /** A model scaled to this height, metres. */
+  height?: number;
+  position?: KubiVector;
+  rotation?: KubiVector;
+  size?: KubiVector;
+  /** Null takes it away. */
+  color?: string | null;
+}
+
+/** One `edit_3d` call, checked. Whether a number makes sense in a scene is Kubi's to say. */
+export interface KubiSceneInput {
+  /** The scene to change; without one, a new scene is made. */
+  nodeId?: string;
+  name?: string;
+  objects: KubiSceneObjectInput[];
+  remove?: string[];
+  view?: KubiSceneView;
+  camera?: { position: KubiVector; target: KubiVector };
+  background?: string | null;
+  grid?: boolean;
+  /** A new scene's layer, px. */
+  width?: number;
+  height?: number;
+  target: KubiDesignTarget;
+  /** The Kubi document's name, used only when this call creates one. */
+  document?: string;
+}
+
+/** An `edit_3d` call as it is relayed: each file once, by the id the bridge holds its bytes under. */
+export interface KubiSceneRequest extends KubiSceneInput {
+  files: { key: string; name: string; captureId: string; detail?: number }[];
+}
+
+/** Most objects one call names, and one scene holds (Kubi's own limit). */
+export const KUBI_SCENE_OBJECTS_MAX = 1000;
+/** Most different files one call sends. */
+export const KUBI_SCENE_FILES_MAX = 10;
+const OBJECT_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const SCENE_PATH_MAX = 4096;
+
+function vector(v: unknown): KubiVector | null {
+  return Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n)) ? (v as KubiVector) : null;
+}
+
+/** A colour as the agent gives it: `"none"` takes it away, as null does. */
+function colour(v: unknown): string | null | undefined {
+  if (v === null || v === 'none') return null;
+  return typeof v === 'string' && v.length <= 20 ? v : undefined;
+}
+
+function checkSceneObject(v: unknown, at: string): { object: KubiSceneObjectInput } | { error: string } {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return { error: `${at} must be an object with an \`id\`.` };
+  const o = v as Record<string, unknown>;
+  if (typeof o.id !== 'string' || !OBJECT_ID.test(o.id)) {
+    return { error: `${at}.id is required: 1–64 letters, digits, dashes or underscores, like "seat" or "leg-1".` };
+  }
+  const object: KubiSceneObjectInput = { id: o.id };
+  if (o.name !== undefined) {
+    const name = oneLine(o.name, 80);
+    if (!name) return { error: `${at}.name must be a short name.` };
+    object.name = name;
+  }
+  if (o.kind !== undefined) {
+    if (!(KUBI_SCENE_KINDS as readonly unknown[]).includes(o.kind)) return { error: `${at}.kind must be one of ${KUBI_SCENE_KINDS.join(', ')}.` };
+    object.kind = o.kind as KubiSceneKind;
+  }
+  for (const field of ['file', 'src'] as const) {
+    if (o[field] === undefined) continue;
+    const value = o[field];
+    if (typeof value !== 'string' || !value.trim() || value.length > SCENE_PATH_MAX || HAS_CONTROL.test(value)) {
+      return { error: field === 'file' ? `${at}.file must be the path of a .glb file.` : `${at}.src must be the \`src\` of a model already in the document.` };
+    }
+    object[field] = value;
+  }
+  if (object.file && object.src) return { error: `${at} has both \`file\` and \`src\`: a new file, or a model already in the document.` };
+  if (object.kind === 'model' && !object.file && !object.src) {
+    return { error: `${at} is a model: give its \`file\` (a .glb), or the \`src\` of one already in the document.` };
+  }
+  if (object.file && object.kind && object.kind !== 'model') return { error: `${at} has a \`file\`, which makes it a model: leave out \`kind\`.` };
+  for (const [field, min, max] of [['detail', 0.01, 1], ['height', 0.001, 1000]] as const) {
+    const value = o[field];
+    if (value === undefined) continue;
+    if (typeof value !== 'number' || !(value >= min && value <= max)) {
+      return { error: `${at}.${field} must be a number from ${min} to ${max}${field === 'height' ? ' (metres)' : ', the share of the model to keep'}.` };
+    }
+    object[field] = value;
+  }
+  if (object.detail !== undefined && !object.file) return { error: `${at}.detail goes with a \`file\`: send the file again to change how much of it is kept.` };
+  for (const field of ['position', 'rotation', 'size'] as const) {
+    if (o[field] === undefined) continue;
+    const value = vector(o[field]);
+    if (!value) return { error: `${at}.${field} must be three numbers, ${field === 'size' ? '[width, height, depth] in metres' : field === 'rotation' ? '[x, y, z] in degrees' : '[x, y, z] in metres'}.` };
+    object[field] = value;
+  }
+  if (object.height !== undefined && object.size) return { error: `${at} has both \`height\` and \`size\`: \`height\` keeps a model's proportions, \`size\` sets all three.` };
+  if (o.color !== undefined) {
+    const color = colour(o.color);
+    if (color === undefined) return { error: `${at}.color must be a hex colour like "#8B5E3C", or "none".` };
+    object.color = color;
+  }
+  return { object };
+}
+
+/** An `edit_3d` call's arguments, checked, or the first reason it is refused. */
+export function checkSceneInput(args: Record<string, unknown>): { input: KubiSceneInput } | { error: string } {
+  const input: KubiSceneInput = { objects: [], target: { mode: 'new' } };
+  if (args.nodeId !== undefined) {
+    const id = layerId(args.nodeId);
+    if (!id) return { error: '`nodeId` must be the id of a 3D scene, from an earlier answer or read_design.' };
+    input.nodeId = id;
+  }
+  if (args.name !== undefined) {
+    const name = oneLine(args.name, DESIGN_NAME_MAX);
+    if (!name) return { error: '`name` must be the scene\'s name, e.g. "Garden bench".' };
+    input.name = name;
+  } else if (!input.nodeId) {
+    return { error: '`name` is required for a new scene, e.g. "Garden bench". To change one, give its `nodeId`.' };
+  }
+  if (args.objects !== undefined) {
+    if (!Array.isArray(args.objects) || args.objects.length > KUBI_SCENE_OBJECTS_MAX) {
+      return { error: `\`objects\` must be a list of at most ${KUBI_SCENE_OBJECTS_MAX} objects.` };
+    }
+    const seen = new Set<string>();
+    for (const [i, raw] of args.objects.entries()) {
+      const checked = checkSceneObject(raw, `objects[${i}]`);
+      if ('error' in checked) return checked;
+      if (seen.has(checked.object.id)) return { error: `\`objects\` names "${checked.object.id}" twice.` };
+      seen.add(checked.object.id);
+      input.objects.push(checked.object);
+    }
+  }
+  if (!input.nodeId && !input.objects.length) return { error: 'A new scene needs `objects`: at least one thing to stand in it.' };
+  if (args.remove !== undefined) {
+    if (!Array.isArray(args.remove) || args.remove.length > KUBI_SCENE_OBJECTS_MAX || !args.remove.every((id) => typeof id === 'string' && OBJECT_ID.test(id))) {
+      return { error: '`remove` must list the ids of objects in the scene.' };
+    }
+    if (args.remove.length) input.remove = [...new Set(args.remove as string[])];
+  }
+  if (args.view !== undefined) {
+    if (!(KUBI_SCENE_VIEWS as readonly unknown[]).includes(args.view)) return { error: `\`view\` must be one of ${KUBI_SCENE_VIEWS.join(', ')}.` };
+    input.view = args.view as KubiSceneView;
+  }
+  if (args.camera !== undefined) {
+    const camera = args.camera as { position?: unknown; target?: unknown } | null;
+    const [position, target] = [vector(camera?.position), vector(camera?.target)];
+    if (!position || !target) return { error: '`camera` must be {position, target}, each [x, y, z] in metres.' };
+    input.camera = { position, target };
+  }
+  if (args.background !== undefined) {
+    const background = colour(args.background);
+    if (background === undefined) return { error: '`background` must be a hex colour like "#F3F3F3", or "none".' };
+    input.background = background;
+  }
+  if (args.grid !== undefined) {
+    if (typeof args.grid !== 'boolean') return { error: '`grid` must be true or false.' };
+    input.grid = args.grid;
+  }
+  for (const side of ['width', 'height'] as const) {
+    const value = args[side];
+    if (value === undefined) continue;
+    if (typeof value !== 'number' || !(value >= 80 && value <= KUBI_WIDTH_MAX)) return { error: `\`${side}\` is the new layer's, 80–${KUBI_WIDTH_MAX} px.` };
+    input[side] = Math.round(value);
+  }
+  const target = checkTarget(args.target);
+  if ('error' in target) return target;
+  input.target = target.target;
+  const document = args.document === undefined ? undefined : oneLine(args.document, DESIGN_NAME_MAX);
+  if (document) input.document = document;
+  return { input };
+}
+
+/** A scene from an untrusted hop, its objects one by one: what is not one is left out. Null when it is no scene. */
+function narrowScene(data: unknown): KubiScene | null {
+  const d = data as Record<string, unknown> | null;
+  if (!d || typeof d !== 'object' || !Array.isArray(d.objects) || !(KUBI_SCENE_VIEWS as readonly unknown[]).includes(d.view)) return null;
+  const objects = d.objects.slice(0, KUBI_SCENE_OBJECTS_MAX).flatMap((raw): KubiSceneObject[] => {
+    const o = raw as Record<string, unknown> | null;
+    const [position, rotation, box] = [vector(o?.position), vector(o?.rotation), vector(o?.size)];
+    if (!o || typeof o.id !== 'string' || !OBJECT_ID.test(o.id) || !(KUBI_SCENE_KINDS as readonly unknown[]).includes(o.kind) || !position || !rotation || !box) return [];
+    const src = o.kind === 'model' ? oneLine(o.src, 2000) : null;
+    const color = oneLine(o.color, 20);
+    return [
+      { id: o.id, name: oneLine(o.name, 80) || o.id, kind: o.kind as KubiSceneKind, ...(src ? { src } : {}), position, rotation, size: box, ...(color ? { color } : {}) },
+    ];
+  });
+  const camera = d.camera as { position?: unknown; target?: unknown } | undefined;
+  const [from, to] = [vector(camera?.position), vector(camera?.target)];
+  const background = oneLine(d.background, 20);
+  return {
+    objects,
+    view: d.view as KubiSceneView,
+    ...(from && to ? { camera: { position: from, target: to } } : {}),
+    ...(background ? { background } : {}),
+    grid: d.grid === true,
+  };
+}
+
+/** What the browser reports after Kubi made or changed a scene. */
+export interface KubiSceneResult {
+  projectId: string;
+  documentName: string;
+  /** True when this call created the document (and linked it to the session). */
+  created: boolean;
+  /** The scene's own layer. */
+  nodeId: string;
+  /** The top-level layer it is in: what `delete_design` takes. */
+  rootId: string;
+  name: string;
+  /** The scene is new. */
+  made: boolean;
+  added: string[];
+  changed: string[];
+  removed: string[];
+  /** Asked to remove, and not there. */
+  missing: string[];
+  scene: KubiScene;
+  /** Each model file once: how heavy it is and how large it was made. Null: missing or broken. */
+  models: { src: string; triangles: number | null; size: KubiVector | null }[];
+  warnings: string[];
+  /** The scene from four sides, as a PNG data URL. */
+  picture?: string;
+}
+
+/** How a scene's picture arrives; whether a PNG follows is checked where its bytes are read. */
+export const KUBI_SCENE_PICTURE_PREFIX = 'data:image/png;base64,';
+/** Longest picture taken from the browser, in characters of its data URL (12 MB of PNG). */
+export const KUBI_SCENE_PICTURE_MAX = 16_000_000;
+
+function objectIds(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((id): id is string => typeof id === 'string' && OBJECT_ID.test(id)).slice(0, KUBI_SCENE_OBJECTS_MAX) : [];
+}
+
+/** An `edit_3d` report from an untrusted hop, or null when it is not one. */
+export function narrowSceneResult(data: unknown): KubiSceneResult | null {
+  if (!data || typeof data !== 'object') return null;
+  const d = data as Record<string, unknown>;
+  const nodeId = layerId(d.nodeId);
+  const scene = narrowScene(d.scene);
+  if (!isDesignProjectId(d.projectId) || !nodeId || !scene) return null;
+  const models = Array.isArray(d.models)
+    ? d.models.slice(0, 100).flatMap((raw) => {
+        const m = raw as Record<string, unknown> | null;
+        const src = m ? oneLine(m.src, 2000) : null;
+        return src ? [{ src, triangles: count(m!.triangles), size: vector(m!.size) }] : [];
+      })
+    : [];
+  return {
+    projectId: d.projectId,
+    documentName: oneLine(d.documentName, DESIGN_NAME_MAX) || 'Untitled',
+    created: d.created === true,
+    nodeId,
+    rootId: layerId(d.rootId) ?? nodeId,
+    name: oneLine(d.name, DESIGN_NAME_MAX) || '3D scene',
+    made: d.made === true,
+    added: objectIds(d.added),
+    changed: objectIds(d.changed),
+    removed: objectIds(d.removed),
+    missing: objectIds(d.missing),
+    scene,
+    models,
+    warnings: Array.isArray(d.warnings)
+      ? d.warnings
+          .map((w) => text(w, 500))
+          .filter((w): w is string => !!w)
+          .slice(0, KUBI_WARNINGS_MAX)
+      : [],
+    ...(typeof d.picture === 'string' && d.picture.length <= KUBI_SCENE_PICTURE_MAX && d.picture.startsWith(KUBI_SCENE_PICTURE_PREFIX)
+      ? { picture: d.picture }
+      : {}),
+  };
+}
+
 /** A capture the bridge holds for the claiming tab, by id (fileRequest kind `kubiCapture`). */
 export const KUBI_CAPTURE_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
@@ -730,6 +1065,7 @@ export type KubiDesignRequest =
   | { requestId: string; op: 'components'; names?: string[]; wait?: { names?: string[]; afterHash?: string; timeoutMs?: number } }
   | { requestId: string; op: 'copyIsland'; nodeId: string; name: string; target?: KubiDesignTarget }
   | { requestId: string; op: 'setIslandProps'; nodeId: string; props?: Record<string, unknown>; story?: string }
+  | { requestId: string; op: 'scene'; input: KubiSceneRequest }
   | { requestId: string; op: 'preview'; input: KubiPreviewInput };
 
 /** The Kubi design tools by their full names (server/src/mcpWorkflowTools.ts). */
@@ -737,6 +1073,7 @@ export const RENDER_DESIGN_TOOL = 'mcp__lines__render_design';
 export const READ_DESIGN_TOOL = 'mcp__lines__read_design';
 export const CAPTURE_UI_TOOL = 'mcp__lines__capture_ui';
 export const DELETE_DESIGN_TOOL = 'mcp__lines__delete_design';
+export const EDIT_3D_TOOL = 'mcp__lines__edit_3d';
 
 /** A browser tab's id for claiming relayed requests: random per page load. */
 export const KUBI_TAB_ID = /^[A-Za-z0-9_-]{8,64}$/;

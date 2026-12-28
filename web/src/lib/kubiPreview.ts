@@ -23,7 +23,7 @@ import type { ToolBlock, TranscriptItem } from './transcript.ts';
 // ── What a turn drew ─────────────────────────────────────────────────────────
 
 /** The calls that put something on the canvas, or change it. */
-const DRAWING = new Set(['render_design', 'copy_island', 'capture_ui', 'set_island_props'].map((t) => `mcp__lines__${t}`));
+const DRAWING = new Set(['render_design', 'copy_island', 'capture_ui', 'set_island_props', 'edit_3d'].map((t) => `mcp__lines__${t}`));
 
 /** A layer the agent drew, and its one line on it (`about`), when it gave one. */
 export interface DrawnLayer {
@@ -42,12 +42,12 @@ export interface DesignTurn {
 
 /**
  * The layers a design call says it drew (mcpWorkflowTools › renderResultText,
- * renderBatchText and set_island_props), in the order of its frames. Only its own
- * lines are read, never the warnings and the page's outline after them.
+ * renderBatchText, sceneResultText and set_island_props), in the order of its frames.
+ * Only its own lines are read, never the warnings and the page's outline after them.
  */
 export function layersDrawn(result: string): string[] {
   const own = result.split(/\n(?:Warnings:|<<<)\n/)[0];
-  return [...own.matchAll(/^(?:Drawn in Kubi: \d+ layers?, root |- frame \d+: root |Island )#([^\s,]+)/gm)].map((m) => m[1]);
+  return [...own.matchAll(/^(?:Drawn in Kubi: \d+ layers?, root |- frame \d+: root |Island |3D scene )#([^\s,]+)/gm)].map((m) => m[1]);
 }
 
 function oneLine(v: unknown): string | undefined {

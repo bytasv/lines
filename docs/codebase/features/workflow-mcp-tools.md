@@ -321,7 +321,7 @@ are about stored data, not about the calling session.
 
 When the Kubi design feature is enabled, the session's manifest also offers the design tools
 (see [kubi-design-pane](kubi-design-pane.md)): `render_design`, `read_design`, `capture_ui`,
-`delete_design`, `list_components`, `copy_island` and `set_island_props`. They run in the user's
+`delete_design`, `list_components`, `copy_island`, `set_island_props` and `edit_3d`. They run in the user's
 open Design pane through the bridge's relay rather than on the server.
 
 - `list_components`, `read_design` are read-only; the others are `noCard` writes into the open

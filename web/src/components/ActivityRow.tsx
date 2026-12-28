@@ -4,6 +4,7 @@ import {
   CAPTURE_UI_TOOL,
   COPY_ISLAND_TOOL,
   DELETE_DESIGN_TOOL,
+  EDIT_3D_TOOL,
   LIST_COMPONENTS_TOOL,
   READ_DESIGN_TOOL,
   RENDER_DESIGN_TOOL,
@@ -40,6 +41,7 @@ function label(live: LiveActivity | null): string {
       if (live.toolName === LIST_COMPONENTS_TOOL) return 'Reading the live components…';
       if (live.toolName === COPY_ISLAND_TOOL) return 'Copying an island to change it…';
       if (live.toolName === SET_ISLAND_PROPS_TOOL) return 'Switching an island’s state…';
+      if (live.toolName === EDIT_3D_TOOL) return 'Building in 3D…';
       return `Preparing ${live.toolName ?? 'tool'}…`;
     }
     default:

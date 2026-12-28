@@ -54,6 +54,7 @@ import {
   narrowCanvasResult,
   narrowDeleteResult,
   narrowRenderResult,
+  narrowSceneResult,
   type KubiDesignTarget,
   type KubiGuardResult,
   type KubiPreviewFrame,
@@ -61,6 +62,7 @@ import {
   type KubiPreviewResult,
   type KubiPreviewShot,
   type KubiRenderInput,
+  type KubiSceneRequest,
   type SessionMeta,
   isSessionInterruptible,
   KUBI_PREVIEW_HEIGHT_MAX,
@@ -107,6 +109,7 @@ import {
   useKubiRequestSessionIds,
 } from '../lib/kubiRequests';
 import { framesToTake } from '../lib/kubiPreview';
+import { kubiSceneMessage } from '../lib/kubiScene';
 import { KUBI_WORKER, KUBI_WORKER_CLAIM_DELAY_MS } from '../lib/kubiWorker';
 import {
   dismissKubiSelection,
@@ -1100,6 +1103,27 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     [ensureProject, ask, cwd, origin],
   );
 
+  const runScene = useCallback(
+    async (input: KubiSceneRequest) => {
+      if (input.nodeId && !linked.current && !frameState.current.loadedProjectId) {
+        throw new Error('No Kubi document is linked to this session yet, so there is no 3D scene to change. Leave out `nodeId` to make one.');
+      }
+      setActivity(input.name ? `Building “${input.name}” in 3D…` : 'Changing the 3D scene…');
+      const { projectId: id, created } = await ensureProject(input.document ?? defaultDocumentName(cwd, session.name));
+      const message = await kubiSceneMessage(newRequestId(), input, frameState.current.features, readCapture);
+      const reply = await ask(message, IMPORT_TIMEOUT_MS);
+      if (!reply.ok) throw new Error(reply.error || 'Kubi could not change the 3D scene.');
+      const data = (reply.data ?? {}) as { created?: unknown };
+      // Kubi's `created` is the scene's; here it is the document's.
+      const result = narrowSceneResult({ ...data, made: data.created, projectId: id, documentName: documentName(), created });
+      if (!result) throw new Error('Kubi changed the 3D scene but answered without saying how it is now.');
+      markKubiDesigned(id);
+      return result;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ensureProject, ask, cwd],
+  );
+
   /** The document has the repo's live components: its runner linked, trusted in this browser and serving. */
   const liveConnected = useCallback(() => {
     const e = editorRunnerRef.current;
@@ -1381,6 +1405,8 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
                     ? await runCopyIsland(request)
                     : request.op === 'setIslandProps'
                       ? await runSetIslandProps(request)
+              : request.op === 'scene'
+                ? await runScene(request.input)
               : request.op === 'delete'
                 ? await runDelete(request.nodeIds)
                 : request.op === 'preview'
@@ -1403,7 +1429,7 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
       }
     })();
     return cleanup;
-  }, [requests, sessionId, runRender, runRead, runCapture, runCaptureLines, runDelete, runComponents, runCopyIsland, runSetIslandProps, runPreview, claimTick, isGuest]);
+  }, [requests, sessionId, runRender, runRead, runCapture, runCaptureLines, runDelete, runComponents, runCopyIsland, runSetIslandProps, runScene, runPreview, claimTick, isGuest]);
 
   /**
    * Lines connects the repo's live components by itself — no click, no browser

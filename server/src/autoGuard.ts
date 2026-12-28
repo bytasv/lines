@@ -12,6 +12,7 @@ import {
   type GuardEntryError,
 } from '@lines/shared';
 import type { GuardSyncState, Store } from './store.ts';
+import { APP_ROOT } from './workerProtocol.ts';
 
 // Both moved to shared/ so the web client validates with the exact same rules;
 // re-exported here because sessions.ts and the guard tests import them from this
@@ -1100,6 +1101,7 @@ export function assessToolCall(
       // Plan mode's deliverable lives outside cwd by design; reading or
       // authoring it shouldn't prompt.
       if (!sensitive && isPlanPath(filePath, roots)) return { dangerous: false };
+      if (!sensitive && toolName === 'Read' && isRealInside([AGENT_PICTURES], filePath)) return { dangerous: false };
       return sensitive
         ? { dangerous: true, reason: 'Touches credential/secret files outside the project', hard: true }
         : { dangerous: true, reason: 'File access outside the working directory' };
@@ -1148,6 +1150,13 @@ export function judgeExcluded(toolName: string, input: Record<string, unknown>, 
   if (CREDENTIAL_PATH.test(filePath)) return true;
   return !isRealInside(roots, filePath) && sensitiveOutsidePath(filePath);
 }
+
+/**
+ * Pictures Lines takes for an agent to open (kubiScene.ts). Outside every project,
+ * so that taking one never writes to a repo; reading one is no more than reading
+ * the tool's answer, so it doesn't ask.
+ */
+export const AGENT_PICTURES = path.join(APP_ROOT, 'pictures');
 
 /** Scratch directories, for file tools; TEMP_PATH is the same idea for shell words. */
 function tempRoots(): string[] {

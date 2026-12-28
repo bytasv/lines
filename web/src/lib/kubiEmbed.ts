@@ -11,7 +11,15 @@
  * origin; this module checks the payload. Anything malformed, oversized or of an
  * unknown type parses to null and is dropped.
  */
-import { DESIGN_NAME_MAX, KUBI_REQUEST_ID, UNSEEN_DESIGNS_MAX, isDesignProjectId, type KubiDesignTarget, type SessionMeta } from '@lines/shared';
+import {
+  DESIGN_NAME_MAX,
+  KUBI_REQUEST_ID,
+  UNSEEN_DESIGNS_MAX,
+  isDesignProjectId,
+  type KubiDesignTarget,
+  type KubiSceneInput,
+  type SessionMeta,
+} from '@lines/shared';
 
 export const KUBI_EMBED_PROTOCOL = 'kubi-embed/1';
 /** The `embed` query value Kubi keys its embed mode on. */
@@ -25,8 +33,8 @@ export type KubiErrorCode = 'forbidden' | 'not-found' | 'load-failed';
 export type KubiErrorReason = 'timeout' | 'network' | `http-${number}`;
 const KUBI_ERROR_REASON = /^(?:timeout|network|http-[1-5]\d\d)$/;
 /** Protocol additions a Kubi announces in `ready.features`. */
-export type KubiFeature = 'members' | 'preview' | 'unseen';
-const KUBI_FEATURES: readonly KubiFeature[] = ['members', 'preview', 'unseen'];
+export type KubiFeature = 'members' | 'preview' | 'unseen' | 'scene3d';
+const KUBI_FEATURES: readonly KubiFeature[] = ['members', 'preview', 'unseen', 'scene3d'];
 
 /**
  * One email a `members` could not apply: `no-account` (no Kubi account with that verified email
@@ -175,6 +183,15 @@ export type LinesToKubi =
       images?: Record<string, string>;
       target: KubiDesignTarget;
     }
+  /**
+   * Make a 3D scene, or change the objects named in one, in one undo step. Where `ready.features` has
+   * `scene3d`. An object's `file` is the `key` of one of `files`.
+   */
+  | ({
+      type: 'editScene';
+      requestId: string;
+      files?: { key: string; name: string; data: ArrayBuffer; detail?: number }[];
+    } & Omit<KubiSceneInput, 'document'>)
   /** Remove layers, in one undo step. */
   | { type: 'deleteLayers'; requestId: string; nodeIds: string[] }
   /** Select and centre these layers (the composer's selection chip). No reply. */

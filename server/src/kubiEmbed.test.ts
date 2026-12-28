@@ -324,9 +324,9 @@ describe('members', () => {
 });
 
 describe('unseen designs', () => {
-  test('ready says whether this Kubi can tell what was seen', () => {
-    const msg = parseKubiMessage(ready({ features: ['members', 'preview', 'unseen'] }));
-    assert.deepEqual(msg?.type === 'ready' && msg.features, ['members', 'preview', 'unseen']);
+  test('ready says whether this Kubi can tell what was seen, and whether it has 3D', () => {
+    const msg = parseKubiMessage(ready({ features: ['members', 'preview', 'unseen', 'scene3d'] }));
+    assert.deepEqual(msg?.type === 'ready' && msg.features, ['members', 'preview', 'unseen', 'scene3d']);
   });
   test('the list goes out stamped like every other frame', () => {
     assert.deepEqual(kubiFrame({ type: 'unseen', nodeIds: ['Frame-1'], watching: true }), {

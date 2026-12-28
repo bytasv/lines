@@ -122,8 +122,8 @@ export function kubiSelectionMention(
       ...(instruction
         ? [
             note !== undefined
-              ? '  Change the layers of each note with mcp__lines__render_design (target replace or append, with these ids), or read them first with mcp__lines__read_design.'
-              : '  Change them with mcp__lines__render_design (target replace or append, with these ids), or read them first with mcp__lines__read_design.',
+              ? '  Change the layers of each note with mcp__lines__render_design (target replace or append, with these ids), a 3D scene with mcp__lines__edit_3d, or read them first with mcp__lines__read_design.'
+              : '  Change them with mcp__lines__render_design (target replace or append, with these ids), a 3D scene with mcp__lines__edit_3d, or read them first with mcp__lines__read_design.',
           ]
         : []),
     ].join('\n'),

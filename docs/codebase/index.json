@@ -6021,7 +6021,7 @@
         "kubi-empty-canvas",
         "kubi-canvas-notes"
       ],
-      "purpose": "A Design pane beside a session's chat, laid out with the Plan pane (two toggles, Settle plan footer), framing a Kubi document: the session's agent draws, reads and changes designs built from the repo's live components (islands), with a staged preparing splash, a ⋮ menu for panels, pages, Sync to code and live components, and the runner connected by the bridge. A phone gets pictures of the designs instead of the pane. Empty documents show Lines' own empty state; canvas notes collect comments on layers into one message. Designs the user has not seen yet mark the session (a violet dot on the Design button and in the lists).",
+      "purpose": "A Design pane beside a session's chat, laid out with the Plan pane (two toggles, Settle plan footer), framing a Kubi document: the session's agent draws, reads and changes designs built from the repo's live components (islands), with a staged preparing splash, a ⋮ menu for panels, pages, Sync to code and live components, and the runner connected by the bridge. A phone gets pictures of the designs instead of the pane. Empty documents show Lines' own empty state; canvas notes collect comments on layers into one message. Designs the user has not seen yet mark the session (a violet dot on the Design button and in the lists). `edit_3d` makes and changes 3D scenes in the document, with `.glb` models from the session's folders and a picture for the agent.",
       "entryPoints": [
         "web/src/components/SessionView.tsx",
         "web/src/components/KubiPane.tsx",

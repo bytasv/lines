@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import {
+  AGENT_PICTURES,
   assessToolCall,
   isPlanPath,
   isSafePlanWrite,
@@ -49,6 +50,16 @@ test('a link inside the project that points outside it escalates like the file i
     assert.equal(verdict(tool, escape).reason, 'File access outside the working directory', tool);
   }
   assert.equal(isSafeReadOnly('Read', { file_path: escape }, roots, []), false);
+});
+
+test('a picture Lines took for the agent may be read, never written, and nothing beside it', () => {
+  const picture = path.join(AGENT_PICTURES, '3d-session-1.png');
+  assert.equal(verdict('Read', picture).dangerous, false);
+  assert.equal(isSafeReadOnly('Read', { file_path: picture }, roots, []), true);
+  for (const tool of ['Edit', 'Write']) assert.equal(verdict(tool, picture).dangerous, true, tool);
+  for (const file of [`${AGENT_PICTURES}/../auth.json`, `${AGENT_PICTURES}-other/x.png`, path.dirname(AGENT_PICTURES)]) {
+    assert.equal(verdict('Read', file).dangerous, true, file);
+  }
 });
 
 test('a new file under a linked directory that leaves the project escalates', () => {

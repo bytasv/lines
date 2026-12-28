@@ -25,6 +25,7 @@ test('the mention names every layer by id and size, and says how to change them'
   assert.match(m.expansion, /#n1 "Layer 1" 320×48/);
   assert.match(m.expansion, /#inst~n2 "Layer 2"$/m);
   assert.match(m.expansion, /mcp__lines__render_design/);
+  assert.match(m.expansion, /a 3D scene with mcp__lines__edit_3d/);
 });
 
 test('attached until dismissed; a new selection is attached again', () => {

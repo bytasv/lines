@@ -25,6 +25,7 @@ import {
   narrowDeleteResult,
   narrowIslandPropsResult,
   narrowRenderResult,
+  narrowSceneResult,
   type KubiDesignRequest,
   type ServerMessage,
 } from '@lines/shared';
@@ -71,6 +72,13 @@ export function unseenChange(call: KubiRelayOp, outcome: KubiRelayOutcome): { ad
     case 'setIslandProps': {
       const node = narrowIslandPropsResult(outcome.data)?.nodeId;
       return node ? { add: [node], remove: [] } : null;
+    }
+    case 'scene': {
+      const scene = narrowSceneResult(outcome.data);
+      if (!scene) return null;
+      if (!scene.made) return { add: [scene.nodeId], remove: [] };
+      const { target } = call.input;
+      return { add: [scene.rootId], remove: target.mode === 'replace' && target.nodeId ? [target.nodeId] : [] };
     }
     case 'delete': {
       const deleted = narrowDeleteResult(outcome.data)?.deleted;

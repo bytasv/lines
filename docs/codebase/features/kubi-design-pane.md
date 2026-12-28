@@ -22,6 +22,9 @@ the web build has `VITE_KUBI_URL`, production included.
   Lines' own empty state instead of Kubi's empty page.
 - **Canvas notes.** Select a layer, type a note and pin it. Notes collect across layers and go out
   as one message with Send.
+- **3D scenes.** The agent's `edit_3d` call makes a 3D scene in the open document: a layer of boxes,
+  shapes and `.glb` models, changed by naming its id. The pane draws it in Kubi; the agent gets a
+  picture back and can open it. Kubi's own 3D view and its speed live in Kubi's docs.
 - **Layout.** The chat's title row is the same whether the pane is open or closed: the title, then
   presence and Share, and the Design switch last while the pane is closed. Open, the switch heads the
   pane's own row instead, which holds one short line only when something needs the user (the agent
@@ -272,6 +275,10 @@ Kubi's dev stack on the machine, it comes from the Kubi checkout and talks to th
   at the app root and is positioned over the session view's slot. Hidden, it stays in the viewport,
   transparent and behind the app, because browsers throttle off-screen and `display: none` frames.
 - Relay messages carry the session id, so they are never sent to guests.
+- `.glb` files for a scene are read on this machine, only from the session's folders, and go to the
+  pane as held files (as captures do): the pane reads them in chunks, and they are dropped once the
+  call ends. A scene's picture is saved under the app's own `pictures` folder, which the agent may
+  read without a card, and is deleted after a day.
 - Tool names, descriptions and schemas live in `mcpWorkflowTools.ts`, and the Design-pane behaviour
   they depend on lives in the pane hook.
 - The empty state is a cover over the mounted frame, decided by one pure helper; the frame is never
