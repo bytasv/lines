@@ -170,6 +170,9 @@ services:
       # The recipe-image bucket, allowed by the enforcing CSP's img-src. Must be
       # a bare origin (no path): a CSP source with a path matches only that path.
       CSP_IMG_SRC: ${R2_PUBLIC_BASE_URL:-}
+      # The private assets bucket's own host, for signed image, video and audio
+      # URLs. Empty while R2_ASSETS_BUCKET is unset.
+      CSP_ASSETS_SRC: ${R2_ASSETS_BUCKET:+https://${R2_ASSETS_BUCKET}.${R2_ACCOUNT_ID}.r2.cloudflarestorage.com}
     networks: [lines]
     security_opt: [no-new-privileges:true]
     labels:

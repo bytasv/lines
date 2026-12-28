@@ -74,7 +74,9 @@ WORKDIR /app
 # node:22-slim ships no libssl, and Prisma's query engine needs it: without this
 # the client warns "Please manually install OpenSSL" at boot and falls back to a
 # guessed engine build.
-RUN apt-get update && apt-get install -y --no-install-recommends openssl \
+# ffmpeg: a generated or uploaded clip's first frame and length, and a sound's
+# waveform (storage/src/gen/media.ts).
+RUN apt-get update && apt-get install -y --no-install-recommends openssl ffmpeg \
  && rm -rf /var/lib/apt/lists/*
 COPY shared shared
 COPY storage storage
@@ -145,7 +147,7 @@ COPY deploy/docker/web-nginx.conf /etc/nginx/templates/default.conf.template
 # /etc/nginx/conf.d at container start. Restricted to these variables (the
 # filter is a regex), because the conf is full of `$uri` and `$host` that nginx
 # must receive intact.
-ENV NGINX_ENVSUBST_FILTER=^(CSP_CONNECT_SRC|CSP_IMG_SRC|CSP_FRAME_SRC|DESKTOP_DOWNLOAD_URL)\$
+ENV NGINX_ENVSUBST_FILTER=^(CSP_CONNECT_SRC|CSP_IMG_SRC|CSP_ASSETS_SRC|CSP_FRAME_SRC|DESKTOP_DOWNLOAD_URL)\$
 # Where /download redirects. A runtime value, set by compose to the same DMG
 # alias as VITE_DESKTOP_DOWNLOAD_URL. The default keeps the template valid: an
 # unsubstituted ${DESKTOP_DOWNLOAD_URL} is an unknown nginx variable, which
@@ -157,6 +159,9 @@ ENV CSP_CONNECT_SRC="${VITE_BRIDGE_WS_URL} ${VITE_STORAGE_URL} https://*.clerk.a
 # so the template always renders: an unsubstituted ${CSP_IMG_SRC} would be an
 # unknown nginx variable and fail the config at start.
 ENV CSP_IMG_SRC=""
+# The private bucket signed asset URLs point at, for images, video and audio. Same
+# rules: set by compose at runtime, empty when there is none.
+ENV CSP_ASSETS_SRC=""
 # Pages the app may frame beyond Clerk's: Kubi, for the Design pane (empty when
 # VITE_KUBI_URL is unset, which also leaves the pane out of the bundle).
 ENV CSP_FRAME_SRC="${VITE_KUBI_URL}"
@@ -193,11 +198,12 @@ RUN ! grep -liF clerk web/dist-landing/assets/*.js \
 # ---------- landing (runtime) ----------
 FROM nginx:alpine AS landing
 COPY deploy/docker/web-nginx.conf /etc/nginx/templates/default.conf.template
-ENV NGINX_ENVSUBST_FILTER=^(CSP_CONNECT_SRC|CSP_IMG_SRC|CSP_FRAME_SRC|DESKTOP_DOWNLOAD_URL)\$
+ENV NGINX_ENVSUBST_FILTER=^(CSP_CONNECT_SRC|CSP_IMG_SRC|CSP_ASSETS_SRC|CSP_FRAME_SRC|DESKTOP_DOWNLOAD_URL)\$
 ENV DESKTOP_DOWNLOAD_URL=/
 # Empty: the page talks to nothing but its own origin, and shows no recipe images.
 ENV CSP_CONNECT_SRC=""
 ENV CSP_IMG_SRC=""
+ENV CSP_ASSETS_SRC=""
 ENV CSP_FRAME_SRC=""
 COPY --from=landing-build /app/web/dist-landing /usr/share/nginx/html
 EXPOSE 80
