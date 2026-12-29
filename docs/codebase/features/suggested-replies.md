@@ -3,8 +3,8 @@
 ## Purpose
 
 When an agent stops and waits for the user, offer up to three short replies to tap under its last message
-instead of typing: `Yes, commit and push`, `Commit only`, `Push and release`, `Done`, `Retry`, or one reply
-per option. A tap sends exactly the words shown. Off in Settings → Transcript, and the model call stops with it.
+instead of typing: `Yes, commit and push`, `Commit only`, `Push and release`, `Done`, `Retry`, one reply
+per option, or for two or three yes/no decisions `Yes to both` with the one that stands alone. A tap sends exactly the words shown. Off in Settings → Transcript, and the model call stops with it.
 
 ## Entry points
 
@@ -62,6 +62,9 @@ per option. A tap sends exactly the words shown. Off in Settings → Transcript,
   waiting for approval, with no failure, no step goal driving it, and no background task.
 - The leftover rule ("Push", "Push and release") is left out of the prompt while a later workflow step exists.
   An explicit offer still counts everywhere.
+- Two or three yes/no decisions on the agent's next steps get `Yes to both` (or `Yes to all`) first, only when the
+  message proposes or recommends every one of them, then the one that makes sense alone. Open questions, more than
+  three decisions, or a message that advises against one of them get no bundled reply.
 - A tap sends exactly the text shown. Taps in the first 300 ms after arrival, and any second tap, are ignored.
 - Replies are never shown while the composer has text, while the session is read-only, in conversation mode, in
   the workflow concept choice, or for a guest whose prompts need approval.

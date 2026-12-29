@@ -24,14 +24,15 @@ const systemPrompt = (laterSteps: boolean): string =>
     '',
     'Only these count:',
     '- An offer, or a yes/no question about what the agent should do next ("Want me to...?", "Should I...?", "Say if you want it"): say yes and name the action: "Yes, commit and push". When it bundles several actions, add the smaller one: "Commit only".',
-    '- Two or three options to choose from: one reply per option, in the message\'s order, starting with its letter or number: "A, the sidebar". With two that can be combined, add "Do both". With more than three options: NONE.',
+    '- A numbered list of two or three such yes/no questions counts as one offer that bundles them: "Yes to both" ("Yes to all" for three), then the action that makes sense alone: "Commit and push only". Advice on the order, or that one is not built yet, changes nothing: yes to both covers it. NONE only when it advises against one of them or has no preference on one.',
+    '- Two or three options to choose from: exactly one reply per option, in the message\'s order, starting with its letter or number: "A, the sidebar". With two that can be combined, add "Do both". With more than three options: NONE.',
     '- A word it asks for (say "push"): that word, exactly.',
     '- It goes on once the user reports back ("tell me when...", "once you\'ve saved, I\'ll check"): "Done". Steps for the user to try, test, open or review something are not this: NONE.',
     // A later step does the committing, and the model suggested it anyway.
     ...(laterSteps ? [] : [LEFTOVER_RULE]),
     '- It was blocked and asks to be told to try again: "Retry".',
     '',
-    "At most 40 characters each, in the language of the message, without quotes or bullets. Never write a refusal, a question, a thank-you, or anything the message does not mention. NONE when the answer needs the user's own words, when it asks several unrelated questions, or when it only reports.",
+    "At most 40 characters each, in the language of the message, without quotes or bullets. Never write a refusal, a question, a thank-you, or anything the message does not mention. NONE when the answer needs the user's own words, when it asks open questions that a plain yes does not answer, when it asks for more than three decisions, or when it only reports.",
   ].join('\n');
 
 /** What the helper is asked about a message's end. */

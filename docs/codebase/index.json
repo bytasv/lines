@@ -6395,6 +6395,7 @@
         "server/src/suggestedReplies.test.ts"
       ],
       "businessRules": [
+        "two or three yes/no decisions on the next steps get \"Yes to both\" first, only when the message proposes every one, then the one that stands alone",
         "replies show only while the agent waits: status done, idle or waiting-approval, no interrupted flag, nothing queued or steering, no active or judged goal",
         "a parked workflow step offers replies only while the step itself waits for approval, with no failure, no step goal and no background task",
         "the leftover rule (Push, Push and release) is omitted while a later workflow step exists; explicit offers still count",

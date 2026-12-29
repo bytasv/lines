@@ -144,6 +144,14 @@ test('replyRequest leaves the leftover rule out when later steps follow', () => 
   assert.match(replyRequest('x', { laterSteps: true }).systemPrompt, /Yes, commit and push/);
 });
 
+test('replyRequest covers several yes/no decisions, whether or not later steps follow', () => {
+  for (const laterSteps of [false, true]) {
+    const { systemPrompt } = replyRequest('x', { laterSteps });
+    assert.match(systemPrompt, /Yes to both/);
+    assert.doesNotMatch(systemPrompt, /several unrelated questions/);
+  }
+});
+
 test('replyRequest sends the end of a long message', () => {
   const { prompt } = replyRequest(`START${'x'.repeat(5_000)}END`, { laterSteps: false });
   assert.ok(prompt.endsWith('END\n</message>'));
@@ -153,6 +161,7 @@ test('replyRequest sends the end of a long message', () => {
 
 for (const [name, answer, expected] of [
   ['one per line', 'Yes, commit and push\nCommit only', ['Yes, commit and push', 'Commit only']],
+  ['several decisions', 'Yes to both\nCommit and push only', ['Yes to both', 'Commit and push only']],
   ['bullets, quotes and backticks', '- "Push"\n* `Push and release`\n• “Done”', ['Push', 'Push and release', 'Done']],
   ['list markers', '1. The list\nA) The sidebar\nC2. The grid', ['1, The list', 'A, The sidebar', 'C2, The grid']],
   ['a bare option', 'A.\n2)', ['A', '2']],

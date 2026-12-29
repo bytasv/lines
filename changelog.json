@@ -1282,5 +1282,10 @@
       ]
     }
   ],
-  "desktopPending": []
+  "desktopPending": [
+    {
+      "text": "When an agent ends on two or three yes/no questions, suggested replies now let you answer them all in one tap, like “Yes to both”, or pick just one, like “Commit and push only”.",
+      "image": "desktop-next-yes-to-both.png"
+    }
+  ]
 }
