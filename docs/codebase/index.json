@@ -1599,7 +1599,19 @@
         "sessionActions",
         "useSessionMenu",
         "requestSessionExit",
-        "sessionExitRequest"
+        "sessionExitRequest",
+        "tabGroups",
+        "placeTab",
+        "groupsForTab",
+        "groupsLocally",
+        "movesTabOnly",
+        "canEditTabGroups",
+        "tabGroupsMachine",
+        "TAB_GROUPS_KEY",
+        "placedGroup",
+        "withPlacement",
+        "MoveToGroupItem",
+        "TabGrouping"
       ],
       "tests": [
         "server/src/statusMeta.test.ts",
@@ -1671,7 +1683,10 @@
         "completing (Mark completed), archiving (row menu, tab menu, or dragging a row into Archived) closes the session's tab through closeSessionTab, so the view lands on the previously visible tab; the new-session fallback runs only when the session was selected and no tab is left, or it had no tab; an active file tab stays in front; delete is unchanged; the close syncs to other devices only from the device that acted, a completion or archive arriving from elsewhere closes no tab",
         "a session tab's right-click menu lists the same actions as the sidebar row (Rename, Move to group, Mark completed, Archive, Unarchive, Delete) plus Close tab, and never activates the tab; the menu's gating comes from sessionActions (lib/sessionActions.ts), which both the row and the tab use; a finish or delete from the tab reaches the sidebar through sessionExitRequest (requestSessionExit), not requestNewSession, so the deleted session cannot be reopened; a machine that is offline greys the actions out, and a session the tab cannot resolve offers only Close tab; Move to group is offered only for a session on this machine in a known project",
         "The selected session's sidebar row scrolls into view (nearest edge) when it becomes selected or mounts selected; collapsed groups are not expanded to show it, and paginated archived rows are not paged in",
-        "the side panels (projects, and the chat beside an open Design pane) hide and show through one store state (sidePanels.ts): ⌘\\ hides whichever are open and, with none open, brings back what it hid, or everything when it hid nothing; a hidden chat (per session, in memory) makes sessionInFront false, so its alerts fire and a finished turn stays done until the chat is shown"
+        "the side panels (projects, and the chat beside an open Design pane) hide and show through one store state (sidePanels.ts): ⌘\\ hides whichever are open and, with none open, brings back what it hid, or everything when it hid nothing; a hidden chat (per session, in memory) makes sessionInFront false, so its alerts fire and a finished turn stays done until the chat is shown",
+        "a session tab's group is where the user put it (`SessionTabRef.tabGroup`: a group id, '' for none), else its session's own group read from the session's own machine; the placement merges by the later act and is told to other devices, and closing the tab forgets it",
+        "strip-only groups (`UserUiSettings.tabGroups`) are saved on a connected machine of the user's own, never on a shared machine on screen, and cannot be created or edited while none of the user's machines is connected",
+        "grouping a session tab on a shared machine, or on another machine, moves only the tab: the session's machine is told nothing (`placeTab`), and the grant or Full access does not matter"
       ],
       "architecturalRules": [
         "per-project sidebar prefs are one keyed map in settings (sessionPrefs), not per-field keys; prefsFor is the only resolver and a missing field falls back to the legacy global key",

@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.118",
+      "date": "2026-12-29",
+      "items": [
+        {
+          "text": "Tabs of sessions on a machine shared with you can now go into your tab groups, next to your own: drag one in or right-click it. Only you see it, and nothing changes on their machine.",
+          "image": "web-0.1.118-shared-tabs-group.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.117",
       "date": "2026-12-29",
       "items": [

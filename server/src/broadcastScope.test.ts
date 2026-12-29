@@ -223,6 +223,15 @@ describe('guest sidebar layout', () => {
     });
   });
 
+  test('the groups of the owner’s tab strip are theirs alone', () => {
+    const own = { ...settings, tabGroups: [{ id: 't1', name: 'Mine' }], sessionTabs: [{ id: 's1', tabGroup: 't1' }] };
+    const payload = guestPayloadFor({ type: 'settings', settings: own } as ServerMessage);
+    assert.deepEqual(JSON.parse(JSON.stringify(payload)), {
+      type: 'sessionLayout',
+      layout: { sessionGroups: settings.sessionGroups, sessionOrder: settings.sessionOrder },
+    });
+  });
+
   test('settings with no layout still go out as an empty layout, never whole', () => {
     const payload = guestPayloadFor({ type: 'settings', settings: { alertSound: 'chime' } } as ServerMessage);
     assert.deepEqual(payload, { type: 'sessionLayout', layout: { sessionGroups: {}, sessionOrder: {} } });

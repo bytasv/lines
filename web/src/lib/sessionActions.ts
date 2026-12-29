@@ -34,7 +34,15 @@ export function sessionActions(
     mayDelete,
     hasGroupKey,
     unreachable = false,
-  }: { mayManage: boolean; mayDelete: boolean; hasGroupKey: boolean; unreachable?: boolean },
+    groupsLocally = false,
+  }: {
+    mayManage: boolean;
+    mayDelete: boolean;
+    hasGroupKey: boolean;
+    unreachable?: boolean;
+    /** Grouping moves only the user's own tab: it asks nothing of the session's machine. */
+    groupsLocally?: boolean;
+  },
 ): SessionActions {
   const locked = !!session.readOnly;
   const disabled = locked || unreachable;
@@ -42,14 +50,14 @@ export function sessionActions(
   // between until it is unarchived.
   // The coordinator is always there: it is not named, put away or deleted.
   const fixed = isLinesSession(session);
-  const showGroup = mayManage && !fixed && !session.archived && hasGroupKey;
+  const showGroup = (groupsLocally || (mayManage && hasGroupKey)) && !fixed && !session.archived;
   return {
     locked,
     disabled,
     showManage: mayManage && !fixed,
     showDelete: mayDelete && !fixed,
     showGroup,
-    canGroup: showGroup && !disabled,
+    canGroup: showGroup && (groupsLocally || !disabled),
     ending: session.archived ? 'archived' : session.nameAuto === true ? 'unstarted' : 'started',
   };
 }

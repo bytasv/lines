@@ -72,6 +72,8 @@ export function normalizeSessionTabs(raw: unknown): SessionTabRef[] {
       ...(typeof r.project === 'string' ? { project: r.project } : {}),
       ...(typeof r.deviceId === 'string' ? { deviceId: r.deviceId } : {}),
       ...(typeof r.groupId === 'string' && r.groupId ? { groupId: r.groupId } : {}),
+      // '' says something here: in no group, whatever the session's own is.
+      ...(typeof r.tabGroup === 'string' ? { tabGroup: r.tabGroup } : {}),
       ...(typeof r.file === 'string' && r.file && r.id === fileTabId(r.file) ? { file: r.file } : {}),
       ...(typeof r.folder === 'string' && r.folder && r.id === FOLDER_TAB_PREFIX + r.folder ? { folder: r.folder } : {}),
       ...(typeof r.asset === 'string' && r.asset && r.id === ASSET_TAB_PREFIX + r.asset ? { asset: r.asset } : {}),
@@ -133,6 +135,7 @@ export function sameSessionTabs(a: readonly SessionTabRef[], b: readonly Session
       t.project === b[i].project &&
       t.deviceId === b[i].deviceId &&
       t.groupId === b[i].groupId &&
+      t.tabGroup === b[i].tabGroup &&
       t.file === b[i].file &&
       t.preview === b[i].preview,
   );
@@ -166,6 +169,12 @@ export function pinSessionTab(tabs: readonly SessionTabRef[], id: string): Sessi
     const { preview: _preview, ...kept } = t;
     return kept;
   });
+}
+
+/** `tab` put in a group of the user's strip, in none (''), or (undefined) back in its session's own. */
+export function withPlacement(tab: SessionTabRef, tabGroup: string | undefined): SessionTabRef {
+  const { tabGroup: _was, ...rest } = tab;
+  return tabGroup === undefined ? rest : { ...rest, tabGroup };
 }
 
 /** The tabs that go in the synced list: everything but the preview. */
@@ -303,17 +312,34 @@ const sameIds = (a: string[], b: string[]) => {
 };
 
 /**
+ * Where a tab two devices have open is placed (`tabGroup`): by the later act. Of the same
+ * moment, one that says something goes before one that does not, as a build that knows
+ * nothing of placements drops them; then the greater, so both sides pick the same.
+ */
+function placementOf(a: SessionTabRef, b: SessionTabRef): string | undefined {
+  const [x, y] = [a.at ?? 0, b.at ?? 0];
+  if (x !== y) return (x > y ? a : b).tabGroup;
+  if (a.tabGroup === undefined || b.tabGroup === undefined) return a.tabGroup ?? b.tabGroup;
+  return a.tabGroup > b.tabGroup ? a.tabGroup : b.tabGroup;
+}
+
+/**
  * Whether `ours` has something to tell `theirs`: a tab open or closed that it has not,
- * or a later place for one. Names never count. Each device words those for itself, and
+ * a later place for one, or another group for it. Names never count. Each device words those for itself, and
  * two of them would go on correcting each other. Nor does a close that is only theirs:
  * it is too old for this clock, and on another it may not be yet.
  */
 export function tabsHaveNews(ours: TabsState, theirs: TabsState): boolean {
   const open = ({ tabs }: TabsState) => keptSessionTabs(tabs).map((t) => t.id);
+  const other = byId(keptSessionTabs(theirs.tabs));
   return (
     !sameIds(open(ours), open(theirs)) ||
     Object.keys(ours.closed).some((id) => theirs.closed[id] === undefined) ||
-    touchedAt(ours.tabs) > touchedAt(theirs.tabs)
+    touchedAt(ours.tabs) > touchedAt(theirs.tabs) ||
+    keptSessionTabs(ours.tabs).some((t) => {
+      const known = other.get(t.id);
+      return !!known && placementOf(t, known) !== known.tabGroup;
+    })
   );
 }
 
@@ -368,7 +394,9 @@ export function mergeTabs(
     // Its names are a cache each device fills for itself: only the time is anybody else's.
     // That it is in no group is one too, or a tab that left one would be put back.
     const { groupId: _theirs, ...rest } = b ?? { id };
-    return { ...(a ? rest : b), ...a, id, ...(at ? { at } : {}) };
+    const tab = { ...(a ? rest : b), ...a, id, ...(at ? { at } : {}) };
+    // Where the user put it is no cache: that goes by the later act, as its place does.
+    return a && b ? withPlacement(tab, placementOf(a, b)) : tab;
   });
   const closed = normalizeClosedTabs(closes, now);
   // Asked before anything is dropped below: a device that does not know of the
@@ -379,7 +407,8 @@ export function mergeTabs(
   const gone = tabs.some((t) => t.id === onScreen) ? undefined : keptSessionTabs(ours.tabs).find((t) => t.id === onScreen);
   const preview = gone ?? ours.tabs.find((t) => t.preview);
   if (preview && !tabs.some((t) => t.id === preview.id)) {
-    const { at: _at, ...glance } = preview;
+    // Closed is out of the group it was put in, too.
+    const { at: _at, tabGroup: _put, ...glance } = preview;
     tabs.push({ ...glance, preview: true });
   }
   return { tabs, closed, push };

@@ -4355,6 +4355,11 @@ export interface UserUiSettings {
    */
   sessionGroups?: Record<string, SessionGroup[]>;
   /**
+   * Groups that exist in the tab strip only, whatever the machine or project of the tabs
+   * in them. Apart from `sessionGroups`, which guests and the sidebar are shown.
+   */
+  tabGroups?: SessionGroup[];
+  /**
    * Hand-placed sidebar order for the `manual` sort, keyed like `sessionGroups`:
    * session ids, first on top. One list per project spans Active and every group;
    * each section shows its members in this relative order. Archived is not placed.
@@ -4402,6 +4407,11 @@ export interface SessionTabRef {
   deviceId?: string;
   /** The sidebar group the session was last seen in (`SessionMeta.groupId`). */
   groupId?: string;
+  /**
+   * Where the user put the tab in their own strip, over the session's own group: a group
+   * id, or '' for none. Absent follows `groupId`. Never told to the session's machine.
+   */
+  tabGroup?: string;
   /**
    * Set when the tab is an open file rather than a session: the file's absolute
    * path on `deviceId`'s machine. Its `id` is `file:` + that path, and `name`

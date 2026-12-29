@@ -606,6 +606,8 @@ resolves a person through — so they can never disagree about who somebody is.
 
 ## Business rules
 
+- A guest's grouping of tabs in their own strip is their own: it is never written to the host, and the
+  host's groups are not changed by it. The owner's sidebar layout is the only grouping a guest is sent.
 - Four presets: `view` (read only), `prompt` (queues paused for owner release, always with
   `readFiles`), `collaborator` (prompt/interrupt/approve/model/workflow, plus `createSessions` at
   machine scope), `full` (collaborator plus `setPermissionMode`, archive/unarchive/complete via

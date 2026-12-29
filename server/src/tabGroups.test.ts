@@ -7,6 +7,7 @@ import {
   labelKey,
   lift,
   nudged,
+  placedGroup,
   put,
   shownTabs,
   sortTabs,
@@ -40,6 +41,24 @@ describe('what the strip draws', () => {
     assert.equal(draw(units('a/g b c/h d/g e/h f')), 'g(a d) b h(c e) f');
     assert.equal(draw(units('a b')), 'a b');
     assert.deepEqual(unitTabs(units('a/g b c/g')), ['a', 'c', 'b']);
+  });
+
+  test('where the user put a tab goes over its session’s own group', () => {
+    const mine = new Map([['m', 'mine'], ['t', 'strip only']]);
+    const at = (tabGroup: string | undefined, host: string | null) => placedGroup(tabGroup, (id) => mine.get(id), host);
+    assert.equal(at(undefined, 'host'), 'host');
+    assert.equal(at('m', 'host'), 'mine');
+    assert.equal(at('t', null), 'strip only');
+    assert.equal(at('', 'host'), null, 'in none, whatever the host says');
+    // Deleted since.
+    assert.equal(at('gone', 'host'), 'host');
+    assert.equal(at('gone', null), null);
+  });
+
+  test('own and shared tabs stand in one group', () => {
+    const tabs = [{ id: 'own', host: 'g' }, { id: 'loose' }, { id: 'shared', host: 'h', tabGroup: 'g' }, { id: 'left', host: 'h', tabGroup: '' }];
+    const drawn = tabUnits(tabs, (t) => placedGroup(t.tabGroup, (id) => (id === 'g' ? id : undefined), t.host ?? null));
+    assert.equal(draw(drawn), 'g(own shared) loose left');
   });
 
   test('a folded group shows only the tab on screen', () => {

@@ -64,6 +64,21 @@ describe('sessionActions', () => {
     }
   });
 
+  test('grouping the tab alone needs no rights on the machine, no link to it and no project’s groups', () => {
+    const guest = { mayManage: false, mayDelete: false, hasGroupKey: false, unreachable: true, groupsLocally: true };
+    for (const readOnly of [undefined, true]) {
+      const actions = sessionActions({ readOnly }, guest);
+      assert.equal(actions.showGroup, true);
+      assert.equal(actions.canGroup, true);
+      // Everything else is as it was.
+      assert.equal(actions.showManage, false);
+      assert.equal(actions.showDelete, false);
+      assert.equal(actions.disabled, true);
+    }
+    assert.equal(sessionActions({ archived: true }, guest).showGroup, false);
+    assert.equal(sessionActions({ role: 'lines' }, guest).showGroup, false);
+  });
+
   test('no group key, no "Move to group"', () => {
     const actions = sessionActions({}, { ...full, hasGroupKey: false });
     assert.equal(actions.showGroup, false);

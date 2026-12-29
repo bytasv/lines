@@ -11,8 +11,20 @@ import {
 import { ActionIcon, Box, CloseButton, Loader, Menu, Stack, Text, Tooltip } from '@mantine/core';
 import { useShallow } from 'zustand/react/shallow';
 import { IconFile, IconPlus, IconX } from '@tabler/icons-react';
-import type { SessionMeta } from '@lines/shared';
-import { drawnTabs, sessionGroupKey, sidebarLayout, tabGroupOf, useStore, visibleTabId, type TabGroup } from '../store';
+import type { SessionMeta, SessionTabRef } from '@lines/shared';
+import {
+  canEditTabGroups,
+  drawnTabs,
+  groupsForTab,
+  groupsLocally,
+  movesTabOnly,
+  sessionGroupKey,
+  TAB_GROUPS_KEY,
+  tabGroupOf,
+  useStore,
+  visibleTabId,
+  type TabGroup,
+} from '../store';
 import {
   formatAgo,
   formatDuration,
@@ -23,7 +35,7 @@ import {
 } from '../lib/format';
 import { useCan } from '../lib/can';
 import { sessionActions } from '../lib/sessionActions';
-import { isAssetTab, tabFile } from '../lib/sessionTabs';
+import { isAssetTab, isSessionTab, tabFile } from '../lib/sessionTabs';
 import { groupTabsShown, tabUnits, type TabRights } from '../lib/tabGroups';
 import { useGenEnabled, useGenStore } from '../lib/gen';
 import { LibraryTabMenuItems, LibraryTabRename, libraryTabParts, runningJobs } from './assets/shared';
@@ -33,7 +45,7 @@ import { useSessionTabLabels } from '../lib/useSessionTabLabels';
 import { keepFocus, useTabDrag } from '../lib/useTabDrag';
 import { InlineSessionName } from './InlineSessionName';
 import { GroupNamePopover } from './SessionGroupSection';
-import { useSessionMenu } from './SessionMenu';
+import { MoveToGroupItem, useSessionMenu, type TabGrouping } from './SessionMenu';
 import { anchorAt, MenuAt, TabGroupMenu, TabGroupSheet, type MenuPoint } from './TabGroup';
 
 function capitalize(text: string): string {
@@ -80,16 +92,83 @@ function TabMenuAt({
   );
 }
 
+/** Takes a tab to a group, or out of one (null): its session with it, or the tab alone (see `movesTabOnly`). */
+function regroupTab(id: string, group: string | null, ids?: string[]): boolean {
+  const state = useStore.getState();
+  const tab = state.sessionTabs.find((t) => t.id === id);
+  return tab && movesTabOnly(state, tab, group) ? state.placeTab(id, group, ids) : state.moveSessionToGroup(id, group, ids);
+}
+
+/** What a tab's "Move to group" offers. */
+function useTabGrouping(tab: SessionTabRef): TabGrouping {
+  const groups = useStore(useShallow((s) => groupsForTab(s, tab)));
+  const current = useStore((s) => tabGroupOf(s, tab)?.id ?? null);
+  const tabOnly = useStore((s) => groupsLocally(s, tab));
+  const leavesAlone = useStore((s) => movesTabOnly(s, tab, null));
+  // A group made for a session that moves is its project's; for a tab alone, the strip's.
+  const groupKey = useStore((s) => {
+    const session: SessionMeta | undefined = s.sessions[tab.id];
+    return tabOnly || !session ? TAB_GROUPS_KEY : (sessionGroupKey(s, session) ?? TAB_GROUPS_KEY);
+  });
+  const mayCreate = useStore((s) => groupKey !== TAB_GROUPS_KEY || canEditTabGroups(s));
+  return {
+    groups,
+    current,
+    tabOnly,
+    leaveLabel: leavesAlone ? 'No group' : 'Active',
+    createDisabled: !mayCreate,
+    onMove: (group) => regroupTab(tab.id, group),
+    onCreate: (name) => {
+      if (mayCreate) regroupTab(tab.id, useStore.getState().createGroup(groupKey, name));
+    },
+  };
+}
+
+/** The menu of a tab whose session is not known here, as its machine is off: only the tab itself can be moved. */
+function UnknownSessionTabMenu({
+  tab,
+  ...menu
+}: {
+  tab: SessionTabRef;
+  at: MenuPoint;
+  opened: boolean;
+  onDismiss: () => void;
+  onCloseTab: () => void;
+}) {
+  const { tabOnly, onCreate, ...grouping } = useTabGrouping(tab);
+  const [naming, setNaming] = useState(false);
+  return (
+    <>
+      <TabMenuAt {...menu}>
+        {tabOnly && (
+          <MoveToGroupItem {...grouping} onNew={() => setNaming(true)} />
+        )}
+      </TabMenuAt>
+      <GroupNamePopover
+        opened={naming}
+        onClose={() => setNaming(false)}
+        onSubmit={onCreate}
+        submitLabel="Create"
+        position="bottom-start"
+      >
+        <div style={anchorAt(menu.at)} />
+      </GroupNamePopover>
+    </>
+  );
+}
+
 /**
  * The menu of a tab whose session is known: the same actions as its sidebar row.
  * Stays mounted once the menu closes, for the delete confirmation and the group name.
  */
 function SessionTabMenu({
+  tab,
   session,
   unreachable,
   onRename,
   ...menu
 }: {
+  tab: SessionTabRef;
   session: SessionMeta;
   unreachable: boolean;
   onRename: () => void;
@@ -99,14 +178,12 @@ function SessionTabMenu({
   onCloseTab: () => void;
 }) {
   const requestSessionExit = useStore((s) => s.requestSessionExit);
-  // Groups belong to a project of the machine on screen (and its owner: a session
-  // share has none), so another machine's session has nowhere to move here.
   const groupKey = useStore((s) => sessionGroupKey(s, session));
-  const groups = useStore((s) => (groupKey ? sidebarLayout(s).sessionGroups[groupKey] : undefined));
+  const tabGrouping = useTabGrouping(tab);
   const { items, confirmDialog, groupNaming } = useSessionMenu({
     session,
-    groups,
     groupKey,
+    tabGrouping,
     unreachable,
     onRename,
     onLeave: (id) => requestSessionExit(id, 'leave'),
@@ -138,6 +215,8 @@ function SessionTabMenu({
  * their group, else at the end. Dragging a tab, or a group by its name, reorders the
  * strip, and the order syncs like the tabs do; a tab dragged into a group or out of one
  * takes its session along (useTabDrag.ts). Alt+←/→ does the same for the focused one.
+ * A session of a shared machine, or of one not on screen, stays as it is: only its tab
+ * moves, to any of the user's groups (`movesTabOnly`), and that machine is not told.
  *
  * Right-clicking a session's tab opens that session's actions, without
  * activating the tab; a group's name has the group's.
@@ -162,7 +241,6 @@ export function SessionTabs() {
   const activateSessionTab = useStore((s) => s.activateSessionTab);
   const closeSessionTab = useStore((s) => s.closeSessionTab);
   const arrangeSessionTabs = useStore((s) => s.arrangeSessionTabs);
-  const moveSessionToGroup = useStore((s) => s.moveSessionToGroup);
   const foldedTabGroups = useStore((s) => s.foldedTabGroups);
   const toggleTabGroup = useStore((s) => s.toggleTabGroup);
   const mayManage = useCan('manageSessions');
@@ -224,17 +302,25 @@ export function SessionTabs() {
     };
   }, [tabs, groupOfTab]);
 
-  /** A session the user may regroup goes between its own project's groups; no other tab crosses a group's edge. */
+  /** A session's tab goes between the groups there are for it (`groupsForTab`); no other tab crosses a group's edge. */
   const rightsOf = (id: string): TabRights | null => {
     if (groups.has(id)) return null;
-    const session = sessions[id];
+    const state = useStore.getState();
     const tab = tabs.find((t) => t.id === id);
-    const key = session ? sessionGroupKey(useStore.getState(), session) : null;
-    const free =
-      !!session &&
-      !!tab &&
-      sessionActions(session, { mayManage, mayDelete: false, hasGroupKey: !!key, unreachable: offlineOf(tab) }).canGroup;
-    return { mayLeave: free, mayEnter: (group) => free && groups.get(group)?.groupKey === key };
+    if (!tab || !isSessionTab(tab)) return { mayLeave: false, mayEnter: () => false };
+    const local = groupsLocally(state, tab);
+    const session: SessionMeta | undefined = sessions[id];
+    const free = session
+      ? sessionActions(session, {
+          mayManage,
+          mayDelete: false,
+          hasGroupKey: !!sessionGroupKey(state, session),
+          unreachable: offlineOf(tab),
+          groupsLocally: local,
+        }).canGroup
+      : local;
+    const open = new Set(free ? groupsForTab(state, tab).map((g) => g.id) : []);
+    return { mayLeave: free, mayEnter: (group) => open.has(group) };
   };
 
   const drag = useTabDrag({
@@ -244,7 +330,7 @@ export function SessionTabs() {
     rightsOf,
     onLift: closeCard,
     onDrop: (ids, id, group) => {
-      if (group !== undefined) return moveSessionToGroup(id, group, ids);
+      if (group !== undefined) return regroupTab(id, group, ids);
       arrangeSessionTabs(ids, id);
       return true;
     },
@@ -307,8 +393,8 @@ export function SessionTabs() {
     active?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [activeTabId, activeGroup, tabs.length]);
 
-  /** One tab; `grouped` in a group's sheet, whose name says the project for it. */
-  const drawTab = (id: string, first: boolean, grouped: boolean) => {
+  /** One tab; `named` in a group's sheet, whose name says the project for it. */
+  const drawTab = (id: string, first: boolean, named: boolean) => {
     const tab = tabs.find((t) => t.id === id);
     if (!tab) return null;
     const file = tabFile(tab);
@@ -461,7 +547,7 @@ export function SessionTabs() {
           ) : (
             <span className="lines-tab-name">{name}</span>
           )}
-          {meta && !grouped && <span className="lines-tab-meta">{meta}</span>}
+          {meta && !named && <span className="lines-tab-meta">{meta}</span>}
         </Box>
         <CloseButton
           className="lines-tab-close"
@@ -499,12 +585,18 @@ export function SessionTabs() {
             const folded = foldedTabGroups.includes(group.id);
             const shown = groupTabsShown(unit.tabs, folded, activeTabId);
             const hidden = unit.tabs.filter((id) => !shown.includes(id));
-            const label = unit.tabs.map((id) => (sessions[id] ? projectLabelOf(sessions[id]) : tabs.find((t) => t.id === id)?.project));
+            const projects = new Set(
+              unit.tabs
+                .map((id) => (sessions[id] ? projectLabelOf(sessions[id]) : tabs.find((t) => t.id === id)?.project))
+                .filter(Boolean),
+            );
+            // Of several projects, each tab says its own.
+            const oneProject = projects.size <= 1;
             return (
               <TabGroupSheet
                 key={group.id}
                 group={group}
-                project={label.find(Boolean) ?? ''}
+                project={(oneProject && [...projects][0]) || ''}
                 shown={shown.length}
                 hidden={{
                   count: hidden.length,
@@ -526,7 +618,7 @@ export function SessionTabs() {
                 onNudge={onKeyDown(group.id)}
                 onMenu={openMenu(group.id)}
               >
-                {shown.map((id) => drawTab(id, false, true))}
+                {shown.map((id) => drawTab(id, false, oneProject))}
               </TabGroupSheet>
             );
           })}
@@ -568,11 +660,14 @@ export function SessionTabs() {
           return session ? (
             <SessionTabMenu
               key={menuTab.id}
+              tab={menuTab}
               session={session}
               unreachable={offlineOf(menuTab)}
               onRename={() => setRenaming(menuTab.id)}
               {...props}
             />
+          ) : isSessionTab(menuTab) ? (
+            <UnknownSessionTabMenu key={menuTab.id} tab={menuTab} {...props} />
           ) : (
             <TabMenuAt key={menuTab.id} {...props}>
               {isAssetTab(menuTab) && <LibraryTabMenuItems tabId={menuTab.id} onUse={takeAsset} onRename={() => setRenaming(menuTab.id)} />}

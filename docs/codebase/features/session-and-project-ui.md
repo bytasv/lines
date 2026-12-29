@@ -98,6 +98,9 @@ an older build or an older list cannot reopen a closed tab. Only opening the tab
 - A tab's `groupId` is a cached label, like its name, so the strip is grouped before `hello` arrives
   and while a machine is offline. This device's own value wins in a merge, even when absent, so a
   tab that left a group is not put back into it by another device's copy.
+- A tab's placement (`tabGroup`) is the user's own choice of group in their strip. It merges by the
+  later act, like a move, and is told to the other devices. Its value is a group id, `''` for no
+  group, or absent to follow the session's own group. Closing the tab forgets it.
 
 ## Entry points
 
@@ -522,9 +525,17 @@ Dragging the name moves the whole group; that changes the strip's order only, no
 group order. Dragging a tab along, into or out of a group also changes its session's group, in the
 sidebar too (`moveSessionToGroup`). Only a session its user may regroup, in a group of its own
 project on the machine on screen, can cross a group's edge; any other tab passes a group whole.
+A tab's group is read from where the user put it first, then from its session's own group, which
+is read only from the session's own machine. Groups in the strip alone (`tabGroups`) are the
+user's, so any session tab can join one, including a shared machine's or another machine's session.
+Moving such a tab changes nothing on its session's machine (`placeTab`); the strip's groups are saved
+on a connected machine of the user's own, never on a shared one. Where none is connected, its groups
+cannot be created or edited. A tab of an archived session is always loose.
 Alt+←/→ moves the focused tab or group name one place, Enter or Space opens or folds it. The name's
 menu offers Rename, Colour, Mute, Close tabs and Delete group, plus Move up and down in the sidebar
-only. Grouping in the phone's open-sessions list and dropping onto a folded group are not offered.
+only. A strip-only group has no Mute, since muting follows the session's own group; its delete says
+its tabs stay open. Grouping in the phone's open-sessions list and dropping onto a folded group are
+not offered. A group's sheet names its project only when all its tabs share one.
 
 On the desktop app, ⌘W closes the visible tab instead of the window. The file preview overlay
 closes first if one is open. The active tab then closes through the same path as its close button,
@@ -543,7 +554,7 @@ passes them to the page.
 On the desktop app, ⌘N and ⌘T both open a new session in the active project, the same as the
 New session button. In a browser tab ⌘⇧O does that instead, because browsers reserve ⌘N and ⌘T.
 
-Right-clicking a session's tab opens a menu at the cursor with that session's actions: Rename, Move to group, Mark completed, Archive or Unarchive, and Delete, the same set as its sidebar row, plus Close tab. The tab is not activated. Rename swaps the tab's name for the same inline input. Move to group is offered only for a session on this machine in a known project. On an offline machine the actions are greyed out; a session the tab cannot resolve offers only Close tab. The menu's rules are in `lib/sessionActions.ts`, shared with the row's ⋮ menu. A finish or delete from the tab hands off to the sidebar through a session-exit request, not the new-session request, so the session cannot be reopened.
+Right-clicking a session's tab opens a menu at the cursor with that session's actions: Rename, Move to group, Mark completed, Archive or Unarchive, and Delete, the same set as its sidebar row, plus Close tab. The tab is not activated. Rename swaps the tab's name for the same inline input. Move to group on a session in a known project of this machine offers that project's groups and the strip's. For any other session tab it offers the strip's groups only, and stays enabled on an offline machine or without manage rights, since it moves nothing there; the other actions keep their gating. The menu's rules are in `lib/sessionActions.ts`, shared with the row's ⋮ menu. A finish or delete from the tab hands off to the sidebar through a session-exit request, not the new-session request, so the session cannot be reopened.
 
 Completing a session (row menu or tab menu "Mark completed"), archiving it (row or tab menu "Archive", or dragging its row into Archived) closes its tab, the same as a manual close: the view lands on the previously visible tab, and only when none is left, or the session had none open while selected, does it fall back to the new-session view. An active file tab stays in front. Delete is unchanged. This is a UI action only: a completion or archive that arrives from another device or the server closes no tab locally.
 

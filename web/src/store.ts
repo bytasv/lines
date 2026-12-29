@@ -169,6 +169,7 @@ import {
   assetTabRef,
   isAssetTab,
   type AssetTabHow,
+  withPlacement,
   tabsHaveNews,
   withoutOtherSessions,
   withSessionTab,
@@ -180,8 +181,9 @@ import { applyKubiRunnerStatus } from './lib/kubiRunner';
 import { KUBI_WORKER } from './lib/kubiWorker';
 import { chatCovered } from './lib/fullPreview';
 import { genEnabledNow } from './lib/gen';
+import { useDevices } from './lib/devices';
 import { coloredGroups, type ColoredGroup } from './lib/sessionGroups';
-import { shownTabs, sortTabs, tabUnits, type TabUnit } from './lib/tabGroups';
+import { placedGroup, shownTabs, sortTabs, tabUnits, type TabUnit } from './lib/tabGroups';
 import { flipSidePanels, type HidPanels } from './lib/sidePanels';
 
 const ACTIVE_PROJECT_KEY = 'lines.activeProject';
@@ -210,6 +212,7 @@ const GEN_STARS_KEY = 'lines.genStars';
 const GEN_RECENT_KEY = 'lines.genRecent';
 const CLIP_SOUND_KEY = 'lines.clipSound';
 const SESSION_GROUPS_KEY = 'lines.sessionGroups';
+const TAB_GROUPS_CACHE_KEY = 'lines.tabGroups';
 /** Groups folded in the tab strip, per browser. The sidebar has its own (`lines.collapsedGroups`). */
 const FOLDED_TAB_GROUPS_KEY = 'lines.foldedTabGroups';
 const SESSION_ORDER_KEY = 'lines.sessionOrder';
@@ -808,6 +811,16 @@ function loadKeyedMap<T>(key: string): Record<string, T> {
   }
 }
 
+function loadTabGroups(): SessionGroup[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(TAB_GROUPS_CACHE_KEY) ?? '[]') as unknown;
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((g): g is SessionGroup => typeof g?.id === 'string' && typeof g?.name === 'string');
+  } catch {
+    return [];
+  }
+}
+
 /**
  * The key a project's sidebar groups are stored under: its project key, so the
  * groups follow the repo across machines, or its path when it has none yet —
@@ -865,6 +878,9 @@ export function knownSessionGroups(state: {
   ];
 }
 
+/** The `groupKey` of the groups that exist in the tab strip only (`UiState.tabGroups`). No project has it. */
+export const TAB_GROUPS_KEY = '';
+
 /** A group as the tab strip has it: with the key its project's groups are stored under. */
 export interface TabGroup extends ColoredGroup {
   groupKey: string;
@@ -886,17 +902,47 @@ function groupIndex(layout: Record<string, SessionGroup[]>): Map<string, TabGrou
   return index;
 }
 
+const tabGroupLayouts = new WeakMap<SessionGroup[], Record<string, SessionGroup[]>>();
+
+/** The strip's own groups by id, kept per list as `groupIndex` does. */
+function tabGroupIndex(groups: SessionGroup[]): Map<string, TabGroup> {
+  let layout = tabGroupLayouts.get(groups);
+  if (!layout) {
+    layout = { [TAB_GROUPS_KEY]: groups };
+    tabGroupLayouts.set(groups, layout);
+  }
+  return groupIndex(layout);
+}
+
 type GroupedState = Pick<
   UiState,
-  'sessions' | 'sessionMachine' | 'machines' | 'primaryDeviceId' | 'access' | 'sessionGroups' | 'sessionOrder' | 'guestLayouts'
+  | 'sessions'
+  | 'sessionMachine'
+  | 'machines'
+  | 'primaryDeviceId'
+  | 'access'
+  | 'sessionGroups'
+  | 'sessionOrder'
+  | 'guestLayouts'
+  | 'tabGroups'
 >;
 
 /**
- * The group a tab stands in, or null for a loose one. Read from the session's own machine
+ * The group a tab stands in, or null for a loose one: where the user put it, else its
+ * session's own. An archived session's tab is loose.
+ */
+export function tabGroupOf(state: GroupedState, tab: SessionTabRef): TabGroup | null {
+  if (state.sessions[tab.id]?.archived) return null;
+  const mine = (id: string) => tabGroupIndex(state.tabGroups).get(id) ?? groupIndex(state.sessionGroups).get(id);
+  return placedGroup(tab.tabGroup, mine, sessionGroupOf(state, tab));
+}
+
+/**
+ * The group a tab's session is in, wherever the user put the tab. Read from the session's own machine
  * and no other: one that has not been heard of since could still list a group deleted
  * here. Only a machine this browser knows no groups of is judged by the ones it has.
  */
-export function tabGroupOf(state: GroupedState, tab: Pick<SessionTabRef, 'id' | 'deviceId' | 'groupId'>): TabGroup | null {
+function sessionGroupOf(state: GroupedState, tab: SessionTabRef): TabGroup | null {
   const session: SessionMeta | undefined = state.sessions[tab.id];
   const groupId = session ? (session.archived ? undefined : session.groupId) : tab.groupId;
   if (!groupId) return null;
@@ -940,6 +986,74 @@ export function sessionGroupKey(
   if ((state.sessionMachine[session.id] ?? primary) !== primary) return null;
   const project = state.projects.find((p) => inProject(session, state.projectKeys, p));
   return project ? groupKeyOf(state.projectKeys, project.path) : null;
+}
+
+type RegroupState = GroupedState & Pick<UiState, 'projects' | 'projectKeys'>;
+
+/**
+ * Whether grouping a tab is the user's own affair, told to no machine: its session is on a
+ * machine shared with them, or has no groups to go between on the one on screen.
+ */
+export function groupsLocally(state: RegroupState, tab: SessionTabRef): boolean {
+  const primary = state.primaryDeviceId ?? '';
+  const deviceId = state.sessionMachine[tab.id] ?? tab.deviceId ?? primary;
+  if (state.machines[deviceId]?.view.access || (deviceId === primary && state.access)) return true;
+  const session: SessionMeta | undefined = state.sessions[tab.id];
+  return session ? sessionGroupKey(state, session) === null : deviceId !== primary;
+}
+
+/**
+ * The groups a session's tab can be put in. One grouped locally: any of the user's own,
+ * and its session's. Any other: its project's, and the strip's own.
+ */
+export function groupsForTab(state: RegroupState, tab: SessionTabRef): TabGroup[] {
+  const strip = [...tabGroupIndex(state.tabGroups).values()];
+  const mine = [...groupIndex(state.sessionGroups).values()];
+  if (groupsLocally(state, tab)) {
+    const own = sessionGroupOf(state, tab);
+    return [...(own && !mine.some((g) => g.id === own.id) ? [own] : []), ...mine, ...strip];
+  }
+  const session: SessionMeta | undefined = state.sessions[tab.id];
+  const key = session && sessionGroupKey(state, session);
+  return key ? [...mine.filter((g) => g.groupKey === key), ...strip] : [];
+}
+
+/**
+ * Whether taking a tab to `group` (null: out of the one it is in) moves only the tab
+ * (`placeTab`), and not its session (`moveSessionToGroup`).
+ */
+export function movesTabOnly(state: RegroupState, tab: SessionTabRef, group: string | null): boolean {
+  if (groupsLocally(state, tab)) return true;
+  if (group !== null) return state.tabGroups.some((g) => g.id === group);
+  return tabGroupOf(state, tab)?.id !== sessionGroupOf(state, tab)?.id;
+}
+
+/**
+ * The machine of the user's own that the strip's groups are saved on: the one on screen,
+ * else of those connected the one whose settings are the newest. Never a shared one.
+ */
+function tabGroupsMachine(state: Pick<UiState, 'machines' | 'primaryDeviceId'>): MachineSlice | null {
+  const shared = new Set(useDevices.getState().devices?.filter((d) => d.shared).map((d) => d.id));
+  const up = Object.values(state.machines).filter(
+    (m) => m.bootstrapped && !m.view.access && !shared.has(m.deviceId) && m.connectionStatus === 'connected' && !m.machineOffline,
+  );
+  const age = (m: MachineSlice) => m.settings?.updatedAt ?? 0;
+  return (
+    up.find((m) => m.deviceId === (state.primaryDeviceId ?? '')) ??
+    up.reduce<MachineSlice | null>((best, m) => (best && age(best) >= age(m) ? best : m), null)
+  );
+}
+
+/**
+ * Whether the strip's own groups can be changed now. With none of the user's machines
+ * connected they cannot: the next `hello` would undo it. Somebody with no machine of their
+ * own keeps them in this browser.
+ */
+export function canEditTabGroups(state: Pick<UiState, 'machines' | 'primaryDeviceId'>): boolean {
+  if (tabGroupsMachine(state)) return true;
+  const { devices } = useDevices.getState();
+  const known = Object.values(state.machines).some((m) => m.bootstrapped && !m.view.access);
+  return !known && devices !== null && devices.every((d) => d.shared);
 }
 
 function pickActive(projects: Project[], current: string | null): string | null {
@@ -1327,6 +1441,8 @@ interface UiState {
   dismissedCheckouts: string[];
   /** User-made sidebar groups per project (see `groupKeyOf`); synced through settings. */
   sessionGroups: Record<string, SessionGroup[]>;
+  /** Groups of the tab strip only, for tabs of any machine (`SessionTabRef.tabGroup`); synced through settings. */
+  tabGroups: SessionGroup[];
   /** Hand-placed session order per project, for the `manual` sort; synced through settings. */
   sessionOrder: Record<string, string[]>;
   /**
@@ -1711,6 +1827,12 @@ interface UiState {
    * the group's others, or where `ids` has it. False when it could not be sent.
    */
   moveSessionToGroup: (sessionId: string, groupId: string | null, ids?: string[]) => boolean;
+  /**
+   * Put a tab in a group of the user's strip, or in none (null), and leave its session
+   * where it is: no machine is told. Its place is as in `moveSessionToGroup`. False when
+   * the tab is not open.
+   */
+  placeTab: (id: string, groupId: string | null, ids?: string[]) => boolean;
   /** Fold a group in the tab strip, or open it. */
   toggleTabGroup: (groupId: string) => void;
   /** Close every open tab of a group. */
@@ -2154,6 +2276,7 @@ export const useStore = create<UiState>((set, get) => {
         ...(s.genRecent.length ? { genRecent: s.genRecent } : {}),
         ...(s.clipSound.volume < 1 || s.clipSound.muted || s.machines[deviceId]?.settings?.clipSound ? { clipSound: s.clipSound } : {}),
         sessionGroups: s.sessionGroups,
+        ...(s.tabGroups.length || s.machines[deviceId]?.settings?.tabGroups ? { tabGroups: s.tabGroups } : {}),
         sessionOrder: s.sessionOrder,
         sessionPrefs: s.sessionPrefs,
         ...(sharesTabs() ? tabFields() : {}),
@@ -2219,6 +2342,25 @@ export const useStore = create<UiState>((set, get) => {
     keepTabs(tabs, get().sessionTabsSync ? closed : {});
     // Not for the preview, which moves with every plain click, nor for a new name.
     if (tabsHaveNews({ tabs, closed }, before)) pushTabsSoon();
+  };
+
+  /**
+   * The open tabs with `id` where `ids` has it, else beside the others of the group it
+   * goes to, and placed as `tabGroup` says (see `withPlacement`).
+   */
+  const movedTabs = (id: string, groupId: string | null, ids: string[] | undefined, tabGroup?: string): SessionTabRef[] => {
+    const state = get();
+    let tabs = state.sessionTabs;
+    const tab = tabs.find((t) => t.id === id);
+    // Dragging a tab is choosing to keep it.
+    if (ids) tabs = pinSessionTab(sortTabs(tabs, ids), id);
+    else if (tab && groupId) {
+      const rest = tabs.filter((t) => t !== tab);
+      const last = rest.filter((t) => tabGroupOf(state, t)?.id === groupId).at(-1);
+      const at = last ? rest.indexOf(last) + 1 : 0;
+      if (at) tabs = [...rest.slice(0, at), tab, ...rest.slice(at)];
+    }
+    return tabs.map((t) => (t.id === id ? withPlacement(t, tabGroup) : t));
   };
 
   /** Join the list the machine on screen keeps with this device's own (see `mergeTabs`). */
@@ -2397,6 +2539,7 @@ export const useStore = create<UiState>((set, get) => {
       genRecent: s.genRecent ?? state.genRecent,
       clipSound: s.clipSound ?? state.clipSound,
       sessionGroups: s.sessionGroups ?? state.sessionGroups,
+      tabGroups: s.tabGroups ?? state.tabGroups,
       sessionOrder: s.sessionOrder ?? state.sessionOrder,
       sessionPrefs: s.sessionPrefs ?? state.sessionPrefs,
     }));
@@ -2427,6 +2570,7 @@ export const useStore = create<UiState>((set, get) => {
       localStorage.setItem(DISMISSED_CHECKOUTS_KEY, JSON.stringify(s.dismissedCheckouts));
     }
     if (s.sessionGroups) localStorage.setItem(SESSION_GROUPS_KEY, JSON.stringify(s.sessionGroups));
+    if (s.tabGroups) localStorage.setItem(TAB_GROUPS_CACHE_KEY, JSON.stringify(s.tabGroups));
     if (s.sessionOrder) localStorage.setItem(SESSION_ORDER_KEY, JSON.stringify(s.sessionOrder));
     if (s.sessionPrefs) localStorage.setItem(SESSION_PREFS_KEY, JSON.stringify(s.sessionPrefs));
     joinTabs(s);
@@ -2445,11 +2589,26 @@ export const useStore = create<UiState>((set, get) => {
   };
 
   /**
+   * Write the strip's own groups. Not by `pushSettings`: that goes to the machine on
+   * screen, which may be somebody else's.
+   */
+  const setTabGroups = (update: (groups: SessionGroup[]) => SessionGroup[]) => {
+    if (!canEditTabGroups(get())) return;
+    const home = tabGroupsMachine(get());
+    // What that machine holds may be newer than what is shown, while another is on screen.
+    const tabGroups = update(home?.settings?.tabGroups ?? get().tabGroups);
+    localStorage.setItem(TAB_GROUPS_CACHE_KEY, JSON.stringify(tabGroups));
+    set({ tabGroups });
+    if (home) saveSettings(home.deviceId, { ...home.settings, tabGroups }, (msg) => sendToMachine(home.deviceId, msg));
+  };
+
+  /**
    * Replace one project's group list, cache it, and push the settings blob. The groups'
    * colours are written down with it, so none of them moves on when one is added or goes.
    */
   const setGroups = (groupKey: string, change: (groups: SessionGroup[]) => SessionGroup[]) => {
     const update = (groups: SessionGroup[]) => coloredGroups(change(coloredGroups(groups)));
+    if (groupKey === TAB_GROUPS_KEY) return setTabGroups(update);
     if (get().access) {
       const sessionGroups = { ...sidebarLayout(get()).sessionGroups };
       const next = update(sessionGroups[groupKey] ?? []);
@@ -2518,6 +2677,7 @@ export const useStore = create<UiState>((set, get) => {
   projectKeys: {},
   dismissedCheckouts: loadStringList(DISMISSED_CHECKOUTS_KEY),
   sessionGroups: loadKeyedMap<SessionGroup[]>(SESSION_GROUPS_KEY),
+  tabGroups: loadTabGroups(),
   sessionOrder: loadKeyedMap<string[]>(SESSION_ORDER_KEY),
   guestLayouts: {},
   sessionPrefs: loadKeyedMap<ProjectSessionPrefs>(SESSION_PREFS_KEY),
@@ -2806,7 +2966,7 @@ export const useStore = create<UiState>((set, get) => {
       const s = session;
       project = state.projects.find((p) => inProject(s, state.projectKeys, p))?.path ?? s.cwd;
     }
-    const group = tabGroupOf(state, { id });
+    const group = tabGroupOf(state, state.sessionTabs.find((t) => t.id === id) ?? { id });
     const beside = group ? state.sessionTabs.filter((t) => tabGroupOf(state, t)?.id === group.id).at(-1) : undefined;
     commitTabs(
       withSessionTab(
@@ -2834,19 +2994,23 @@ export const useStore = create<UiState>((set, get) => {
     commitTabs(tabs, first?.id);
   },
   moveSessionToGroup: (sessionId, groupId, ids) => {
-    const state = get();
-    const tab = state.sessionTabs.find((t) => t.id === sessionId);
-    if (ids) state.arrangeSessionTabs(ids, sessionId);
-    else if (tab && groupId) {
-      const rest = state.sessionTabs.filter((t) => t !== tab);
-      const last = rest.filter((t) => tabGroupOf(state, t)?.id === groupId).at(-1);
-      const at = last ? rest.indexOf(last) + 1 : 0;
-      if (at) commitTabs([...rest.slice(0, at), tab, ...rest.slice(at)], sessionId);
-    }
+    // Its tab goes with it again, wherever the user had put that.
+    commitTabs(movedTabs(sessionId, groupId, ids), sessionId);
     // The order goes first: a tab that comes to stand first in a group takes it along, and
     // on another device the group would jump to where the tab was.
     pushTabs();
     return send({ type: 'setSessionGroup', sessionId, groupId });
+  },
+  placeTab: (id, groupId, ids) => {
+    const state = get();
+    const tab = state.sessionTabs.find((t) => t.id === id);
+    if (!tab) return false;
+    const session: SessionMeta | undefined = state.sessions[id];
+    const own = session ? session.groupId : tab.groupId;
+    // Back in its session's own group, or out of all with none to go back to: it follows that again.
+    const follows = groupId === null ? !own : groupId === sessionGroupOf(state, tab)?.id;
+    commitTabs(pinSessionTab(movedTabs(id, groupId, ids, follows ? undefined : (groupId ?? '')), id), id);
+    return true;
   },
   toggleTabGroup: (groupId) => {
     const was = get().foldedTabGroups;

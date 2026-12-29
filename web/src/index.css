@@ -1120,6 +1120,11 @@
   line-height: 17px;
 }
 
+/* In a group of several projects each tab says its own under its name: both fit its height. */
+.lines-tab-group .lines-tab-name:has(+ .lines-tab-meta) {
+  line-height: 14px;
+}
+
 .lines-tabs:not([data-dragging]) .lines-tab-group .lines-tab:hover .lines-tab-name {
   color: var(--mantine-color-text);
 }

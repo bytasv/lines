@@ -1,7 +1,7 @@
 /**
  * The tab strip as it is drawn: loose tabs, and groups with their tabs inside. The open
  * tabs themselves stay one flat list (sessionTabs.ts); what stands in a group is worked
- * out from the sessions' own groups.
+ * out from where the user put each tab, else from the sessions' own groups.
  *
  * DOM-free on purpose, like sessionTabs.ts: the server workspace runs its spec.
  */
@@ -28,6 +28,20 @@ export function tabUnits<T extends { id: string }>(
     } else units.push({ kind: 'tab', id: tab.id });
   }
   return units;
+}
+
+/**
+ * The group a tab stands in, given where the user put it (`SessionTabRef.tabGroup`): that
+ * group, or none for ''. The session's own when they did not, or when it is there no more.
+ */
+export function placedGroup<G>(
+  tabGroup: string | undefined,
+  ownGroup: (id: string) => G | undefined,
+  sessionGroup: G | null,
+): G | null {
+  if (tabGroup === undefined) return sessionGroup;
+  if (tabGroup === '') return null;
+  return ownGroup(tabGroup) ?? sessionGroup;
 }
 
 /** Every tab in `units`, left to right, hidden in a folded group or not. */

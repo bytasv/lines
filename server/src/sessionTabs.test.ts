@@ -34,6 +34,7 @@ import {
   tabFile,
   tabsHaveNews,
   withoutOtherSessions,
+  withPlacement,
   withSessionTab,
   type TabsState,
 } from '../../web/src/lib/sessionTabs.ts';
@@ -229,6 +230,52 @@ describe('one list on every device', () => {
     // One only the other device has open comes with what is known of it.
     const news = mergeTabs({ tabs: [], closed: {} }, { tabs: [{ id: 'b', at: 2, groupId: 'g' }], closed: {} }, { now: 10 });
     assert.deepEqual(news.tabs, [{ id: 'b', at: 2, groupId: 'g' }]);
+  });
+
+  test('where the user put a tab goes by the later act, whichever side hears of it', () => {
+    assert.deepEqual(
+      normalizeSessionTabs([{ id: 'a', tabGroup: 'g' }, { id: 'b', tabGroup: '' }, { id: 'c', tabGroup: 7 }, { id: 'd', tabGroup: null }]),
+      [{ id: 'a', tabGroup: 'g' }, { id: 'b', tabGroup: '' }, { id: 'c' }, { id: 'd' }],
+    );
+    assert.equal(sameSessionTabs([{ id: 'a', tabGroup: '' }], [{ id: 'a' }]), false);
+    const both = (x: SessionTabRef, y: SessionTabRef) => {
+      const [one, two] = [merge(side([x]), side([y])).tabs, merge(side([y]), side([x])).tabs];
+      assert.deepEqual(one, two);
+      return one[0];
+    };
+    const put = (at: number, tabGroup?: string) => tab('a', at, tabGroup === undefined ? {} : { tabGroup });
+    assert.deepEqual(both(put(1, 'g'), put(2, 'h')), put(2, 'h'));
+    assert.deepEqual(both(put(1, 'g'), put(2, '')), put(2, ''));
+    // Taken back: absent, and later.
+    assert.deepEqual(both(put(1, 'g'), put(2)), put(2));
+    // The same moment: something said before nothing, then the greater.
+    assert.deepEqual(both(put(2, ''), put(2)), put(2, ''));
+    assert.deepEqual(both(put(2, 'g'), put(2, 'h')), put(2, 'h'));
+    assert.deepEqual(both(put(2, 'g'), put(2, '')), put(2, 'g'));
+    // One only the other device has open comes as it was put.
+    assert.deepEqual(merge(side([]), side([put(2, 'g')])).tabs, [put(2, 'g')]);
+  });
+
+  test('a tab put in a group is told to the others, though something else was done later', () => {
+    const last = tab('z', 9);
+    const [ours, theirs] = [side([tab('a', 5, { tabGroup: 'g' }), last]), side([tab('a', 3), last])];
+    assert.equal(merge(ours, theirs).push, true);
+    const heard = merge(theirs, ours);
+    assert.equal(heard.push, false);
+    assert.equal(heard.tabs[0].tabGroup, 'g');
+    // A build that knows nothing of it saved the list without: it is put back, once.
+    const dropped = side([tab('a', 5), last]);
+    assert.equal(merge(ours, dropped).push, true);
+    assert.equal(merge(dropped, ours).push, false);
+  });
+
+  test('closing a tab forgets where it was put', () => {
+    const was = side([tab('a', 10, { tabGroup: 'g' })]);
+    const closed = stampTabs(was, [], NOW);
+    const again = stampTabs(closed, [tab('a')], NOW + 5);
+    assert.equal(merge(was, again).tabs[0].tabGroup, undefined);
+    // Closed elsewhere while on screen here: a glance, in no group of the user's.
+    assert.deepEqual(merge(was, closed, { onScreen: 'a' }).tabs, [tab('a', undefined, { preview: true })]);
   });
 
   test('moving a group, one of its tabs timed, does not open one closed elsewhere', () => {
@@ -551,24 +598,29 @@ describe('one list on every device', () => {
         else if (what < 0.65) {
           const [moved] = kept.splice(at, 1);
           net.act(d, [moved, ...kept], moved.id);
-        } else if (what < 0.75) net.act(d, kept.map((t, i) => (i === at ? { ...t, name: `${d.name} calls it` } : t)));
+        } else if (what < 0.7) {
+          const put = ['g', 'h', '', undefined][Math.floor(rand() * 4)];
+          net.act(d, kept.map((t, i) => (i === at ? withPlacement(t, put) : t)), kept[at].id);
+        } else if (what < 0.78) net.act(d, kept.map((t, i) => (i === at ? { ...t, name: `${d.name} calls it` } : t)));
         else if (what < 0.9) net.hear(d);
         else if (d.dirty) net.push(d);
       }
       net.settle();
       // Two machines can save different lists at the very same `updatedAt`, clocks being
       // apart, and then neither takes the other's. The next thing anybody does ends that.
-      const tied = () => new Set(net.machines.map((m) => ids(read(m.blob).tabs))).size > 1;
+      const placed = (tabs: readonly SessionTabRef[]) => tabs.map((t) => `${t.id}/${t.tabGroup ?? '-'}`).join(' ');
+      const shut = (closed: Record<string, number>) => Object.keys(closed).sort().join();
+      const tied = () => new Set(net.machines.map((m) => `${placed(read(m.blob).tabs)}|${shut(read(m.blob).closed)}`)).size > 1;
       for (let again = 0; tied(); again++) {
         assert.ok(again < 5, `round ${round}: the machines stay apart`);
         assert.equal(new Set(net.machines.map((m) => m.blob.updatedAt)).size, 1, `round ${round}: apart without a tie`);
         net.act(net.devices[0], [...net.devices[0].state.tabs, tab(`next${again}`)]);
         net.settle();
       }
-      const [first, ...rest] = net.devices.map((d) => ids(keptSessionTabs(d.state.tabs)));
-      for (const m of net.machines) assert.equal(first, ids(read(m.blob).tabs), `round ${round}`);
+      const [first, ...rest] = net.devices.map((d) => placed(keptSessionTabs(d.state.tabs)));
+      for (const m of net.machines) assert.equal(first, placed(read(m.blob).tabs), `round ${round}`);
       for (const other of rest) assert.equal(other, first, `round ${round}`);
-      const closes = net.devices.map((d) => Object.keys(d.state.closed).sort().join());
+      const closes = net.devices.map((d) => shut(d.state.closed));
       assert.ok(closes.every((c) => c === closes[0]), `round ${round}`);
       // The list heard once more, as every reconnect does, is nothing to answer.
       for (const d of net.devices) d.inbox.push(d.machine.blob);

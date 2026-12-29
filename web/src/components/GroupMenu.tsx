@@ -27,6 +27,7 @@ export function useGroupMenu({
   groupKey,
   count,
   canEdit,
+  tabsOnly,
   place,
   onCloseTabs,
 }: {
@@ -37,6 +38,8 @@ export function useGroupMenu({
   count: number;
   /** The group is the user's to change. */
   canEdit: boolean;
+  /** A group of the tab strip only: `count` is of tabs, and it has nothing to mute. */
+  tabsOnly?: boolean;
   /** Where it stands among its project's groups, for Move up/down. */
   place?: { index: number; total: number };
   onCloseTabs?: () => void;
@@ -88,14 +91,16 @@ export function useGroupMenu({
               </Menu.Item>
             </>
           )}
-          <Tooltip label={MUTE_TOOLTIP} multiline maw={260} withArrow position="left">
-            <Menu.Item
-              leftSection={group.muted ? <IconBell size={14} /> : <IconBellOff size={14} />}
-              onClick={() => toggleGroupMuted(groupKey, group.id)}
-            >
-              {group.muted ? 'Unmute' : 'Mute'}
-            </Menu.Item>
-          </Tooltip>
+          {!tabsOnly && (
+            <Tooltip label={MUTE_TOOLTIP} multiline maw={260} withArrow position="left">
+              <Menu.Item
+                leftSection={group.muted ? <IconBell size={14} /> : <IconBellOff size={14} />}
+                onClick={() => toggleGroupMuted(groupKey, group.id)}
+              >
+                {group.muted ? 'Unmute' : 'Mute'}
+              </Menu.Item>
+            </Tooltip>
+          )}
         </>
       )}
       {onCloseTabs && (
@@ -114,15 +119,14 @@ export function useGroupMenu({
     </>
   );
 
+  const members = tabsOnly
+    ? `Its ${count === 1 ? 'tab stays' : `${count} tabs stay`} open.`
+    : `Its ${count === 1 ? 'session returns' : `${count} sessions return`} to Active.`;
   const confirmDialog = (
     <ConfirmModal
       opened={confirmingDelete}
       title="Delete group"
-      message={
-        count
-          ? `Delete group “${group.name}”? Its ${count === 1 ? 'session returns' : `${count} sessions return`} to Active.`
-          : `Delete group “${group.name}”?`
-      }
+      message={`Delete group “${group.name}”?${count ? ` ${members}` : ''}`}
       confirmLabel="Delete group"
       confirmColor="red"
       onConfirm={() => {

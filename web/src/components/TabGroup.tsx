@@ -7,7 +7,7 @@ import { isUnstarted } from '../lib/recentWorkflows';
 import { groupTextColor } from '../lib/sessionGroups';
 import { labelKey } from '../lib/tabGroups';
 import { keepFocus } from '../lib/useTabDrag';
-import { sidebarLayout, useStore, type TabGroup } from '../store';
+import { canEditTabGroups, sidebarLayout, TAB_GROUPS_KEY, tabGroupOf, useStore, type TabGroup } from '../store';
 import { useGroupMenu } from './GroupMenu';
 import { GroupNamePopover, urgentMeta } from './SessionGroupSection';
 
@@ -76,7 +76,7 @@ export function TabGroupSheet({
   children,
 }: {
   group: TabGroup;
-  /** All of a group's sessions are of one project, so its name says it for them. */
+  /** The project all its tabs are of, said once for them. Empty when they are of several. */
   project: string;
   /** How many of its tabs show. */
   shown: number;
@@ -156,7 +156,8 @@ export function TabGroupSheet({
 /**
  * The menu of a group's name. Stays mounted once it closes, for the delete confirmation
  * and the name field. A group of another machine can only be closed here: its sidebar,
- * where it belongs, is not on screen.
+ * where it belongs, is not on screen. One of the strip only is the user's to change
+ * whatever is.
  */
 export function TabGroupMenu({
   group,
@@ -169,8 +170,9 @@ export function TabGroupMenu({
 }) {
   const closeTabGroup = useStore((s) => s.closeTabGroup);
   const mayManage = useCan('manageSessions');
+  const tabsOnly = group.groupKey === TAB_GROUPS_KEY;
   const [here, count] = useStore(
-    useShallow((s) => [
+    useShallow((s) => tabsOnly ? [canEditTabGroups(s), s.sessionTabs.filter((t) => tabGroupOf(s, t)?.id === group.id).length] : [
       !!sidebarLayout(s).sessionGroups[group.groupKey]?.some((g) => g.id === group.id),
       Object.values(s.sessions).filter((x) => x.groupId === group.id && !x.archived && !isUnstarted(x)).length,
     ]),
@@ -179,7 +181,8 @@ export function TabGroupMenu({
     group,
     groupKey: group.groupKey,
     count,
-    canEdit: here && mayManage,
+    canEdit: here && (tabsOnly || mayManage),
+    tabsOnly,
     onCloseTabs: () => closeTabGroup(group.id),
   });
   return (
