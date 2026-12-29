@@ -4,10 +4,12 @@ import { IconAdjustmentsHorizontal, IconDots, IconFolder, IconPhoto, IconPlayerP
 import { genUsd, type AssetInfo } from '@lines/shared';
 import { assetRatio, folderPath, isPicture, placeOf, runOf } from '../../lib/assets';
 import { library, openGenTab, takeAsset, useGenSession, useGenStore, type AssetUse } from '../../lib/gen';
+import { fitSize } from '../../lib/pictureZoom';
+import { usePictureZoom } from '../../lib/usePictureZoom';
 import { useStore } from '../../store';
 import { MakerMark } from '../gen/MakerMark';
 import { ClipPlayer } from '../gen/ClipPlayer';
-import { AssetFace, AudioRow } from '../gen/media';
+import { AssetFace, AudioRow, onExpired } from '../gen/media';
 import { PHONE_PALETTE, PhoneBar, PhoneIconButton } from '../PhoneBar';
 import { AssetMenuItems } from './shared';
 import css from '../DesignPreview.module.css';
@@ -22,7 +24,43 @@ const LAYER_MS = 480;
  */
 const leaveAssets = () => setTimeout(() => useStore.getState().phoneView === 'session' && useStore.getState().setAssetsOpen(false), LAYER_MS);
 
-function Slide({ asset, shown, label }: { asset: AssetInfo; shown: boolean; label: string }) {
+interface SlideProps {
+  asset: AssetInfo;
+  /** It is the one in view. */
+  shown: boolean;
+  label: string;
+}
+
+/** A picture, and the fingers on it: a pinch or a double tap zooms it, as a design on a phone. */
+function PictureSlide({ asset, shown, label }: SlideProps) {
+  const stage = useRef<HTMLDivElement>(null);
+  const image = useRef<HTMLImageElement>(null);
+  const [failed, setFailed] = useState<string>();
+  // Without its real size, a square, as everywhere.
+  const real = asset.width && asset.height ? { width: asset.width, height: asset.height } : { width: 1, height: 1 };
+  usePictureZoom(stage, image, real, shown, fitSize);
+  return (
+    <div ref={stage} className={css.slide} role="group" aria-label={label} aria-hidden={!shown}>
+      {/* Stays through a failure, which a new address ends: the zoom is written on it. */}
+      <img
+        ref={image}
+        className={`${css.picture} lines-gen-slide-picture`}
+        src={asset.url}
+        alt=""
+        draggable={false}
+        decoding="async"
+        data-failed={failed === asset.url || undefined}
+        onError={() => {
+          setFailed(asset.url);
+          onExpired(asset.url);
+        }}
+      />
+    </div>
+  );
+}
+
+function Slide({ asset, shown, label }: SlideProps) {
+  if (asset.kind === 'image') return <PictureSlide asset={asset} shown={shown} label={label} />;
   return (
     <div className={`${css.slide} lines-gen-slide`} role="group" aria-label={label} aria-hidden={!shown} style={{ ['--gen-ratio' as string]: assetRatio(asset) }}>
       {asset.kind === 'audio' ? (

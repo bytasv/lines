@@ -222,6 +222,8 @@
 .lines-gen-pempty { padding: 0 6px 6px 38px; font-size: 12px; line-height: 16px; color: var(--composer-faint); }
 /* Full screen: a picture as wide as the phone, or as tall as there is room for. */
 .lines-gen-slide { container-type: size; }
+.lines-gen-slide-picture { object-fit: cover; }
+.lines-gen-slide-picture[data-failed] { visibility: hidden; }
 .lines-gen-slide-face { position: relative; width: min(100cqw, 100cqh * var(--gen-ratio)); aspect-ratio: var(--gen-ratio); overflow: hidden; }
 .lines-gen-slide-face > .lines-gen-play { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; display: flex; align-items: center; justify-content: center; border-radius: 28px; background: rgba(20,20,20,0.55); backdrop-filter: blur(8px); color: #fff; transition: opacity 150ms ease; }
 .lines-gen-slide-face > .lines-gen-play[data-playing] { opacity: 0; }

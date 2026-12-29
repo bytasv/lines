@@ -26,7 +26,7 @@ export const genProgress = (startedAt: number, seconds: number, now = Date.now()
 
 let reread = 0;
 /** An address ran out: read the library again for new ones, once in a while at most. A file's own does not. */
-const onExpired = (src: string) => {
+export const onExpired = (src: string) => {
   if (src.startsWith('blob:') || Date.now() - reread < 60_000) return;
   reread = Date.now();
   void loadGenLibrary().catch(() => {});

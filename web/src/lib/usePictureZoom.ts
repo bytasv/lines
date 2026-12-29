@@ -55,14 +55,15 @@ interface Press {
  * `preventDefault` on a `touchmove` that is not passive keeps a finger from the strip
  * once it strays sideways.
  *
- * `picture` is the design's real size. `shown` is false for the strip's other
- * pictures, which are at rest.
+ * `picture` is its real size, and `sizeAtRest` how large it is made before it is zoomed.
+ * `shown` is false for the strip's other pictures, which are at rest.
  */
 export function usePictureZoom(
   stage: RefObject<HTMLElement | null>,
   drawn: RefObject<HTMLElement | null>,
   picture: Size,
   shown: boolean,
+  sizeAtRest: (picture: Size, room: Size) => Size = restSize,
 ): void {
   const { width, height } = picture;
   useLayoutEffect(() => {
@@ -89,7 +90,7 @@ export function usePictureZoom(
       const { clientWidth, clientHeight } = el;
       if (!clientWidth || !clientHeight || (clientWidth === room.width && clientHeight === room.height)) return;
       room = { width: clientWidth, height: clientHeight };
-      rest = restSize(real, room);
+      rest = sizeAtRest(real, room);
       max = maxZoom(real, rest);
       image.style.width = `${rest.width}px`;
       image.style.height = `${rest.height}px`;
@@ -239,5 +240,5 @@ export function usePictureZoom(
       window.removeEventListener('touchend', onTouchOver);
       window.removeEventListener('touchcancel', onTouchOver);
     };
-  }, [stage, drawn, width, height, shown]);
+  }, [stage, drawn, width, height, shown, sizeAtRest]);
 }
