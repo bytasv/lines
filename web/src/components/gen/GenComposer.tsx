@@ -1,12 +1,14 @@
 import { Text } from '@mantine/core';
 import type { SessionMeta } from '@lines/shared';
-import { asSent, composerKey, runGen, useGenDraft, useGenStore } from '../../lib/gen';
+import { asSent, composerKey, runGen, takeFiles, useGenDraft, useGenStore } from '../../lib/gen';
+import { useCanUpload } from '../../lib/genApi';
 import styles from '../Composer.module.css';
 import { GenCard } from './GenCard';
 
 /** The composer in Gen AI mode: a draft of its own, per session. */
 export function GenComposer({ session }: { session: SessionMeta }) {
   const gen = useGenDraft(composerKey(session.id));
+  const canUpload = useCanUpload();
   const loaded = useGenStore((s) => s.models.length > 0);
   if (!gen)
     return (
@@ -21,6 +23,7 @@ export function GenComposer({ session }: { session: SessionMeta }) {
         sessionId={session.id}
         gen={gen}
         onGenerate={() => void runGen(session.id, asSent(gen.model, gen.draft))}
+        onFiles={canUpload ? (files) => void takeFiles(session.id, files) : undefined}
       />
   );
 }

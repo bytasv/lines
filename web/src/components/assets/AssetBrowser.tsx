@@ -4,7 +4,7 @@ import { IconArrowsSort, IconChevronRight, IconCircleCheck, IconDotsVertical, Ic
 import { formatSeconds, genUsd, type AssetFolderInfo, type AssetInfo, type GenJobInfo } from '@lines/shared';
 import { assetAge, byFolder, bySort, folderPath, foldersIn, GOING, hasTags, inPlace, KIND_FILTERS, matchesQuery, placeOf, runOf, type AssetSort, type KindFilter, type Place } from '../../lib/assets';
 import { library, loadGenLibrary, pickUpload, useGenStore } from '../../lib/gen';
-import { CAN_UPLOAD } from '../../lib/genApi';
+import { canUpload } from '../../lib/genApi';
 import { ASSET_TAB_PREFIX, assetTabTarget } from '../../lib/sessionTabs';
 import { PillSwitch } from '../PillSwitch';
 import { kindPills } from '../gen/KindGlyph';
@@ -435,7 +435,7 @@ export function AssetBrowser({
             place,
             <>
               <OpenItems onOpen={(how) => onOpen(ref, how)} />
-              {CAN_UPLOAD && place !== GOING && uploadItem}
+              {canUpload() && place !== GOING && uploadItem}
             </>,
           )
         }
@@ -501,7 +501,7 @@ export function AssetBrowser({
         {picking ? (
           <PickActions picked={picks.picked} onClear={picks.clear} />
         ) : (
-          CAN_UPLOAD && (
+          canUpload() && (
             <Tooltip label="Upload" withArrow fz="xs" openDelay={400}>
               <ActionIcon variant="light" color="gray" size="md" ml={4} aria-label="Upload" onClick={() => pickUpload(null, undefined, (made) => made.length && onOpen(folderRef('uploads')))}>
                 <IconUpload size={16} />
@@ -556,7 +556,7 @@ export function AssetBrowser({
                   New folder
                 </Menu.Item>
               )}
-              {CAN_UPLOAD && uploadItem}
+              {canUpload() && uploadItem}
             </>,
           )
         }

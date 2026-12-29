@@ -7,6 +7,7 @@ import {
   leftWindow,
   nextDragDepth,
   shouldTakeDrop,
+  shouldTakePaste,
   summarizeDragItems,
 } from '../../web/src/lib/fileDrag.ts';
 
@@ -60,6 +61,29 @@ describe('shouldTakeDrop', () => {
 
   test('skips when the composer cannot attach', () => {
     assert.equal(shouldTakeDrop({ ...ok, canAttach: false }), false);
+  });
+});
+
+describe('shouldTakePaste', () => {
+  const image = { defaultPrevented: false, inReach: true, inTextField: false, hasFiles: true, hasText: false };
+
+  test('takes an image, in a text field or not', () => {
+    assert.equal(shouldTakePaste(image), true);
+    assert.equal(shouldTakePaste({ ...image, inTextField: true }), true);
+  });
+
+  test('an image that comes with text is left to a text field', () => {
+    assert.equal(shouldTakePaste({ ...image, hasText: true, inTextField: true }), false);
+    assert.equal(shouldTakePaste({ ...image, hasText: true }), true);
+  });
+
+  test('skips a paste without files', () => {
+    assert.equal(shouldTakePaste({ ...image, hasFiles: false, hasText: true }), false);
+  });
+
+  test('skips a paste already handled, or made out of reach', () => {
+    assert.equal(shouldTakePaste({ ...image, defaultPrevented: true }), false);
+    assert.equal(shouldTakePaste({ ...image, inReach: false }), false);
   });
 });
 

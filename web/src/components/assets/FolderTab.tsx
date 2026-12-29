@@ -5,7 +5,7 @@ import { genUsd, type AssetInfo, type GenJobInfo } from '@lines/shared';
 import { byFolder, bySort, folderAndInside, foldersIn, GOING, hasTags, inPlace, isList, KIND_FILTERS, matchesQuery, placeName, placeOfRun, runOf, tagAt, type AssetSort, type KindFilter } from '../../lib/assets';
 import { assetDrag, useFolderDrop } from '../gen/AssetDrop';
 import { library, pickUpload, useAsset, useGenStore } from '../../lib/gen';
-import { CAN_UPLOAD } from '../../lib/genApi';
+import { canUpload } from '../../lib/genApi';
 import { PillSwitch } from '../PillSwitch';
 import { kindPills } from '../gen/KindGlyph';
 import { MakerMark } from '../gen/MakerMark';
@@ -208,7 +208,7 @@ export function FolderTab({ place, onOpen, onUse }: { place: string; onOpen: Ope
       e,
       'here',
       <>
-        {place !== 'starred' && CAN_UPLOAD && (
+        {place !== 'starred' && canUpload() && (
           <Menu.Item leftSection={<IconUpload size={14} />} onClick={upload}>
             Upload here
           </Menu.Item>
@@ -288,7 +288,7 @@ export function FolderTab({ place, onOpen, onUse }: { place: string; onOpen: Ope
                 Add assets
               </Button>
             ) : (
-              place !== 'starred' && CAN_UPLOAD && (
+              place !== 'starred' && canUpload() && (
                 <Button size="compact-xs" variant="default" aria-label="Upload" leftSection={<IconUpload size={13} />} onClick={upload}>
                   Upload
                 </Button>

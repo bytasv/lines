@@ -4,7 +4,7 @@ import { IconCheck, IconSearch, IconUpload } from '@tabler/icons-react';
 import { ASSET_KIND_LABEL, ASSET_KINDS, type AssetInfo, type AssetKind } from '@lines/shared';
 import { folderPath, hasTags, inPlace, matchesQuery } from '../../lib/assets';
 import { pickUpload, useGenStore } from '../../lib/gen';
-import { CAN_UPLOAD } from '../../lib/genApi';
+import { canUpload } from '../../lib/genApi';
 import { useIsPhone } from '../../lib/layout';
 import composer from '../Composer.module.css';
 import { AssetFace, KindBadge, Waveform } from '../gen/media';
@@ -108,7 +108,7 @@ function Picking({ ask, onClose }: { ask: AssetAsk; onClose: (picked: AssetInfo[
         )}
       </div>
       <div className="lines-gen-choose-foot">
-        {CAN_UPLOAD && (
+        {canUpload() && (
           <Button
             size="xs"
             variant="subtle"

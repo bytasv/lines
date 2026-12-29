@@ -32,7 +32,7 @@ import {
 import { cleanTag, genEnded, genUsd, type AssetFolderInfo, type AssetInfo, type GenJobInfo, type TagInfo } from '@lines/shared';
 import { byFolder, folderPath, foldersIn, GOING, inPlace, isAssetSort, isList, isPicture, KIND_FILTERS, placeName, placeOf, runOf, tagAt, type AssetSort, type KindFilter } from '../../lib/assets';
 import { library, pickUpload, useGenStore, type AssetUse } from '../../lib/gen';
-import { CAN_UPLOAD } from '../../lib/genApi';
+import { canUpload } from '../../lib/genApi';
 import { ASSET_TAB_PREFIX, assetTabTarget, FOLDER_TAB_PREFIX, isAssetTab, type AssetTabHow } from '../../lib/sessionTabs';
 import { useStore } from '../../store';
 import { ConfirmModal } from '../ConfirmModal';
@@ -361,7 +361,7 @@ export function TagMenuItems({ tag, onOpen, onRename }: { tag: TagInfo; onOpen: 
 export function FolderMenuItems({ folder, onRename, onNewInside, onUploaded }: { folder: AssetFolderInfo; onRename: () => void; onNewInside?: () => void; onUploaded?: () => void }) {
   return (
     <>
-      {CAN_UPLOAD && (
+      {canUpload() && (
         <Menu.Item leftSection={<IconUpload size={14} />} onClick={() => pickUpload(folder.id, undefined, onUploaded)}>
           Upload here
         </Menu.Item>

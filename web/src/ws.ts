@@ -605,12 +605,21 @@ export function genRequest(
   path: string,
   body?: unknown,
 ): Promise<{ status: number; body?: unknown }> {
+  return askGen((reqId) => ({ type: 'genRequest', reqId, method, path, ...(body !== undefined ? { body } : {}) }));
+}
+
+/** A file for the asset library, base64, the same way. */
+export function genUpload(name: string, folder: string | null, data: string): Promise<{ status: number; body?: unknown }> {
+  return askGen((reqId) => ({ type: 'genUpload', reqId, name, ...(folder ? { folder } : {}), data }));
+}
+
+function askGen(message: (reqId: string) => ClientMessage): Promise<{ status: number; body?: unknown }> {
   const link = links.get(primaryDeviceId ?? '');
   if (link?.socket?.readyState !== WebSocket.OPEN) return Promise.reject(new Error('Not connected to the bridge.'));
   const reqId = `g${++link.reqCounter}`;
   return new Promise((resolve, reject) => {
     link.pending.set(reqId, { resolve, reject });
-    writeToLink(link, JSON.stringify({ type: 'genRequest', reqId, method, path, ...(body !== undefined ? { body } : {}) } satisfies ClientMessage));
+    writeToLink(link, JSON.stringify(message(reqId)));
   });
 }
 

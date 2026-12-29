@@ -39,7 +39,7 @@ function sameView(a: DropView, b: DropView): boolean {
  * Inside a dialog, or with a modal open over the app. Hidden `keepMounted`
  * drawers stay in the DOM with `aria-modal`, so only a rendered one counts.
  */
-function inDialog(target: EventTarget | null): boolean {
+export function inDialog(target: EventTarget | null): boolean {
   if (target instanceof Element && target.closest('[role="dialog"]')) return true;
   return Array.from(document.querySelectorAll('[aria-modal="true"]')).some((el) => el.getClientRects().length > 0);
 }

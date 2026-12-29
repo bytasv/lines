@@ -214,7 +214,12 @@ export interface BridgeInfo {
    * Says what the build can do, not who may use it: that is `GenAccess`.
    */
   genAi?: boolean;
+  /** Whether this bridge takes `genUpload`. Absent from one older than this field, which never answers it. */
+  genUpload?: boolean;
 }
+
+/** The largest file `genUpload` carries: in base64 it has to fit one frame of the bridge's socket (64 MB). */
+export const GEN_UPLOAD_MAX_BYTES = 45 * 1024 * 1024;
 
 export type ClaudeCliState = 'ok' | 'missing' | 'outdated';
 
@@ -3164,6 +3169,7 @@ export const MESSAGE_AUTHZ: Record<ClientMessage['type'], MessageAuthz> = {
   // Gen AI runs on keys Lines pays for: the owner's alone, at any preset.
   genSubmit: { needs: 'owner' },
   genRequest: { needs: 'owner' },
+  genUpload: { needs: 'owner' },
 
   // --- creating sessions: machine scope only, since a session share has no
   //     folder to create in.
@@ -3598,6 +3604,11 @@ export type ClientMessage =
    * only, and never a file. Answered by `genResponse`.
    */
   | { type: 'genRequest'; reqId: string; method: 'GET' | 'POST' | 'PATCH' | 'DELETE'; path: string; body?: unknown }
+  /**
+   * A file for the asset library, base64, from such a window. At most
+   * `GEN_UPLOAD_MAX_BYTES`. Answered by `genResponse`.
+   */
+  | { type: 'genUpload'; reqId: string; name: string; folder?: string; data: string }
   /**
    * Ask a side question about a pending plan card. Answered by a forked,
    * read-only copy of the conversation; the live turn stays blocked on the card.
@@ -5542,7 +5553,7 @@ export type ServerMessage =
   /** Reply to one fileRequest. `status` mirrors the HTTP codes the client already
    *  maps to messages (403/404/413/415); `body` is absent on failure. */
   | { type: 'fileResponse'; reqId: string; status: number; body?: unknown }
-  /** Reply to one `genRequest`, with storage's own status and body. */
+  /** Reply to one `genRequest` or `genUpload`, with storage's own status and body. */
   | { type: 'genResponse'; reqId: string; status: number; body?: unknown }
   /** Reply to one `genSubmit`, to the connection that sent it: the run's id, or why there is none. */
   | { type: 'genSubmitted'; sessionId: string; clientKey: string; jobId?: string; error?: string }

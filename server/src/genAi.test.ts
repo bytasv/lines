@@ -58,6 +58,7 @@ class Storage {
     if (pathname === '/gen/access') return json(200, { enabled: this.enabled, spentUsd: 0, capUsd: 50 });
     if (pathname === '/gen/models') return json(200, { models: this.models });
     if (pathname === '/assets') return json(200, { assets: this.assets, folders: [{ id: 'hero', name: 'Hero', parent: null }, { id: 'two', name: 'Two', parent: 'hero' }] });
+    if (pathname === '/assets/upload') return json(200, { asset: { name: new URL(url).searchParams.get('name'), folder: new URL(url).searchParams.get('folder'), text: Buffer.from(init.body as Uint8Array).toString() } });
     if (pathname === '/assets/made') return json(200, { asset: { id: 'made-1', name: new URL(url).searchParams.get('name'), about: Object.fromEntries(new URL(url).searchParams) } });
     if (pathname.endsWith('/speech')) return json(200, { data: '' });
     if (pathname.startsWith('/assets/')) {
@@ -376,6 +377,27 @@ describe('genRequest', () => {
     assert.notEqual((await h.gen.relay('POST', '/asset-tags', { name: 'night' })).status, 400);
     h.signedIn.token = null;
     assert.equal((await h.gen.relay('GET', '/assets', undefined)).status, 401);
+  });
+});
+
+describe('genUpload', () => {
+  const data = Buffer.from('picture').toString('base64');
+
+  test('the file reaches the library as it was, under its name and in its folder', async () => {
+    const h = harness();
+    assert.deepEqual(await h.gen.upload('a b&c.png', 'hero', data), { status: 200, body: { asset: { name: 'a b&c.png', folder: 'hero', text: 'picture' } } });
+    assert.deepEqual((await h.gen.upload('a.png', undefined, data)).body, { asset: { name: 'a.png', folder: null, text: 'picture' } });
+  });
+
+  test('refuses what is no file, and says when it is signed out or out of reach', async () => {
+    const h = harness();
+    for (const [name, folder, d] of [[7, undefined, data], ['', undefined, data], ['a.png', 7, data], ['a.png', undefined, undefined], ['a.png', undefined, '']]) {
+      assert.equal((await h.gen.upload(name, folder, d)).status, 400);
+    }
+    h.storage.down = 'all';
+    assert.equal((await h.gen.upload('a.png', undefined, data)).status, 502);
+    h.signedIn.token = null;
+    assert.equal((await h.gen.upload('a.png', undefined, data)).status, 401);
   });
 });
 

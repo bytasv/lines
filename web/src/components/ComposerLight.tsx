@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { useRef } from 'react';
 import { composerOutline } from '../lib/composerOutline';
+import { useComposerShape, type ComposerTabsAt } from '../lib/useComposerShape';
 import styles from './Composer.module.css';
 
 /** How far past the edge each of the two goes, as `.halo` and `.ring` have it. */
@@ -15,35 +16,25 @@ const RING = 1;
  * measured and cut out. `under`: the card below the tabs' own block, or nothing while that
  * is hidden and the block has a card of its own. `open`: which tab it is.
  */
-export function ComposerLight({ exiting, halo, dropping, tabs }: { exiting: boolean; halo: boolean; dropping?: boolean; tabs?: { open: string; under: RefObject<HTMLElement | null> } }) {
+export function ComposerLight({ exiting, halo, dropping, tabs }: { exiting: boolean; halo: boolean; dropping?: boolean; tabs?: ComposerTabsAt }) {
   const root = useRef<HTMLDivElement>(null);
   const haloCut = useRef<HTMLDivElement>(null);
   const ringCut = useRef<HTMLDivElement>(null);
-  const open = tabs?.open;
-  const under = tabs?.under;
-  useLayoutEffect(() => {
-    const block = root.current?.parentElement;
-    const list = block?.querySelector<HTMLElement>('[role=tablist]');
-    const tab = list?.querySelector<HTMLElement>('[aria-selected=true]');
-    if (!open || !block || !list || !tab) return;
-    const draw = () => {
-      const up = list.offsetHeight;
-      const height = block.offsetHeight - up + (under?.current?.offsetHeight ?? 0);
-      const shape = { left: tab.offsetLeft, tab: tab.offsetWidth, up, width: block.offsetWidth, height, corner: parseFloat(getComputedStyle(tab).borderTopLeftRadius) || 0 };
-      root.current!.style.height = `${up + height}px`;
+  useComposerShape(
+    root,
+    tabs,
+    (shape) => {
+      root.current!.style.height = `${shape.up + shape.height}px`;
       if (haloCut.current) haloCut.current.style.clipPath = `path("${composerOutline(shape, HALO)}")`;
       ringCut.current!.style.clipPath = `path("${composerOutline(shape, RING)}")`;
-    };
-    draw();
-    const sizes = new ResizeObserver(draw);
-    for (const el of [block, tab, under?.current]) if (el) sizes.observe(el);
-    return () => sizes.disconnect();
-  }, [open, under, halo]);
+    },
+    halo,
+  );
 
   const leaving = exiting || undefined;
   const ring = <div className={`${styles.spinner} ${styles.ringSpinner}`} />;
   const glow = <div className={`${styles.spinner} ${styles.haloSpinner}`} />;
-  if (!open)
+  if (!tabs?.open)
     return (
       <>
         {halo && (

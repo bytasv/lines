@@ -14,13 +14,28 @@ import { IconAlertTriangle, IconChevronLeft, IconChevronRight, IconUpload, IconX
 import { RECIPE_IMAGE_MAX_COUNT, RECIPE_IMAGE_TYPES } from '@lines/shared';
 import { useStore } from '../../store';
 import { prepareRecipeImage } from '../../lib/recipeImage';
+import { usePasteTarget } from '../../lib/usePasteTarget';
 import { send } from '../../ws';
 
 /** An upload the bridge never answered is treated as failed; there is no per-upload error message. */
 const UPLOAD_DEADLINE_MS = 30_000;
 
 /**
- * Screenshot strip for the recipe editor: drop/pick files, downscale them, hand
+ * Did the event happen in the dialog `el` sits in? With nothing focused (removing
+ * an image unmounts the focused button) it targets `body`, which counts while no
+ * other dialog is open. Hidden `keepMounted` drawers keep `aria-modal`, so only
+ * rendered ones are looked at.
+ */
+function inOwnDialog(el: Element | null, target: EventTarget | null): boolean {
+  const dialog = el?.closest('[role="dialog"]');
+  if (!dialog) return false;
+  if (target !== document.body) return target instanceof Node && dialog.contains(target);
+  const open = [...document.querySelectorAll('[aria-modal="true"]')].filter((d) => d.getClientRects().length > 0);
+  return open.length === 1 && open[0] === dialog;
+}
+
+/**
+ * Screenshot strip for the recipe editor: drop/paste/pick files, downscale them, hand
  * them to the bridge and keep the returned public URLs in display order.
  *
  * Uploads are fire-and-forget over the socket — nothing is staged locally (no
@@ -47,8 +62,11 @@ export function RecipeImages({
   const [pending, setPending] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [pasteCount, setPasteCount] = useState(0);
+  const rootRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const remaining = maxCount - images.length - pending.length;
+  const canAdd = !readOnly && remaining > 0;
 
   // Adopt finished uploads. Kept in an effect (not the send callback) so the
   // reply is handled the same way whichever tab/socket event delivers it.
@@ -85,6 +103,19 @@ export function RecipeImages({
     }
   };
 
+  // Paste works anywhere in the dialog, so the dropzone needs no focus first.
+  const pasteReady = usePasteTarget({
+    active: canAdd,
+    inReach: (target) => inOwnDialog(rootRef.current, target),
+    onFiles: (files) => void addFiles(files).then(() => setPasteCount((n) => n + 1)),
+  });
+
+  // The strip may be scrolled away from where the paste was made. Runs once the
+  // pasted image has its tile (or its error), so that is what comes into view.
+  useEffect(() => {
+    if (pasteCount > 0) rootRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [pasteCount]);
+
   const move = (from: number, to: number) => {
     if (to < 0 || to >= images.length) return;
     const next = [...images];
@@ -93,7 +124,7 @@ export function RecipeImages({
   };
 
   return (
-    <Stack gap="xs">
+    <Stack gap="xs" ref={rootRef}>
       {(images.length > 0 || pending.length > 0) && (
         <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="xs">
           {images.map((url, i) => (
@@ -122,7 +153,7 @@ export function RecipeImages({
         </SimpleGrid>
       )}
 
-      {!readOnly && remaining > 0 && (
+      {canAdd && (
         <Box
           onClick={() => fileInputRef.current?.click()}
           onDragEnter={(e) => {
@@ -138,14 +169,16 @@ export function RecipeImages({
           style={{
             padding: 14,
             borderRadius: 'var(--mantine-radius-md)',
-            border: `2px dashed ${dragging ? 'var(--mantine-primary-color-filled)' : 'var(--mantine-color-dark-4)'}`,
+            border: `2px dashed ${dragging || pasteReady ? 'var(--mantine-primary-color-filled)' : 'var(--mantine-color-dark-4)'}`,
             cursor: 'pointer',
           }}
         >
           <Group gap={8} justify="center">
             <IconUpload size={16} opacity={0.7} />
             <Text size="xs" c="dimmed">
-              Drop screenshots or click to pick — {remaining} of {maxCount} left
+              {pasteReady
+                ? 'Press V to paste a screenshot'
+                : `Drop or paste screenshots, or click to pick — ${remaining} of ${maxCount} left`}
             </Text>
           </Group>
         </Box>

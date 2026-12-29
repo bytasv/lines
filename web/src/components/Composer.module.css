@@ -54,7 +54,22 @@
   transition-behavior: allow-discrete;
 }
 
-.wrap[data-drop] {
+/* The tabs, and the Gen AI card with them: rises over the scrim as `.wrap` does. */
+.tabbed {
+  position: relative;
+  align-self: stretch;
+  margin-inline: -2px;
+  transition: z-index 0s linear 200ms;
+  transition-behavior: allow-discrete;
+}
+
+.genCard {
+  position: relative;
+  border-radius: 10px;
+}
+
+.wrap[data-drop],
+.tabbed[data-drop] {
   z-index: 191;
   transition-delay: 0s;
 }
@@ -174,18 +189,103 @@
     box-shadow 220ms ease;
 }
 
+/* The paste key is held and a paste would land here (ComposerPasteHint.tsx): a
+   line along the edge and the keys on it. The delay keeps a quick shortcut (copy,
+   undo) from flashing it. */
+.paste {
+  --paste-accent: var(--mantine-primary-color-filled);
+
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 120ms ease,
+    visibility 0s linear 120ms;
+}
+
+.paste[data-active] {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 160ms ease 150ms;
+}
+
+.paste:not([data-tabs]) {
+  background: color-mix(in srgb, var(--paste-accent) 3%, transparent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--paste-accent) 60%, transparent),
+    0 0 14px color-mix(in srgb, var(--paste-accent) 12%, transparent);
+}
+
+/* Tabs: the open one and the card have one outline, measured. */
+.paste[data-tabs] {
+  inset: 0 0 auto;
+}
+
+.pasteLine {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: color-mix(in srgb, var(--paste-accent) 3%, transparent);
+  stroke: color-mix(in srgb, var(--paste-accent) 60%, transparent);
+  stroke-width: 1px;
+  filter: drop-shadow(0 0 7px color-mix(in srgb, var(--paste-accent) 18%, transparent));
+}
+
+/* Half above the card's top edge, half in its padding: clear of the prompt. */
+.pasteKeys {
+  position: absolute;
+  top: 0;
+  right: 14px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  margin-top: -9px;
+  padding: 0 7px;
+  border: 1px solid color-mix(in srgb, var(--paste-accent) 60%, transparent);
+  border-radius: 6px;
+  background: var(--composer-surface);
+  color: var(--composer-muted);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  transform: translateY(3px);
+  transition: transform 120ms ease;
+}
+
+/* A `kbd` is in the browser's own monospace otherwise. */
+.pasteKeys > kbd {
+  color: var(--composer-text);
+  font: inherit;
+  font-weight: 600;
+}
+
+.paste[data-active] .pasteKeys {
+  transform: none;
+  transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1) 150ms;
+}
+
 /* File drag: nothing spills past the card's edge. The frosted fill and the
    visible edge are the drop panel's (FileDrop.module.css), which covers the
    card exactly. The sunken inset shadows fade out, or they would frame the
    panel in dark. */
-.card[data-drop] {
+.card[data-drop],
+.genCard[data-drop] > .card {
   box-shadow:
     inset 0 0 2px 1px transparent,
     inset 0 1px 0 transparent;
 }
 
 /* Dropped: the edge flashes once and fades as the attachment tiles pop in. */
-.card[data-landed] {
+.card[data-landed],
+.genCard[data-landed] {
   animation: composer-drop-landed 450ms ease-out;
 }
 
@@ -1351,7 +1451,8 @@
   padding: 0 0 var(--lines-phone-bottom, 10px);
 }
 
-[data-phone] > .wrap {
+[data-phone] > .wrap,
+[data-phone] .genCard {
   border-radius: 12px;
 }
 
@@ -1486,6 +1587,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .pasteKeys,
+  .paste[data-active] .pasteKeys {
+    transform: none;
+    transition: none;
+  }
+
   .spinner,
   .recordingDot {
     animation: none;
@@ -1496,7 +1603,8 @@
   .file,
   .stop,
   .dictationBar,
-  .card[data-landed] {
+  .card[data-landed],
+  .genCard[data-landed] {
     animation-duration: 1ms;
   }
 

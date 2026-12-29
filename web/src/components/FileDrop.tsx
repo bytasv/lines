@@ -17,15 +17,26 @@ export function FileDropScrim({ active }: { active: boolean }) {
  * The target's own overlay: "Drop to attach" while the drag is elsewhere in the
  * window, "Release to attach" once it is over the target. Stays mounted and
  * fades; the last zone and files are kept so the text holds while fading out.
+ * `adds`: what becomes of the files. `flush`: its parent has no border to cover.
  */
-export function FileDropPanel({ zone, files }: { zone: DropZone; files: DragFiles | null }) {
+export function FileDropPanel({
+  zone,
+  files,
+  adds = 'Adds to your next message',
+  flush,
+}: {
+  zone: DropZone;
+  files: DragFiles | null;
+  adds?: string;
+  flush?: boolean;
+}) {
   const [shown, setShown] = useState({ zone, files });
   if (zone !== 'off' && (shown.zone !== zone || shown.files !== files)) setShown({ zone, files });
   const hot = shown.zone === 'target';
   const label = dragFilesLabel(shown.files);
   const Icon = shown.files?.images ? IconPhotoPlus : IconUpload;
   return (
-    <div className={styles.panel} data-zone={zone} aria-hidden>
+    <div className={styles.panel} data-zone={zone} data-flush={flush || undefined} aria-hidden>
       <div className={styles.content}>
         <div className={styles.badge}>
           <Icon size={20} stroke={1.8} />
@@ -37,7 +48,7 @@ export function FileDropPanel({ zone, files }: { zone: DropZone; files: DragFile
             </span>
             {label && <span className={styles.pill}>{label}</span>}
           </div>
-          <span className={styles.hint}>{hot ? 'Adds to your next message' : 'Anywhere in the window works'}</span>
+          <span className={styles.hint}>{hot ? adds : 'Anywhere in the window works'}</span>
         </div>
       </div>
     </div>

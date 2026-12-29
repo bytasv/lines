@@ -12,6 +12,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  GEN_UPLOAD_MAX_BYTES,
   assetFileKind,
   cleanTags,
   costOf,
@@ -263,6 +264,29 @@ export class GenAi {
     if (!this.deps.token()) return { status: 401, body: { error: NO_TOKEN } };
     const res = await this.call(method, path, method === 'GET' || body === undefined ? {} : { body });
     return res ?? { status: 502, body: { error: 'Lines could not reach its server.' } };
+  }
+
+  /** A file of the user's own from such a window, into the library (`genUpload`). `data` is base64. */
+  async upload(name: unknown, folder: unknown, data: unknown): Promise<Answer> {
+    if (typeof name !== 'string' || !name || (folder !== undefined && typeof folder !== 'string') || typeof data !== 'string') {
+      return { status: 400, body: { error: 'That is not a file.' } };
+    }
+    const bytes = Buffer.from(data, 'base64');
+    if (!bytes.length) return { status: 400, body: { error: 'The file is empty' } };
+    if (bytes.length > GEN_UPLOAD_MAX_BYTES) return { status: 413, body: { error: 'The file is too large.' } };
+    const token = this.deps.token();
+    if (!this.deps.base || !token) return { status: 401, body: { error: NO_TOKEN } };
+    try {
+      const res = await this.fetchFn(`${this.deps.base}/assets/upload?${new URLSearchParams({ name, ...(folder ? { folder } : {}) })}`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream' },
+        body: new Uint8Array(bytes),
+        signal: AbortSignal.timeout(FILE_TIMEOUT_MS),
+      });
+      return { status: res.status, body: await res.json().catch(() => null) };
+    } catch {
+      return { status: 502, body: { error: 'Lines could not reach its server.' } };
+    }
   }
 
   /** What to say when storage did not answer as it should. */

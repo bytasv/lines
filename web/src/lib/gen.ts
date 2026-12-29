@@ -44,7 +44,7 @@ import { useStore } from '../store';
 import { libraryReaders, send, setGenDrafts, submitGen } from '../ws';
 import { afterSessions, type Picks } from './assets';
 import type { GenPress } from './genCard';
-import { CAN_UPLOAD, genApi } from './genApi';
+import { canUpload, genApi } from './genApi';
 import { DEVICE_PAIRING_ENABLED } from './storage';
 
 export type ComposerTab = 'chat' | 'gen';
@@ -857,7 +857,7 @@ export function showing(now: NonNullable<typeof stage>): () => void {
 
 /** What is on screen of a 3D asset, kept as a picture beside it; null where it is on none, or cannot be kept. */
 export async function pictureOf(asset: AssetInfo): Promise<AssetInfo | null> {
-  if (stage?.id !== asset.id || !CAN_UPLOAD) return null;
+  if (stage?.id !== asset.id || !canUpload()) return null;
   // Asked for before anything is waited for: what asks may close it.
   const taken = await stage.picture();
   const [picture] = await library.upload([new File([taken], `${asset.name}-view.${taken.type.split('/')[1]}`, { type: taken.type })], asset.folder);
@@ -875,28 +875,48 @@ export function takeAsset(sessionId: string, asset: AssetInfo, how: AssetUse): v
   else take(sessionId, asset, how);
 }
 
-function take(sessionId: string, asset: AssetInfo, how: AssetUse): void {
-  const { models } = get();
+/**
+ * The user's own files into a session's draft: uploaded, then attached. Leaves the user
+ * where they are, since an upload can take a while.
+ */
+export async function takeFiles(sessionId: string, files: Iterable<File>): Promise<void> {
+  const folder = get().drafts[composerKey(sessionId)]?.draft.folder ?? null;
+  for (const asset of await library.upload(files, folder)) addReference(sessionId, asset);
+}
+
+const recentModels = () => useStore.getState().genRecent.flatMap((slug) => modelOf(slug) ?? []);
+
+/** The model to change a picture with: the one that made it, the draft's, or any that can. */
+function editorFor(sessionId: string, asset: AssetInfo): GenModel | undefined {
+  const { models, drafts } = get();
+  const now = modelOf(drafts[composerKey(sessionId)]?.draft.model) ?? startModel(models);
+  const edits = (m: GenModel | undefined): m is GenModel => !!m && m.kind === 'image' && !!m.references && !m.needsRef;
+  return [modelOf(asset.made?.draft.model), now, ...models].find(edits);
+}
+
+/** Into the draft as it is, with a model that has a use for it. */
+function addReference(sessionId: string, asset: AssetInfo): void {
   const kind = refKind(asset.kind);
   const ref = refOf(asset);
-  const key = composerKey(sessionId);
-  const now = modelOf(get().drafts[key]?.draft.model) ?? startModel(models);
-  const recent = useStore.getState().genRecent.flatMap((slug) => modelOf(slug) ?? []);
-  const edits = (m: GenModel | undefined): m is GenModel => !!m && m.kind === 'image' && !!m.references && !m.needsRef;
-  const editor = [modelOf(asset.made?.draft.model), now, ...models].find(edits);
+  editDraft(composerKey(sessionId), (held, model) => {
+    if (canTake(model, kind)) return withRef(held, model, ref) ?? held;
+    const other = kind === 'image' ? editorFor(sessionId, asset) : [...recentModels(), ...get().models].find((m) => !!m.references?.takes[kind]);
+    return (other && withRef({ ...held, draft: switchModel(held.draft, model, other, held.ratioPicked) }, other, ref)) ?? held;
+  });
+}
+
+function take(sessionId: string, asset: AssetInfo, how: AssetUse): void {
+  const ref = refOf(asset);
   if (how === 'edit') {
+    const editor = editorFor(sessionId, asset);
     if (editor) openGenTab(sessionId, draftFor(editor, { refs: [ref], folder: beside(asset) }));
     return;
   }
   if (how === 'animate') {
-    const model = [...recent, ...models].find((m) => m.kind === 'video' && canTake(m, 'image'));
+    const model = [...recentModels(), ...get().models].find((m) => m.kind === 'video' && canTake(m, 'image'));
     if (model) openGenTab(sessionId, draftFor(model, { refs: [ref], folder: beside(asset) }));
     return;
   }
-  editDraft(key, (held, model) => {
-    if (canTake(model, kind)) return withRef(held, model, ref) ?? held;
-    const other = kind === 'image' ? editor : [...recent, ...models].find((m) => !!m.references?.takes[kind]);
-    return (other && withRef({ ...held, draft: switchModel(held.draft, model, other, held.ratioPicked) }, other, ref)) ?? held;
-  });
+  addReference(sessionId, asset);
   openGenTab(sessionId);
 }

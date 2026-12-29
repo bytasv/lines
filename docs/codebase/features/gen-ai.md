@@ -42,6 +42,8 @@ Generate pictures, clips, sounds and 3D from inside a session, through the agent
 
 A run is submitted by the bridge to storage, which sends it to wiro and polls until it ends. Runs over wiro's concurrency limit wait in a queue. When a run succeeds, its outputs are stored in the bucket with their rows in the database, and the bridge suggests tags for them. The browser reads the library from storage and polls only while a run is open. Tags are stored in two tables: `tags` (one row per name, with whether the sidebar shows it) and `asset_tags`.
 
+Files the user uploads go from the browser straight to storage. A window with no storage address of its own (local development, the desktop app's local window) sends them through the bridge instead: `genUpload` carries one base64 file, and the bridge forwards it to storage's upload route. That path is owner-only and capped at 45 MB per file; hosted windows keep the 100 MB storage limit.
+
 ## Tests
 
 - `storage/src/gen/*.test.ts` — library, tags, folders, catalogue, runs (needs `STORAGE_TEST_DATABASE_URL`)
@@ -52,6 +54,7 @@ A run is submitted by the bridge to storage, which sends it to wiro and polls un
 - Gen AI is shown only to accounts with access. Guests of a session never see it, because the bridge cannot check a guest's access.
 - A monthly spend cap applies per user; the default is $50 (`genAiCapUsd` in Clerk).
 - A restricted model is listed, read and run only by a user granted it by slug in Clerk (`publicMetadata.genAiModels`), checked on the storage routes. Nobody has one by default.
+- Local (bridge-relayed) uploads are capped at 45 MB per file, because each travels as one socket message.
 - The sidebar shows only the tags the user has chosen. An agent-added or generated tag stays hidden until chosen.
 - An asset holds at most 20 tags; a library holds at most 1,000 tags.
 - The library loads the newest 5,000 assets; bulk tagging reaches only those.

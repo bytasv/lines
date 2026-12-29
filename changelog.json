@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.116",
+      "date": "2026-12-29",
+      "items": [
+        {
+          "text": "Paste a file into a chat without clicking the message box first: hold ⌘ (Ctrl on Windows and Linux) to see where it will land, then press V. Pasting now works for recipe screenshots and workflow covers too.",
+          "image": "web-0.1.116-paste-anywhere.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.115",
       "date": "2026-12-28",
       "items": [

@@ -25,7 +25,7 @@ import {
   type MentionCandidate,
 } from '@lines/shared';
 import { folderPath, isPicture } from '../../lib/assets';
-import { CAN_UPLOAD } from '../../lib/genApi';
+import { canUpload } from '../../lib/genApi';
 import { assetOf, canTake, library, pickUpload, useGenStore, type GenHandle } from '../../lib/gen';
 import { useIsPhone, useNarrow } from '../../lib/layout';
 import { appendTranscript, useVoiceDictation } from '../../lib/useVoiceDictation';
@@ -109,7 +109,7 @@ function RefChoice({ gen, onBrowse, onDone, phone }: { gen: GenHandle; onBrowse:
           ))}
         </div>
       )}
-      {CAN_UPLOAD && (
+      {canUpload() && (
         <MenuLine
           phone={phone}
           icon={<IconUpload size={phone ? 18 : 13} />}
@@ -131,7 +131,7 @@ function RefChoice({ gen, onBrowse, onDone, phone }: { gen: GenHandle; onBrowse:
           }}
         />
       )}
-      {!latest.length && !CAN_UPLOAD && (
+      {!latest.length && !canUpload() && (
         <Text size="xs" c="dimmed" px={7} pb={7}>
           Nothing in Assets yet.
         </Text>
@@ -381,6 +381,7 @@ export function GenCard({
   trailing,
   header,
   suggested,
+  onFiles,
 }: {
   /** Whose machine the mic transcribes on. */
   sessionId: string;
@@ -393,6 +394,8 @@ export function GenCard({
   header?: ReactNode;
   /** Other models the agent named, first in the picker where the card has no room to list them. */
   suggested?: string[];
+  /** Takes files pasted into the prompt, in place of the card's own way. */
+  onFiles?: (files: File[]) => void;
 }) {
   const { model, params, given, draft, cost } = gen;
   const { refs } = given;
@@ -468,7 +471,8 @@ export function GenCard({
         // On a phone Return is a new line: Generate is right there.
         onSubmit={phone ? undefined : generate}
         onPasteFiles={(files) => {
-          if (takes && CAN_UPLOAD) void library.upload(files, draft.folder).then((made) => made.forEach((a) => gen.addRef(refOf(a))));
+          if (onFiles) onFiles(files);
+          else if (takes && canUpload()) void library.upload(files, draft.folder).then((made) => made.forEach((a) => gen.addRef(refOf(a))));
         }}
       />
       {!compact && rowParams.length > 0 && (

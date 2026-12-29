@@ -180,6 +180,12 @@ middleware). `PUT /recipes` stores a version only if every image URL it carries
 is one this deployment's bucket serves (`isServedRecipeImage`); any other
 version is skipped and counted in the response's `skipped`.
 
+Screenshots can also be pasted. With the recipe or workflow editor open, a paste
+made anywhere in its dialog adds the image to the dropzone, with no focus needed.
+Holding Cmd (Ctrl off Apple platforms) highlights the dropzone, and the label
+then says to paste. A paste into a text field that also carries plain text is
+left to that field.
+
 ## Tests
 
 - `server/src/recipes.version.test.ts` — version-bump gate: content changes,
@@ -204,6 +210,8 @@ version is skipped and counted in the response's `skipped`.
   URL is accepted under any author's prefix; another host, a look-alike host,
   another prefix, `..`, `data:` and protocol-relative URLs and non-strings are
   refused; with no bucket configured nothing is.
+- `server/src/fileDrag.test.ts` — `shouldTakePaste`: which pastes a screenshot
+  dropzone takes (own dialog, text-field rule, already handled).
 - `server/src/recipes.bundle.test.ts` — synthesized-workflow shape and
   persistence; all-or-nothing failure with no partial session/workflow; batched
   and deduped run-count increments.
@@ -213,6 +221,9 @@ version is skipped and counted in the response's `skipped`.
 
 ## Business rules
 
+- A screenshot pasted into the recipe or workflow editor is taken only when it
+  is inside that editor's own dialog and nothing else already handled the paste.
+  In a text field, a paste that also carries plain text goes to the field instead.
 - A workflow's cover screenshot reuses the recipe image picker (`RecipeImages`, with its `maxCount`
   and `subject` props). Storage `PUT /workflows` skips any workflow whose cover images include a
   URL outside this deployment's bucket (`hasOnlyServedImages`), the same rule as `PUT /recipes`; the row is

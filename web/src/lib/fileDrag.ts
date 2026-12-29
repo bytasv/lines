@@ -1,5 +1,6 @@
 /**
- * Pure helpers for the window-wide file drop into the composer. DOM-free so the
+ * Pure helpers for getting files in by drop or paste: the window-wide drop into
+ * the composer, and a paste into it or into a screenshot dropzone. DOM-free so the
  * server's node:test suite can import them.
  */
 
@@ -36,6 +37,23 @@ export function nextDragDepth(depth: number, kind: 'enter' | 'leave' | 'drop'): 
  */
 export function shouldTakeDrop(opts: { defaultPrevented: boolean; inDialog: boolean; canAttach: boolean }): boolean {
   return !opts.defaultPrevented && !opts.inDialog && opts.canAttach;
+}
+
+/**
+ * Whether a target should take the files of a paste made anywhere in its reach.
+ * Word and Excel copy text together with a picture of it, so in a text field the
+ * text wins; everywhere else the files do.
+ */
+export function shouldTakePaste(opts: {
+  defaultPrevented: boolean;
+  /** Made where a paste belongs to this target (its dialog, or the page). */
+  inReach: boolean;
+  inTextField: boolean;
+  hasFiles: boolean;
+  hasText: boolean;
+}): boolean {
+  if (opts.defaultPrevented || !opts.inReach || !opts.hasFiles) return false;
+  return !(opts.inTextField && opts.hasText);
 }
 
 /** The zone a `dragover` puts the drag in: off wherever the drop would not attach here. */

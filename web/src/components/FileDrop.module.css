@@ -58,6 +58,10 @@
     visibility 0s linear 140ms;
 }
 
+.panel[data-flush] {
+  inset: 0;
+}
+
 .panel[data-zone='window'],
 .panel[data-zone='target'] {
   opacity: 1;

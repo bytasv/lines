@@ -109,6 +109,7 @@ describe('MESSAGE_AUTHZ', () => {
     // Generations run on keys Lines pays for, and the library is the owner's.
     assert.ok(ownerOnly.includes('genSubmit'));
     assert.ok(ownerOnly.includes('genRequest'));
+    assert.ok(ownerOnly.includes('genUpload'));
 
     for (const scope of ['machine', 'session'] as const) {
       for (const type of ownerOnly) {

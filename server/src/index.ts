@@ -1303,7 +1303,7 @@ function buildHello(
   if (access.scope !== 'owner') {
     return {
       type: 'hello',
-      bridge: { version: BRIDGE_VERSION, appProtocol: APP_PROTOCOL_VERSION, planApproval: true, genAi: true },
+      bridge: { version: BRIDGE_VERSION, appProtocol: APP_PROTOCOL_VERSION, planApproval: true, genAi: true, genUpload: true },
       sessions,
       // Only the library entries this guest can launch or needs for visible runs.
       ...guestLibrary(ctx, access, sessions),
@@ -1373,6 +1373,7 @@ function buildHello(
       designPreviews: kubiDesignEnabled() && hasDesktopShell(),
       planApproval: true,
       genAi: true,
+      genUpload: true,
     },
     // Owner-only, like everything else below it: whoever this bridge stamps its
     // own writes as. The client prefers it over its Clerk id so a step it
@@ -2102,6 +2103,11 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
       }
       const ran = await runGenCard(ctx, msg.sessionId, msg.requestId, msg.answer, actor);
       reply(ran.ok ? { jobId: ran.jobId } : { error: ran.reason });
+      break;
+    }
+    case 'genUpload': {
+      const { status, body } = await ctx.genAi.upload(msg.name, msg.folder, msg.data);
+      ws.send(JSON.stringify({ type: 'genResponse', reqId: msg.reqId, status, body } satisfies ServerMessage));
       break;
     }
     case 'genRequest': {

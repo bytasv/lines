@@ -23,6 +23,9 @@ Make picking and sending an image from the composer feel immediate, especially o
 - `web/src/lib/fileDrag.ts` (DOM-free drag rules: file drags, depth counter, drop acceptance, zone)
 - `web/src/lib/useWindowFileDrop.ts` (window-level drag and drop listeners for the mounted composer)
 - `web/src/components/FileDrop.tsx` (drop panel over the composer and the dimmed backdrop)
+- `web/src/lib/usePasteTarget.ts` (paste of files with no field focused, and the paste-key highlight)
+- `web/src/components/ComposerPasteHint.tsx` (the outline and key tag shown while the paste key is held)
+- `web/src/lib/useComposerShape.ts` (measures the open tab and card for the outline)
 - `web/src/components/QueuedMessages.tsx` (`SendingMessages` row list)
 - `web/src/components/SessionView.tsx` (mounts `SendingMessages` under the queued rows)
 - `shared/types.ts` (`PromptAttachment`, `QueuedPrompt`)
@@ -41,7 +44,7 @@ Make picking and sending an image from the composer feel immediate, especially o
 
 ## Data flow
 
-1. Picking files (button, paste, or a drop anywhere in the app window) puts one spinner tile per file into the tile row straight away. While an OS file is dragged over the window, the composer shows its drop panel, and it stands out more once the pointer is over it. Other drags (tabs, sidebar rows, file-tree rows) get no highlight. Files are then prepared one after another, so a phone never decodes several large photos at once. Each tile is replaced by its finished attachment as soon as that file is ready.
+1. Picking files (button, paste, or a drop anywhere in the app window) puts one spinner tile per file into the tile row straight away. While an OS file is dragged over the window, the composer shows its drop panel, and it stands out more once the pointer is over it. Other drags (tabs, sidebar rows, file-tree rows) get no highlight. Holding Cmd (Ctrl off Apple platforms) outlines the composer and tags it with the paste key, where a paste would land: in the prompt, or with no field focused, but not in another text field, the file tree or an open dialog. A paste of any file type attaches in Chat. On the Gen AI tab the same drops and pastes add references to that draft, and the tag reads “paste media”. Files are then prepared one after another, so a phone never decodes several large photos at once. Each tile is replaced by its finished attachment as soon as that file is ready.
 2. While any file is still pending, Send and ⌘/Enter are disabled.
 3. On Send, the prompt goes through `send()`. A prompt with attachments, or one over 256 KB, that is written straight to an open socket gets a sending row before the write. Prompts held back for the handshake or sent to the durable queue get no row.
 4. `writeToLink` seals the frame (the row shows "Encrypting…"), writes it, then polls `socket.bufferedAmount` every 250 ms. The row shows the share of bytes that has left the browser.
@@ -65,6 +68,8 @@ Make picking and sending an image from the composer feel immediate, especially o
 - A "Sent" row means the bytes left this browser. It does not mean the bridge has them, and the UI says "Sent" rather than "Delivered" for that reason.
 - If the connection closes mid-send, the prompt and its attachments return to the draft. The bridge may already have received the frame, so a resend is possible; losing the prompt is treated as the worse outcome.
 - A file dropped anywhere in the window attaches to the mounted session's composer. Drops inside an open dialog are not taken, and neither are drops another dropzone already handled (such as recipe screenshots). Without the prompt capability, nothing attaches, but the browser still does not open the file.
+- The paste-key highlight is shown only in the Chat and Gen AI composers, not on every shortcut: it waits briefly, so a quick shortcut such as Cmd+C does not flash it.
+- Gen AI accepts only pictures, clips, sounds and `.glb` models from a drop or paste. Other files are refused there, but Chat takes them.
 - Recipe screenshots use the same downscale helper, with their own 2000 px edge and WebP output (see [recipes](recipes.md)).
 
 ## Architectural rules

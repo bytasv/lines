@@ -5,7 +5,7 @@
  */
 import type { AssetInfo } from '@lines/shared';
 import { noteAsset, useGenStore } from './gen';
-import { CAN_UPLOAD, genApi } from './genApi';
+import { UPLOADS_DIRECT, genApi } from './genApi';
 import { isPhoneDevice } from './layout';
 
 /** The file's own name, which a changed scene has a new one of. */
@@ -51,7 +51,7 @@ async function draw(asset: AssetInfo, file: string): Promise<void> {
 /** Has a 3D asset drawn that has no pictures of its own yet. A phone leaves that to a computer. */
 export function drawSoon(asset: AssetInfo): void {
   const file = fileOf(asset);
-  if (asset.scrub || tried.has(file) || !CAN_UPLOAD || isPhoneDevice()) return;
+  if (asset.scrub || tried.has(file) || !UPLOADS_DIRECT || isPhoneDevice()) return;
   tried.add(file);
   queue = queue
     .then(() => new Promise((resolve) => setTimeout(resolve, 300)))

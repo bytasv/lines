@@ -4,7 +4,7 @@ import { IconChevronDown, IconCircleCheck, IconDots, IconFolder, IconFolderPlus,
 import { genEnded, type AssetFolderInfo, type AssetInfo, type GenJobInfo } from '@lines/shared';
 import { byFolder, bySort, folderPath, foldersIn, hasTags, inPlace, KIND_FILTERS, matchesQuery, type AssetSort, type KindFilter } from '../../lib/assets';
 import { library, pickUpload, useAsset, useGenEnabled, useGenStore, viewAsset } from '../../lib/gen';
-import { CAN_UPLOAD } from '../../lib/genApi';
+import { canUpload } from '../../lib/genApi';
 import { useStore } from '../../store';
 import { PHONE_PALETTE, PhoneBar, PhoneIconButton, PhoneNotice } from '../PhoneBar';
 import { PillSwitch } from '../PillSwitch';
@@ -254,7 +254,7 @@ export function PhoneAssets({ alone }: { /** Without the app's layers around it:
         title="Assets"
         meta={access ? `${spendWords(access.spentUsd, access.capUsd)} this month` : undefined}
       >
-        {CAN_UPLOAD && (
+        {canUpload() && (
           <PhoneIconButton label="Upload" onClick={() => pickUpload(null)}>
             <IconUpload size={18} />
           </PhoneIconButton>

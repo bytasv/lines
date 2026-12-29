@@ -89,8 +89,10 @@ import { buildExpandedPrompt, type MentionCandidate, type MentionValue, uniqueMe
 import { linkedMachineHealth } from '../lib/machineHealth';
 import { useCan, useIsGuestOnSession, useSessionMachine, useSessionMachineHealth } from '../lib/can';
 import { usePresence } from '../lib/presence';
-import { assetOf, library, setComposerTab, takeAsset, useAsset, useComposerTab, useGenBusy, useGenEnabled, useGenStore, viewAsset } from '../lib/gen';
+import { assetOf, library, setComposerTab, takeAsset, takeFiles, useAsset, useComposerTab, useGenBusy, useGenEnabled, useGenStore, viewAsset } from '../lib/gen';
+import { useCanUpload } from '../lib/genApi';
 import { ComposerLight } from './ComposerLight';
+import { ComposerPasteHint } from './ComposerPasteHint';
 import { ComposerTabs } from './gen/ComposerTabs';
 import { GenComposer } from './gen/GenComposer';
 import { useAssetDrop } from './gen/AssetDrop';
@@ -114,7 +116,8 @@ import { ConversationButton } from './ConversationButton';
 import { FastEnglishOffer } from './FastEnglishOffer';
 import { useIsPhone, useNarrow } from '../lib/layout';
 import { prepareAttachment } from '../lib/imageDownscale';
-import { useWindowFileDrop } from '../lib/useWindowFileDrop';
+import { isTextField, usePasteTarget } from '../lib/usePasteTarget';
+import { inDialog, useWindowFileDrop } from '../lib/useWindowFileDrop';
 import { FileDropPanel, FileDropScrim } from './FileDrop';
 import styles from './Composer.module.css';
 import { KubiNoteChips, KubiSelectionChip, useKubiOrigin } from './KubiPane';
@@ -373,6 +376,8 @@ export function Composer({
   const guest = useIsGuestOnSession(session.id);
   const genOffered = useGenEnabled() && !guest && !session.readOnly && !isLinesSession(session);
   const chosenTab = useComposerTab(session.id);
+  const canUpload = useCanUpload();
+  const genLoaded = useGenStore((s) => s.models.length > 0);
   const tab = genOffered ? chosenTab : 'chat';
   const models = useStore((s) => s.models);
   // Settled total plus the in-flight turn's live estimate, while one runs.
@@ -536,6 +541,7 @@ export function Composer({
   const [composerFocused, setComposerFocused] = useState(false);
   /** The card: the window-wide file drop's target. */
   const dropRef = useRef<HTMLDivElement>(null);
+  const genRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const mentionRef = useRef<MentionInputHandle>(null);
@@ -886,11 +892,27 @@ export function Composer({
       : (assets) => (tab === 'gen' ? assets.forEach((a) => takeAsset(session.id, a, 'reference')) : void attachAssets(assets)),
     tab === 'gen' ? undefined : (what) => `Drop to attach ${what} to your message`,
   );
+  // Files from outside, dropped or pasted, go to the tab that is on as well.
+  const onGen = tab === 'gen';
+  const takesFiles = onGen ? canUpload && genLoaded : canPrompt;
+  const onFiles = (files: FileList) => void (onGen ? takeFiles(session.id, Array.from(files)) : addFiles(files));
   const drop = useWindowFileDrop({
-    targetRef: dropRef,
-    canAttach: canPrompt && tab === 'chat',
-    onFiles: (files) => void addFiles(files),
+    targetRef: onGen ? genRef : dropRef,
+    canAttach: takesFiles,
+    onFiles,
     resetKey: session.id,
+  });
+  // From the prompt itself, or with no field focused. Any other field keeps its
+  // paste, and so does the file tree, which pastes files of its own.
+  const pasteReady = usePasteTarget({
+    active: takesFiles,
+    inReach: (target) => {
+      if (inDialog(target)) return false;
+      const prompt = onGen ? genRef.current?.querySelector('textarea') : textareaRef.current;
+      if (prompt && target === prompt) return true;
+      return !isTextField(target) && !(target instanceof Element && target.closest('[role="tree"]'));
+    },
+    onFiles,
   });
 
   const submit = (opts?: { queue?: boolean }) => {
@@ -1441,7 +1463,7 @@ export function Composer({
   // is open shows the next straight away.
   const body = (
     <MantineTooltip.Group openDelay={TOOLTIP_OPEN_DELAY} closeDelay={100}>
-      <FileDropPanel zone={drop.zone} files={drop.files} />
+      <FileDropPanel zone={onGen ? 'off' : drop.zone} files={drop.files} />
       {(bgTasks > 0 || dictationBar) && (
         <div className={styles.top}>
           <BackgroundTasks session={session} />
@@ -1957,10 +1979,21 @@ export function Composer({
       {...assetDrop.handlers}
     >
       {genOffered && (
-        <div style={{ position: 'relative', alignSelf: 'stretch', marginInline: -2 }}>
+        <div className={styles.tabbed} data-drop={(onGen && drop.zone !== 'off') || undefined}>
           {lit({ open: tab, under: dropRef })}
           <ComposerTabs tab={tab} onChange={(next) => setComposerTab(session.id, next)} />
-          {tab === 'gen' && <GenComposer session={session} />}
+          {onGen && (
+            <div
+              ref={genRef}
+              className={styles.genCard}
+              data-drop={drop.zone !== 'off' ? drop.zone : undefined}
+              data-landed={drop.landed || undefined}
+            >
+              <GenComposer session={session} />
+              <FileDropPanel zone={drop.zone} files={drop.files} adds="Adds to what you generate from" flush />
+            </div>
+          )}
+          <ComposerPasteHint active={pasteReady} what={onGen ? 'media' : undefined} tabs={{ open: tab, under: dropRef }} />
         </div>
       )}
       {/* Chat's own stays mounted behind Gen AI, so its draft and a dictation survive the switch. */}
@@ -1981,6 +2014,7 @@ export function Composer({
         >
           {body}
         </div>
+        {!genOffered && <ComposerPasteHint active={pasteReady} />}
       </div>
       {assetDrop.cover}
       <FileDropScrim active={drop.zone !== 'off'} />

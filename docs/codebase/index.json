@@ -3575,7 +3575,9 @@
         "web/src/components/workflow/WorkflowEditor.tsx",
         "web/src/components/workflow/UntrustedReview.tsx",
         "server/src/sessions.ts",
-        "server/src/syncSignature.ts"
+        "server/src/syncSignature.ts",
+        "web/src/lib/fileDrag.ts",
+        "web/src/lib/usePasteTarget.ts"
       ],
       "symbols": [
         "RecipeEngine",
@@ -3601,7 +3603,9 @@
         "RecipeEngine.resettleMarks",
         "isServedRecipeImage",
         "recipeReviewItem",
-        "hasOnlyServedImages"
+        "hasOnlyServedImages",
+        "shouldTakePaste",
+        "usePasteTarget"
       ],
       "tests": [
         "server/src/recipes.version.test.ts",
@@ -3610,7 +3614,8 @@
         "server/src/recipes.run.test.ts",
         "server/src/recipes.bundle.test.ts",
         "server/src/recipes.composite.test.ts",
-        "storage/src/recipeImages.test.ts"
+        "storage/src/recipeImages.test.ts",
+        "server/src/fileDrag.test.ts"
       ],
       "businessRules": [
         "a RecipeContent carries exactly one of prompt or members; a bundle's members must all be leaves and publishing a bundle requires every member already published",
@@ -3626,7 +3631,8 @@
         "setSharedRecipes drops any row claiming the current user, and storage takes ownerId from the row owner on /recipes/shared and ownerId/id from the row on /recipes/:ownerId/:id/versions — a row claiming the reader would otherwise be re-published under their name and run without the foreign confirmation",
         "addRecipeVersions adopts only the requested recipe's history, and an unverified own version never displaces a trusted copy of the same number with different content",
         "a recipe image URL must be under this deployment's bucket (R2_PUBLIC_BASE_URL/recipes/, no '..'); PUT /recipes skips any version with an off-bucket image, and with no bucket configured no image URL is accepted",
-        "the /recipes/stats ETag is computed over the rows the caller can see (own stats and published recipes'), as its answer is"
+        "the /recipes/stats ETag is computed over the rows the caller can see (own stats and published recipes'), as its answer is",
+        "a screenshot pasted into the recipe or workflow editor is taken only inside that editor's own dialog, and a paste that carries plain text into a text field goes to the field"
       ],
       "architecturalRules": [
         "RecipeEngine is a standalone class, not folded into WorkflowEngine, since a recipe has no step/handoff/pin semantics",
@@ -5970,7 +5976,10 @@
         "shared/types.ts",
         "web/src/lib/fileDrag.ts",
         "web/src/lib/useWindowFileDrop.ts",
-        "web/src/components/FileDrop.tsx"
+        "web/src/components/FileDrop.tsx",
+        "web/src/lib/usePasteTarget.ts",
+        "web/src/components/ComposerPasteHint.tsx",
+        "web/src/lib/useComposerShape.ts"
       ],
       "symbols": [
         "prepareAttachment",
@@ -5990,7 +5999,11 @@
         "isFileDrag",
         "nextDragDepth",
         "shouldTakeDrop",
-        "useWindowFileDrop"
+        "useWindowFileDrop",
+        "usePasteTarget",
+        "ComposerPasteHint",
+        "useComposerShape",
+        "shouldTakePaste"
       ],
       "tests": [
         "server/src/imageDownscale.test.ts",
@@ -6005,7 +6018,8 @@
         "a Sent row means the bytes left the browser, not that the bridge received them",
         "a connection that closes mid-send restores the prompt and its attachments to the draft",
         "a file dropped anywhere in the app window attaches to the mounted session's composer, and the composer highlights while an OS file is dragged over the window",
-        "drops inside an open dialog, or ones another dropzone already handled, are not taken; without the prompt capability nothing attaches"
+        "drops inside an open dialog, or ones another dropzone already handled, are not taken; without the prompt capability nothing attaches",
+        "a paste of any file attaches in Chat, with the prompt focused or with no field focused; holding the paste key outlines the composer, and the Gen AI tab takes only pictures, clips, sounds and .glb models"
       ],
       "architecturalRules": [
         "resize policy lives in the DOM-free imageDownscalePolicy.ts so server tests can import it; canvas and FileReader code stays in imageDownscale.ts",
@@ -6548,7 +6562,9 @@
         "library",
         "placeOf",
         "inPlace",
-        "tagPlace"
+        "tagPlace",
+        "GenAi.upload",
+        "genUpload"
       ],
       "tests": [
         "storage/src/gen/assets.test.ts",
@@ -6563,7 +6579,8 @@
         "Restricted models only for users granted them by slug in Clerk (genAiModels)",
         "Sidebar shows only tags the user chose",
         "At most 20 tags per asset and 1000 per library",
-        "Library loads the newest 5000 assets; bulk tagging reaches only those"
+        "Library loads the newest 5000 assets; bulk tagging reaches only those",
+        "uploads through a bridge-relayed window are owner-only and capped at 45 MB per file"
       ],
       "architecturalRules": [
         "Storage is the source of truth for models, runs, assets, folders and tags",

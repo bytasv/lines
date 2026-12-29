@@ -3,7 +3,7 @@ import { Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { IconCamera, IconCheck, IconMinus, IconPlus, IconRefresh } from '@tabler/icons-react';
 import type { AssetInfo } from '@lines/shared';
 import { pictureOf, showing } from '../../lib/gen';
-import { CAN_UPLOAD } from '../../lib/genApi';
+import { canUpload } from '../../lib/genApi';
 import type { Stage3D } from '../../lib/model3d';
 import { fileOf, modelBytes } from '../../lib/pictures3d';
 import { fitSize, type Size } from '../../lib/pictureZoom';
@@ -103,7 +103,7 @@ export function ModelStage({ asset }: { asset: AssetInfo }) {
           {button('Zoom out', <IconMinus size={13} />, () => stage.current?.zoom(1 / STEP))}
           {button('Zoom in', <IconPlus size={13} />, () => stage.current?.zoom(STEP))}
           {button('Reset the view', <IconRefresh size={13} />, () => stage.current?.reset(), !turned)}
-          {CAN_UPLOAD &&
+          {canUpload() &&
             button('Save this view as a picture', saved ? <IconCheck size={13} /> : <IconCamera size={14} />, () => void pictureOf(asset).then((made) => setSaved(!!made)))}
         </div>
       )}
