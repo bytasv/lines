@@ -1011,6 +1011,16 @@
   ],
   "desktop": [
     {
+      "version": "0.2.116",
+      "date": "2026-12-29",
+      "items": [
+        {
+          "text": "When an agent ends on two or three yes/no questions, suggested replies now let you answer them all in one tap, like “Yes to both”, or pick just one, like “Commit and push only”.",
+          "image": "desktop-next-yes-to-both.png"
+        }
+      ]
+    },
+    {
       "version": "0.2.113",
       "date": "2026-12-28",
       "items": [
@@ -1282,10 +1292,5 @@
       ]
     }
   ],
-  "desktopPending": [
-    {
-      "text": "When an agent ends on two or three yes/no questions, suggested replies now let you answer them all in one tap, like “Yes to both”, or pick just one, like “Commit and push only”.",
-      "image": "desktop-next-yes-to-both.png"
-    }
-  ]
+  "desktopPending": []
 }
