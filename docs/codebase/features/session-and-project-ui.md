@@ -494,9 +494,12 @@ the full height on the far left: one button per linked machine, the usage trigge
 button, and docs, theme and settings. Beside it, the projects panel lists every project as its
 own section (the sessions list described above, once per project). The panel hides with ⌘B or
 its edge and resizes by drag; the rail stays put while it is hidden. What is hidden waits in a tab
-at the rail's foot, one button per hidden panel (projects, and the chat beside an open Design pane).
-⌘\ hides both panels at once, or brings back what it hid. The chat's button shows its session's
-status, in words once Claude needs the user.
+at the rail's foot, one small icon per hidden panel (projects, and the chat beside an open Design pane).
+The icons stack, projects over chat, and the tab ends before the message box. With one hidden, the
+tab shrinks to that icon, level with the avatar. With only the chat hidden beside the open projects
+panel, the tab is a cut in the card. ⌘\ hides both panels at once, or brings back what it hid. The chat's
+icon shows its session's status as a dot; once Claude needs the user the dot pulses and the icon
+takes the status colour, with the words in the icon's name and tooltip.
 
 A session counts as looked at only while its chat is shown: with the chat hidden beside Design, the
 desktop still chimes and notifies for it, and a finished turn stays "done" until the chat is opened.

@@ -359,28 +359,35 @@
   z-index: 12;
 }
 
-/* The rail's tab (RailTab.tsx): one 40px box per closed side panel, on the
-   window's 68px bottom row, 14px from its ends and 6px apart. Each button takes
-   clicks over the row's whole height and half the space to its neighbour (3px),
-   so the numbers here are the boxes' less those 3px. Two shapes: grown out of the
-   rail, or, `data-beside` the open projects panel, a cut in the card. */
+/* The rail's tab (RailTab.tsx): one 28px box per closed side panel, 4px apart,
+   one over the other on the window's 68px bottom row. It reaches 22px past the
+   rail, which ends it before the message box. Each button takes clicks over
+   32 × 32px: its box, half the space to its neighbour and on to the tab's edge.
+   With one panel closed (`data-lone`) the tab is that button's height, its middle
+   the row's. Two shapes: grown out of the rail, or, `data-beside` the open
+   projects panel, a cut in the card. */
 .lines-rail-tab {
   --rail-tab-bg: var(--lines-rail);
-  /* Where the shape starts, in from the first button. */
-  --rail-tab-in: 11px;
+  /* Where the shape starts, in from the buttons. */
+  --rail-tab-in: 10px;
   position: absolute;
   z-index: 13;
   bottom: 0;
   left: calc(100% - var(--rail-tab-in));
   height: 68px;
   display: flex;
-  padding-right: 11px;
+  flex-direction: column;
+  padding: 2px 0;
   pointer-events: none;
+}
+
+.lines-rail-tab[data-lone] {
+  bottom: 16px;
+  height: 36px;
 }
 
 .lines-rail-tab[data-beside] {
   --rail-tab-bg: var(--lines-chrome);
-  --rail-tab-in: 7px;
   left: calc(100% + var(--lines-card-gap) - var(--rail-tab-in));
 }
 
@@ -399,7 +406,7 @@
 }
 
 .lines-rail-tab-shape::before,
-.lines-rail-tab[data-beside] .lines-rail-tab-shape::after {
+.lines-rail-tab[data-lone] .lines-rail-tab-shape::after {
   content: '';
   position: absolute;
   width: 12px;
@@ -418,10 +425,32 @@
   );
 }
 
-/* Cut into the card, whose bottom is 8px off the window's: no line, no shadow,
-   and a curve at both ends. */
+/* One closed: off the window's bottom, so rounded at both ends, with a second
+   curve back into the rail under it. */
+.lines-rail-tab[data-lone] .lines-rail-tab-shape {
+  bottom: 1px;
+  border-radius: 0 12px 12px 0;
+  clip-path: inset(-40px -40px -40px 0);
+}
+
+.lines-rail-tab[data-lone] .lines-rail-tab-shape::after {
+  left: 0;
+  top: 100%;
+  background: radial-gradient(
+    circle at 100% 100%,
+    transparent 10.7px,
+    var(--lines-rail-edge) 11.2px,
+    var(--lines-rail-edge) 11.7px,
+    var(--rail-tab-bg) 12.2px
+  );
+}
+
+/* Cut into the card, after the rules above: on to the card's bottom, 8px below
+   the tab's own and 8px off the window's. No line, no shadow, and a curve at both
+   ends. */
 .lines-rail-tab[data-beside] .lines-rail-tab-shape {
-  inset: 0 0 8px var(--rail-tab-in);
+  inset: 0 0 -8px var(--rail-tab-in);
+  border-radius: 0 12px 0 0;
   box-shadow: none;
 }
 
@@ -432,19 +461,18 @@
 
 .lines-rail-tab[data-beside] .lines-rail-tab-shape::after {
   left: 100%;
+  top: auto;
   bottom: 0;
 }
 
 /* Over the shape, in the rail's own icon colour. */
 .lines-rail-tab-button {
   position: relative;
+  flex: 1;
   display: flex;
   align-items: center;
-  padding: 0 3px;
+  padding: 0 4px 0 0;
   color: var(--mantine-color-gray-light-color);
-  font-size: 12px;
-  line-height: 16px;
-  white-space: nowrap;
   pointer-events: auto;
 }
 
@@ -453,12 +481,12 @@
 }
 
 .lines-rail-tab-face {
-  height: 40px;
+  width: 28px;
+  height: 28px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 10px;
-  border-radius: 12px;
+  justify-content: center;
+  border-radius: 8px;
   transition: background 100ms ease;
 }
 
@@ -468,7 +496,7 @@
 
 .lines-rail-tab-icon {
   position: relative;
-  flex: 0 0 20px;
+  flex: 0 0 14px;
 }
 
 .lines-rail-tab-icon svg {
@@ -479,14 +507,14 @@
    the icon shows there, the hover's box too. */
 .lines-rail-tab-icon .status-dot {
   position: absolute;
-  bottom: 0;
-  right: -1px;
-  width: 7px;
-  height: 7px;
+  bottom: -2px;
+  right: -2px;
+  width: 6px;
+  height: 6px;
 }
 
 .lines-rail-tab-icon:has(.status-dot) svg {
-  mask-image: radial-gradient(circle at 17.5px 16.5px, transparent 5.2px, #000 5.8px);
+  mask-image: radial-gradient(circle at 13px 13px, transparent 4.2px, #000 4.8px);
 }
 
 /* The same for an icon that says designs wait to be looked at (UnseenMark.tsx), on its
@@ -509,9 +537,9 @@
   mask-image: radial-gradient(circle at 90% 3%, transparent 5.2px, #000 5.8px);
 }
 
-/* While the tab reaches over the card (`data-rail-tab`: the projects panel is
-   hidden) it lies over the message box's corner, which keeps its place: the box's
-   own inset holds its first icon clear. */
+/* While the projects panel is hidden (`data-rail-tab`) the tab reaches 10px over
+   the card's corner. It ends at least 4px before the message box, which keeps its
+   place. */
 
 /* An open file ends above the tab (FilesView.tsx). */
 [data-rail-tab] .lines-file-body {

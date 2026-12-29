@@ -1516,7 +1516,7 @@
 }
 
 /* Compact on a desktop, in a chat as narrow as a phone: the wide composer's gap
-   under it and its inset, so the first icon starts clear of the rail's tab. */
+   under it and its inset. */
 .root[data-narrow] {
   padding: 4px 0 16px;
 }

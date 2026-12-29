@@ -85,6 +85,11 @@
   padding: 10px 14px;
 }
 
+/* The chat closed: the rail's tab stands in this corner (index.css). The words start after it. */
+.column:not([data-beside-chat]) .footer {
+  padding-left: 36px;
+}
+
 .says {
   min-width: 0;
   overflow: hidden;

@@ -19,13 +19,15 @@ function chatStatus(session: SessionMeta | null) {
 
 /**
  * Where the desktop's closed side panels wait: the machine rail's foot, grown
- * out to the right around one button per closed panel, in line with the avatar.
- * With the projects panel open and only the chat hidden it is a cut in the
- * session card beside the panel instead, in the panel's colour. Nothing closed,
- * nothing here.
+ * out to the right around one small button per closed panel, the projects' over
+ * the chat's. With one closed (`data-lone`) the tab is only as tall as its
+ * button, in line with the avatar. With the projects panel open and only the chat
+ * hidden it is a cut in the session card beside the panel instead, in the panel's
+ * colour. Nothing closed, nothing here.
  *
  * The chat's button says how its session is doing, since nothing else on screen
- * does: a dot, or in words once Claude waits on the user.
+ * does: a dot, and once Claude waits on the user the dot pulses and the icon
+ * takes its colour. The words are the button's name and tooltip.
  *
  * The shape is its own element, behind the buttons: the first box starts inside
  * the rail, where the shape's clip would cut it.
@@ -41,7 +43,11 @@ export function RailTab({ projects }: { /** The projects panel is hidden. */ pro
   if (!projects && !chatId) return null;
   const status = chatStatus(session);
   return (
-    <div className="lines-rail-tab" data-beside={!projects || undefined}>
+    <div
+      className="lines-rail-tab"
+      data-lone={!(projects && chatId) || undefined}
+      data-beside={!projects || undefined}
+    >
       <span className="lines-rail-tab-shape" aria-hidden />
       {projects && (
         <TabButton
@@ -69,12 +75,13 @@ function TabButton({
   onClick,
 }: {
   label: string;
-  icon: ComponentType<{ size?: number; stroke?: number }>;
+  icon: ComponentType<{ size?: number }>;
   status?: ReturnType<typeof chatStatus>;
   onClick: () => void;
 }) {
   return (
-    <Tooltip label={label} position="top-start" withArrow openDelay={250}>
+    // To the side, as the rail's own: over the button it would cover the one above.
+    <Tooltip label={label} position="right" withArrow openDelay={250}>
       <UnstyledButton
         className="lines-rail-tab-button"
         aria-label={label}
@@ -83,6 +90,7 @@ function TabButton({
           status
             ? ({
                 '--status-dot-color': `var(--mantine-color-${status.color}-6)`,
+                '--status-pulse-color': `var(--mantine-color-${status.color}-5)`,
                 '--rail-tab-tone': `light-dark(var(--mantine-color-${status.color}-8), var(--mantine-color-${status.color}-4))`,
               } as CSSProperties)
             : undefined
@@ -91,10 +99,9 @@ function TabButton({
       >
         <span className="lines-rail-tab-face">
           <span className="lines-rail-tab-icon">
-            <Icon size={20} stroke={1.75} />
-            {status && !status.actionable && <span className="status-dot" />}
+            <Icon size={14} />
+            {status && <span className="status-dot" data-pulse={status.actionable || undefined} />}
           </span>
-          {status?.actionable && <span>{status.label}</span>}
         </span>
       </UnstyledButton>
     </Tooltip>
