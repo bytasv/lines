@@ -2150,7 +2150,7 @@ export const useStore = create<UiState>((set, get) => {
         alertSound: s.alertSound,
         dismissedCheckouts: s.dismissedCheckouts,
         // Only once there is something to keep: nobody without Gen AI gets a trace of it.
-        ...(s.genStars.length ? { genStars: s.genStars } : {}),
+        ...(s.genStars.length || s.machines[deviceId]?.settings?.genStars ? { genStars: s.genStars } : {}),
         ...(s.genRecent.length ? { genRecent: s.genRecent } : {}),
         ...(s.clipSound.volume < 1 || s.clipSound.muted || s.machines[deviceId]?.settings?.clipSound ? { clipSound: s.clipSound } : {}),
         sessionGroups: s.sessionGroups,
