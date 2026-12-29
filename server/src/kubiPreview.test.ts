@@ -16,7 +16,7 @@ import {
 } from '@lines/shared';
 import { readCaptureChunk, resetKubiCaptures } from './kubiCapture.ts';
 import { KubiDesignRelay, NO_PANE_ERROR } from './kubiDesignRelay.ts';
-import { KUBI_PICTURE_TTL_MS, KubiPreviews } from './kubiPreview.ts';
+import { KubiPreviews } from './kubiPreview.ts';
 import { renderBatchText, renderResultText } from './mcpWorkflowTools.ts';
 import type { KubiShotOutcome } from './updates.ts';
 import type { ToolBlock, TranscriptItem } from '../../web/src/lib/transcript.ts';
@@ -49,7 +49,7 @@ const PROJECT = 'proj-1';
 type Sent<T extends ServerMessage['type']> = Extract<ServerMessage, { type: T }>;
 
 /** A bridge with a relay of its own; `worker()` plays the Design worker's part. */
-function bridge(opts: { shell?: boolean; shoot?: (shot: KubiPreviewShot) => Promise<KubiShotOutcome>; relay?: KubiDesignRelay; doneMs?: number } = {}) {
+function bridge(opts: { shell?: boolean; shoot?: (shot: KubiPreviewShot) => Promise<KubiShotOutcome>; relay?: KubiDesignRelay; doneMs?: number; ttlMs?: number } = {}) {
   const sent: ServerMessage[] = [];
   const shots: KubiPreviewShot[] = [];
   const relay = opts.relay ?? new KubiDesignRelay((m) => sent.push(m), { claimMs: 60_000, doneMs: opts.doneMs ?? 60_000 });
@@ -66,6 +66,7 @@ function bridge(opts: { shell?: boolean; shoot?: (shot: KubiPreviewShot) => Prom
       return { ok: true, ...(last ? { picture: picture(shot.take!.frame.id) } : {}) };
     },
     projectOf: () => project,
+    ...(opts.ttlMs === undefined ? {} : { ttlMs: opts.ttlMs }),
     window: { turn: Promise.resolve() },
   });
   const of = <T extends ServerMessage['type']>(type: T): Sent<T>[] => sent.filter((m): m is Sent<T> => m.type === type);
@@ -96,6 +97,8 @@ type Bridge = ReturnType<typeof bridge>;
 /** Lets what was started run as far as it can. */
 // Lets the bridge's file writes and reads finish, not only its promise chains: those are real I/O
 // turns of the event loop, which a run of microtasks alone does not wait for under load.
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 const tick = async () => {
   for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
 };
@@ -235,11 +238,12 @@ describe('a run', () => {
     assert.equal(silent.results()[0].problem, 'failed');
     assert.match(silent.results()[0].error ?? '', /design window on your Mac did not start/);
 
-    mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
-    const stuck = bridge({ doneMs: 5_000 });
+    // Real short timers, not mock ones: a mock timer that clears itself while it fires breaks Node's
+    // mock clock under load, so the test waits on the real clock instead.
+    const stuck = bridge({ doneMs: 20 });
     stuck.previews.request('s1', { drawn: 'call-1', layers: ['a'] });
     await stuck.claim();
-    mock.timers.tick(5_001);
+    await sleep(60);
     await tick();
     assert.equal(stuck.results()[0].problem, 'failed');
     assert.equal(stuck.results()[0].error, 'Kubi did not finish within 1 minute.', 'and nothing of what it tells an agent');
@@ -360,12 +364,11 @@ describe('the pictures held', () => {
   });
 
   test('expire, all of them at once, and go with the document or the session', async () => {
-    mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
-    const b = bridge();
+    const b = bridge({ ttlMs: 50 });
     b.previews.request('s1', { drawn: 'call-1', layers: ['a'] });
     await run(b, ['a']);
     const { captureId } = b.pictures().pictures[0];
-    mock.timers.tick(KUBI_PICTURE_TTL_MS + 1);
+    await sleep(120);
     assert.equal(bytes(captureId), 404);
     b.previews.request('s1', { drawn: 'call-1', layers: ['a'] });
     await run(b, ['a']);
