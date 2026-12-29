@@ -52,6 +52,8 @@ const BUSY_LIMIT_MS = 30 * 60_000;
 const TURN_LIMIT_MS = 24 * 60 * 60_000;
 /** How often one that waits for its turn looks whether it has come. */
 const TURN_MS = 2_000;
+/** How long steps under way may still take when the server is told to go. Docker kills it after 10 s. */
+const STOP_WAIT_MS = 6_000;
 /** How long a finished result is fetched again when that fails. wiro keeps it for a month. */
 const SAVE_LIMIT_MS = 6 * 60 * 60_000;
 const AT_ONCE = 8;
@@ -558,11 +560,15 @@ export function createJobs(deps: JobDeps) {
       return jobInfo((await load({ id, userId }))!);
     },
 
-    /** Works for as long as the server does. Returns what stops it. */
-    start(): () => void {
+    /**
+     * Works for as long as the server does. Returns what stops it: steps under way get
+     * `graceMs` to end, and what they leave is let go of, for the next server to go on
+     * with at once and not only when the lease is over.
+     */
+    start(): (graceMs?: number) => Promise<void> {
       let timer: ReturnType<typeof setTimeout> | undefined;
-      let active = 0;
-      let claiming = false;
+      const active = new Map<string, Promise<void>>();
+      let claiming: Promise<GenTask[]> | null = null;
       let again = false;
       let stopped = false;
       // Steps run apart from each other: a slow submit or a large result holds up no other task.
@@ -573,29 +579,38 @@ export function createJobs(deps: JobDeps) {
           return;
         }
         clearTimeout(timer);
-        claiming = true;
         again = false;
-        if (active < AT_ONCE) {
-          const tasks = await claim(AT_ONCE - active).catch((err) => {
+        if (active.size < AT_ONCE) {
+          claiming = claim(AT_ONCE - active.size).catch((err) => {
             console.error('[storage] gen poller:', (err as Error).message);
             return [];
           });
+          const tasks = await claiming;
+          claiming = null;
+          // Taken as the server was told to go: `stop` lets go of them.
+          if (stopped) return;
           for (const task of tasks) {
-            active++;
-            void step(task).finally(() => {
-              active--;
+            const over = step(task).finally(() => {
+              active.delete(task.id);
               wake();
             });
+            active.set(task.id, over);
           }
         }
-        claiming = false;
         if (!stopped) timer = setTimeout(run, again ? 0 : 1_000);
       };
       wake = () => void run();
       void run();
-      return () => {
+      return async (graceMs = STOP_WAIT_MS) => {
         stopped = true;
         clearTimeout(timer);
+        const taken = (await claiming) ?? [];
+        let patience: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([Promise.all(active.values()), new Promise((done) => (patience = setTimeout(done, graceMs)))]);
+        clearTimeout(patience);
+        const ids = [...new Set([...taken.map((t) => t.id), ...active.keys()])];
+        // Not one that is `submitting`: it may be at wiro already, and is never sent twice.
+        if (ids.length) await prisma.genTask.updateMany({ where: { id: { in: ids }, status: { in: ['queued', 'running'] } }, data: { claimedUntil: null } });
       };
     },
   };

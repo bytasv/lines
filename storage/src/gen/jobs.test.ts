@@ -138,6 +138,65 @@ describe('generations', { skip: skipDb }, () => {
     assert.equal(k.wiro.sent.length, 1);
   });
 
+  /** Resolves once `is` holds. */
+  const until = async (is: () => Promise<boolean> | boolean) => {
+    for (let i = 0; i < 200 && !(await is()); i++) await new Promise((r) => setTimeout(r, 20));
+    assert.ok(await is());
+  };
+
+  test('a server told to go lets go of a running job, and the next one goes on at once', async () => {
+    const k = kit();
+    const job = await k.press();
+    await k.work(1);
+    // wiro takes its time to answer, for longer than the server has.
+    let asked = false;
+    const { task } = k.wiro;
+    k.wiro.task = () => {
+      asked = true;
+      return new Promise(() => {});
+    };
+    const stop = k.make().start();
+    await until(() => asked);
+    assert.ok((await k.tasks(job.id))[0].claimedUntil, 'held while it is worked on');
+    await stop(50);
+    k.wiro.task = task;
+    assert.equal((await k.tasks(job.id))[0].claimedUntil, null);
+    await k.work(3);
+    assert.equal((await k.get(job.id)).job.state, 'succeeded');
+    assert.equal(k.wiro.sent.length, 1);
+  });
+
+  test('one being sent is waited for, and if that takes too long it is held, and never sent again', async () => {
+    const k = kit();
+    const { submit } = k.wiro;
+    let answer = () => {};
+    k.wiro.submit = async (...args) => {
+      const id = await submit(...args);
+      await new Promise<void>((r) => (answer = r));
+      return id;
+    };
+    const first = await k.press();
+    let stop = k.make().start();
+    await until(() => k.wiro.sent.length === 1);
+    const stopping = stop(5_000);
+    answer();
+    await stopping;
+    const [sent] = await k.tasks(first.id);
+    assert.deepEqual([sent.status, sent.claimedUntil], ['running', null], 'its answer was still heard');
+
+    const second = await k.press();
+    k.wiro.tasks.set('1', WAITING);
+    stop = k.make().start();
+    await until(() => k.wiro.sent.length === 2);
+    await stop(50);
+    const [held] = await k.tasks(second.id);
+    assert.equal(held.status, 'submitting');
+    assert.ok(held.claimedUntil);
+    k.wiro.submit = submit;
+    await k.work(4);
+    assert.equal(k.wiro.sent.length, 2);
+  });
+
   test('a submit that never said how it went is not sent again, and ends as lost', async () => {
     const k = kit();
     k.wiro.refuse.push(new WiroError('socket hang up', 'unknown', null));

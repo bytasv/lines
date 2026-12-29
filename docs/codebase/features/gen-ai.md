@@ -26,6 +26,8 @@ Generate pictures, clips, sounds and 3D from inside a session, through the agent
 - `server/src/assetOrganize.ts` — the agent's organise tool (folders, moves, tags, deletes)
 - `web/src/lib/gen.ts`, `web/src/lib/genApi.ts` — the client store and storage calls
 - `web/src/lib/assets.ts` — places, sorting, filters, tag helpers
+- `web/src/components/assets/PictureStage.tsx` — a picture's preview on a desktop: zoomed by wheel, pinch, slider or double click
+- `web/src/components/assets/PhoneAssetViewer.tsx` — an asset full screen on a phone: a picture is zoomed by pinch or double tap (`web/src/lib/usePictureZoom.ts`)
 - `web/src/components/assets/SidebarTags.tsx`, `ManageTags.tsx`, `ResultsBar.tsx`, `TagPicker.tsx` — tags in the library
 
 ## Symbols
@@ -59,6 +61,7 @@ A run is submitted by the bridge to storage, which sends it to wiro and polls un
 ## Architectural rules
 
 - Storage is the source of truth for models, runs, assets, folders and tags. The bridge and the browser read it; neither keeps its own copy.
+- A storage server told to stop (a deploy) lets go of the runs it is polling, so the next one goes on with them at once. A run that is being sent stays held: it may be at wiro already, and is never sent twice.
 - The bridge creates the read key for a run, so a run can be followed after a crash right after it was sent.
 - No new columns on existing tables: new data goes in tables of its own, and a server that is ahead of its database reports "not set up" instead of failing.
 
