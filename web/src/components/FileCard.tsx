@@ -40,7 +40,7 @@ export function FileFace({ path, preview }: { path: string; preview?: FilePrevie
     setAt(Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)));
   };
   return (
-    <span className={classes.face} data-kind={preview?.kind} onPointerMove={move} onPointerLeave={() => setAt(null)}>
+    <span className={classes.face} onPointerMove={move} onPointerLeave={() => setAt(null)}>
       {url && <img src={url} alt="" draggable={false} />}
       {clip && moment === null && (
         <span className={classes.play}>
@@ -168,7 +168,7 @@ function MediaCard({ path, reply, onNothing }: { path: string; reply: string; on
   const { width, height } = preview ?? {};
   return (
     <>
-      <div className={classes.whole} style={preview?.kind === 'image' && width && height ? { aspectRatio: Math.max(1, width / height) } : undefined}>
+      <div className={classes.whole}>
         <FileFace path={path} preview={preview} />
       </div>
       <Foot path={path} meta={preview && (preview.kind === 'image' && width && height ? `${width} × ${height}` : fileSize(preview.bytes))} />

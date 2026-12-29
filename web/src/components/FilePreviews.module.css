@@ -25,9 +25,7 @@
 
 /* A picture's or a clip's frame. Its place is held before anything has loaded. */
 .face { position: relative; display: block; width: 100%; height: 100%; overflow: hidden; background: var(--lines-hover); }
-.face > img { display: block; width: 100%; height: 100%; object-fit: cover; }
-/* A page's screenshot says most at its top. */
-.face[data-kind='image'] > img { object-position: top; }
+.face > img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .play { position: absolute; left: 50%; top: 50%; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; transform: translate(-50%, -50%); border-radius: 20px; background: rgba(20, 20, 20, 0.55); color: #fff; }
 .time { position: absolute; left: 8px; bottom: 8px; padding: 2px 6px; border-radius: 5px; background: rgba(20, 20, 20, 0.62); color: #f0f0f0; font-size: 10.5px; line-height: 14px; font-variant-numeric: tabular-nums; }
 .at { position: absolute; top: 0; bottom: 0; width: 1.5px; background: #fff; box-shadow: 0 0 4px rgba(0, 0, 0, 0.5); pointer-events: none; }
@@ -36,7 +34,7 @@
 .place { position: absolute; inset: 0; pointer-events: none; }
 .card { overflow: hidden; font-size: 12.5px; line-height: 1.5; }
 .opens { cursor: pointer; }
-.whole { aspect-ratio: 16 / 9; }
+.whole { aspect-ratio: 1; }
 .sound { display: flex; align-items: center; gap: 12px; height: 72px; padding: 0 14px; }
 .round { display: flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 14px; background: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.09)); }
 .round:disabled { opacity: 0.45; cursor: default; }
@@ -57,12 +55,13 @@
 .chevron { flex: none; transition: transform 120ms ease; }
 .fold[aria-expanded='true'] > .chevron { transform: rotate(90deg); }
 .minis { display: flex; align-items: center; gap: 3px; margin-left: 4px; }
-.minis > .picture { align-self: center; width: 28px; height: 16px; }
+.minis > .picture { align-self: center; width: 18px; height: 18px; }
 .minis > .picture > span { inset: 0; border-radius: 3px; }
 .strip { display: flex; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
-.tile { display: flex; flex: none; flex-direction: column; gap: 6px; width: 168px; border-radius: 8px; }
+/* Four fill the row; on a phone they go on past its side. */
+.tile { display: flex; flex: none; flex-direction: column; gap: 6px; width: max(150px, calc((100% - 24px) / 4)); border-radius: 8px; }
 .tile > .face,
-.wave { height: 95px; border-radius: 8px; }
+.wave { width: 100%; height: auto; aspect-ratio: 1; border-radius: 8px; }
 .wave { display: flex; align-items: center; box-sizing: border-box; padding: 0 12px; background: var(--lines-hover); }
 .label { overflow: hidden; color: var(--mantine-color-dimmed); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
 

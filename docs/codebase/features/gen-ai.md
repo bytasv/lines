@@ -60,6 +60,7 @@ Files the user uploads go from the browser straight to storage. A window with no
 - The library loads the newest 5,000 assets; bulk tagging reaches only those.
 - Automatic tags come from the agent's own suggestions, else a small model reads the prompt. A failure to tag is logged and does not fail the run.
 - Bulk tagging and deletes can be undone for a few seconds on the client.
+- Pictures, clips and 3D in the library, in a run's results, in hover cards and in the picker are square, with the whole picture inside and bars where it is not square. Tiny thumbnails (sidebar rows, reference chips, composer references, attachments) stay cropped to fill. The large viewers keep the media's own ratio.
 
 ## Architectural rules
 

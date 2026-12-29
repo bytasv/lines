@@ -230,8 +230,10 @@ can be previewed has a hover card (`FileCard`), mounted on first hover and never
 hover, so a tap opens the file.
 
 Settled assistant replies set a `strip` on `Markdown`. `rehypeFileStrip` (last in the plugin list) gathers the
-local media files the reply names and appends one `FileStrip` at its end: a low row of fixed-size tiles that
-scrolls sideways, under a line that folds it. Folding is kept per reply in `localStorage`. Streaming text,
+local media files the reply names and appends one `FileStrip` at its end: a row of square tiles that
+scrolls sideways, four to fill the width and never narrower than 150 px, so a phone scrolls; it sits under a line that folds it.
+A tile and a file card's picture show the whole file inside its square, with bars where it is not square;
+a chip's mark stays cropped. Folding is kept per reply in `localStorage`. Streaming text,
 plans, permission cards, user bubbles and documents do not get a strip; their chips show icons instead of
 loading pictures. Previews are read by `filePreview` through the bridge (see
 [file-routes-over-ws](file-routes-over-ws.md)); a chip or tile that cannot be shown leaves the strip or shows

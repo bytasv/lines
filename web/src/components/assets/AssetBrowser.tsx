@@ -38,7 +38,7 @@ function AssetCard({ asset, row }: { asset: AssetInfo; row: () => HTMLElement | 
   const { layer } = useScrub(asset, () => [face.current, row()], { here: true });
   return (
     <Stack gap={0}>
-      <Box ref={face} style={{ position: 'relative', height: sound ? 72 : 150, overflow: 'hidden', background: 'var(--lines-hover)', display: 'flex', alignItems: 'center', padding: sound ? '0 16px' : 0 }}>
+      <Box ref={face} className={sound ? undefined : 'lines-gen-hover-face'} style={{ position: 'relative', height: sound ? 72 : undefined, overflow: 'hidden', background: 'var(--lines-hover)', display: 'flex', alignItems: 'center', padding: sound ? '0 16px' : 0 }}>
         {sound ? <Waveform peaks={asset.peaks} bars={44} height={34} /> : <AssetFace asset={asset} />}
         {layer}
       </Box>
@@ -466,7 +466,7 @@ export function AssetBrowser({
         onKeyDown={(e) => e.key === 'Enter' && onShowRun(j)}
         onContextMenu={(e) => right.open(e, j.id, <RunMenuItems job={j} onShow={showRunOf(j)} />)}
       >
-        <span className="lines-gen-mini" style={{ width: 30, height: 22 }}>
+        <span className="lines-gen-mini" style={{ width: 24, height: 24 }}>
           <RunGlyph job={j} />
         </span>
         <Text fz={13} lh="18px" truncate style={{ flex: 1, minWidth: 0 }}>

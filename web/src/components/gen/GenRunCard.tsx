@@ -124,8 +124,6 @@ function Chip({ label, icon, onClick, square }: { label: string; icon: ReactNode
   );
 }
 
-const shapeOf = (r: Pick<GenResult, 'width' | 'height'>, fallback: number) => (r.width && r.height ? r.width / r.height : fallback);
-
 /** A finished picture or clip, with what you can do next on hover. */
 function ResultTile({ asset, onOpen, onUse, own }: { asset: AssetInfo; onOpen: () => void; onUse: (how: AssetUse) => void; own: boolean }) {
   const root = useRef<HTMLDivElement>(null);
@@ -146,7 +144,6 @@ function ResultTile({ asset, onOpen, onUse, own }: { asset: AssetInfo; onOpen: (
       tabIndex={0}
       aria-label={asset.name}
       {...(own && !phone ? assetDrag(asset) : {})}
-      style={{ aspectRatio: String(shapeOf(asset, 1)) }}
       onClick={onOpen}
       onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && onOpen()}
     >
@@ -213,12 +210,12 @@ function ResultTile({ asset, onOpen, onUse, own }: { asset: AssetInfo; onOpen: (
 }
 
 /** A result by what the transcript remembers of it: the asset itself while it exists. */
-function Result({ result, endedAt, ratio, sound, slim, own, among, onUse }: { result: GenResult; endedAt?: number; ratio: number; sound: boolean; slim: boolean; own: boolean; among: string[]; onUse: (asset: AssetInfo, how: AssetUse) => void }) {
+function Result({ result, endedAt, sound, slim, own, among, onUse }: { result: GenResult; endedAt?: number; sound: boolean; slim: boolean; own: boolean; among: string[]; onUse: (asset: AssetInfo, how: AssetUse) => void }) {
   const asset = useAsset(result.id);
   const loaded = useGenStore((s) => s.libraryLoaded && s.libraryAt > (endedAt ?? 0));
   if (!asset)
     return (
-      <div className="lines-gen-tile" style={sound ? { height: 28, background: 'none', cursor: 'default' } : { aspectRatio: String(shapeOf(result, ratio)), cursor: 'default' }}>
+      <div className="lines-gen-tile" style={sound ? { height: 28, aspectRatio: 'auto', background: 'none', cursor: 'default' } : { cursor: 'default' }}>
         <span className="lines-gen-gone">{loaded ? `${result.name} was deleted` : ''}</span>
       </div>
     );
@@ -228,11 +225,6 @@ function Result({ result, endedAt, ratio, sound, slim, own, among, onUse }: { re
 
 /** Under this four to a row would be stamps: two. */
 const NARROW = 460;
-/** A result's height at most, so a card stays a row of the conversation. A click shows it large. */
-const TILE_HEIGHT = 170;
-
-/** The results' columns: always four, the most a run makes, so every run's are the same size. */
-const columnsFor = (ratio: number, narrow: boolean): string => `repeat(${narrow ? 2 : 4}, minmax(0, ${Math.round(TILE_HEIGHT * ratio)}px))`;
 
 const chargedNothing = (costUsd: number | null | undefined) => (costUsd === 0 ? ' · nothing charged' : '');
 
@@ -266,7 +258,6 @@ export function GenRunCard({ sessionId, run, actor }: { sessionId: string; run: 
   const place = useAsset(first?.id)?.folder ?? placeOfRun({ draft, sessionId }, folders);
   const called = useStore((s) => s.sessions[sessionId]?.name);
   const where = place ? folderPath(folders, place) : (called ?? 'Generations');
-  const ratio = (first && shapeOf(first, 0)) || view.ratio || (source ? shapeOf(source, 1) : view.kind === 'video' ? 16 / 9 : 1);
   const cost = end ? end.costUsd : (job?.actualUsd ?? null);
   // The same again costs what this one did, unless some of it is missing.
   const againUsd = state === 'succeeded' && cost && results.length === view.count ? cost : start.estimateUsd;
@@ -338,13 +329,14 @@ export function GenRunCard({ sessionId, run, actor }: { sessionId: string; run: 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {running
                   ? Array.from({ length: view.count }, (_, i) => <MakingSound key={i} progress={queued ? 0 : progress} compact={slim} />)
-                  : results.map((r) => <Result key={r.id} result={r} endedAt={endedAt} ratio={1} sound slim={slim} own={!guest} among={[]} onUse={() => {}} />)}
+                  : results.map((r) => <Result key={r.id} result={r} endedAt={endedAt} sound slim={slim} own={!guest} among={[]} onUse={() => {}} />)}
               </div>
             ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: columnsFor(ratio, narrow), gap: 8 }}>
+              // Always four, the most a run makes, so every run's are the same size.
+              <div style={{ display: 'grid', gridTemplateColumns: `repeat(${narrow ? 2 : 4}, minmax(0, 1fr))`, gap: 8 }}>
                 {running
                   ? Array.from({ length: view.count }, (_, i) => (
-                      <div key={i} className="lines-gen-tile" style={{ aspectRatio: String(ratio), cursor: 'default' }}>
+                      <div key={i} className="lines-gen-tile" style={{ cursor: 'default' }}>
                         <MakingFace progress={queued ? 0 : progress} from={source} />
                       </div>
                     ))
@@ -353,7 +345,6 @@ export function GenRunCard({ sessionId, run, actor }: { sessionId: string; run: 
                         key={r.id}
                         result={r}
                         endedAt={endedAt}
-                        ratio={ratio}
                         sound={false}
                         slim={slim}
                         own={!guest}

@@ -21,7 +21,7 @@ export function AssetsGoing({ items, why }: { items: Pick<AssetInfo, 'id' | 'nam
           {pictured.map((a) => (
             <Tooltip key={a.id} label={a.name} openDelay={300}>
               <button type="button" aria-label={`Show ${a.name}`} onClick={() => viewAsset(a.id, pictured.map((x) => x.id))}>
-                <Thumb asset={a} width={72} height={54} />
+                <Thumb asset={a} width={64} height={64} />
               </button>
             </Tooltip>
           ))}

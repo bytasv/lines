@@ -93,7 +93,7 @@ export const isSort = (raw: unknown): raw is AssetSort => isAssetSort(raw);
 export const isKind = (raw: unknown): raw is KindFilter => KIND_FILTERS.some((o) => o.value === raw);
 
 /** An asset small: in a row, in a tab. */
-export function Thumb({ asset, width = 30, height = 22, picked, style }: { asset: AssetInfo; width?: number; height?: number; picked?: boolean; style?: CSSProperties }) {
+export function Thumb({ asset, width = 24, height = 24, picked, style }: { asset: AssetInfo; width?: number; height?: number; picked?: boolean; style?: CSSProperties }) {
   return (
     <span className="lines-gen-mini" style={{ width, height, ...style }} aria-hidden>
       {asset.kind === 'audio' ? <IconVolume size={Math.min(13, height)} /> : <AssetFace asset={asset} />}

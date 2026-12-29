@@ -141,7 +141,8 @@
 .lines-gen-oneline { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Text buttons: their words, not their padding, line up with the card's edges. */
 .lines-gen-edge { margin-inline: -7px; }
-.lines-gen-tile { position: relative; overflow: hidden; border-radius: 6px; background: var(--mantine-color-dark-6); cursor: pointer; }
+/* Square, whatever is in it: see `.lines-gen-face`. */
+.lines-gen-tile { position: relative; aspect-ratio: 1; overflow: hidden; border-radius: 6px; background: var(--lines-hover); cursor: pointer; }
 .lines-gen-tile-shade { position: absolute; inset: 0; opacity: 0; transition: opacity 120ms ease; background: linear-gradient(to bottom, rgba(0,0,0,0.42), transparent 34%, transparent 58%, rgba(0,0,0,0.62)); }
 .lines-gen-tile:hover .lines-gen-tile-shade, .lines-gen-tile:focus-within .lines-gen-tile-shade, .lines-gen-tile[data-show] .lines-gen-tile-shade { opacity: 1; }
 .lines-gen-tile-top { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; }
@@ -149,7 +150,8 @@
 .lines-gen-tile .lines-gen-chip { display: flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 6px; background: rgba(20,20,20,0.62); backdrop-filter: blur(8px); color: #f0f0f0; font-size: 11.5px; font-weight: 500; line-height: 14px; white-space: nowrap; transition: background 100ms ease; }
 .lines-gen-tile .lines-gen-chip:hover { background: rgba(20,20,20,0.86); }
 .lines-gen-tile .lines-gen-chip[data-square] { width: 24px; padding: 0; justify-content: center; }
-.lines-gen-tile-star { position: absolute; top: 6px; right: 6px; display: flex; color: #f0f0f0; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.6)); }
+/* Backed, as the badge is: there may be a light bar under it. */
+.lines-gen-tile-star { position: absolute; top: 6px; right: 6px; display: flex; padding: 3px; border-radius: 5px; background: rgba(20,20,20,0.62); color: #f0f0f0; }
 .lines-gen-tile:hover .lines-gen-tile-star { display: none; }
 .lines-gen-tile-badge { display: flex; align-items: center; gap: 4px; position: absolute; left: 8px; bottom: 8px; padding: 2px 6px; border-radius: 5px; background: rgba(20,20,20,0.62); color: #f0f0f0; font-size: 10.5px; line-height: 14px; font-variant-numeric: tabular-nums; }
 .lines-gen-tile:hover .lines-gen-tile-badge { display: none; }
@@ -173,6 +175,8 @@
 @media (hover: none) { .lines-gen-player .lines-gen-player-volume { display: none; } }
 .lines-gen-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgba(255,255,255,0.14); }
 .lines-gen-bar > span { display: block; height: 100%; background: rgba(255,255,255,0.86); transition: width 120ms linear; }
+/* A clip that plays, seen on a light bar under it too. */
+.lines-gen-tile > .lines-gen-play ~ .lines-gen-bar { background: rgba(0, 0, 0, 0.45); }
 /* A clip gone through on its thumbnail (useScrub.tsx): its small copy over that, with no shade on it. */
 .lines-gen-scrub { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
 .lines-gen-scrub[data-on] { visibility: visible; }
@@ -207,7 +211,7 @@
 .lines-gen-hint { margin: -3px 7px 7px; font-size: 11px; line-height: 14px; color: var(--composer-menu-hint); }
 /* An @'s menu and pill (GenCard.tsx). */
 .lines-gen-named { display: flex; flex-shrink: 0; width: 26px; height: 26px; overflow: hidden; border-radius: 5px; background: var(--lines-hover); }
-.lines-gen-named-large { display: block; width: 176px; height: 112px; margin-top: 6px; overflow: hidden; border-radius: 5px; background: var(--lines-hover); }
+.lines-gen-named-large { display: block; width: 176px; height: 176px; margin-top: 6px; overflow: hidden; border-radius: 5px; background: var(--lines-hover); }
 
 /* An asset dragged over the composer. */
 /* Several being dragged (AssetDrop.tsx): drawn once, out of sight, for the browser to take its picture of. */
@@ -235,9 +239,18 @@
 .lines-gen-pic-time { position: absolute; left: 4px; right: 4px; bottom: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; line-height: 12px; color: #f0f0f0; text-shadow: 0 0 3px #000; text-align: left; }
 .lines-gen-pic-on { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(12, 12, 12, 0.55); color: #fff; }
 .lines-gen-face { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* All of the picture where it is large enough for that, with bars beside it: its still, the clip
+   itself and what the pointer goes through alike. Tiny ones are cut to fill. */
+:is(.lines-gen-tile, .lines-gen-pt-face, .lines-gen-hover-face, .lines-gen-named-large) > .lines-gen-face { object-fit: contain; }
+/* On top of a card that shows on hover: lower in a window with no room for all of the card. */
+.lines-gen-hover-face { aspect-ratio: 1; max-height: max(110px, calc(100vh - 400px)); }
 .lines-gen-gone { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; color: var(--mantine-color-dimmed); font-size: 11.5px; }
 .lines-gen-making { position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.07) 50%, transparent 70%) 0 0 / 240% 100%; }
 @media (prefers-reduced-motion: no-preference) { .lines-gen-making { animation: lines-gen-sweep 2.4s linear infinite; } }
+/* Made from nothing there is a picture of: on the tile's own grey, which is light in the light theme. */
+.lines-gen-making:first-child { background-image: linear-gradient(100deg, transparent 30%, light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.07)) 50%, transparent 70%); }
+.lines-gen-making:first-child + .lines-gen-bar { background: light-dark(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.14)); }
+.lines-gen-making:first-child + .lines-gen-bar > span { background: light-dark(rgba(0, 0, 0, 0.62), rgba(255, 255, 255, 0.86)); }
 @keyframes lines-gen-sweep { from { background-position: 140% 0; } to { background-position: -100% 0; } }
 .lines-gen-wave { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; }
 .lines-gen-wave > span { flex: 1; border-radius: 2px; background: light-dark(rgba(0, 0, 0, 0.2), rgba(255, 255, 255, 0.2)); transition: background 120ms linear; }

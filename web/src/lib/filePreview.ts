@@ -13,7 +13,7 @@ import { keyNear, keysAcross, readMp4Index, type KeyFrame, type Mp4Index } from 
  */
 
 const WIDTH = 480;
-/** A long page's screenshot is drawn from its top. */
+/** All of a long page's screenshot is drawn, only smaller. */
 const MAX_HEIGHT = 960;
 const STILLS = 8;
 /** Where a clip's own still is from: its opening frame is often black. */
@@ -105,10 +105,10 @@ const inTime = <T>(work: Promise<T>): Promise<T> => {
 async function drawSmall(source: CanvasImageSource, width: number, height: number, type: 'image/jpeg' | 'image/webp', rotation: Mp4Index['rotation'] = 0): Promise<string> {
   const lying = rotation % 180 !== 0;
   const [w, h] = lying ? [height, width] : [width, height];
-  const scale = Math.min(1, WIDTH / w);
+  const scale = Math.min(1, WIDTH / w, MAX_HEIGHT / h);
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(w * scale));
-  canvas.height = Math.max(1, Math.min(MAX_HEIGHT, Math.round(h * scale)));
+  canvas.height = Math.max(1, Math.round(h * scale));
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Nothing to draw on.');
   ctx.imageSmoothingQuality = 'high';

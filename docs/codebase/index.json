@@ -1888,7 +1888,8 @@
         "a file path clicked in the transcript opens as a file tab on desktop with a project open, else in the full-screen file preview",
         "The opening \"Design it in Kubi first\" question renders as a KubiChoice card, not the review: a click only selects, Enter or Start designing sends.",
         "a web image is never fetched; a file on the machine is a file chip whose small preview is read through the bridge, only for a settled reply, only near the view",
-        "a settled reply ends in one file strip of its local media files, folded per reply and kept in localStorage; a file that cannot be shown leaves it, and when all are gone the strip goes"
+        "a settled reply ends in one file strip of its local media files, folded per reply and kept in localStorage; a file that cannot be shown leaves it, and when all are gone the strip goes",
+        "a strip tile and a file card's picture are square with the whole file inside; a chip's mark stays cropped"
       ],
       "architecturalRules": [
         "user and agent transcript text share one markdown renderer instead of separate text-rendering paths; ColorizedText.tsx deleted as dead code",
@@ -6582,7 +6583,8 @@
         "Sidebar shows only tags the user chose",
         "At most 20 tags per asset and 1000 per library",
         "Library loads the newest 5000 assets; bulk tagging reaches only those",
-        "uploads through a bridge-relayed window are owner-only and capped at 45 MB per file"
+        "uploads through a bridge-relayed window are owner-only and capped at 45 MB per file",
+        "pictures, clips and 3D in the library, runs, hover cards and the picker are square with the whole picture inside; tiny thumbnails stay cropped; large viewers keep the real ratio"
       ],
       "architecturalRules": [
         "Storage is the source of truth for models, runs, assets, folders and tags",
