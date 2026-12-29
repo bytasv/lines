@@ -58,8 +58,9 @@
 .minis > .picture { align-self: center; width: 18px; height: 18px; }
 .minis > .picture > span { inset: 0; border-radius: 3px; }
 .strip { display: flex; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
-/* Four fill the row; on a phone they go on past its side. */
-.tile { display: flex; flex: none; flex-direction: column; gap: 6px; width: max(150px, calc((100% - 24px) / 4)); border-radius: 8px; }
+/* Four fill the row; on a phone they go on past its side. Stretched by name: Chromium 130, in the
+   desktop app, starts a button's items at their own width, and a long name ran into the next. */
+.tile { display: flex; flex: none; flex-direction: column; align-items: stretch; gap: 6px; width: max(150px, calc((100% - 24px) / 4)); border-radius: 8px; }
 .tile > .face,
 .wave { width: 100%; height: auto; aspect-ratio: 1; border-radius: 8px; }
 .wave { display: flex; align-items: center; box-sizing: border-box; padding: 0 12px; background: var(--lines-hover); }
