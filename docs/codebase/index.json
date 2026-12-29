@@ -178,7 +178,7 @@
       "id": "permissions-and-plan-mode",
       "name": "Permissions and plan mode",
       "doc": "features/permissions-and-plan-mode.md",
-      "purpose": "What decides whether a tool call runs, who decided it, and how plan mode's deliverable is written and reviewed: mode pickers, resolution provenance, the synced auto-mode allowlist (what an entry covers, and the exact entry \"Always allow\" saves), symlink-aware path checks, files that run code later always asking, plan-file auto-approval, the plan card in the chat and the plan pane beside it (toggles, versions, per-session auto-open and saved state, approving a plan after a message answered it), a typed reply counting as \"keep planning\" (or a decline after leaving plan mode), and a mode switch deferred while a plan is pending. Questions about a plan go to the session's chat; the older plan side-chat (a forked, read-only copy of the conversation) remains on the server for older clients. Design mode: a plan sub-mode for designing in Kubi, where the CLI runs in its default mode and Lines' own hooks keep app files read-only.",
+      "purpose": "What decides whether a tool call runs, who decided it, and how plan mode's deliverable is written and reviewed: mode pickers, resolution provenance, the synced auto-mode allowlist (what an entry covers, and the exact entry \"Always allow\" saves), symlink-aware path checks, files that run code later always asking, plan-file auto-approval, the plan card in the chat and the plan pane beside it (toggles, versions, per-session auto-open and saved state, approving a plan after a message answered it), a typed reply counting as \"keep planning\" (or a decline after leaving plan mode), a shared rule that a question about an unapproved plan gets a chat answer and no plan edit (also sent with normal prompts while such a plan is open), and a mode switch deferred while a plan is pending. Questions about a plan go to the session's chat; the older plan side-chat (a forked, read-only copy of the conversation) remains on the server for older clients. Design mode: a plan sub-mode for designing in Kubi, where the CLI runs in its default mode and Lines' own hooks keep app files read-only.",
       "covers": [
         "permission-mode-selector",
         "permission-resolution-provenance",
@@ -196,7 +196,8 @@
         "kubi-design-scaffold-writes",
         "plan-design-mode",
         "plan-pane",
-        "plan-approve-later"
+        "plan-approve-later",
+        "plan-talk-rule"
       ],
       "entryPoints": [
         "web/src/components/Composer.tsx",
@@ -368,7 +369,13 @@
         "PlanPane",
         "sessionPlans",
         "approvePlan",
-        "PlanApprovedData"
+        "PlanApprovedData",
+        "PLAN_TALK_RULE",
+        "PLAN_TALK_PROMPT",
+        "answeredPlanOpen",
+        "SessionManager.hasAnsweredPlan",
+        "LEGACY_KEEP_PLANNING_ANSWER_MESSAGE",
+        "isKeepPlanningReason"
       ],
       "tests": [
         "server/src/autoGuard.plan.test.ts",
@@ -470,7 +477,8 @@
         "A follow-up answer after \"Design it in Kubi first\" also turns Design mode on (picksKubiDesign matches any answer naming Kubi); \"Skip, implement\" does not.",
         "the coordinator’s own work asks for every change, and its cards offer no always-allow; messages it sends into other sessions are never read as the user’s words for the permission judge",
         "plan-mode \"Allow all\" (step or session) covers only guard-clean Bash, Monitor and file calls: never deletes, pushes, non-read gh calls, installs, credential or persistent-file targets, MCP, Lines or always-ask tools; a step grant ends when the next step starts",
-        "in plan mode a file write under a temp directory is unknown rather than a write, so the AI judge may approve it; a write into the project stays a write and still asks"
+        "in plan mode a file write under a temp directory is unknown rather than a write, so the AI judge may approve it; a write into the project stays a write and still asks",
+        "A question about a plan that is not approved yet is answered in chat and leaves the plan file alone; the plan changes only when the user asks, and then ExitPlanMode is called. Normal prompts sent while an answered plan is still open carry the same rule, and never a Codex session or a slash command."
       ],
       "architecturalRules": [
         "single shared PERMISSION_MODES list — no component defines its own label/description array; PERMISSION_MODE_SEGMENTS is a three-item, independently-ordered subset (plan, auto, bypassPermissions) built by mapping over that subset, not by filtering PERMISSION_MODES",
@@ -1891,7 +1899,8 @@
         "The opening \"Design it in Kubi first\" question renders as a KubiChoice card, not the review: a click only selects, Enter or Start designing sends.",
         "a web image is never fetched; a file on the machine is a file chip whose small preview is read through the bridge, only for a settled reply, only near the view",
         "a settled reply ends in one file strip of its local media files, folded per reply and kept in localStorage; a file that cannot be shown leaves it, and when all are gone the strip goes",
-        "a strip tile and a file card's picture are square with the whole file inside; a chip's mark stays cropped"
+        "a strip tile and a file card's picture are square with the whole file inside; a chip's mark stays cropped",
+        "Text written right before an ExitPlanMode plan card is not folded away, so the answer to a question shows above the card; text followed by an edit or another tool stays folded."
       ],
       "architecturalRules": [
         "user and agent transcript text share one markdown renderer instead of separate text-rendering paths; ColorizedText.tsx deleted as dead code",
@@ -6421,7 +6430,8 @@
         "a tap sends exactly the text shown; taps in the first 300 ms after arrival and second taps are ignored",
         "replies are hidden while the composer has text, in read-only or conversation mode, during the workflow concept choice, and for guests whose prompts need approval",
         "the setting off skips the model call; a result's replies never show after a newer prompt, interjection, deletion or newer turn",
-        "questions, slash commands and replies over 40 characters are dropped; at most three replies"
+        "questions, slash commands and replies over 40 characters are dropped; at most three replies",
+        "While an answered plan is still open, \"Update the plan\" is the first reply, whatever the model says or whether it fails; the total stays at three."
       ],
       "architecturalRules": [
         "replies are a transcript event keyed to the result seq, not SessionMeta state; older clients ignore the unknown kind",

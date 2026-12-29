@@ -6,6 +6,8 @@ When an agent stops and waits for the user, offer up to three short replies to t
 instead of typing: `Yes, commit and push`, `Commit only`, `Push and release`, `Done`, `Retry`, one reply
 per option, or for two or three yes/no decisions `Yes to both` with the one that stands alone. A tap sends exactly the words shown. Off in Settings → Transcript, and the model call stops with it.
 
+While a plan the user answered with a message is still open, `Update the plan` comes first, then at most two model replies. It is fixed text, so it shows even when the model answers `NONE` or fails. It is how the user moves an answered plan on to an update, without the agent rewriting the plan after every question.
+
 ## Entry points
 
 - `server/src/replySuggestions.ts` (`ReplySuggester`) — registered in `server/src/userContext.ts` after
@@ -35,8 +37,10 @@ per option, or for two or three yes/no decisions `Yes to both` with the one that
    through `sessions.helper`) gets the last 3,000 characters in `<message>` tags.
 3. `parseReplies` reads the lines before a `NONE` line as replies; `NONE` ends the list, and what follows it is
    an explanation. It keeps up to three short lines, dropping questions, slash commands and anything over 40 characters.
-4. Nothing is written if the session moved on, was deleted, or the turn's result is no longer the last one. The
-   check has no `await` before the emit. A `reply-suggestions` event is appended with the result's seq.
+   With an open answered plan (`SessionManager.hasAnsweredPlan`), the prompt tells the model not to offer plan updates or
+   approvals and drops the leftover rule, and the list is `Update the plan` followed by the model's replies.
+4. Nothing is written if the session moved on, was deleted, the turn's result is no longer the last one, or the plan is
+   no longer an open answered one. The check has no `await` before the emit. A `reply-suggestions` event is appended with the result's seq.
 5. The web scan (`currentSuggestions`) shows the replies only while the last `result` is the one they name and
    no user prompt or interjection came after it.
 6. A tap calls `send` with the reply text and pins the session tab. The picked pill fills, then glides to the place of
@@ -47,6 +51,7 @@ per option, or for two or three yes/no decisions `Yes to both` with the one that
 - `turn-summary` path (same helper, same small model, same settle fan-out).
 - `session-goals` and `workflow-step-lifecycle` (the goal and parked-step state that `waitsForUser` reads).
 - `transcript-rendering` (the event kind is a transcript event; older clients ignore unknown kinds).
+- `permissions-and-plan-mode` (the open-plan check, `answeredPlanOpen`, decides the first reply).
 - `background-tasks` (a parked step with background tasks resumes by itself, so it gets no replies).
 
 ## Tests
@@ -65,6 +70,8 @@ per option, or for two or three yes/no decisions `Yes to both` with the one that
 - Two or three yes/no decisions on the agent's next steps get `Yes to both` (or `Yes to all`) first, only when the
   message proposes or recommends every one of them, then the one that makes sense alone. Open questions, more than
   three decisions, or a message that advises against one of them get no bundled reply.
+- With an open answered plan, `Update the plan` is always the first reply, and the list never has more than three.
+  Nothing is shown for a plan that was approved, declined or replaced.
 - A tap sends exactly the text shown. Taps in the first 300 ms after arrival, and any second tap, are ignored.
 - Replies are never shown while the composer has text, while the session is read-only, in conversation mode, in
   the workflow concept choice, or for a guest whose prompts need approval.

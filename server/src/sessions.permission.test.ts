@@ -851,6 +851,12 @@ test('an empty queue leaves the deny reason exactly as the client sent it', asyn
   });
 });
 
+test('the button without a message tells the agent to wait for one', () => {
+  assert.match(KEEP_PLANNING_MESSAGE, /stay in plan mode/);
+  assert.match(KEEP_PLANNING_MESSAGE, /If no message of theirs is given here, end your turn/);
+  assert.ok(!KEEP_PLANNING_MESSAGE.includes(PLAN_REPLY_MARKER));
+});
+
 test('a typed reply does not also eat the queue', async () => {
   // 'plan-reply' already carries the user's words; folding there would jump the
   // queue ahead of the row that was waiting first.

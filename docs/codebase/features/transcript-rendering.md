@@ -111,7 +111,9 @@ How everything in the transcript is drawn: text, tool calls, and subagent runs.
 - `web/src/lib/useChangeKey.ts` — a counter that moves only on a real change after mount
 - `web/src/lib/activityHandoff.ts` — what the activity row shows, so the checklist row replacing it can start on the same text and glyph
 - `web/src/lib/transcript.ts` (`foldAgentTurns`) — a lone tool group folds into a card; trailing
-  streaming text splits out beside the card, as the finished answer does
+  streaming text splits out beside the card, as the finished answer does. A group made only of `ExitPlanMode`
+  calls does not end that search, so text written right before a plan card shows above it; an edit or another tool
+  after the text still folds it
 - `server/src/sessions.ts` — `TASK_LIST_PROMPT` (task list and Bash `description` section) and
   `CLAUDE_CODE_ENABLE_TODO_TOOLS` in `buildQueryOptions`
 ## Symbols

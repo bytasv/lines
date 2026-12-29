@@ -309,7 +309,7 @@ deliverable is written and reviewed.
 - `DECLINE_PLAN_MESSAGE` / `declinePlanReason(body)` — the decline counterpart of
   `KEEP_PLANNING_MESSAGE` / `keepPlanningReason`, same `PLAN_REPLY_MARKER`, used when the user
   left plan mode while the card was pending
-- `KEEP_PLANNING_MESSAGE` — shared reason prefix used by both the button and the typed-reply path
+- `KEEP_PLANNING_MESSAGE` — shared reason prefix used by both the button and the typed-reply path; carries `PLAN_TALK_RULE`
 - `PLAN_REPLY_MARKER` — the `"The user's message:\n"` marker separating that prefix from the
   user's own words; exported so `planReplyText` slices on it instead of re-declaring the literal
 - `keepPlanningReason(body)` — `KEEP_PLANNING_MESSAGE` + `PLAN_REPLY_MARKER` + `body`; the single
@@ -824,6 +824,22 @@ single body-formatter every keep-planning deny goes through — the typed-compos
 "Refine with comments" path (`formatPlanComments(..., 'refine')`, now `keepPlanningReason(planCommentsBody(comments))`),
 and the button's queue fold (`takeQueuedPlanReply`, next section) all call them rather than each
 assembling the wording inline.
+
+### Talking about an open plan
+
+A question about a plan that is not approved yet is answered as chat text, and the plan file is left alone.
+A change is made only when asked, and then the agent calls `ExitPlanMode`. The wording lives in one shared
+rule, `PLAN_TALK_RULE`, which `KEEP_PLANNING_MESSAGE` carries on every answer to a plan card. The Keep planning
+button sends that message with no words of the user's, so it also tells the agent to wait for a message.
+
+Normal prompts sent while an answered plan is still open carry `PLAN_TALK_PROMPT`: the same rule, plus that
+"update the plan" means put in what was agreed since and call `ExitPlanMode`. `answeredPlanOpen(meta, events)`
+decides it: the newest plan was answered with a message, and the session is still in plan mode, not designing.
+`SessionManager.hasAnsweredPlan` wraps that check and is false for Codex. The note rides the prompt the way
+the Design note does, so the transcript does not show it, and a slash command gets none.
+
+Two older wordings still count as a keep-planning reason: `LEGACY_KEEP_PLANNING_ANSWER_MESSAGE` (the one before the rule)
+and `LEGACY_KEEP_PLANNING_MESSAGE`. `isKeepPlanningReason` accepts all three, so saved cards keep their badge.
 
 ### Switching mode while a plan is pending
 

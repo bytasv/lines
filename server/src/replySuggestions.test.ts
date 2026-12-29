@@ -13,7 +13,7 @@ import type {
   WorkflowDef,
   WorkflowState,
 } from '@lines/shared';
-import { waitsForUser } from '@lines/shared';
+import { keepPlanningReason, waitsForUser } from '@lines/shared';
 import { GuardAllowlist } from './autoGuard.ts';
 import { GoalEngine } from './goals.ts';
 import { lastTurn, parseReplies, replyRequest, ReplySuggester } from './replySuggestions.ts';
@@ -362,4 +362,54 @@ test('a helper that rejects is swallowed', async () => {
   };
   await h.turn('user');
   assert.deepEqual(h.suggested(), []);
+});
+
+// A plan the user answered, still open
+
+/** A planning session whose plan was answered with a question. */
+function planned(meta: Partial<SessionMeta> = {}) {
+  const h = harness({ meta: { permissionMode: 'plan', ...meta } });
+  h.sessions.emitEvent('s1', 'permission', { requestId: 'p1', toolName: 'ExitPlanMode', input: { plan: '# p1' } });
+  h.sessions.emitEvent('s1', 'permission', {
+    requestId: 'p1', toolName: '', input: {}, resolution: 'deny', resolvedBy: 'plan-reply', denyMessage: keepPlanningReason('why?'),
+  });
+  return h;
+}
+const repliesOf = (h: ReturnType<typeof harness>) => h.suggested().map((s) => s.replies);
+
+test('an open plan offers its update first, and three replies at most', async () => {
+  const h = planned();
+  h.replies.next = 'A, the queue\nUpdate the plan\nB, the table\nDo both';
+  await h.turn('user');
+  assert.deepEqual(repliesOf(h), [['Update the plan', 'A, the queue', 'B, the table']]);
+  assert.doesNotMatch(h.replies.systemPrompts[0], /Push and release/);
+  assert.match(h.replies.systemPrompts[0], /a plan that is not approved yet/);
+});
+
+test('the update is offered when the model has nothing, or fails', async () => {
+  const none = planned();
+  none.replies.next = 'NONE';
+  await none.turn('user');
+  assert.deepEqual(repliesOf(none), [['Update the plan']]);
+
+  const failing = planned();
+  failing.replies.during = () => {
+    throw new Error('no provider');
+  };
+  await failing.turn('user');
+  assert.deepEqual(repliesOf(failing), [['Update the plan']]);
+});
+
+test('no update is offered once the plan is approved, or with the setting off', async () => {
+  const approved = planned();
+  approved.replies.next = 'NONE';
+  approved.replies.during = () => approved.sessions.emitEvent('s1', 'plan-approved', { requestId: 'p1' });
+  await approved.turn('user');
+  assert.deepEqual(repliesOf(approved), []);
+
+  const off = planned();
+  off.store.saveSettings({ suggestedReplies: false } as never);
+  await off.turn('user');
+  assert.deepEqual(repliesOf(off), []);
+  assert.equal(off.replies.systemPrompts.length, 0);
 });

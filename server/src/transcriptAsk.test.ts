@@ -110,3 +110,38 @@ describe('foldAgentTurns: asks', () => {
     assert.ok(top.some((it) => it.kind === 'permission' && it.data.requestId === 'rq'));
   });
 });
+
+describe('foldAgentTurns: the answer above a plan card', () => {
+  const call = (id: string, name: string, input: Record<string, unknown> = {}) =>
+    ev('sdk', { type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } });
+  const says = (text: string) => ev('sdk', { type: 'assistant', message: { content: [{ type: 'text', text }] } });
+  const edit = (id: string) => call(id, 'Edit', { file_path: '/p.md', old_string: 'a', new_string: 'b' });
+  /** The text the reader sees outside any folded turn, and whether the plan card is there. */
+  const top = (events: TranscriptEvent[]) => {
+    const items = foldAgentTurns(buildTranscript(events, false).items);
+    return {
+      texts: items.flatMap((it) => (it.kind === 'assistant' ? it.blocks.flatMap((b) => (b.type === 'text' ? [b.text] : [])) : [])),
+      kinds: items.map((it) => it.kind),
+    };
+  };
+
+  for (const answered of [false, true]) {
+    const card = (id: string) => [
+      request(id, 'ExitPlanMode', { plan: '# Plan' }),
+      ...(answered ? [resolve(id, 'ExitPlanMode', { resolution: 'deny', resolvedBy: 'user' })] : []),
+    ];
+    const when = answered ? 'answered' : 'open';
+
+    test(`text right before the plan stays out of the fold, card ${when}`, () => {
+      const got = top([ev('user', { text: 'add X, and do we keep Y?' }), edit('e1'), says('Yes, Y stays.'), call('x1', 'ExitPlanMode'), ...card('p1')]);
+      assert.deepEqual(got.texts, ['Yes, Y stays.']);
+      assert.deepEqual(got.kinds, ['user', 'agent-turn', 'assistant', 'permission']);
+    });
+
+    test(`text before an edit is progress and folds, card ${when}`, () => {
+      const got = top([ev('user', { text: 'add X' }), says('Adding X.'), edit('e2'), call('x2', 'ExitPlanMode'), ...card('p2')]);
+      assert.deepEqual(got.texts, []);
+      assert.deepEqual(got.kinds, ['user', 'agent-turn', 'permission']);
+    });
+  }
+});

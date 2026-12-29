@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import {
   declinePlanReason,
   keepPlanningReason,
+  isKeepPlanningReason,
+  LEGACY_KEEP_PLANNING_ANSWER_MESSAGE,
   LEGACY_KEEP_PLANNING_MESSAGE,
   type SessionMeta,
   type TranscriptEvent,
@@ -38,7 +40,10 @@ test('a plan waits while its card is open, and after a message has answered it',
   assert.equal(plansOf([plan('a')], planning)[0].pending, true);
   assert.deepEqual(states([plan('a'), kept('a')]), ['a:waiting+']);
   assert.equal(plansOf([plan('a'), kept('a')], planning)[0].pending, false);
-  assert.deepEqual(states([plan('a'), answer('a', 'deny', LEGACY_KEEP_PLANNING_MESSAGE)]), ['a:waiting+']);
+  for (const before of [LEGACY_KEEP_PLANNING_MESSAGE, LEGACY_KEEP_PLANNING_ANSWER_MESSAGE]) {
+    assert.ok(isKeepPlanningReason(`${before}\n\nThe user's message:\nwhy?`));
+    assert.deepEqual(states([plan('a'), answer('a', 'deny', before)]), ['a:waiting+']);
+  }
 });
 
 test('only the latest plan can be approved: the one before it was replaced', () => {

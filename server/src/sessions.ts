@@ -80,6 +80,7 @@ import {
   DECLINE_PLAN_MESSAGE,
   declinePlanReason,
   KEEP_PLANNING_MESSAGE,
+  PLAN_TALK_RULE,
   keepPlanningReason,
   mcpToolDeletes,
   PLAN_REPLY_MARKER,
@@ -228,6 +229,12 @@ export const PLAN_DESIGN_PROMPT = `(Lines Design mode: you are designing with th
 App code is read-only until a plan is approved, whatever any "exited plan mode" note says. Change designs on the canvas, or in .kubi/ design files.
 End each turn with a short plain reply in the chat. Never use AskUserQuestion or ExitPlanMode while designing.
 When the user says to settle or write the plan, call EnterPlanMode, then write the plan that implements the chosen design and call ExitPlanMode.`;
+
+/**
+ * Rides a prompt sent while a plan the user has answered is still not approved (see
+ * answeredPlanOpen): KEEP_PLANNING_MESSAGE went with that answer alone.
+ */
+export const PLAN_TALK_PROMPT = `(Lines: your latest plan is not approved yet, and the user is still talking about it. ${PLAN_TALK_RULE} When they say to update the plan, put in what was agreed since you proposed it, then call ExitPlanMode.)`;
 
 /** The settle prompt "Settle plan" sends. */
 export const PLAN_DESIGN_SETTLE_PROMPT =
@@ -1228,7 +1235,7 @@ export function collectTurns(
   events: TranscriptEvent[],
   from: number,
   roots: string[] = [],
-): ({ user: string; output: string } & ViaFields)[] {
+): ({ user: string; output: string; plan?: true } & ViaFields)[] {
   const turns: TurnScan[] = [];
   for (const ev of events.slice(Math.max(from, 0))) {
     if (ev.kind === 'user') {
@@ -1291,8 +1298,19 @@ export function collectTurns(
     const diskPath = t.exitPlanFilePath ?? t.planFilePath;
     const onDisk = t.sawExitPlan && diskPath ? readPlanFile(diskPath, roots) : undefined;
     const captured = t.sawExitPlan ? t.planFileText : undefined;
-    return { user: t.user, output: onDisk ?? t.planArg ?? captured ?? t.lastText, ...viaOf(t) };
+    const plan = onDisk ?? t.planArg ?? captured;
+    return { user: t.user, output: plan ?? t.lastText, ...(plan !== undefined ? { plan: true as const } : {}), ...viaOf(t) };
   });
+}
+
+/**
+ * A plan step's turns without the talk after its last plan: a question answered there
+ * is not part of what the next step is handed. The comments of an approval are.
+ */
+export function withoutPlanTalk<T extends { user: string; plan?: true }>(turns: T[]): T[] {
+  const last = turns.map((t) => !!t.plan).lastIndexOf(true);
+  if (last < 0) return turns;
+  return turns.filter((t, i) => i <= last || t.user.startsWith(PLAN_STEP_APPROVED));
 }
 
 /**
@@ -1589,6 +1607,22 @@ function planApprovalRefusal(
   if (meta.planDesign) return 'Settle the design first, then approve its plan.';
   if (meta.workflow?.advancing) return 'The workflow is already moving to its next step.';
   return null;
+}
+
+/** Whether the session's newest plan was answered with a message and can still be approved. */
+export function answeredPlanOpen(meta: SessionMeta, events: TranscriptEvent[]): boolean {
+  const answers = new Map<string, PermissionRequestData>();
+  for (let i = events.length - 1; i >= 0; i--) {
+    if (events[i].kind !== 'permission') continue;
+    const data = events[i].data as PermissionRequestData;
+    if (data.resolution) {
+      if (!answers.has(data.requestId)) answers.set(data.requestId, data);
+    } else if (data.toolName === 'ExitPlanMode') {
+      const answer = answers.get(data.requestId);
+      return !!answer && planApprovalRefusal(meta, events, data.requestId, answer) === null;
+    }
+  }
+  return false;
 }
 
 /**
@@ -4098,7 +4132,7 @@ export class SessionManager {
       meta,
       {
         type: 'user',
-        message: { role: 'user', content: this.promptContent(last.text, last.attachments, false, planDesignPromptFor(meta), this.overlapSent.get(sessionId), last) },
+        message: { role: 'user', content: this.promptContent(last.text, last.attachments, false, this.planNoteFor(meta, last.text), this.overlapSent.get(sessionId), last) },
         parent_tool_use_id: null,
       },
       { attachments: last.stored },
@@ -4920,7 +4954,7 @@ export class SessionManager {
     steer?: PendingSteer,
     files: PromptAttachment[] = [],
   ) {
-    const designPrompt = planDesignPromptFor(meta);
+    const planNote = this.planNoteFor(meta, text);
     const overlap = this.takeHints(meta);
     this.pushTurnSafely(
       meta,
@@ -4934,7 +4968,7 @@ export class SessionManager {
             ...(text ? [{ type: 'text', text }] : []),
             ...(steer?.via ? [{ type: 'text', text: viaNote(steer.via) }] : []),
             ...(steer?.voice ? [{ type: 'text', text: VOICE_PROMPT }] : []),
-            ...(designPrompt ? [{ type: 'text', text: designPrompt }] : []),
+            ...(planNote ? [{ type: 'text', text: planNote }] : []),
             ...(overlap ? [{ type: 'text', text: overlap }] : []),
           ],
         },
@@ -5506,12 +5540,31 @@ export class SessionManager {
     const overlap = text.startsWith('/') ? null : this.takeHints(meta);
     if (overlap) this.overlapSent.set(sessionId, overlap);
     else this.overlapSent.delete(sessionId);
-    const content = this.promptContent(text, attachments, voice, planDesignPromptFor(meta), overlap, extra);
+    const content = this.promptContent(text, attachments, voice, this.planNoteFor(meta, text), overlap, extra);
     this.pushTurnSafely(
       meta,
       { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null },
       { route: { source, lastTurnFailed, retryWithFeedback }, attachments: stored },
     );
+  }
+
+  /**
+   * Whether the user has answered the session's newest plan without approving it. Not
+   * for a codex session, whose Plan-mode turn always ends in a plan.
+   */
+  hasAnsweredPlan(sessionId: string): boolean {
+    const meta = this.sessions.get(sessionId);
+    // The mode first: it spares every other session the read of its transcript.
+    if (!meta || meta.permissionMode !== 'plan' || isCodexSession(meta)) return false;
+    return answeredPlanOpen(meta, this.store.loadTranscript(sessionId));
+  }
+
+  /** What rides a prompt pushed to this session about its design or its open plan, or null. */
+  private planNoteFor(meta: SessionMeta, text: string): string | null {
+    const design = planDesignPromptFor(meta);
+    if (design) return design;
+    // A slash command goes to the CLI alone.
+    return !text.startsWith('/') && this.hasAnsweredPlan(meta.id) ? PLAN_TALK_PROMPT : null;
   }
 
   /**
@@ -5532,8 +5585,8 @@ export class SessionManager {
     text: string,
     attachments: PromptAttachment[],
     voice?: boolean,
-    /** Design mode's note, riding with the text (see planDesignPromptFor). */
-    designPrompt?: string | null,
+    /** Design mode's note or the open plan's, riding with the text (see planNoteFor). */
+    planNote?: string | null,
     /** Another session edited this one's files (see takeOverlapHint). */
     overlap?: string | null,
     /** Sent by the coordinator: the agent is told that it was. */
@@ -5546,7 +5599,7 @@ export class SessionManager {
       ...(via?.via ? [{ type: 'text', text: viaNote(via.via) }] : []),
       ...(mcpHint ? [{ type: 'text', text: mcpHint }] : []),
       ...(voice ? [{ type: 'text', text: VOICE_PROMPT }] : []),
-      ...(designPrompt ? [{ type: 'text', text: designPrompt }] : []),
+      ...(planNote ? [{ type: 'text', text: planNote }] : []),
       ...(overlap ? [{ type: 'text', text: overlap }] : []),
     ];
   }
@@ -5798,7 +5851,12 @@ export class SessionManager {
 
       // Each 'user' event in the slice opens a turn (its text is the initial
       // prompt or the iteration feedback); its output is that turn's deliverable.
-      const turns = collectTurns(events, startIdx, this.planRoots(sessionId));
+      const all = collectTurns(events, startIdx, this.planRoots(sessionId));
+      const planStep = this.sessions.get(sessionId)?.workflow?.stepPermissionMode === 'plan';
+      const turns = planStep ? withoutPlanTalk(all) : all;
+      // What is handed on when the query gives nothing: the plan, when talk followed it.
+      const fallback = () =>
+        (turns.length < all.length && turns.filter((t) => t.plan).at(-1)?.output) || this.lastAssistantText(sessionId);
 
       // Single-turn step: its final text is the deliverable — no query, no latency.
       if (turns.length <= 1) return turns[0]?.output ?? this.lastAssistantText(sessionId);
@@ -5815,9 +5873,9 @@ export class SessionManager {
       if (output === timedOut) {
         // The abandoned query keeps draining in the background; nothing reads it.
         console.warn(`[consolidateStepOutput] timed out after ${this.consolidateTimeoutMs}ms`);
-        return this.lastAssistantText(sessionId);
+        return fallback();
       }
-      return output || this.lastAssistantText(sessionId);
+      return output || fallback();
     } catch (err) {
       console.warn('[consolidateStepOutput]', err);
       return this.lastAssistantText(sessionId);

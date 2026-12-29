@@ -2213,20 +2213,35 @@ export interface PermissionRequestData {
 }
 
 /**
+ * How the agent treats a message about a plan that is not approved yet. In the
+ * answer to the plan's card, and with every prompt sent after it (PLAN_TALK_PROMPT).
+ */
+export const PLAN_TALK_RULE =
+  'A question gets its answer as text in the chat. Asking whether something is possible, good enough or missing is a question, even when your answer suggests a change: name the change, leave the plan file alone, and end your turn without calling ExitPlanMode. This overrides the plan mode rule on how a turn ends. ' +
+  'Change the plan only when they ask you to, then call ExitPlanMode. ' +
+  'When a message has both a question and a change, change the plan first, then write the answer as your last text, right before calling ExitPlanMode.';
+
+/**
  * Deny reason that keeps a session in plan mode. Sent by the "Keep planning"
  * button and by a typed composer reply while a plan is up for review, so both
- * gestures read identically to the model.
+ * gestures read identically to the model. The button sends it with no message.
  */
 export const KEEP_PLANNING_MESSAGE =
-  'The user has not approved the plan yet — stay in plan mode. If their message is a question, answer it and leave the plan as it is. Change the plan only when they ask for a change, and call ExitPlanMode again only after changing it.';
+  `The user has not approved the plan yet: stay in plan mode. ${PLAN_TALK_RULE} If no message of theirs is given here, end your turn and wait for it.`;
 
 /** What KEEP_PLANNING_MESSAGE said before: still in saved transcripts, and sent by older clients. */
 export const LEGACY_KEEP_PLANNING_MESSAGE =
   'The user is not ready to proceed — stay in plan mode and refine the plan based on their next message.';
 
-/** Whether a deny reason is a "keep planning", in today's wording or the one before it. */
+/** The wording between that one and today's. */
+export const LEGACY_KEEP_PLANNING_ANSWER_MESSAGE =
+  'The user has not approved the plan yet — stay in plan mode. If their message is a question, answer it and leave the plan as it is. Change the plan only when they ask for a change, and call ExitPlanMode again only after changing it.';
+
+/** Whether a deny reason is a "keep planning", in today's wording or one before it. */
 export function isKeepPlanningReason(denyMessage: string): boolean {
-  return denyMessage.startsWith(KEEP_PLANNING_MESSAGE) || denyMessage.startsWith(LEGACY_KEEP_PLANNING_MESSAGE);
+  return [KEEP_PLANNING_MESSAGE, LEGACY_KEEP_PLANNING_ANSWER_MESSAGE, LEGACY_KEEP_PLANNING_MESSAGE].some((message) =>
+    denyMessage.startsWith(message),
+  );
 }
 
 /**

@@ -1271,12 +1271,17 @@ export function foldAgentTurns(items: TranscriptItem[]): TranscriptItem[] {
     // A turn's terminal answer (last assistant text not followed by a tool call) always shows
     // standalone — folding it away hides the analysis/conclusion. Scan from the end, skipping
     // trailing non-text items (e.g. result); stop at the first tool-group (then no answer).
+    // The call that raises the plan card is not work after the answer: text right before it
+    // is what the agent had to say, and shows above the card.
     // Text still streaming counts too: it renders where the finished answer will, so the
     // answer streams in place instead of filling a folded card and jumping out at the end.
     let splitIdx = -1;
     for (let i = buf.length - 1; i >= 0; i--) {
       const it = buf[i];
-      if (it.kind === 'tool-group') break;
+      if (it.kind === 'tool-group') {
+        if (it.tools.every((tool) => tool.name === 'ExitPlanMode')) continue;
+        break;
+      }
       if ((it.kind === 'assistant' && hasText(it)) || it.kind === 'streaming') {
         splitIdx = i;
         break;
