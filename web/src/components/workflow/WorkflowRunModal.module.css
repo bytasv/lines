@@ -1,0 +1,454 @@
+/* The settings of one run (WorkflowRunModal, SingleRunModal), in the composer menus'
+   look: their colours come from the composer's `.palette`. Sizes for a phone's sheet
+   are at the end, under `data-phone`. */
+
+.dialog {
+  border: 1px solid var(--composer-glass-border);
+  border-radius: 10px;
+  background: light-dark(#fff, #282828);
+  box-shadow:
+    0 24px 60px var(--composer-shadow),
+    inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0.06));
+}
+
+.header {
+  min-height: 0;
+  padding: 10px 10px 6px 14px;
+  background: inherit;
+}
+
+.headerTitle {
+  min-width: 0;
+}
+
+.dialogBody {
+  padding: 0 10px 10px 14px;
+}
+
+.heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  color: var(--composer-menu-text);
+}
+
+.title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.note {
+  flex: none;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--composer-muted);
+}
+
+.close {
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
+  color: var(--composer-muted);
+
+  --cb-icon-size: 14px;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  color: var(--composer-menu-text);
+}
+
+/* A row per step */
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  max-height: min(420px, 60dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.rows > * {
+  flex: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto 100px 96px 24px;
+  align-items: center;
+  height: 28px;
+}
+
+.number {
+  grid-column: 1;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--composer-muted);
+}
+
+.name {
+  grid-column: 2;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.nameText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-disabled] > .row :is(.name, .number) {
+  color: var(--composer-faint);
+}
+
+.fresh {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--mantine-color-orange-text);
+}
+
+.was {
+  grid-column: 3;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 150px;
+  margin-left: 8px;
+  padding-right: 4px;
+  font-size: 10.5px;
+  line-height: 14px;
+  color: var(--composer-muted);
+  transition: color 120ms ease;
+}
+
+.was > svg {
+  flex: none;
+}
+
+.wasText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model {
+  grid-column: 4;
+  display: flex;
+  min-width: 0;
+}
+
+/* A name longer than the column is cut, rather than pushed over the effort. */
+.model > button {
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.effort {
+  grid-column: 5;
+  display: flex;
+}
+
+.package {
+  grid-column: 4 / 6;
+  padding-left: 8px;
+  font-size: 11px;
+  color: var(--composer-muted);
+}
+
+.target {
+  grid-column: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--composer-faint);
+  transition: color 120ms ease;
+}
+
+.target[data-on] {
+  color: var(--composer-menu-text);
+}
+
+.target:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* A step's goal: one line, or the field while it is written */
+
+.goalLine {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 0 28px 6px 18px;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--composer-muted);
+  transition: color 120ms ease;
+}
+
+.goalLine:disabled {
+  color: var(--composer-faint);
+  cursor: default;
+}
+
+.goalText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.goalTurns {
+  flex: none;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.goal {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 0 8px 18px;
+}
+
+.field {
+  min-height: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--composer-sunken);
+  color: var(--composer-menu-text);
+  font-size: 11.5px;
+  line-height: 16px;
+}
+
+.terms {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 22px;
+  padding-left: 8px;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--composer-muted);
+}
+
+.turns {
+  width: 26px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  outline: none;
+  background: var(--composer-sunken);
+  color: var(--composer-menu-text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.turns:focus-visible {
+  box-shadow: 0 0 0 1px var(--composer-faint);
+}
+
+.word {
+  border-bottom: 1px dashed var(--composer-faint);
+  color: var(--composer-menu-text);
+  font-size: 11px;
+  line-height: 15px;
+}
+
+.quiet {
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--composer-muted);
+  transition: color 120ms ease;
+}
+
+:is(.quiet, .was, .goalLine, .target):hover:not(:disabled) {
+  color: var(--composer-menu-text);
+}
+
+.end {
+  margin-left: auto;
+}
+
+.switch {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 0 0 18px;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--composer-muted);
+}
+
+.switch .quiet {
+  color: var(--composer-menu-text);
+}
+
+.switchActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding-top: 12px;
+}
+
+.button {
+  height: 26px;
+  padding-inline: 10px;
+}
+
+/* Single run: what else a launch is set to */
+
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 24px;
+  font-size: 12px;
+}
+
+/* The picker's label ends on the dialog's edge. */
+.setting > :last-child {
+  margin-right: -8px;
+}
+
+/* On a phone: two lines to a step, sizes for a finger */
+
+:global(.lines-mobile-sheet) .title {
+  font-size: 14px;
+}
+
+:global(.lines-mobile-sheet) .note {
+  font-size: 12px;
+}
+
+.body[data-phone] .rows {
+  max-height: min(480px, 60dvh);
+}
+
+.body[data-phone] .row {
+  grid-template-columns: 22px auto auto minmax(0, 1fr) 36px;
+  grid-template-rows: 22px 32px;
+  height: auto;
+  padding-top: 6px;
+}
+
+.body[data-phone] .number {
+  font-size: 12px;
+}
+
+.body[data-phone] .name {
+  grid-column: 2 / 5;
+  font-size: 14px;
+}
+
+.body[data-phone] .fresh {
+  font-size: 12px;
+}
+
+.body[data-phone] .model {
+  grid-area: 2 / 2;
+  margin-left: -8px;
+}
+
+.body[data-phone] .effort {
+  grid-area: 2 / 3;
+}
+
+.body[data-phone] .package {
+  grid-area: 2 / 2 / 3 / 5;
+  padding-left: 0;
+  font-size: 13px;
+}
+
+.body[data-phone] .was {
+  grid-area: 2 / 4;
+  justify-self: start;
+  max-width: 100%;
+  height: 32px;
+  font-size: 12px;
+}
+
+.body[data-phone] .target {
+  grid-area: 1 / 5 / 3 / 6;
+  width: 36px;
+  height: 36px;
+}
+
+.body[data-phone] :is(.model, .effort, .setting) button {
+  height: 32px;
+  font-size: 13px;
+}
+
+.body[data-phone] :is(.goalLine, .goal, .switch) {
+  padding-left: 22px;
+}
+
+.body[data-phone] :is(.goalLine, .terms, .word, .quiet, .switch) {
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+.body[data-phone] :is(.quiet, .goalLine) {
+  padding-block: 7px;
+}
+
+/* 16px, or iOS zooms the page in on focus. */
+.body[data-phone] .field {
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.body[data-phone] .turns {
+  width: 34px;
+  height: 26px;
+  font-size: 16px;
+}
+
+.body[data-phone] .terms {
+  flex-wrap: wrap;
+}
+
+.body[data-phone] .button {
+  height: 36px;
+  font-size: 13px;
+  padding-inline: 14px;
+}
+
+.body[data-phone] .setting {
+  min-height: 32px;
+  font-size: 14px;
+}

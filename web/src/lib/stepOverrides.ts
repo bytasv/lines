@@ -1,4 +1,4 @@
-import type { ModelProvider, ReasoningEffort, StepGoalSpec, WorkflowStepOverride } from '@lines/shared';
+import type { ModelProvider, ReasoningEffort, StepGoalSpec, WorkflowDef, WorkflowStepOverride } from '@lines/shared';
 import { capabilitiesFor, equivalentModel, providerForModel } from '@lines/shared';
 import { AUTO_EFFORT } from './autoEffort.ts';
 
@@ -56,6 +56,25 @@ export function stepOverridesFromRows(
     if (r.goal?.condition.trim()) o.goal = { ...r.goal, condition: r.goal.condition.trim() };
     return Object.keys(o).length ? o : null;
   });
+}
+
+/** The model and/or effort a row had before it was changed, or null. A goal is not a change of either. */
+export function stepWas(row: StepRowChoice, base: StepRowChoice | undefined): { model?: string; effort?: string } | null {
+  if (!base) return null;
+  const was = {
+    ...(row.model !== base.model ? { model: base.model } : {}),
+    ...(row.effort !== base.effort ? { effort: base.effort } : {}),
+  };
+  return Object.keys(was).length ? was : null;
+}
+
+/**
+ * Whether two versions of a workflow have the same steps in the same places, so
+ * overrides by position still fit. Not equality of content: sync reorders keys,
+ * and an accepted step update moves a run's snapshot ahead of the library.
+ */
+export function sameStepOrder(a: Pick<WorkflowDef, 'steps'>, b: Pick<WorkflowDef, 'steps'>): boolean {
+  return a.steps.length === b.steps.length && a.steps.every((step, i) => step.stepId === b.steps[i]!.stepId);
 }
 
 /** The effort to keep after a model switch: the current one if the new model offers it, else Auto. */

@@ -123,7 +123,9 @@
         "web/src/components/SessionsSection.tsx",
         "web/src/components/workflow/StepLibrary.tsx",
         "web/src/components/workflow/StepCard.tsx",
-        "web/src/components/workflow/SingleRunModal.tsx"
+        "web/src/components/workflow/SingleRunModal.tsx",
+        "web/src/components/ModelMenu.tsx",
+        "web/src/components/workflow/WorkflowRunModal.tsx"
       ],
       "files": [
         "shared/types.ts",

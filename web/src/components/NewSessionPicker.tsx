@@ -1,10 +1,8 @@
 import { useMemo, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import {
   Anchor,
-  Button,
   Group,
   Loader,
-  Modal,
   ScrollArea,
   SimpleGrid,
   Stack,
@@ -18,8 +16,8 @@ import { findWorktree, providerForModel } from '@lines/shared';
 import { activeGroupKey, prefsFor, projectAt, sessionsInProject, useStore } from '../store';
 import { useCanOnSession, useIsGuestOnSession, useSessionMachine } from '../lib/can';
 import { connectionStarters, type ConnectionStarters } from '../lib/connectionStarters';
-import { MOD } from '../lib/platform';
 import { recentWorkflows, workflowCards } from '../lib/recentWorkflows';
+import { sameStepOrder } from '../lib/stepOverrides';
 import { useLaunchableWorkflows } from '../lib/useLaunchableWorkflows';
 import { useCreateSession, useSetPendingWorkflow, useWorktreePref } from '../lib/useCreateSession';
 import { send } from '../ws';
@@ -27,7 +25,7 @@ import { McpLogo } from './McpToolLabel';
 import { RECENT_COLS, WorkflowCards } from './WorkflowCards';
 import cardStyles from './WorkflowCards.module.css';
 import { WorkflowAgentGuideLink } from './workflow/WorkflowAgentGuide';
-import { StepOverrideRows, useStepOverrideRows } from './workflow/WorkflowRunModal';
+import { WorkflowRunModal } from './workflow/WorkflowRunModal';
 import styles from './NewSessionPicker.module.css';
 
 /** Connection cards shown before "Show N more". */
@@ -49,6 +47,7 @@ export function NewSessionPicker({
   onManageConnections: () => void;
 }) {
   const canCreate = useCanOnSession(session.id, 'createSessions');
+  const canTune = useCanOnSession(session.id, 'setModel');
   const isGuest = useIsGuestOnSession(session.id);
   const launchable = useLaunchableWorkflows();
   const sessions = useStore((s) => s.sessions);
@@ -120,13 +119,23 @@ export function NewSessionPicker({
       },
     });
   };
+  /** This run's copy of the picked workflow: a library edit since, or an accepted step update, tells them apart. */
+  const snapshot = session.workflow?.def;
   const onCard = (e: ReactMouseEvent, def: WorkflowDef) => {
-    if (e.metaKey || e.ctrlKey) {
-      setTuning(launchable.resolveWorkflow(def.id) ?? def);
+    if (canTune && (e.metaKey || e.ctrlKey)) {
+      setTuning(def);
+      return;
+    }
+    // Picking it again would drop this run's changes. Only steps that moved in the
+    // library since are worth that: the changes no longer fit them.
+    const live = launchable.resolveWorkflow(def.id) ?? def;
+    if (def.id === selectedId && (!snapshot || sameStepOrder(live, snapshot))) {
+      requestComposerFocus(session.id);
       return;
     }
     pick(def);
   };
+  const tuningPicked = tuning?.id === selectedId;
 
   const own = [...launchable.workflows, ...launchable.ownWorkflows];
   const total = launchable.all.length;
@@ -197,20 +206,24 @@ export function NewSessionPicker({
             onPick={onCard}
             label="Workflows"
             chatNote="Use composer settings"
-            tip={`Tip: ${MOD}-click a card to pick each step’s model first.`}
+            onSettings={canTune ? setTuning : undefined}
+            changed={session.workflow?.stepOverrides?.filter(Boolean).length}
           />
         )}
         {!(browsing && total > 0) && <ConnectionsSection session={session} onManage={onManageConnections} />}
       </Stack>
       {tuning && (
-        <TuneModal
-          workflow={tuning}
-          onClose={() => setTuning(null)}
-          onConfirm={(overrides) => {
-            const def = tuning;
-            setTuning(null);
-            pick(def, overrides);
+        <WorkflowRunModal
+          key={tuning.id}
+          opened
+          workflow={(tuningPicked && snapshot) || (launchable.resolveWorkflow(tuning.id) ?? tuning)}
+          initialOverrides={tuningPicked ? session.workflow?.stepOverrides : undefined}
+          confirmLabel={tuningPicked ? 'Apply' : 'Use workflow'}
+          onConfirm={(stepOverrides) => {
+            if (tuningPicked) send({ type: 'setWorkflowStepOverrides', sessionId: session.id, stepOverrides });
+            else pick(tuning, stepOverrides);
           }}
+          onClose={() => setTuning(null)}
         />
       )}
     </ScrollArea>
@@ -300,31 +313,5 @@ function ConnectionCard({
         </button>
       ))}
     </div>
-  );
-}
-
-/** Cmd/Ctrl+click on a card: per-step model and effort for this run, then attach. */
-function TuneModal({
-  workflow,
-  onClose,
-  onConfirm,
-}: {
-  workflow: WorkflowDef;
-  onClose: () => void;
-  onConfirm: (overrides: (WorkflowStepOverride | null)[]) => void;
-}) {
-  const rows = useStepOverrideRows(workflow);
-  return (
-    <Modal opened onClose={onClose} title={workflow.name} size="lg">
-      <Stack gap="sm">
-        <StepOverrideRows state={rows} />
-        <Group justify="flex-end">
-          <Button variant="default" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button onClick={() => onConfirm(rows.overrides())}>Use workflow</Button>
-        </Group>
-      </Stack>
-    </Modal>
   );
 }

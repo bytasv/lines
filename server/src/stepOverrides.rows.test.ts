@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { equivalentModel } from '@lines/shared';
+import { equivalentModel, type WorkflowStep, type WorkflowStepOverride } from '@lines/shared';
 import {
   type StepRowChoice,
   crossingRows,
   remapRows,
   sameForAll,
+  sameStepOrder,
+  seedStepRows,
+  stepOverridesFromRows,
+  stepRowDefaults,
+  stepWas,
   switchTarget,
 } from '../../web/src/lib/stepOverrides.ts';
 
@@ -79,4 +84,49 @@ test('switchTarget offers the provider the user moved a row to, not the one a la
   assert.equal(switchTarget(rows, defaults, new Set([1]), 'claude-haiku-5-5'), 'claude-haiku-5-5');
   // A same-provider change is not a switch.
   assert.equal(switchTarget([row('claude-opus-5-6')], [row('claude-haiku-5-5')], new Set(), 'x'), 'x');
+});
+
+test('overrides opened as rows and applied again are the same overrides', () => {
+  const defaults = stepRowDefaults([
+    { model: 'claude-opus-5-6', reasoningEffort: 'high' },
+    { model: 'claude-sonnet-5-6', reasoningEffort: 'max' },
+    { model: 'claude-haiku-5-5' },
+    { model: 'claude-haiku-5-5' },
+  ]);
+  const overrides: (WorkflowStepOverride | null)[] = [
+    { model: 'gpt-6.3-astra' },
+    // Auto, on a step with an effort of its own.
+    { reasoningEffort: null },
+    { reasoningEffort: 'low', goal: { condition: 'Tests pass', maxTurns: 5, onMet: 'wait' } },
+    null,
+  ];
+  assert.deepEqual(stepOverridesFromRows(seedStepRows(defaults, overrides), defaults), overrides);
+});
+
+test('stepWas names what a row had before, and leaves its goal out', () => {
+  const base = row('claude-opus-5-6', 'high');
+  assert.deepEqual(stepWas(row('gpt-6.3-astra', 'high'), base), { model: 'claude-opus-5-6' });
+  assert.deepEqual(stepWas(row('claude-opus-5-6'), base), { effort: 'high' });
+  assert.deepEqual(stepWas(row('gpt-6.3-astra', 'low'), base), { model: 'claude-opus-5-6', effort: 'high' });
+  assert.equal(stepWas(base, base), null);
+  assert.equal(stepWas({ ...base, goal: { condition: 'Tests pass', maxTurns: 5, onMet: 'wait' } }, base), null);
+  assert.equal(stepWas(base, undefined), null);
+});
+
+test('sameStepOrder compares which step sits where, not what is in it', () => {
+  const ref = (stepId: string, version = 1): WorkflowStep => ({ kind: 'ref', ownerId: 'u1', stepId, version });
+  const inline = (name: string): WorkflowStep => ({
+    name,
+    promptTemplate: name,
+    model: 'claude-opus-5-6',
+    permissionMode: 'default',
+    autoAdvance: true,
+    freshStart: false,
+  });
+  const steps = [ref('a'), ref('b')];
+  assert.equal(sameStepOrder({ steps }, { steps: [ref('a', 2), ref('b')] }), true, 'a newer version is the same step');
+  assert.equal(sameStepOrder({ steps }, { steps: [ref('b'), ref('a')] }), false);
+  assert.equal(sameStepOrder({ steps }, { steps: [ref('a'), ref('c'), ref('b')] }), false);
+  assert.equal(sameStepOrder({ steps: [inline('x'), ref('a')] }, { steps: [inline('y'), ref('a')] }), true);
+  assert.equal(sameStepOrder({ steps: [inline('x'), ref('a')] }, { steps: [ref('a'), inline('x')] }), false);
 });

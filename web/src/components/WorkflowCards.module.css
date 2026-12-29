@@ -110,6 +110,121 @@
   min-width: 0;
 }
 
+/* A card with a button for its steps' settings, which lies over the bottom right
+   corner. The card's second line ends before it, hint included, so it never covers
+   how many steps are changed. */
+.cell {
+  --settings-room: 72px;
+
+  container-type: inline-size;
+  position: relative;
+  display: grid;
+  min-width: 0;
+}
+
+.cell[data-wide-key] {
+  --settings-room: 84px;
+}
+
+.beside {
+  padding-right: var(--settings-room);
+}
+
+.changed {
+  color: var(--mantine-color-text);
+}
+
+.settings {
+  position: absolute;
+  right: 6px;
+  bottom: 5px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 4px 0 2px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--mantine-color-dimmed);
+  transition:
+    color 120ms ease,
+    background 120ms ease,
+    border-color 120ms ease;
+}
+
+.settings:hover,
+.settings:focus-visible {
+  color: var(--mantine-color-text);
+}
+
+.settingsIcon {
+  flex: none;
+}
+
+.hint {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  line-height: 14px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.hint kbd {
+  height: 16px;
+  font-size: 11px;
+}
+
+.cell:is(:hover, :focus-within, [data-selected]) .hint {
+  opacity: 1;
+}
+
+.cell:is(:hover, :focus-within, [data-selected]) .settings {
+  border-color: light-dark(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.1));
+  background: light-dark(#fff, #2d2d2d);
+}
+
+/* No room for the hint, or no key to hold: the icon alone. */
+@container (max-width: 219.98px) {
+  .beside {
+    padding-right: 22px;
+  }
+
+  .settings {
+    padding: 0 3px;
+  }
+
+  .hint {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .cell .beside {
+    padding-right: 28px;
+  }
+
+  .cell .settings {
+    right: 4px;
+    bottom: 4px;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+  }
+
+  .settingsIcon {
+    width: 17px;
+    height: 17px;
+  }
+
+  .hint {
+    display: none;
+  }
+}
+
 /* Chat card: a speech bubble that drifts by a couple of pixels. */
 .chatThumb {
   display: flex;

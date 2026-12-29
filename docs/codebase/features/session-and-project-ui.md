@@ -19,7 +19,11 @@ and how status is surfaced in the sidebar row and the project tab.
 - **New-session workflow picker** — a fresh session (nothing run, empty transcript, not read-only)
   shows workflow cards in place of the transcript. Picking a card attaches that workflow before the
   first prompt; the choice can be swapped or undone. Leaving a session reopens only a fresh one, so
-  the user lands on the picker rather than an empty conversation.
+  the user lands on the picker rather than an empty conversation. Each workflow card has a settings
+  button (Cmd/Ctrl+click on the card does the same) that opens the per-step model, effort and goal
+  dialog, and a picked card reads "N changed" once its run differs from the workflow. While the
+  attached workflow waits for its first prompt, the composer hides model, effort, the routing badge,
+  Goal and, on a narrow layout, Options, since the first step sets those itself.
 - **Connection starters on the picker** — the same fresh-session view lists the user's MCP
   connections under the workflow cards, each with two or three things to do. Clicking one fills the
   composer with a prompt; it never sends it.

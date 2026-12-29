@@ -10,9 +10,15 @@ export * from '../../web/src/ws';
 //
 // Exceptions: `setPendingWorkflow` is answered the way the bridge would, by
 // attaching (or clearing) the workflow on the session's meta, so the new-session
-// picker's cards select when clicked.
+// picker's cards select when clicked, and `setWorkflowStepOverrides` by keeping
+// the steps' changes there.
 export function send(msg: ClientMessage): boolean {
   if (msg.type === 'setPendingWorkflow') attachPending(msg as unknown as PendingMsg);
+  if (msg.type === 'setWorkflowStepOverrides') {
+    const workflow = useStore.getState().sessions[msg.sessionId]?.workflow;
+    const stepOverrides = msg.stepOverrides.some(Boolean) ? msg.stepOverrides : undefined;
+    if (workflow) patchSession(msg.sessionId, { workflow: { ...workflow, stepOverrides } });
+  }
   // The composer's pickers, answered as the bridge answers them: the session's
   // meta changes, so the choice shows (Composer.kubi.tsx reads it from the store).
   const m = msg as unknown as { type: string; sessionId: string; model?: string; effort?: string | null; mode?: string };

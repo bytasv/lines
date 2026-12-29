@@ -7,8 +7,9 @@ import { FIXTURE_PROJECTS, GRACE, MCP_CONNECTIONS, SESSION_EMPTY, SESSION_WORKFL
 
 // What an empty session shows before its first prompt: "How do you want to
 // start?", the Chat card and the project's recent workflows, Browse all, the
-// worktree switch, and the user's MCP connections with things to do. Clicking a card attaches that workflow to the session (the
-// ws mock answers `setPendingWorkflow` as the bridge would), so the card selects.
+// worktree switch, and the user's MCP connections with things to do. Clicking a
+// card attaches that workflow to the session, and the button on it opens its
+// steps' settings. The ws mock answers both as the bridge would.
 
 const step = (name: string, model: string, permissionMode = 'default', extra: Record<string, unknown> = {}) => ({
   name,
@@ -81,12 +82,15 @@ const PICKED = fresh('kubi-session-picker-picked', {
     def: SHIP,
   } as SessionMeta['workflow'],
 });
+const CHANGED = fresh('kubi-session-picker-changed', {
+  workflow: { ...PICKED.workflow!, stepOverrides: [null, { reasoningEffort: 'max' }, { goal: { condition: 'Every server test passes', maxTurns: 10, onMet: 'advance' } }] },
+});
 const WORKTREE = fresh('kubi-session-picker-worktree', { cwd: FIXTURE_PROJECTS[0].worktrees![0].path });
 
 // The picker reads its selection from the session it is given, and the app hands
 // it the store's copy; seed these sessions in the store so a click shows up.
 useStore.setState((s) => ({
-  sessions: { ...s.sessions, ...Object.fromEntries([PICKER, PICKED, WORKTREE].map((x) => [x.id, x])) },
+  sessions: { ...s.sessions, ...Object.fromEntries([PICKER, PICKED, CHANGED, WORKTREE].map((x) => [x.id, x])) },
 }));
 
 /** Reads the session from the store by id, as SessionView does, falling back to the arg. */
@@ -97,13 +101,14 @@ function LivePicker({ session }: { session: SessionMeta }) {
 
 /**
  * SessionView's main column: the picker scrolls inside a flex column. A captured
- * page sizes it with `--kubi-main-width` and `--kubi-picker-height`.
+ * page sizes it with `--kubi-main-width` and `--kubi-picker-height`, a design with
+ * the `paneHeight` arg (103 leaves the heading alone).
  */
-const withPickerPane = (Story: ComponentType) => (
+const withPickerPane = (Story: ComponentType, context?: { args?: { paneHeight?: number } }) => (
   <div
     style={{
       width: 'var(--kubi-main-width, 1000px)',
-      height: 'var(--kubi-picker-height, 560px)',
+      height: context?.args?.paneHeight ?? 'var(--kubi-picker-height, 560px)',
       display: 'flex',
       flexDirection: 'column',
       minHeight: 0,
@@ -119,6 +124,7 @@ export default {
   group: 'Session',
   argTypes: {
     session: { type: 'object' },
+    paneHeight: { type: 'number' },
   },
   args: { session: PICKER },
   render: (args: { session: SessionMeta }) => <LivePicker session={args.session} />,
@@ -131,6 +137,9 @@ export default {
 export const Default = {};
 
 export const WorkflowPicked = { args: { session: PICKED } };
+
+/** Two steps changed for this run: the card says so, and its button opens them. */
+export const StepsChanged = { args: { session: CHANGED } };
 
 export const InWorktree = { args: { session: WORKTREE } };
 

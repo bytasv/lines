@@ -803,6 +803,36 @@
   white-space: nowrap;
 }
 
+/* The same menus for a finger: taller rows, the description under the name. */
+.touchMenu .menuLabel {
+  margin: 9px 10px;
+  font-size: 11px;
+}
+
+.touchMenu .menuItem {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 5px 10px;
+}
+
+.touchMenu .menuRow:has(> .menuItemHint) {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.touchMenu .menuItemLabel {
+  font-size: 14px;
+  line-height: 18px;
+}
+
+.touchMenu .menuItemHint {
+  font-size: 12px;
+  line-height: 16px;
+  text-align: left;
+  white-space: normal;
+}
+
 /* Effort level: five rising bars, as many lit as the level. */
 .meter {
   display: flex;

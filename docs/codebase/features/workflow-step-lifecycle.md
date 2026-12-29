@@ -849,14 +849,21 @@ without touching the stored (pinned) step. `WorkflowState.stepOverrides` is inde
 position (`null` = none) and holds `WorkflowStepOverride` entries: an absent field means "use the
 step's value", and `reasoningEffort: null` means Auto even when the step sets an effort.
 
-- **Where they come from.** Cmd/Ctrl+click on any sidebar new-session entry (the primary button, a
-  workflow menu item, or the bare "New session" item) opens the "Single run" window
-  (`SingleRunModal`). It picks the workflow (or bare session), the per-step models for a workflow
+- **Where they come from.** Three entry points open the same step dialog (`WorkflowRunModal`): the
+  settings button on a workflow card in the new-session picker, Cmd/Ctrl+click on that card, and the
+  workflow header's settings icon mid-run (`setWorkflowStepOverrides`). Before the first prompt the
+  picker's dialog attaches the workflow with its changes (`setPendingWorkflow`), or, for the workflow
+  already attached, sends `setWorkflowStepOverrides`; a plain click on the attached card only focuses
+  the composer, so its changes survive, unless the library's steps have moved since
+  (`sameStepOrder`). Cmd/Ctrl+click on any sidebar new-session entry (the primary button, a workflow
+  menu item, or the bare "New session" item) opens the "Single run" window (`SingleRunModal`), which
+  uses the same rows. It picks the workflow (or bare session), the per-step models for a workflow
   run, and the permission mode and worktree switch. The choice goes out on `createSession` with
   `once`, so it never sets the last-used workflow, the new-session defaults or the worktree switch.
   `WorkflowEngine.attach` stores the overrides and seeds step 0's model/effort on the session from
-  the effective values. Mid-run, the stepper's tune icon opens `WorkflowRunModal` (the same step rows)
-  and sends `setWorkflowStepOverrides`.
+  the effective values.
+- **Package steps take no model, effort or goal.** A step that only runs a package shows no model or
+  effort rows, and no goal button, in the dialog; the engine ignores those settings for it.
 - **Where they apply.** `runStep` replaces the step's model and effort with the effective ones
   (`effectiveContent`, which also runs `resolveModelId`) before the provider check, `setModel`,
   `setReasoningEffort` and the `stepModels` stamp. Retry, force-advance and `startStep` all go

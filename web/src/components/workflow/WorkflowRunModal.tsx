@@ -1,32 +1,17 @@
-import { useEffect, useState } from 'react';
-import {
-  ActionIcon,
-  Anchor,
-  Button,
-  Group,
-  Modal,
-  NumberInput,
-  ScrollArea,
-  SegmentedControl,
-  Select,
-  Stack,
-  Text,
-  Textarea,
-  Tooltip,
-} from '@mantine/core';
-import { IconTarget } from '@tabler/icons-react';
+import { type ReactNode, useEffect, useState } from 'react';
+import { Drawer, Menu, Modal, Textarea, UnstyledButton } from '@mantine/core';
+import { IconArrowBackUp, IconTarget } from '@tabler/icons-react';
 import type { GoalOnMet, ModelProvider, StepGoalSpec, WorkflowDef, WorkflowStepOverride } from '@lines/shared';
-import { GOAL_DEFAULT_MAX_TURNS, GOAL_MAX_TURNS_LIMIT, providerForModel } from '@lines/shared';
-import { useStore } from '../../store';
 import {
-  AUTO_EFFORT,
-  STEP_EFFORTS,
-  effortSelectData,
-  modelComboboxProps,
-  modelSelectData,
-  renderModelOption,
-  renderOptionWithDescription,
-} from '../../lib/modelSelect';
+  clampGoalMaxTurns,
+  GOAL_DEFAULT_MAX_TURNS,
+  GOAL_MAX_TURNS_LIMIT,
+  isStudio,
+  providerForModel,
+} from '@lines/shared';
+import { useStore } from '../../store';
+import { useIsPhone } from '../../lib/layout';
+import { AUTO_EFFORT, STEP_EFFORTS, effortSelectData, modelSelectData } from '../../lib/modelSelect';
 import { useStepResolver } from '../../lib/useStepResolver';
 import { useModelAvailability } from '../../lib/useModelAvailability';
 import {
@@ -38,7 +23,13 @@ import {
   seedStepRows,
   stepOverridesFromRows,
   stepRowDefaults,
+  stepWas,
 } from '../../lib/stepOverrides';
+import composer from '../Composer.module.css';
+import { EffortMenu, MENU_TRANSITION, SPRING_EASE } from '../EffortMenu';
+import { ModelMenu } from '../ModelMenu';
+import { PressTooltip as Tooltip } from '../PressTooltip';
+import styles from './WorkflowRunModal.module.css';
 
 /**
  * The per-step model/effort rows of a run picker, shared by this modal and the
@@ -57,6 +48,9 @@ export function useStepOverrideRows(
 
   const [rows, setRows] = useState<StepRowChoice[]>(seeded);
   const locked = new Set(lockedIndices ?? []);
+  // These only run their package: nothing for a model to do, so the engine sets none.
+  const packageOnly = new Set(contents.flatMap((c, i) => (c?.packageTool?.mode === 'run' ? [i] : [])));
+  const studio = isStudio(workflow ?? undefined);
 
   const patch = (i: number, next: Partial<StepRowChoice>) =>
     setRows((list) => list.map((r, n) => (n === i ? { ...r, ...next } : r)));
@@ -71,6 +65,11 @@ export function useStepOverrideRows(
     contents,
     rows,
     locked,
+    packageOnly,
+    /** The rows a bulk action leaves alone. */
+    fixed: new Set([...locked, ...packageOnly]),
+    /** Neither a package's step nor any of Video Studio's works towards a goal. */
+    takesGoal: (i: number) => !!contents[i] && !contents[i]!.packageTool && !studio,
     patch,
     /** Replace every row at once (bulk remaps); callers keep locked rows as they are. */
     setAll: (next: (rows: StepRowChoice[]) => StepRowChoice[]) => setRows(next),
@@ -89,189 +88,342 @@ export const GOAL_ON_MET_DATA: { value: GoalOnMet; label: string }[] = [
   { value: 'wait', label: 'Wait for approval' },
 ];
 
-/** A step's planned goal: condition, turn cap, and what happens when it is met. */
-function StepGoalEditor({
+const TURNS_DIGITS = String(GOAL_MAX_TURNS_LIMIT).length;
+const inSentence = (label: string) => label[0]!.toLowerCase() + label.slice(1);
+
+/** A goal being written: what has to be true, how long to try, and what follows. */
+function GoalEditor({
   index,
   goal,
-  disabled,
+  touch,
   onChange,
+  onRemove,
 }: {
   index: number;
   goal: StepGoalSpec;
-  disabled: boolean;
+  touch: boolean;
   onChange: (goal: StepGoalSpec) => void;
+  onRemove: () => void;
 }) {
   return (
-    <Stack gap={6} pl={24}>
+    <div className={styles.goal}>
       <Textarea
-        size="xs"
+        variant="unstyled"
+        autosize
+        autoFocus
+        minRows={1}
+        maxRows={5}
         aria-label={`Goal for step ${index + 1}`}
         placeholder="Done when… e.g. the feature works end to end and its tests pass"
-        autosize
-        minRows={2}
-        maxRows={6}
-        disabled={disabled}
+        classNames={{ input: styles.field }}
         value={goal.condition}
         onChange={(e) => onChange({ ...goal, condition: e.currentTarget.value })}
       />
-      <Group gap="xs" wrap="wrap">
-        <NumberInput
-          size="xs"
-          w={110}
+      <div className={styles.terms}>
+        <span>Up to</span>
+        <input
+          className={styles.turns}
+          inputMode="numeric"
           aria-label={`Max goal turns for step ${index + 1}`}
-          min={1}
-          max={GOAL_MAX_TURNS_LIMIT}
-          clampBehavior="strict"
-          allowDecimal={false}
-          disabled={disabled}
-          value={goal.maxTurns}
-          onChange={(v) => onChange({ ...goal, maxTurns: typeof v === 'number' ? v : GOAL_DEFAULT_MAX_TURNS })}
-          suffix=" turns"
+          // Empty while a new number is typed.
+          value={goal.maxTurns || ''}
+          onChange={(e) =>
+            onChange({ ...goal, maxTurns: Number(e.currentTarget.value.replace(/\D/g, '').slice(0, TURNS_DIGITS)) })
+          }
+          onBlur={() => onChange({ ...goal, maxTurns: clampGoalMaxTurns(goal.maxTurns || GOAL_DEFAULT_MAX_TURNS) })}
         />
-        <SegmentedControl
-          size="xs"
-          aria-label={`When the goal of step ${index + 1} is met`}
-          disabled={disabled}
-          data={GOAL_ON_MET_DATA}
-          value={goal.onMet}
-          onChange={(v) => onChange({ ...goal, onMet: v as GoalOnMet })}
-        />
-      </Group>
-    </Stack>
+        <span>turns. When met,</span>
+        <Menu
+          position="bottom-start"
+          offset={4}
+          width="max-content"
+          transitionProps={{ transition: MENU_TRANSITION, duration: 240, timingFunction: SPRING_EASE }}
+          classNames={{
+            dropdown: `${composer.palette} ${composer.menu} ${touch ? composer.touchMenu : ''}`,
+            item: composer.menuItem,
+          }}
+        >
+          <Menu.Target>
+            <UnstyledButton className={styles.word} aria-label={`When the goal of step ${index + 1} is met`}>
+              {inSentence(GOAL_ON_MET_DATA.find((o) => o.value === goal.onMet)!.label)}
+            </UnstyledButton>
+          </Menu.Target>
+          <Menu.Dropdown>
+            {GOAL_ON_MET_DATA.map((o) => (
+              <Menu.Item
+                key={o.value}
+                data-selected={o.value === goal.onMet || undefined}
+                onClick={() => onChange({ ...goal, onMet: o.value })}
+              >
+                <span className={composer.menuItemLabel}>{o.label}</span>
+              </Menu.Item>
+            ))}
+          </Menu.Dropdown>
+        </Menu>
+        <UnstyledButton className={`${styles.quiet} ${styles.end}`} onClick={onRemove}>
+          Remove goal
+        </UnstyledButton>
+      </div>
+    </div>
   );
 }
 
 const PROVIDER_LABEL: Record<ModelProvider, string> = { anthropic: 'Claude', openai: 'OpenAI' };
 
-/**
- * Under a row whose provider differs from the step before it: the step starts
- * fresh, so say so, and offer to put the whole run on one provider instead.
- */
-function CrossingWarning({ state, model: crossingModel }: { state: StepOverrideRowsState; model: string }) {
-  const models = useStore((s) => s.models);
-  // The text describes this row; the actions offer the provider the user picked.
-  const crossingName = PROVIDER_LABEL[providerForModel(crossingModel)];
-  const model = switchTarget(state.rows, state.defaults(), state.locked, crossingModel);
-  const provider = providerForModel(model);
-  const name = PROVIDER_LABEL[provider];
-  const label = models.find((m) => m.id === model)?.label ?? model;
-  return (
-    <Text size="xs" c="orange" pl={24}>
-      Switches to {crossingName} — starts fresh; only a short summary of earlier steps carries over.{' '}
-      <Anchor
-        component="button"
-        type="button"
-        size="xs"
-        onClick={() => state.setAll((rows) => remapRows(rows, provider, state.locked))}
-      >
-        Map all steps to {name} by tier
-      </Anchor>
-      {' · '}
-      <Anchor
-        component="button"
-        type="button"
-        size="xs"
-        onClick={() => state.setAll((rows) => sameForAll(rows, model, state.locked))}
-      >
-        Use {label} for all
-      </Anchor>
-    </Text>
-  );
-}
-
-/** One model + effort row per step; locked and unresolved steps render disabled. */
+/** A row per step: its model, effort and goal. Locked and unresolved steps render disabled. */
 export function StepOverrideRows({ state }: { state: StepOverrideRowsState }) {
   const models = useStore((s) => s.models);
   const availability = useModelAvailability();
-  const { contents, rows, locked, patch } = state;
-  // Over every row, locked ones included, so the first editable row is compared
-  // with the step that ran before it; only editable rows get the warning.
-  const crossing = new Set(crossingRows(rows, contents).filter((i) => !locked.has(i)));
-  /** Opening a row's goal seeds an empty one; closing drops it. */
-  const toggleGoal = (i: number, open: boolean) =>
-    patch(i, { goal: open ? { condition: '', maxTurns: GOAL_DEFAULT_MAX_TURNS, onMet: 'advance' } : undefined });
+  const touch = useIsPhone();
+  /** The step whose goal is being written. */
+  const [writing, setWriting] = useState<number | null>(null);
+  const { contents, rows, locked, packageOnly, fixed, patch } = state;
+  const defaults = state.defaults();
+  const modelName = (id: string) => models.find((m) => m.id === id)?.label ?? id;
+  const effortName = (value: string) =>
+    effortSelectData(STEP_EFFORTS, value).find((e) => e.value === value)?.label ?? value;
+
+  // Over every row that has a model, locked ones included, so the first editable row is
+  // compared with the step that ran before it; only editable rows get the tag.
+  const crossing = crossingRows(
+    rows.map((r, i) => (packageOnly.has(i) ? { ...r, model: '' } : r)),
+    contents,
+  ).filter((i) => !locked.has(i));
+  const target = crossing.length ? switchTarget(rows, defaults, fixed, rows[crossing[0]!]!.model) : null;
+
+  const removeGoal = (i: number) => {
+    patch(i, { goal: undefined });
+    setWriting(null);
+  };
+  /** Opens a step's goal, new or not. One left without words elsewhere is dropped. */
+  const writeGoal = (i: number) => {
+    state.setAll((list) =>
+      list.map((r, n) => {
+        if (n === i) return r.goal ? r : { ...r, goal: { condition: '', maxTurns: GOAL_DEFAULT_MAX_TURNS, onMet: 'advance' } };
+        return r.goal && !r.goal.condition.trim() ? { ...r, goal: undefined } : r;
+      }),
+    );
+    setWriting(i);
+  };
+
   return (
-    <ScrollArea.Autosize mah={360} type="auto">
-      <Stack gap={6} pr="xs">
+    <div>
+      <div className={styles.rows}>
         {contents.map((content, i) => {
           const row = rows[i] ?? { model: '', effort: AUTO_EFFORT };
           const disabled = locked.has(i) || !content;
-          const showGoal = !!row.goal;
+          const was = disabled || packageOnly.has(i) ? null : stepWas(row, defaults[i]);
+          const wasWords =
+            was &&
+            `was ${[was.model !== undefined && modelName(was.model), was.effort !== undefined && effortName(was.effort)]
+              .filter(Boolean)
+              .join(', ')}`;
+          const goalOpen = !disabled && writing === i && !!row.goal;
           return (
-            <Stack key={i} gap={4}>
-              <Group gap="xs" wrap="nowrap">
-                <Text size="xs" c="dimmed" w={16}>
-                  {i + 1}
-                </Text>
-                <Text
-                  size="sm"
-                  truncate
-                  c={disabled ? 'dimmed' : undefined}
-                  style={{ flex: 1, minWidth: 0 }}
-                >
-                  {content?.name ?? 'Pinned step'}
-                </Text>
-                <Select
-                  w={170}
-                  size="xs"
-                  aria-label={`Model for step ${i + 1}`}
-                  comboboxProps={modelComboboxProps}
-                  // Either provider: a step that crosses providers starts fresh
-                  // (warned below), and its Claude routing rule is skipped.
-                  data={modelSelectData(models, row.model || undefined, availability)}
-                  renderOption={renderModelOption}
-                  value={row.model || null}
-                  disabled={disabled}
-                  allowDeselect={false}
-                  onChange={(v) => v && patch(i, { model: v })}
-                />
-                <Select
-                  w={120}
-                  size="xs"
-                  aria-label={`Reasoning effort for step ${i + 1}`}
-                  comboboxProps={modelComboboxProps}
-                  data={effortSelectData(STEP_EFFORTS, row.effort)}
-                  renderOption={renderOptionWithDescription}
-                  value={row.effort}
-                  disabled={disabled}
-                  allowDeselect={false}
-                  onChange={(v) => v && patch(i, { effort: v })}
-                />
-                <Tooltip label={showGoal ? 'Remove goal' : 'Add a goal — the step keeps working until it is met'}>
-                  <ActionIcon
-                    size="sm"
-                    variant={showGoal ? 'light' : 'subtle'}
-                    color={showGoal ? undefined : 'gray'}
-                    aria-label={`Goal for step ${i + 1}`}
-                    disabled={disabled}
-                    onClick={() => toggleGoal(i, !showGoal)}
+            <div key={i} data-disabled={disabled || undefined}>
+              <div className={styles.row}>
+                <span className={styles.number}>{i + 1}</span>
+                <span className={styles.name}>
+                  <span className={styles.nameText} title={content?.name}>
+                    {content?.name ?? 'Pinned step'}
+                  </span>
+                  {crossing.includes(i) && <span className={styles.fresh}>starts fresh</span>}
+                </span>
+                {wasWords && (
+                  <UnstyledButton
+                    className={styles.was}
+                    aria-label={`Put step ${i + 1} back: ${wasWords}`}
+                    onClick={() => patch(i, was)}
                   >
-                    <IconTarget size={14} />
-                  </ActionIcon>
-                </Tooltip>
-              </Group>
-              {crossing.has(i) && <CrossingWarning state={state} model={row.model} />}
-              {row.goal && (
-                <StepGoalEditor
+                    <span className={styles.wasText}>{wasWords}</span>
+                    <IconArrowBackUp size={12} />
+                  </UnstyledButton>
+                )}
+                {packageOnly.has(i) ? (
+                  <span className={styles.package}>Runs a package</span>
+                ) : (
+                  <>
+                    <span className={styles.model}>
+                      <ModelMenu
+                        label={`Model for step ${i + 1}`}
+                        // Either provider: a step that crosses providers starts fresh
+                        // (tagged), and its Claude routing rule is skipped.
+                        options={modelSelectData(models, row.model || undefined, availability)}
+                        value={row.model}
+                        text={row.model ? modelName(row.model) : '–'}
+                        disabled={disabled}
+                        position="bottom-start"
+                        touch={touch}
+                        onChange={(model) => patch(i, { model })}
+                      />
+                    </span>
+                    <span className={styles.effort}>
+                      <EffortMenu
+                        label={`Reasoning effort for step ${i + 1}`}
+                        options={effortSelectData(STEP_EFFORTS, row.effort)}
+                        value={row.effort}
+                        disabled={disabled}
+                        position="bottom-start"
+                        touch={touch}
+                        tooltip="How hard the model thinks."
+                        onChange={(effort) => patch(i, { effort })}
+                      />
+                    </span>
+                  </>
+                )}
+                {state.takesGoal(i) && (
+                  <Tooltip
+                    label={row.goal ? 'Edit goal' : 'Set a goal: the step works until it is met'}
+                    withArrow
+                    openDelay={300}
+                  >
+                    <UnstyledButton
+                      className={styles.target}
+                      data-on={row.goal ? true : undefined}
+                      aria-label={`Goal for step ${i + 1}`}
+                      aria-expanded={goalOpen}
+                      disabled={disabled}
+                      onClick={() => {
+                        if (!goalOpen) writeGoal(i);
+                        else if (row.goal!.condition.trim()) setWriting(null);
+                        else removeGoal(i);
+                      }}
+                    >
+                      <IconTarget size={touch ? 17 : 14} />
+                    </UnstyledButton>
+                  </Tooltip>
+                )}
+              </div>
+              {goalOpen && (
+                <GoalEditor
                   index={i}
-                  goal={row.goal}
-                  disabled={disabled}
+                  goal={row.goal!}
+                  touch={touch}
                   onChange={(goal) => patch(i, { goal })}
+                  onRemove={() => removeGoal(i)}
                 />
               )}
-            </Stack>
+              {!goalOpen && row.goal?.condition.trim() && state.takesGoal(i) && (
+                <UnstyledButton className={styles.goalLine} disabled={disabled} onClick={() => writeGoal(i)}>
+                  <span className={styles.goalText}>{row.goal.condition}</span>
+                  <span className={styles.goalTurns}>
+                    up to {row.goal.maxTurns} turn{row.goal.maxTurns === 1 ? '' : 's'}
+                  </span>
+                </UnstyledButton>
+              )}
+            </div>
           );
         })}
-      </Stack>
-    </ScrollArea.Autosize>
+      </div>
+      {target && (
+        <div className={styles.switch}>
+          <span>A step that switches provider starts fresh, with a short summary of the steps before it.</span>
+          <span className={styles.switchActions}>
+            <UnstyledButton
+              className={styles.quiet}
+              onClick={() => state.setAll((list) => remapRows(list, providerForModel(target), fixed))}
+            >
+              Move all steps to {PROVIDER_LABEL[providerForModel(target)]}
+            </UnstyledButton>
+            <UnstyledButton className={styles.quiet} onClick={() => state.setAll((list) => sameForAll(list, target, fixed))}>
+              Use {modelName(target)} for all
+            </UnstyledButton>
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The window of one run's settings, in the composer menus' look: a dialog, on a phone a sheet from the bottom. */
+export function RunDialog({
+  opened,
+  title,
+  note,
+  confirmLabel,
+  onConfirm,
+  onReset,
+  onClose,
+  children,
+}: {
+  opened: boolean;
+  title: string;
+  /** What the settings count for, beside the title. */
+  note: string;
+  confirmLabel: string;
+  onConfirm: () => void;
+  /** Absent: nothing to reset. */
+  onReset?: () => void;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const phone = useIsPhone();
+  const heading = (
+    <span className={styles.heading}>
+      <span className={styles.title}>{title}</span> <span className={styles.note}>{note}</span>
+    </span>
+  );
+  const content = (
+    <>
+      {children}
+      <div className={styles.foot}>
+        {onReset && (
+          <UnstyledButton className={styles.quiet} onClick={onReset}>
+            Reset
+          </UnstyledButton>
+        )}
+        <UnstyledButton className={`${composer.ghostButton} ${styles.button} ${styles.end}`} onClick={onClose}>
+          Cancel
+        </UnstyledButton>
+        <UnstyledButton className={`${composer.primaryButton} ${styles.button}`} onClick={onConfirm}>
+          {confirmLabel}
+        </UnstyledButton>
+      </div>
+    </>
+  );
+  if (phone) {
+    return (
+      <Drawer
+        opened={opened}
+        onClose={onClose}
+        position="bottom"
+        size="auto"
+        padding="md"
+        title={heading}
+        classNames={{ content: `${composer.palette} lines-mobile-sheet`, inner: 'lines-mobile-sheet-inner' }}
+      >
+        <div className={`${styles.body} lines-safe-bottom`} data-phone>
+          {content}
+        </div>
+      </Drawer>
+    );
+  }
+  return (
+    <Modal
+      opened={opened}
+      onClose={onClose}
+      title={heading}
+      size={520}
+      centered
+      transitionProps={{ transition: 'fade' }}
+      classNames={{
+        content: `${composer.palette} ${styles.dialog}`,
+        header: styles.header,
+        title: styles.headerTitle,
+        close: styles.close,
+        body: styles.dialogBody,
+      }}
+    >
+      <div className={styles.body}>{content}</div>
+    </Modal>
   );
 }
 
 /**
- * Pick the model and reasoning effort each step of one run uses, without
- * touching the workflow itself. Used mid-run from the stepper, where steps that
- * already ran or are running are shown but locked. (Launch-time picks go through
- * the sidebar's Single run window, which shares these rows.)
+ * Pick the model, reasoning effort and goal each step of one run uses, without
+ * touching the workflow itself. Opened from a workflow's card before the run, and
+ * from the stepper, also mid-run: steps that already ran or are running are shown
+ * but locked. (The sidebar's Single run window shares the rows.)
  *
  * Every row defaults to the step's own values; only rows that differ come back
  * as overrides, so an untouched modal changes nothing.
@@ -302,39 +454,21 @@ export function WorkflowRunModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened]);
 
+  const changed = rows.overrides().some((o, i) => o && !rows.locked.has(i));
   return (
-    <Modal
+    <RunDialog
       opened={opened}
-      onClose={onClose}
       title={workflow.name}
-      size="lg"
-      centered
-      transitionProps={{ transition: 'fade' }}
+      note="for this run only"
+      confirmLabel={confirmLabel}
+      onConfirm={() => {
+        onConfirm(rows.overrides());
+        onClose();
+      }}
+      onReset={changed ? rows.reset : undefined}
+      onClose={onClose}
     >
-      <Stack gap="sm">
-        <Text size="xs" c="dimmed">
-          Model (Claude or OpenAI), effort and goals for this run only — the workflow’s steps stay as they are.
-        </Text>
-        <StepOverrideRows state={rows} />
-        <Group justify="space-between" mt="xs">
-          <Anchor component="button" type="button" size="xs" c="dimmed" onClick={rows.reset}>
-            Reset to workflow defaults
-          </Anchor>
-          <Group gap="xs">
-            <Button variant="default" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button
-              onClick={() => {
-                onConfirm(rows.overrides());
-                onClose();
-              }}
-            >
-              {confirmLabel}
-            </Button>
-          </Group>
-        </Group>
-      </Stack>
-    </Modal>
+      <StepOverrideRows state={rows} />
+    </RunDialog>
   );
 }

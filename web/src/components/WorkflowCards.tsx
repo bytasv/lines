@@ -1,8 +1,11 @@
 import { useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
-import { Anchor, Group, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
-import { IconCheck, IconSearch } from '@tabler/icons-react';
+import { Anchor, Group, SimpleGrid, Stack, Text, TextInput, UnstyledButton } from '@mantine/core';
+import { IconAdjustmentsHorizontal, IconCheck, IconSearch } from '@tabler/icons-react';
 import type { StepContent, WorkflowDef } from '@lines/shared';
+import { MOD } from '../lib/platform';
 import { useStepResolver } from '../lib/useStepResolver';
+import { Keycap } from './AskCard';
+import { PressTooltip as Tooltip } from './PressTooltip';
 import { UntrustedBadge } from './workflow/UntrustedReview';
 import styles from './WorkflowCards.module.css';
 
@@ -36,11 +39,12 @@ export function WorkflowCards({
   onBrowsing,
   onChat,
   onPick,
+  onSettings,
+  changed = 0,
   resolveWorkflow,
   isDisabled,
   label,
   chatNote,
-  tip,
   recentCols = RECENT_COLS,
   browseHeight,
 }: {
@@ -55,12 +59,15 @@ export function WorkflowCards({
   onBrowsing: (browsing: boolean) => void;
   onChat: () => void;
   onPick: (e: ReactMouseEvent, def: WorkflowDef) => void;
+  /** Puts a button for the steps' settings on every workflow's card. */
+  onSettings?: (def: WorkflowDef) => void;
+  /** How many steps of the selected workflow this run has changed. */
+  changed?: number;
   /** The def as it would run (an own workflow inlined), for the step flow. */
   resolveWorkflow?: (id: string) => WorkflowDef | undefined;
   isDisabled?: (def: WorkflowDef) => boolean;
   label: string;
   chatNote: string;
-  tip?: string;
   recentCols?: Cols;
   /** Cap on the browse grid, which then scrolls by itself. */
   browseHeight?: number;
@@ -75,7 +82,9 @@ export function WorkflowCards({
       disabled={isDisabled?.(def)}
       lastRunAt={lastRun.get(def.id)}
       foreign={foreign.some((w) => w.id === def.id)}
+      changed={def.id === selectedId ? changed : 0}
       onClick={(e) => onPick(e, def)}
+      onSettings={onSettings && (() => onSettings(def))}
     />
   );
 
@@ -94,11 +103,6 @@ export function WorkflowCards({
           <ChatCard note={chatNote} selected={!selectedId} onClick={onChat} />
           {shown.map(card)}
         </SimpleGrid>
-        {tip && (
-          <Text size="xs" c="dimmed">
-            {tip}
-          </Text>
-        )}
       </Stack>
     );
   }
@@ -195,7 +199,9 @@ function WorkflowCard({
   disabled,
   lastRunAt,
   foreign,
+  changed,
   onClick,
+  onSettings,
 }: {
   def: WorkflowDef;
   /** The def as it would run (an own workflow inlined), for the step flow. */
@@ -204,13 +210,17 @@ function WorkflowCard({
   disabled?: boolean;
   lastRunAt?: number;
   foreign: boolean;
+  changed: number;
   onClick: (e: ReactMouseEvent) => void;
+  onSettings?: () => void;
 }) {
   // R2 down or misconfigured, or a URL the CSP refuses: fall back to the steps.
   const [broken, setBroken] = useState<string | null>(null);
   const cover = def.images?.[0];
   const n = def.steps.length;
-  return (
+  const name = def.name || 'Untitled workflow';
+  const settable = !!onSettings && !disabled;
+  const card = (
     <button
       type="button"
       className={styles.card}
@@ -229,17 +239,38 @@ function WorkflowCard({
       <div className={styles.meta}>
         <Group gap={6} wrap="nowrap">
           <Text fz={12} fw={600} truncate style={{ flex: 1, minWidth: 0 }}>
-            {def.name || 'Untitled workflow'}
+            {name}
           </Text>
           <UntrustedBadge mark={def.untrusted} ownerName={def.ownerName} />
         </Group>
-        <Text size="xs" c="dimmed" truncate>
+        <Text size="xs" c="dimmed" truncate className={settable ? styles.beside : undefined}>
           {n} step{n === 1 ? '' : 's'}
-          {lastRunAt !== undefined ? ` · ${ago(lastRunAt)}` : foreign && def.ownerName ? ` · by ${def.ownerName}` : ''}
+          {changed > 0 ? (
+            <>
+              {' · '}
+              <span className={styles.changed}>{changed} changed</span>
+            </>
+          ) : lastRunAt !== undefined ? ` · ${ago(lastRunAt)}` : foreign && def.ownerName ? ` · by ${def.ownerName}` : ''}
         </Text>
       </div>
       {selected && <SelectedMark />}
     </button>
+  );
+  if (!settable) return card;
+  // Over the card, beside it in the markup: a button cannot hold a button.
+  return (
+    <div className={styles.cell} data-selected={selected || undefined} data-wide-key={MOD.length > 1 || undefined}>
+      {card}
+      <Tooltip label="Models, effort and goals per step" withArrow openDelay={300}>
+        <UnstyledButton className={styles.settings} aria-label={`Step settings of ${name}`} onClick={onSettings}>
+          <span className={styles.hint} aria-hidden>
+            <Keycap>{MOD}</Keycap>
+            click
+          </span>
+          <IconAdjustmentsHorizontal size={14} className={styles.settingsIcon} />
+        </UnstyledButton>
+      </Tooltip>
+    </div>
   );
 }
 

@@ -10,11 +10,11 @@ decides whether the step iterates, advances or parks (see
 
 ## Entry points
 
-- `web/src/components/Composer.tsx`: goal button; mounts the chip and the modal.
+- `web/src/components/Composer.tsx`: goal button; mounts the chip and the modal. Hidden while a workflow waits for its first prompt: goals for its steps are set in the step dialog.
 - `web/src/components/GoalModal.tsx`: set, edit or resume a goal (session or current step).
 - `web/src/components/GoalChip.tsx`: status chip above the composer.
 - `web/src/components/WorkflowStepper.tsx`: "Set goal" beside Approve on a parked step.
-- `web/src/components/workflow/WorkflowRunModal.tsx`: per-step goal rows at launch and in the
+- `web/src/components/workflow/WorkflowRunModal.tsx`: per-step goal rows at launch (from a workflow card) and in the
   pending-steps modal.
 - `server/src/index.ts`: `setGoal` / `clearGoal` routing.
 

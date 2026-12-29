@@ -1,21 +1,18 @@
 import { useEffect, useState } from 'react';
-import { Anchor, Button, Group, Modal, SegmentedControl, Select, Stack, Switch, Text } from '@mantine/core';
+import { SegmentedControl, Select, Stack, Switch, Text } from '@mantine/core';
 import type { PermissionMode, ReasoningEffort, WorkflowDef, WorkflowStepOverride } from '@lines/shared';
 import { capabilitiesForModel, providerForModel } from '@lines/shared';
 import type { NewSessionDefaults } from '../../store';
 import { useStore } from '../../store';
-import {
-  AUTO_EFFORT,
-  effortSelectData,
-  modelComboboxProps,
-  modelSelectData,
-  renderModelOption,
-  renderOptionWithDescription,
-} from '../../lib/modelSelect';
+import { useIsPhone } from '../../lib/layout';
+import { AUTO_EFFORT, effortSelectData, modelSelectData } from '../../lib/modelSelect';
 import { PERMISSION_MODE_SEGMENTS } from '../../lib/permissionModes';
 import { effortForModel } from '../../lib/stepOverrides';
 import { useModelAvailability } from '../../lib/useModelAvailability';
-import { StepOverrideRows, useStepOverrideRows } from './WorkflowRunModal';
+import { EffortMenu } from '../EffortMenu';
+import { ModelMenu } from '../ModelMenu';
+import { RunDialog, StepOverrideRows, useStepOverrideRows } from './WorkflowRunModal';
+import styles from './WorkflowRunModal.module.css';
 
 /**
  * What one Single run launch uses. `model` and `reasoningEffort` are present only
@@ -67,6 +64,7 @@ export function SingleRunModal({
 }) {
   const models = useStore((s) => s.models);
   const availability = useModelAvailability();
+  const touch = useIsPhone();
 
   const seedEffort = defaults.reasoningEffort ?? AUTO_EFFORT;
   const [workflowId, setWorkflowId] = useState(initialWorkflowId);
@@ -125,11 +123,16 @@ export function SingleRunModal({
   ];
 
   return (
-    <Modal opened onClose={onClose} title="Single run" size="lg" centered transitionProps={{ transition: 'fade' }}>
-      <Stack gap="sm">
-        <Text size="xs" c="dimmed">
-          These choices apply to this session only. Your defaults and last-used workflow stay as they are.
-        </Text>
+    <RunDialog
+      opened
+      title="Single run"
+      note="for this session only"
+      confirmLabel="Start session"
+      onConfirm={confirm}
+      onReset={reset}
+      onClose={onClose}
+    >
+      <div className={styles.settings}>
         <Select
           label="Workflow"
           size="xs"
@@ -139,36 +142,38 @@ export function SingleRunModal({
           onChange={(v) => typeof v === 'string' && setWorkflowId(v === BARE ? '' : v)}
         />
         {workflow ? (
-          <StepOverrideRows state={rows} />
+          <StepOverrideRows key={workflowId} state={rows} />
         ) : (
-          <Group gap="xs" grow wrap="nowrap">
-            <Select
-              label="Model"
-              size="xs"
-              comboboxProps={modelComboboxProps}
-              // Both providers, as in the new-session defaults: a bare run may use
-              // OpenAI, shown disabled while no account is connected.
-              data={modelSelectData(models, model, availability)}
-              renderOption={renderModelOption}
-              value={model}
-              allowDeselect={false}
-              onChange={(v) => {
-                if (!v) return;
-                setModel(v);
-                setEffort((e) => effortForModel(e, capabilitiesForModel(v, providerForModel).reasoningEfforts));
-              }}
-            />
-            <Select
-              label="Reasoning effort"
-              size="xs"
-              comboboxProps={modelComboboxProps}
-              data={effortSelectData(efforts, effort)}
-              renderOption={renderOptionWithDescription}
-              value={effort}
-              allowDeselect={false}
-              onChange={(v) => v && setEffort(v)}
-            />
-          </Group>
+          <div>
+            <div className={styles.setting}>
+              <span>Model</span>
+              <ModelMenu
+                // Both providers, as in the new-session defaults: a bare run may use
+                // OpenAI, shown disabled while no account is connected.
+                options={modelSelectData(models, model, availability)}
+                value={model}
+                text={models.find((m) => m.id === model)?.label ?? model}
+                position="bottom-start"
+                touch={touch}
+                onChange={(v) => {
+                  setModel(v);
+                  setEffort((e) => effortForModel(e, capabilitiesForModel(v, providerForModel).reasoningEfforts));
+                }}
+              />
+            </div>
+            <div className={styles.setting}>
+              <span>Effort</span>
+              <EffortMenu
+                label="Reasoning effort"
+                options={effortSelectData(efforts, effort)}
+                value={effort}
+                tooltip="How hard the model thinks."
+                position="bottom-start"
+                touch={touch}
+                onChange={setEffort}
+              />
+            </div>
+          </div>
         )}
         <Stack gap={4}>
           <Text size="xs" fw={500}>
@@ -189,18 +194,7 @@ export function SingleRunModal({
           checked={inWorktree}
           onChange={(e) => setInWorktree(e.currentTarget.checked)}
         />
-        <Group justify="space-between" mt="xs">
-          <Anchor component="button" type="button" size="xs" c="dimmed" onClick={reset}>
-            Reset
-          </Anchor>
-          <Group gap="xs">
-            <Button variant="default" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button onClick={confirm}>Start session</Button>
-          </Group>
-        </Group>
-      </Stack>
-    </Modal>
+      </div>
+    </RunDialog>
   );
 }

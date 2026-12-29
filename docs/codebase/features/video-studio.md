@@ -19,8 +19,9 @@ another copy by requesting the old starter.
 
 1. Open **New session** on your own machine with a bridge supporting app
    protocol 8 or later. Choose the saved workflow by its current name under
-   **Browse all workflows**. Cmd/Ctrl-click opens **Single run** to adjust
-   models or effort for this run.
+   **Browse all workflows**. The settings button on its card, or Cmd/Ctrl-click
+   on the card, adjusts models or effort for this run. Cmd/Ctrl-click on the
+   **New session** button opens **Single run** instead.
 2. Select one or more formats. Landscape is selected by default.
 3. Choose a duration, describe your idea in the composer and send it.
    Attach references if useful. The agent can use them to plan the film.

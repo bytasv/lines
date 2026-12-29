@@ -45,6 +45,7 @@ export function EffortMenu({
   disabled,
   position = 'top-start',
   inline,
+  touch,
   label = 'Effort',
 }: {
   options: { value: string; label: string; disabled?: boolean }[];
@@ -52,20 +53,22 @@ export function EffortMenu({
   onChange: (value: string) => void;
   tooltip: string;
   disabled?: boolean;
-  position?: 'top-start' | 'top-end';
+  position?: 'top-start' | 'top-end' | 'bottom-start';
   /** Rendered in place: in a popover, whose outside a portal would be. */
   inline?: boolean;
+  /** Rows for a finger. */
+  touch?: boolean;
   label?: string;
 }) {
   return (
     <Menu
       position={position}
       offset={8}
-      width={128}
+      width={touch ? 200 : 128}
       withinPortal={!inline}
       transitionProps={{ transition: MENU_TRANSITION, duration: 240, timingFunction: SPRING_EASE }}
       classNames={{
-        dropdown: `${styles.palette} ${styles.menu}`,
+        dropdown: `${styles.palette} ${styles.menu} ${touch ? styles.touchMenu : ''}`,
         label: styles.menuLabel,
         item: styles.menuItem,
       }}

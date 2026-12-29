@@ -16,14 +16,12 @@ import {
   Select,
   Stack,
   Text,
-  ThemeIcon,
   Tooltip as MantineTooltip,
   UnstyledButton,
 } from '@mantine/core';
 import { useHover } from '@mantine/hooks';
 import {
   IconAdjustmentsHorizontal,
-  IconAlertTriangle,
   IconArrowUp,
   IconBrush,
   IconCheck,
@@ -98,7 +96,8 @@ import { GenComposer } from './gen/GenComposer';
 import { useAssetDrop } from './gen/AssetDrop';
 import { AssetFace } from './gen/media';
 import { ConfirmModal } from './ConfirmModal';
-import { EffortMenu, MENU_TRANSITION, SPRING_EASE } from './EffortMenu';
+import { EffortMenu } from './EffortMenu';
+import { ModelMenu } from './ModelMenu';
 import { GoalModal } from './GoalModal';
 import { GoalChip } from './GoalChip';
 import { BackgroundTasks } from './BackgroundTasks';
@@ -368,9 +367,13 @@ export function Composer({
   // what comes with the device: the keyboard, touch, and sheets from the bottom.
   const compact = isPhone || narrow;
   const [optionsOpen, setOptionsOpen] = useState(false);
+  // A workflow waiting for its first prompt: its steps bring their own model, effort
+  // and goal, and the first one overwrites what is set here. A goal set now would
+  // also count as something said, which ends the choice of a workflow.
+  const workflowWaiting = !!session.workflow && !session.workflow.started;
   useEffect(() => {
-    if (!compact) setOptionsOpen(false);
-  }, [compact]);
+    if (!compact || workflowWaiting) setOptionsOpen(false);
+  }, [compact, workflowWaiting]);
   const [goalOpen, setGoalOpen] = useState(false);
   // Runs are on keys Lines pays for: the owner's alone, and not with the coordinator.
   const guest = useIsGuestOnSession(session.id);
@@ -1204,10 +1207,6 @@ export function Composer({
   });
   const effortData = effortSelectData(caps.reasoningEfforts, session.reasoningEffort);
   const effortValue = session.reasoningEffort ?? AUTO_EFFORT;
-  const openUpdates = () => {
-    setModelDropdownOpen(false);
-    setSettingsSection('updates');
-  };
   const modeSwitch = (
     <PillSwitch
       items={SEGMENT_MODES.map((value) => {
@@ -1222,67 +1221,16 @@ export function Composer({
     />
   );
   const modelMenu = (
-    <Menu
+    <ModelMenu
+      options={modelData}
+      text={modelLabel(session.model)}
+      onChange={chooseModel}
+      onFix={() => setSettingsSection('updates')}
+      disabled={!canSetModel}
       position={compact ? 'top-end' : 'top-start'}
-      offset={8}
-      width="max-content"
       // In the Options popover, whose outside a portal would be.
-      withinPortal={!compact}
-      opened={modelDropdownOpen}
-      onChange={setModelDropdownOpen}
-      transitionProps={{ transition: MENU_TRANSITION, duration: 240, timingFunction: SPRING_EASE }}
-      classNames={{
-        dropdown: `${styles.palette} ${styles.menu} ${styles.modelMenu}`,
-        label: styles.menuLabel,
-        item: styles.menuItem,
-      }}
-    >
-      <Menu.Target>
-        <UnstyledButton className={styles.picker} disabled={!canSetModel} aria-label="Model">
-          {modelLabel(session.model)}
-        </UnstyledButton>
-      </Menu.Target>
-      <Menu.Dropdown>
-        <Menu.Label>Model</Menu.Label>
-        {modelData.map((item) => (
-          <Menu.Item
-            key={item.value}
-            data-unavailable={item.disabled || undefined}
-            aria-disabled={item.disabled || undefined}
-            closeMenuOnClick={!item.disabled}
-            onClick={() => {
-              // Unavailable rows stay clickable only so their warning can lead
-              // to the pane that fixes it, as the Select's renderer did.
-              if (item.disabled) {
-                if (item.warningActionable) openUpdates();
-                return;
-              }
-              chooseModel(item.value);
-            }}
-          >
-            <div className={styles.menuRow}>
-              <span className={styles.menuItemLabel}>
-                {item.label}
-                {item.warning && (
-                  <Tooltip
-                    label={item.warningActionable ? `${item.warning} — open Updates` : item.warning}
-                    withArrow
-                    multiline
-                    w={240}
-                    position="right"
-                  >
-                    <ThemeIcon size={14} radius="xl" color="orange" variant="filled">
-                      <IconAlertTriangle size={10} />
-                    </ThemeIcon>
-                  </Tooltip>
-                )}
-              </span>
-              {item.description && <span className={styles.menuItemHint}>{item.description}</span>}
-            </div>
-          </Menu.Item>
-        ))}
-      </Menu.Dropdown>
-    </Menu>
+      inline={compact}
+    />
   );
   const effortMenu = (
     <EffortMenu
@@ -1698,15 +1646,16 @@ export function Composer({
                 <IconPaperclip size={compact ? 18 : 14} />
               </UnstyledButton>
             </Tooltip>
-            {!compact && !coordinator && goalButton}
+            {!compact && !coordinator && !workflowWaiting && goalButton}
           </div>
           {compact ? (
             <>
               {/* The mode is the one setting worth knowing before you send, so it
                   is its own dropdown; the rarer goal, model and context settings sit
-                  behind Options: a sheet on a phone, a popover on a desktop. */}
+                  behind Options: a sheet on a phone, a popover on a desktop. While a
+                  workflow waits, nothing in there would have an effect. */}
               {!coordinator && permissionModeMenu}
-              {isPhone ? (
+              {workflowWaiting ? null : isPhone ? (
                 optionsButton
               ) : (
                 <Popover
@@ -1764,9 +1713,13 @@ export function Composer({
               )}
               {designControl}
               {allowAllControl}
-              {modelMenu}
-              {effortMenu}
-              {routingBadge}
+              {!workflowWaiting && (
+                <>
+                  {modelMenu}
+                  {effortMenu}
+                  {routingBadge}
+                </>
+              )}
             </>
           )}
         </div>
