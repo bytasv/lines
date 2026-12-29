@@ -1151,6 +1151,24 @@ export function judgeExcluded(toolName: string, input: Record<string, unknown>, 
   return !isRealInside(roots, filePath) && sensitiveOutsidePath(filePath);
 }
 
+/** Names of files that hold secrets wherever they sit, inside a project too. */
+const SECRET_FILE = /(?:^|\/)(?:\.env[^/]*|\.git-credentials|credentials(?:\.\w+)?|id_(?:rsa|dsa|ecdsa|ed25519)[^/]*|[^/]+\.(?:pem|key|p12|keychain(?:-db)?))$/i;
+
+/**
+ * Where `file` really is, when the AI permission judge may be shown what is in
+ * it: inside the session's roots or a scratch directory once every link is
+ * followed, and neither a call judgeExcluded keeps from the judge nor a file
+ * known to hold secrets. Null otherwise.
+ */
+export function judgeReadablePath(file: string, roots: string[]): string | null {
+  const dirs = [...roots, ...tempRoots()];
+  if (!isRealInside(dirs, file)) return null;
+  const real = realPathOf(file);
+  if (real === null) return null;
+  const refused = [file, real].some((p) => SECRET_FILE.test(p) || judgeExcluded('Read', { file_path: p }, dirs));
+  return refused ? null : real;
+}
+
 /**
  * Pictures Lines takes for an agent to open (kubiScene.ts). Outside every project,
  * so that taking one never writes to a repo; reading one is no more than reading
@@ -2146,6 +2164,134 @@ function classifySegment(words: string[], allowlist: GuardAllowEntry[]): NotRead
     reason: `\`${prefix ?? w[0]}\` isn't on the plan-mode read-only list`,
     ...(prefix ? { prefix } : {}),
   };
+}
+
+/** A script file a command line runs (scriptFilesOf). */
+export interface ScriptFile {
+  /** Where it may be, likeliest first: more than one when the line changes directory before a relative path. */
+  paths: string[];
+  /** The same line writes it, so what is on disk now is not what will run. */
+  written: boolean;
+}
+
+/** Options of each kind of interpreter that take the next word as their value. */
+const SCRIPT_VALUE_OPTIONS = {
+  node: new Set([
+    '-r', '--require', '--import', '--loader', '--experimental-loader', '--env-file', '--env-file-if-exists', '-C', '--conditions',
+    '--input-type', '--test-name-pattern', '--test-reporter', '--test-reporter-destination', '--watch-path', '--title', '--tsconfig',
+  ]),
+  python: new Set(['-W', '-X', '--check-hash-based-pycs']),
+  shell: new Set(['-o', '+o', '-O', '+O', '--rcfile', '--init-file']),
+};
+/** Node options whose value is a file or module that runs before the script. */
+const NODE_PRELOADS = new Set(['-r', '--require', '--import', '--loader', '--experimental-loader']);
+
+/** The script files one simple command gives its interpreter, as written; a `-c` shell script comes back as `inline`. */
+function interpreterScripts(words: string[]): { files: string[]; inline?: string } {
+  const program = path.basename(words[0] ?? '');
+  const kind =
+    program === 'node' || program === 'tsx'
+      ? 'node'
+      : /^python(?:\d+(?:\.\d+)?)?$/.test(program)
+        ? 'python'
+        : SCRIPT_SHELLS.has(program)
+          ? 'shell'
+          : null;
+  if (!kind) return { files: [] };
+  const files: string[] = [];
+  let tests = false;
+  let i = 1;
+  if ((program === 'tsx' && words[1] === 'watch') || (program === 'node' && words[1] === 'inspect')) i++;
+  for (; i < words.length; i++) {
+    const word = words[i];
+    if (word === '--') {
+      i++;
+      break;
+    }
+    // A lone `-` reads the script from stdin.
+    if (word === '-') return { files };
+    if (!/^[-+]./.test(word)) break;
+    const name = word.split('=')[0];
+    const cluster = /^-[^-]/.test(word) ? word.slice(1) : '';
+    // The code is on the line already, or is a module or package script found by name.
+    if (kind === 'node' && (/^(?:e|p|pe)$/.test(cluster) || ['--eval', '--print', '--run'].includes(name))) return { files };
+    if (kind === 'python' && /^[a-zA-Z]*[cm]/.test(cluster) && !/^[WX]/.test(cluster)) return { files };
+    if (kind === 'shell' && cluster.includes('c')) {
+      const inline = words.slice(i + 1).find((w) => !w.startsWith('-'));
+      return { files, ...(inline === undefined ? {} : { inline }) };
+    }
+    if (kind === 'shell' && cluster.includes('s')) return { files };
+    if (name === '--test') tests = true;
+    const takesNext = !word.includes('=') && (SCRIPT_VALUE_OPTIONS[kind].has(word) || (kind === 'shell' && /^[a-z]+o$/.test(cluster)));
+    const value = takesNext ? words[++i] : word.includes('=') ? word.slice(word.indexOf('=') + 1) : undefined;
+    if (kind === 'node' && NODE_PRELOADS.has(name) && value && /^(?:\.{0,2}\/|~|\$)/.test(value)) files.push(value);
+  }
+  const operands = words.slice(i);
+  // A redirect the split kept ends what is the command's own.
+  const redirect = operands.indexOf('>');
+  const own = redirect < 0 ? operands : operands.slice(0, redirect);
+  return { files: [...files, ...(tests ? own.filter((w) => !w.startsWith('-')) : own.slice(0, 1))] };
+}
+
+/** A line splitShell can't take apart (a background job), read quote-blind: too many commands, never too few. */
+function roughSegments(line: string): string[][] {
+  const segments: string[][] = [[]];
+  for (const command of chainedCommands(line)) {
+    for (const word of shellWords(ruleText(command))) {
+      if (SHELL_OPERATOR.test(word) && !/^[<>]/.test(word)) segments.push([]);
+      else segments.at(-1)!.push(/^>/.test(word) ? '>' : word);
+    }
+    segments.push([]);
+  }
+  return segments.filter((words) => words.length);
+}
+
+/**
+ * The script files a command line hands to an interpreter (`node`, `tsx`,
+ * `python`, `sh`/`bash <file>`), for the AI permission judge to be shown what
+ * they do. Inline code (`-e`, `-c`) is on the line already. Reads nothing: the
+ * caller says which paths exist and may be shown (judgeReadablePath).
+ */
+export function scriptFilesOf(command: string, cwd: string, depth = 0): ScriptFile[] {
+  const split = splitShell(command, 0, true);
+  const segments = 'segments' in split ? split.segments : roughSegments(command);
+  // Every directory the line may be in by then: a `cd` in a subshell, or one skipped by `||`, does not last.
+  let at = cwd;
+  const bases = [cwd];
+  const found: { word: string; bases: string[] }[] = [];
+  const nested: ScriptFile[] = [];
+  for (const words of segments) {
+    let w = words;
+    while (w.length && SHELL_KEYWORDS.has(w[0])) w = w.slice(1);
+    for (let prev: string[] | null = null; prev !== w; ) {
+      prev = w;
+      w = unwrap(w);
+      while (w.length && ASSIGNMENT.test(w[0])) w = w.slice(1);
+    }
+    if (w[0] === 'npx') {
+      const program = w.findIndex((word, i) => i > 0 && !word.startsWith('-'));
+      w = program < 0 ? [] : w.slice(program);
+    }
+    if ((w[0] === 'cd' || w[0] === 'pushd') && w.length <= 2) {
+      at = w[1] === undefined ? os.homedir() : shellPath(w[1], at);
+      if (!bases.includes(at)) bases.push(at);
+      continue;
+    }
+    const here = [at, ...bases.filter((base) => base !== at)];
+    const { files, inline } = interpreterScripts(w);
+    for (const word of files) found.push({ word, bases: here });
+    if (inline !== undefined && depth < 4) nested.push(...scriptFilesOf(inline, at, depth + 1));
+  }
+  const writes = new Set(
+    chainedCommands(command)
+      .flatMap((part) => shellWriteTargets(ruleText(part)))
+      .flatMap((target) => bases.map((base) => shellPath(target, base))),
+  );
+  const scripts = [
+    ...found.map(({ word, bases: from }) => ({ paths: [...new Set(from.map((base) => shellPath(word, base)))], written: false })),
+    ...nested,
+  ].map(({ paths, written }) => ({ paths, written: written || paths.some((p) => writes.has(p)) }));
+  return scripts.filter((script, i) => scripts.findIndex((other) => other.paths[0] === script.paths[0]) === i);
 }
 
 /** Credential locations a read-only command must still not touch without asking. */

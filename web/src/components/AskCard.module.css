@@ -670,6 +670,10 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  /* Too narrow for one line: the rest goes under, the allow button last and at
+     the right, rather than past the card's edge. */
+  flex-wrap: wrap;
+  min-width: 0;
   gap: 6px;
   margin-left: auto;
 }
@@ -790,7 +794,6 @@
 }
 
 [data-phone] .actions {
-  flex-wrap: wrap;
   gap: 8px 6px;
 }
 

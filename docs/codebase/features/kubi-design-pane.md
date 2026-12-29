@@ -222,6 +222,9 @@ Kubi's dev stack on the machine, it comes from the Kubi checkout and talks to th
   stopped, Kubi refused the link, Kubi's API stalled) is retried by the pane itself after 5, 15 and 30
   seconds; while a retry is pending the agent is told to keep waiting, and only once the retries are used
   up does the failure reach the agent.
+- A live component whose definition breaks, is fixed or is renamed keeps its island, its id and its placed
+  instances; its name follows the code. Kubi finds it again by its definition file, so the agent need not
+  rename or re-place anything, and a document left with a dead copy of the name gets the live one back.
 - The runner counts as connected once kubi-connect prints `Connected as …`, before its preview
   build finishes, so the pane links it to the document without waiting for the build.
 - The splash lifts when the agent hands the design over, or on "Show canvas", or when Kubi reports

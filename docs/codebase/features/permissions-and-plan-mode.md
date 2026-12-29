@@ -730,6 +730,16 @@ pause threshold. The judge sees the tool name, its JSON input, the working direc
 guard's reason when there is one, and the user's last three prompts. Tool results are never shown,
 since that is where injected text would come from.
 
+For a shell command that runs a script (`node build.cjs`, `tsx`, `python`, `sh file`, including after
+`PATH=…` or another command on the line), the judge also sees that script's text as it is on disk when
+it is judged. At most two scripts are shown, about 20,000 characters in all. The text is marked as
+untrusted data, like the call itself. A script is shown only when it resolves inside the session's
+roots or a temp directory once links are followed, and it is not a secret-bearing file (`.env`, keys,
+credential names) nor a call the hard rules keep from the judge. Anything else is named in the prompt
+with its reason (outside the project, may hold secrets, too large, not found, not a regular file, or
+written by the same line), so the judge knows what it did not see. Inline code (`-e`, `-c`) is already
+on the line and needs no file.
+
 The verdict is read strictly. Only `{"safe":true|false,…}` counts; anything else (malformed,
 non-boolean, timeout, no provider) raises the card, so the failure mode is always a human prompt.
 
@@ -752,13 +762,17 @@ scratch files under a temp directory and in-memory builds, local preview servers
 serving the request are safe. A file write under a temp directory therefore reaches the judge in plan
 mode, where a project edit does not.
 
-Only `safe` verdicts are cached per bridge process, keyed by mode, working directory, tool and
-stable input JSON, with the same cap as the plan read check. An `unsafe` verdict is never cached,
+Only `safe` verdicts are cached per bridge process, keyed by mode, working directory, tool, stable
+input JSON and, when scripts were shown, a hash of their text. An edited script is therefore judged
+again. The same cap as the plan read check applies. An `unsafe` verdict is never cached,
 since the user's prompts can change the answer.
 
 Residual risk: the tool input is written by the model and can contain text aimed at the judge. The
 hard rules keep the most dangerous targets with the user, and the setting's description says a
-wrong approval is possible.
+wrong approval is possible. A shown script can carry text aimed at the judge too; it is limited in
+size and to project and temp files, and the hard rules run first. A script can still call other files
+the judge does not see, and it can change between the judgement and the run. The hash narrows that gap
+but does not close it.
 
 ### Risk colour on permission cards
 

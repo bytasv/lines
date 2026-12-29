@@ -1302,5 +1302,10 @@
       ]
     }
   ],
-  "desktopPending": []
+  "desktopPending": [
+    {
+      "text": "If you let the AI judge decide permission cards, it now reads the script a command runs, so it can decide on more of them without asking you.",
+      "image": "desktop-next-judge-reads-scripts.png"
+    }
+  ]
 }
