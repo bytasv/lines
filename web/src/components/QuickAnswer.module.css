@@ -1,0 +1,320 @@
+/* A short version (QuickAnswer.tsx): a title, its sentence, and after a clear break one
+   thing below the other, each behind a round mark. No surface and no lines of its own, and
+   the same sizes at every width.
+
+   Weight and shade tell the levels apart, hardly size: the title, the names in the list
+   (set in, so that none lines up with the title), and the text below either. */
+
+.root {
+  --quick-title: light-dark(var(--mantine-color-black), #fafafa);
+  --quick-text: light-dark(var(--mantine-color-gray-7), #bdbdbd);
+  --quick-name: light-dark(var(--mantine-color-gray-8), #dcdcdc);
+  --quick-detail: light-dark(#666666, #9c9c9c);
+  --quick-quiet: light-dark(var(--mantine-color-gray-6), #8f8f8f);
+  /* From a mark to its words. */
+  --quick-gap: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--quick-text);
+  overflow-wrap: anywhere;
+}
+
+.root p {
+  margin: 0;
+}
+
+.title {
+  display: flex;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 19px;
+  color: var(--quick-title);
+}
+
+.wait {
+  flex-shrink: 0;
+  margin-top: 2.5px;
+  color: var(--quick-quiet);
+}
+
+.root .text {
+  max-width: 620px;
+  margin-top: 2px;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list[data-steps] {
+  gap: 9px;
+}
+
+.item {
+  display: flex;
+  gap: var(--quick-gap);
+}
+
+/* A number or a sign on a round ground. Not to be taken for a button: no edge, all alike,
+   and nothing happens under the pointer. */
+.mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: light-dark(#f0f0f0, #292929);
+  font-size: 12px;
+  font-weight: 600;
+  color: light-dark(#5c5c5c, #a8a8a8);
+}
+
+.mark[data-tone='pick'] {
+  color: var(--quick-title);
+}
+
+.mark[data-tone='needs'] {
+  color: light-dark(var(--mantine-color-yellow-8), var(--mantine-color-yellow-5));
+}
+
+.sign {
+  display: flex;
+}
+
+/* A single line stands on the middle of its mark. */
+.body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  justify-content: center;
+  min-width: 0;
+  min-height: 24px;
+}
+
+.name {
+  font-weight: 500;
+  color: var(--quick-name);
+}
+
+.detail {
+  max-width: 600px;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--quick-detail);
+}
+
+.detail[data-lit] {
+  color: var(--quick-name);
+}
+
+.note {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--quick-quiet);
+}
+
+.pick {
+  margin-left: 7px;
+  white-space: nowrap;
+}
+
+.step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  color: var(--quick-name);
+}
+
+.run {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: light-dark(var(--mantine-color-gray-1), #141414);
+}
+
+.run code {
+  min-width: 0;
+  padding: 0;
+  background: none;
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 11.5px;
+  line-height: 16px;
+  white-space: pre-wrap;
+}
+
+.copy {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  border-radius: 4px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--quick-name);
+}
+
+.name .copy {
+  height: 18px;
+  margin-left: 12px;
+  vertical-align: top;
+}
+
+/* Small to look at, big enough to hit. */
+.copy::after,
+.full::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+
+/* A number: what it is now, what it was, and its bar. */
+.figure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 7px;
+  font-variant-numeric: tabular-nums;
+}
+
+.now {
+  min-width: calc((var(--now) + 0.6) * 1ch);
+  color: var(--quick-title);
+}
+
+.was {
+  min-width: calc(var(--was) * 1ch);
+  font-size: 12px;
+  color: var(--quick-detail);
+}
+
+.meter {
+  display: flex;
+  gap: 2px;
+  flex: 0 1 180px;
+  height: 3px;
+  margin-left: 5px;
+}
+
+.meter > span {
+  flex-basis: 0;
+  min-width: 2px;
+  border-radius: 1px;
+  background: var(--composer-faint);
+}
+
+.meter > [data-moved='up'] {
+  background: var(--quick-title);
+}
+
+.meter > [data-moved='down'],
+.meter > [data-rest] {
+  background: var(--composer-border);
+}
+
+/* Words to use as they are. */
+.words {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 600px;
+  max-height: 320px;
+  margin-top: 2px;
+  overflow: auto;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.full {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 4px;
+  height: 20px;
+  border-radius: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--quick-quiet);
+}
+
+.full:hover {
+  color: var(--quick-name);
+}
+
+.full svg {
+  transition: rotate 160ms ease;
+}
+
+.full[aria-expanded='true'] svg {
+  rotate: 180deg;
+}
+
+.full:focus-visible,
+.copy:focus-visible {
+  outline: 2px solid var(--composer-muted);
+  outline-offset: 1px;
+}
+
+/* A plan beside the chat is read across the pane. */
+.root[data-plan='whole'] .detail {
+  max-width: none;
+}
+
+/* A plan's few, inside an ask card. A long one scrolls, so that Approve stays in reach,
+   and on a phone held sideways the message box below it too. One that fits must not
+   scroll, so there is room below for how far the switch can be hit. */
+.root[data-plan='brief'] {
+  max-height: min(45vh, calc(var(--lines-viewport) - 260px));
+  margin-bottom: -8px;
+  padding: 0 6px 8px;
+  overflow: hidden auto;
+  touch-action: pan-y pinch-zoom;
+}
+
+/* Below that card's own title: the names start where it does, and the marks under its dot. */
+.root[data-only='list'] {
+  --quick-gap: 8px;
+  margin-top: 10px;
+  padding-left: 0;
+}
+
+.ready {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--composer-muted);
+}
+
+.ready::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ask-plan);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .full svg {
+    transition: none;
+  }
+}

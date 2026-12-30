@@ -18,7 +18,7 @@
  */
 import path from 'node:path';
 import { query } from '@anthropic-ai/claude-agent-sdk';
-import { isPlanFilePath, type GuardAllowEntry, type TranscriptEvent } from '@lines/shared';
+import { isPlanFilePath, quickText, takeQuick, type GuardAllowEntry, type TranscriptEvent } from '@lines/shared';
 import { isPlanPath, isSafePlanModeRead } from './autoGuard.ts';
 import { claudeCliStatus } from './claudeCli.ts';
 
@@ -403,11 +403,11 @@ export const runPlanChatTurn: PlanChatRunner = async (request) => {
           if (block?.type === 'tool_use') activity = `Using ${block.name ?? 'a tool'}`;
           else if (block?.type === 'thinking') activity = 'Thinking';
           else continue;
-          request.onPartial({ text: streamed, activity });
+          request.onPartial({ text: takeQuick(streamed, true).text, activity });
         } else if (event?.type === 'content_block_delta' && event.delta?.type === 'text_delta') {
           streamed += event.delta.text ?? '';
           activity = undefined;
-          request.onPartial({ text: streamed });
+          request.onPartial({ text: takeQuick(streamed, true).text });
         }
         continue;
       } else if (msg.type === 'assistant') {
@@ -416,19 +416,22 @@ export const runPlanChatTurn: PlanChatRunner = async (request) => {
         const label = describeToolCalls(msg.message?.content);
         if (label) {
           activity = label;
-          request.onPartial({ text: streamed, activity });
+          request.onPartial({ text: takeQuick(streamed, true).text, activity });
         }
         continue;
       } else if (msg.type === 'user') {
         // A tool result went back to the model; it is reading it.
         activity = 'Thinking';
-        request.onPartial({ text: streamed, activity });
+        request.onPartial({ text: takeQuick(streamed, true).text, activity });
         continue;
       }
       if (msg.type !== 'result') continue;
       if (typeof msg.total_cost_usd === 'number') costUsd = msg.total_cost_usd;
-      if (msg.subtype === 'success' && typeof msg.result === 'string') text = msg.result.trim();
-      else failure = msg.errors?.join('; ') || msg.subtype || 'failed';
+      if (msg.subtype === 'success' && typeof msg.result === 'string') {
+        // The fork's history asks for a short version (Quick view), which has no place here.
+        const { text: answer, quick } = takeQuick(msg.result.trim());
+        text = answer || (quick ? quickText(quick) : '');
+      } else failure = msg.errors?.join('; ') || msg.subtype || 'failed';
     }
     if (request.signal.aborted) throw new Error('Cancelled.');
     if (!text) throw new Error(failure ? `No answer (${failure}).` : 'No answer.');

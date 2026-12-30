@@ -2702,7 +2702,7 @@ export class WorkflowEngine {
     }
     const last = this.sessions.lastPromptForRetry(sessionId);
     if (!last) return false;
-    this.iterateStep(sessionId, last.text, last.attachments, undefined, 'retry', viaOf(last));
+    this.iterateStep(sessionId, last.text, last.attachments, undefined, 'retry', viaOf(last), last.voice);
     return true;
   }
 
@@ -2719,6 +2719,8 @@ export class WorkflowEngine {
      *  here too — otherwise every prompt in a workflow-driven session is authored
      *  by nobody. */
     actor?: Actor,
+    /** Spoken in conversation mode. */
+    voice?: boolean,
   ): boolean {
     const meta = this.sessions.get(sessionId);
     if (!meta?.workflow) return false;
@@ -2730,7 +2732,7 @@ export class WorkflowEngine {
     if (isSessionInterruptible(meta.status)) return false;
     const i = meta.workflow.stepIndex;
     if (meta.workflow.stepStatuses[i] !== 'waiting-approval') return false;
-    this.iterateStep(sessionId, text, attachments, actor);
+    this.iterateStep(sessionId, text, attachments, actor, 'workflow', undefined, voice);
     return true;
   }
 
@@ -2742,6 +2744,7 @@ export class WorkflowEngine {
     actor?: Actor,
     source: 'workflow' | 'goal' | 'retry' = 'workflow',
     via?: ViaFields,
+    voice?: boolean,
   ) {
     const meta = this.sessions.get(sessionId);
     const wf = meta?.workflow && this.resolveFor(meta.workflow);
@@ -2830,7 +2833,7 @@ export class WorkflowEngine {
     });
     if (savedScene && content) void this.executePackage(sessionId, meta, wf, content, savedScene);
     else if (source === 'goal') this.sessions.prompt(sessionId, text, 'goal', attachments, [], actor);
-    else this.sessions.prompt(sessionId, text, 'workflow', attachments, [], actor, stepInfo, undefined, via);
+    else this.sessions.prompt(sessionId, text, 'workflow', attachments, [], actor, stepInfo, voice, via);
   }
 
   approve(sessionId: string, stepIndex: number) {

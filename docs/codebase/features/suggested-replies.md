@@ -4,7 +4,7 @@
 
 When an agent stops and waits for the user, offer up to three short replies to tap under its last message
 instead of typing: `Yes, commit and push`, `Commit only`, `Push and release`, `Done`, `Retry`, one reply
-per option, or for two or three yes/no decisions `Yes to both` with the one that stands alone. A tap sends exactly the words shown. Off in Settings → Transcript, and the model call stops with it.
+per option, or for two or three yes/no decisions `Yes to both` with the one that stands alone. When the agent's short version (see quick-view) lists up to three options, those options are the replies, and no model is asked. A tap sends exactly the words shown. Off in Settings → Transcript, and the model call stops with it.
 
 While a plan the user answered with a message is still open, `Update the plan` comes first, then at most two model replies. It is fixed text, so it shows even when the model answers `NONE` or fails. It is how the user moves an answered plan on to an update, without the agent rewriting the plan after every question.
 

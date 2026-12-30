@@ -1,6 +1,20 @@
 {
   "web": [
     {
+      "version": "0.1.120",
+      "date": "2026-12-30",
+      "items": [
+        {
+          "text": "Turn on Quick view with the bolt next to Share and replies and plans show as a short, plain version: the answer, what you need to do, and “Full reply” or “Full plan” for the rest (needs the newest desktop app).",
+          "image": "web-0.1.120-quick-view.png"
+        },
+        {
+          "text": "Point at a code block, quote or table in a reply to copy just that part, or the whole reply.",
+          "image": "web-0.1.120-copy-part.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.119",
       "date": "2026-12-30",
       "items": [
@@ -1342,5 +1356,10 @@
       ]
     }
   ],
-  "desktopPending": []
+  "desktopPending": [
+    {
+      "text": "Ask whether to design something first while a plan is open, and the agent now lets you choose: design it in Kubi, or skip and implement. It also asks before planning a bigger visual change.",
+      "image": "desktop-next-design-first-choice.png"
+    }
+  ]
 }

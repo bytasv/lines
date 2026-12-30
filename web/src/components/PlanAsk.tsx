@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { UnstyledButton } from '@mantine/core';
-import { KEEP_PLANNING_MESSAGE, type PermissionRequestData } from '@lines/shared';
+import { KEEP_PLANNING_MESSAGE, storedQuick, type PermissionRequestData } from '@lines/shared';
 import { useIsPhone } from '../lib/layout';
 import { permissionModeLabel } from '../lib/permissionModes';
 import { readPlanComments, useStore } from '../store';
@@ -8,6 +9,7 @@ import { AskCard, AskFooter, AskHeader, askStyles } from './AskCard';
 import cs from './Composer.module.css';
 import styles from './Inbox.module.css';
 import { Markdown } from './Markdown';
+import { QuickAnswer } from './QuickAnswer';
 
 /** A plan's heading, and the rest of it. One that starts without a heading is all text. */
 export function planParts(plan: string): { title: string | null; body: string } {
@@ -26,8 +28,14 @@ export function PlanAsk({ sessionId, data }: { sessionId: string; data: Permissi
   const phone = useIsPhone();
   // A mode picked while the plan was up waits for its answer, so say where approving lands.
   const mode = useStore((s) => s.sessions[sessionId]?.permissionMode);
-  const { title, body } = planParts(String(data.input.plan ?? ''));
+  const text = String(data.input.plan ?? '');
+  const { title, body } = planParts(text);
   const comments = readPlanComments(sessionId, data.requestId);
+  const quickView = useStore((s) => s.quickView);
+  const short = quickView ? storedQuick(data.quick) : undefined;
+  // Its title and sentence alone are nothing to approve from.
+  const quick = short?.facts && short;
+  const [full, setFull] = useState(false);
   const many = comments.length > 0 ? ` (${comments.length})` : '';
   const answer = (allow: boolean) =>
     send({
@@ -40,10 +48,16 @@ export function PlanAsk({ sessionId, data }: { sessionId: string; data: Permissi
     });
   return (
     <AskCard label="Plan" className={styles.card} phone={phone} testId="plan-ask">
-      <AskHeader mark="none" wrap title={title ?? 'Plan ready'} aside={title ? 'Plan' : undefined} />
-      <div className={`${askStyles.planBody} ${styles.plan}`}>
-        <Markdown text={body} />
-      </div>
+      {quick ? (
+        <QuickAnswer quick={quick} plan="brief" fullLabel="Full plan" open={full} onToggle={() => setFull((v) => !v)} />
+      ) : (
+        <AskHeader mark="none" wrap title={title ?? 'Plan ready'} aside={title ? 'Plan' : undefined} />
+      )}
+      {(!quick || full) && (
+        <div className={`${askStyles.planBody} ${styles.plan}`}>
+          <Markdown text={quick ? text : body} />
+        </div>
+      )}
       {mode && mode !== 'plan' && (
         <div className={askStyles.note}>Approving continues in {permissionModeLabel(mode)}.</div>
       )}

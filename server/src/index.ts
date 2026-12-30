@@ -2081,7 +2081,7 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
       // them — would be recorded with no author at all.
       if (workflows.startIfPending(msg.sessionId, msg.text, msg.attachments, actor)) break;
       // A prompt sent while a step is parked iterates on that same step.
-      if (workflows.iterateIfWaiting(msg.sessionId, msg.text, msg.attachments, actor)) break;
+      if (workflows.iterateIfWaiting(msg.sessionId, msg.text, msg.attachments, actor, msg.voice === true)) break;
       sessions.userPrompt(msg.sessionId, msg.text, msg.attachments, msg.mentions, {
         needsApproval: access.caps.promptNeedsApproval,
         actor,

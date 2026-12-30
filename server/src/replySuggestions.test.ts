@@ -413,3 +413,29 @@ test('no update is offered once the plan is approved, or with the setting off', 
   assert.deepEqual(repliesOf(off), []);
   assert.equal(off.replies.systemPrompts.length, 0);
 });
+
+// Quick view: the message's short version lists the options already
+
+const optionsReply = (...titles: string[]) =>
+  '```quick\n' + JSON.stringify({ title: 'Pick one', options: titles.map((title) => ({ title })) }) + '\n```\n\nThe long version.';
+
+test('options in the short version are the replies, with no model call', async () => {
+  const h = harness();
+  await h.turn('user', optionsReply('Fix the tests first', 'Push anyway'));
+  assert.deepEqual(repliesOf(h), [['Fix the tests first', 'Push anyway']]);
+  assert.equal(h.replies.systemPrompts.length, 0);
+});
+
+test('more options than fit the row are left to the message box', async () => {
+  const h = harness();
+  await h.turn('user', optionsReply('A', 'B', 'C', 'D'));
+  assert.deepEqual(repliesOf(h), []);
+  assert.equal(h.replies.systemPrompts.length, 0);
+});
+
+test('an open plan\'s update still comes before the options, and takes the place of none', async () => {
+  const h = planned();
+  await h.turn('user', optionsReply('The queue', 'The table', 'Both'));
+  assert.deepEqual(repliesOf(h), [['Update the plan', 'The queue', 'The table', 'Both']]);
+  assert.equal(h.replies.systemPrompts.length, 0);
+});

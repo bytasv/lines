@@ -60,7 +60,7 @@ import type {
   TranscriptEvent,
   WorkflowMarkerData,
 } from '@lines/shared';
-import { buildMatcher, hasEstimatedSpend, isLinesSession, rewindBlock } from '@lines/shared';
+import { buildMatcher, copyBlock, hasEstimatedSpend, isLinesSession, rewindBlock } from '@lines/shared';
 import { agentLabel, sessionCaps } from '../lib/capabilities';
 import { useStore } from '../store';
 import { useIsCoarse, useIsPhone } from '../lib/layout';
@@ -73,6 +73,7 @@ import {
   reconcileItems,
   turnToolStats,
   type AgentTurnItem,
+  type QuickTurnItem,
   type ResultItem,
   type TranscriptItem,
 } from '../lib/transcript';
@@ -95,11 +96,12 @@ import { formatDuration, formatSpendUsd, formatTokens, skippableFailedStep } fro
 import { useClaudeLoginNeeded } from '../lib/can';
 import { sessionRecoveryText } from '../lib/recoveryStatus';
 import { PromptAuthor } from './PromptAuthor';
-import { Markdown } from './Markdown';
+import { Markdown, ReplyFiles } from './Markdown';
 import { FileChip } from './FileChip';
 import { SessionChip } from './SessionChip';
 import { LinesEventRow, SortItOut, ViaMessage, WatchRow } from './LinesRows';
 import { readingBlock, VoiceLine } from './ReadAloud';
+import { QuickAnswer } from './QuickAnswer';
 import { ToolGroup } from './ToolGroup';
 import { PermissionPrompt } from './PermissionPrompt';
 import { GenRunCard } from './gen/GenRunCard';
@@ -113,6 +115,7 @@ import { TurnChecklist } from './TurnChecklist';
 import { Reveal } from './Reveal';
 import { useChangeKey } from '../lib/useChangeKey';
 import { spokenView } from '../lib/speechSelector';
+import { quickTurns, replyText } from '../lib/quickView';
 import { latestDesignTurn, noteDesignTurn } from '../lib/kubiPreview';
 import { taskCarries, turnSteps, type TaskState } from '../lib/turnSteps';
 
@@ -961,6 +964,8 @@ const Item = memo(function Item({
   inTurn,
   taskCarry,
   atTail,
+  quickOpen,
+  onQuickToggle,
 }: {
   item: TranscriptItem;
   sessionId: string;
@@ -984,12 +989,16 @@ const Item = memo(function Item({
   taskCarry?: readonly TaskState[];
   /** The live `agent-turn` is still the transcript's last item (see AgentTurn). */
   atTail?: boolean;
+  /** Quick view: this short version's full reply is open, and what opens and closes it. */
+  quickOpen?: boolean;
+  onQuickToggle?: (key: string) => void;
 }) {
   const showRetry = item.key === retryKey;
   const isActiveGroup = item.key === activeGroupKey;
   const estimated = useStore((s) => hasEstimatedSpend(s.sessions[sessionId]?.costByModel));
   // Conversation mode: the block of this reply being read aloud, or -1.
   const readingAt = useStore((s) => readingBlock(s.conversation, sessionId, item));
+  let reply: string;
   switch (item.kind) {
     case 'user':
       if (item.watch) return <WatchRow sessionIds={item.watch} />;
@@ -1005,6 +1014,7 @@ const Item = memo(function Item({
       return <InterjectionRow item={item} onImage={onImage} />;
     case 'assistant':
       // Agent output is unwrapped and flush-left — no bubble, no icon gutter.
+      reply = item.blocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n\n');
       return (
         <Stack gap={6} style={{ minWidth: 0 }} data-testid="assistant-message">
           {item.blocks.map((block, i) => {
@@ -1015,7 +1025,7 @@ const Item = memo(function Item({
                   <Markdown text={block.text} strip={`${sessionId}/${item.key}/${i}`} />
                 </VoiceLine>
               ) : (
-                <Markdown key={i} text={block.text} strip={`${sessionId}/${item.key}/${i}`} />
+                <Markdown key={i} text={block.text} strip={`${sessionId}/${item.key}/${i}`} reply={reply} />
               );
             }
             return (
@@ -1057,6 +1067,19 @@ const Item = memo(function Item({
           activeGroupKey={activeGroupKey}
           taskCarry={taskCarry}
           atTail={!!atTail}
+        />
+      );
+    case 'quick-turn':
+      return (
+        <QuickTurn
+          turn={item}
+          sessionId={sessionId}
+          onImage={onImage}
+          renderNested={renderNested}
+          taskCarry={taskCarry}
+          open={!!quickOpen}
+          onToggle={onQuickToggle}
+          reading={readingAt === 0}
         />
       );
     case 'streaming':
@@ -1213,6 +1236,73 @@ function isNoisyWorkflowMarker(data: WorkflowMarkerData): boolean {
   if (data.event !== 'waiting-approval') return true;
   return !data.failed && !data.missingOutputs?.length;
 }
+
+/**
+ * A reply's short version (Quick view, conversation mode). "Full reply" opens the work and
+ * the whole text under it, as they read without Quick view.
+ */
+function QuickTurn({
+  turn,
+  sessionId,
+  onImage,
+  renderNested,
+  taskCarry,
+  open,
+  onToggle,
+  reading,
+}: {
+  turn: QuickTurnItem;
+  sessionId: string;
+  onImage: (src: string) => void;
+  renderNested: (items: TranscriptItem[]) => ReactNode;
+  taskCarry?: readonly TaskState[];
+  open: boolean;
+  onToggle?: (key: string) => void;
+  reading: boolean;
+}) {
+  const compact = useStore((s) => s.compactionLevel === 'compact');
+  const talking = useStore((s) => s.conversation?.sessionId === sessionId);
+  const quickView = useStore((s) => s.quickView);
+  const isPhone = useIsPhone();
+  const { items, quick, key, plan } = turn;
+  const text = useMemo(() => replyText(items), [items]);
+  const settled = !items.some((i) => i.kind === 'streaming');
+  const copyText = useMemo(() => (quick.copy ? copyBlock(text) : null), [quick, text]);
+  const toggle = useCallback(() => onToggle?.(key), [onToggle, key]);
+  const full = useMemo(() => (open ? (compact ? foldAgentTurns(items) : items) : []), [open, compact, items]);
+  const card = (
+    <QuickAnswer
+      quick={quick}
+      copyText={copyText}
+      // A plan says the rest where it is approved. On a phone that is right below (PlanDock), with the title too.
+      only={!plan ? undefined : plan === 'open' && quickView && isPhone ? 'switch' : 'head'}
+      fullLabel="Full reply"
+      open={open}
+      onToggle={toggle}
+    />
+  );
+  return (
+    <Stack gap="sm" style={{ minWidth: 0 }} data-testid="quick-turn">
+      {talking ? <VoiceLine reading={reading}>{card}</VoiceLine> : card}
+      {open
+        ? full.map((item) => (
+            <Item
+              key={item.key}
+              item={item}
+              sessionId={sessionId}
+              onImage={onImage}
+              renderNested={renderNested}
+              taskCarry={item.kind === 'agent-turn' ? taskCarry : undefined}
+            />
+          ))
+        : settled && <ReplyFiles text={text} name={`${sessionId}/${key}`} />}
+    </Stack>
+  );
+}
+
+// Which short versions are opened, by session: module scope, so it survives a remount.
+const openQuicks = new Map<string, ReadonlySet<string>>();
+const NONE_OPEN: ReadonlySet<string> = new Set();
 
 // Sticky per-turn override (Compact level), keyed `${sessionId}:${turn.key}`. Module scope
 // so it survives Transcript remount and rebuilds; `t*` keys never collide with `g*` groups.
@@ -1517,6 +1607,7 @@ export function Transcript({
   stepCount,
   renderWorkflowQuestion,
   suggestedReplies,
+  quick,
   designs = false,
   empty = 'Send a prompt to start.',
 }: {
@@ -1528,6 +1619,8 @@ export function Transcript({
   renderWorkflowQuestion?: (items: TranscriptItem[]) => ReactNode;
   /** The replies to tap under the last message (SuggestedReplies). */
   suggestedReplies?: ReactNode;
+  /** Quick view: replies as their short versions. */
+  quick?: boolean;
   /** What stands there before anything was said. */
   empty?: string;
   /** Workflow step count — segments the scroll progress bar per step. */
@@ -1572,11 +1665,36 @@ export function Transcript({
   // Compact level additionally folds each agent turn into a collapsible super-group.
   // The fold allocates fresh agent-turn wrappers around already-reused children, so
   // it needs its own reconcile pass.
+  const status = useStore((s) => s.sessions[sessionId]?.status);
+  // Quick view wraps each reply that has a short version before that fold, and so
+  // does conversation mode, which reads them out.
+  const quickOn = !!quick || conversingSince !== null;
+  const turnLive = status === 'running' || status === 'waiting-permission';
   const items = useMemo(() => {
-    if (compactionLevel !== 'compact') return built;
-    foldedRef.current = reconcileItems(foldedRef.current, foldAgentTurns(built));
+    const short = quickOn ? quickTurns(built, { live: turnLive }) : built;
+    if (compactionLevel !== 'compact' && short === built) return built;
+    foldedRef.current = reconcileItems(
+      foldedRef.current,
+      compactionLevel === 'compact' ? foldAgentTurns(short) : short,
+    );
     return foldedRef.current;
-  }, [built, compactionLevel]);
+  }, [built, compactionLevel, quickOn, turnLive]);
+  const [quicksOpen, setQuicksOpen] = useState<{ sessionId: string; keys: ReadonlySet<string> }>(() => ({
+    sessionId,
+    keys: openQuicks.get(sessionId) ?? NONE_OPEN,
+  }));
+  const quickKeys = quicksOpen.sessionId === sessionId ? quicksOpen.keys : (openQuicks.get(sessionId) ?? NONE_OPEN);
+  const setQuickOpen = useCallback(
+    (key: string, open?: boolean) => {
+      const keys = new Set(openQuicks.get(sessionId));
+      if (open ?? !keys.has(key)) keys.add(key);
+      else keys.delete(key);
+      openQuicks.set(sessionId, keys);
+      setQuicksOpen({ sessionId, keys });
+    },
+    [sessionId],
+  );
+  const toggleQuick = useCallback((key: string) => setQuickOpen(key), [setQuickOpen]);
   // The agent's open tasks at the start of each folded turn (Compact only). Fed the
   // previous map so an unchanged turn keeps its array and its memoized row.
   const taskCarryRef = useRef<ReadonlyMap<string, readonly TaskState[]>>(new Map());
@@ -1584,7 +1702,6 @@ export function Transcript({
     taskCarryRef.current = compactionLevel === 'compact' ? taskCarries(items, taskCarryRef.current) : new Map();
     return taskCarryRef.current;
   }, [items, compactionLevel]);
-  const status = useStore((s) => s.sessions[sessionId]?.status);
   const turnStartedAt = useStore((s) => s.sessions[sessionId]?.turnStartedAt);
   const lastEventAt = useStore((s) => s.lastEventAt[sessionId]);
   // Why the turn is being re-sent, while it is (a string or null, so the selector is stable).
@@ -1876,6 +1993,8 @@ export function Transcript({
     }
     const needed = items.length - index;
     if (needed > windowSize) setWindowSize(needed + INITIAL_WINDOW);
+    // The match is in the full text.
+    if (items[index].kind === 'quick-turn') setQuickOpen(items[index].key, true);
     setJumpKey(items[index].key);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transcriptJump, items]);
@@ -2242,8 +2361,12 @@ export function Transcript({
                   activeGroupKey={activeGroupKey}
                   activeTurnKey={activeTurnKey}
                   liveCompactKey={liveCompactKey}
-                  taskCarry={item.kind === 'agent-turn' ? taskCarry.get(item.key) : undefined}
+                  taskCarry={item.kind === 'agent-turn' || item.kind === 'quick-turn' ? taskCarry.get(item.key) : undefined}
                   atTail={item.kind === 'agent-turn' && item.key === activeTurnKey && item === items.at(-1)}
+                  {...(item.kind === 'quick-turn' && {
+                    quickOpen: quickKeys.has(item.key),
+                    onQuickToggle: toggleQuick,
+                  })}
                 />
               </div>
               {designTurn && !drawing && item.key === designTurn.under && (

@@ -48,7 +48,7 @@ const MIN_LABEL_WORDS = 3;
 /** Openers that carry no information about the step ("Now let me check…"). */
 const LEAD_IN = /^(?:(?:now|next|then|ok(?:ay)?|great|good|first|alright|so)\b[,:]?\s*|(?:let me|let's|i'll|i will|i'm going to|i need to|i am going to)\s+)/i;
 
-function isPassthrough(item: TranscriptItem): boolean {
+export function isPassthrough(item: TranscriptItem): boolean {
   // Live text is never folded away (foldAgentTurns normally keeps it out of the card).
   if (item.kind === 'interject' || item.kind === 'streaming') return true;
   if (item.kind === 'permission') return !item.resolution || answeredByPerson(item);
@@ -506,7 +506,7 @@ export function taskCarries(
     for (const t of taskCalls(item)) applyTaskCall(tasks, t);
   };
   for (const item of items) {
-    if (item.kind !== 'agent-turn') {
+    if (item.kind !== 'agent-turn' && item.kind !== 'quick-turn') {
       apply(item);
       continue;
     }

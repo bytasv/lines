@@ -1,5 +1,5 @@
-import type { ContextCompactData, ReplySuggestionsData, SessionMeta, TranscriptEvent } from '@lines/shared';
-import { hasUnfinishedWorkflow, isLinesSession, subagentParentId, waitsForUser } from '@lines/shared';
+import type { ContextCompactData, QuickReply, ReplySuggestionsData, SessionMeta, TranscriptEvent } from '@lines/shared';
+import { hasUnfinishedWorkflow, isLinesSession, storedQuick, subagentParentId, waitsForUser } from '@lines/shared';
 import type { SessionManager } from './sessions.ts';
 import type { Store } from './store.ts';
 
@@ -56,14 +56,15 @@ export function replyRequest(
 /**
  * The turn that just settled: its result's seq, and what the agent said after its
  * last tool call. Null when it closed without a word, or was a compaction the
- * user asked for, which says nothing new.
+ * user asked for, which says nothing new. `quick` is that message's short version.
  */
-export function lastTurn(events: TranscriptEvent[]): { resultSeq: number; text: string } | null {
+export function lastTurn(events: TranscriptEvent[]): { resultSeq: number; text: string; quick?: QuickReply } | null {
   let end = events.length - 1;
   while (end >= 0 && !isResult(events[end])) end--;
   if (end < 0) return null;
 
   let text = '';
+  let quick: QuickReply | undefined;
   // Backwards, so the first text block met is the last one said.
   for (let i = end - 1; i >= 0; i--) {
     const event = events[i];
@@ -74,17 +75,18 @@ export function lastTurn(events: TranscriptEvent[]): { resultSeq: number; text: 
       continue;
     }
     if (text || event.kind !== 'sdk' || subagentParentId(event.data)) continue;
-    const msg = event.data as { type?: string; message?: { content?: unknown } };
+    const msg = event.data as { type?: string; message?: { content?: unknown }; quick?: unknown };
     if (msg.type !== 'assistant' || !Array.isArray(msg.message?.content)) continue;
     for (const block of [...(msg.message.content as { type?: string; text?: unknown }[])].reverse()) {
       if (block.type === 'tool_use') return null;
       if (block.type === 'text' && typeof block.text === 'string' && block.text.trim()) {
         text = block.text;
+        quick = storedQuick(msg.quick);
         break;
       }
     }
   }
-  return text ? { resultSeq: events[end].seq, text } : null;
+  return text ? { resultSeq: events[end].seq, text, ...(quick ? { quick } : {}) } : null;
 }
 
 const isResult = (event: TranscriptEvent): boolean =>
@@ -113,6 +115,12 @@ function cleanReply(line: string): string {
     .replace(/,$/, '');
 }
 
+/** The choices the agent laid out itself, as replies: all of them, or none when they are too many to tap. */
+function optionReplies(quick: QuickReply): string[] {
+  const options = new Set((quick.options ?? []).map((option) => option.title));
+  return options.size > REPLIES_MAX ? [] : [...options];
+}
+
 const laterStepsOf = (meta: SessionMeta): boolean =>
   hasUnfinishedWorkflow(meta) && meta.workflow!.stepIndex < meta.workflow!.stepStatuses.length - 1;
 
@@ -120,7 +128,8 @@ const laterStepsOf = (meta: SessionMeta): boolean =>
  * When a turn settles and the session waits for the user, asks a small model
  * which short replies fit the end of the agent's message, and writes them to the
  * transcript as a 'reply-suggestions' event. While a plan the user answered is still
- * open, "Update the plan" leads them.
+ * open, "Update the plan" leads them. When the message's short version already lists
+ * the options, they are the replies and no model is asked.
  */
 export class ReplySuggester {
   constructor(
@@ -143,20 +152,12 @@ export class ReplySuggester {
       if (!turn) return;
 
       const planOpen = this.sessions.hasAnsweredPlan(sessionId);
-      const answer = await this.sessions
-        .helper({
-          sessionId,
-          ...replyRequest(turn.text, { laterSteps: laterStepsOf(meta), planOpen }),
-          claudeModel: REPLIES_MODEL,
-          timeoutMs: REPLIES_TIMEOUT_MS,
-        })
-        .catch((err) => {
-          console.warn('[replySuggestions]', err);
-          return null;
-        });
-      const suggested = parseReplies(answer);
+      const options = turn.quick?.options?.length ? optionReplies(turn.quick) : null;
+      const suggested = options ?? parseReplies(await this.askModel(meta, turn.text, planOpen));
+      // Options are never cut: one left out would hide a choice.
+      const room = options ? options.length + 1 : REPLIES_MAX;
       const replies = planOpen
-        ? [UPDATE_PLAN_REPLY, ...suggested.filter((reply) => reply !== UPDATE_PLAN_REPLY)].slice(0, REPLIES_MAX)
+        ? [UPDATE_PLAN_REPLY, ...suggested.filter((reply) => reply !== UPDATE_PLAN_REPLY)].slice(0, room)
         : suggested;
       if (!replies.length) return;
 
@@ -173,5 +174,19 @@ export class ReplySuggester {
     } catch (err) {
       console.warn('[replySuggestions]', err);
     }
+  }
+
+  private askModel(meta: SessionMeta, text: string, planOpen: boolean): Promise<string | null> {
+    return this.sessions
+      .helper({
+        sessionId: meta.id,
+        ...replyRequest(text, { laterSteps: laterStepsOf(meta), planOpen }),
+        claudeModel: REPLIES_MODEL,
+        timeoutMs: REPLIES_TIMEOUT_MS,
+      })
+      .catch((err) => {
+        console.warn('[replySuggestions]', err);
+        return null;
+      });
   }
 }

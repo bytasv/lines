@@ -15,6 +15,11 @@
   padding: 20px 28px 32px;
 }
 
+/* A short version reads as a reply does, and stands as near the pane's corner. */
+.column[data-quick] {
+  padding: 16px 20px 40px;
+}
+
 .version {
   display: flex;
   align-items: center;
@@ -86,4 +91,30 @@
 .dock {
   flex-shrink: 0;
   margin-bottom: 8px;
+}
+
+/* The whole plan under its short version. */
+.quick:not(:last-child) {
+  margin-bottom: 28px;
+}
+
+/* The switch to the whole plan, across from the versions: its words end where Approve does. */
+.barEnd {
+  display: flex;
+  flex-shrink: 0;
+  margin: 0 -6px 0 auto;
+}
+
+.full svg {
+  transition: rotate 160ms ease;
+}
+
+.full[aria-expanded='true'] svg {
+  rotate: 180deg;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .full svg {
+    transition: none;
+  }
 }

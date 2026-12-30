@@ -38,6 +38,7 @@ import type {
   PromptAttachment,
   PromptMention,
   ProviderSwitchBlockInfo,
+  QuickReply,
   ProviderSwitchData,
   QueuedPrompt,
   ReasoningEffort,
@@ -81,6 +82,8 @@ import {
   declinePlanReason,
   KEEP_PLANNING_MESSAGE,
   PLAN_TALK_RULE,
+  KUBI_DESIGN_LABEL,
+  KUBI_SKIP_LABEL,
   keepPlanningReason,
   mcpToolDeletes,
   PLAN_REPLY_MARKER,
@@ -106,10 +109,14 @@ import {
   GEN_PROPOSE_TOOL,
   proposedTogether,
   siblingRan,
+  QUICK_ITEMS_MAX,
+  quickText,
   readGenProposal,
   SESSION_NAME_MAX,
   SPOKEN_MARK,
+  storedQuick,
   subagentParentId,
+  takeQuick,
 } from '@lines/shared';
 import { LINES_MCP_SERVER } from './mcpWorkflowTools.ts';
 import { kubiDesignEnabled } from './kubiDesignRelay.ts';
@@ -132,6 +139,7 @@ import { EditLedger } from './editLedger.ts';
 import { dirtyFiles, lastCommitAt, repoRoot } from './git.ts';
 import { overlapHint, sessionLink } from './parallelSessions.ts';
 import { COMPRESS_RESPONSES_PROMPT } from './caveman.ts';
+import { PLAN_QUICK_MISSING, QUICK_PLAN_PROMPT, QUICK_PROMPT, quickVoicePrompt } from './quickPrompt.ts';
 import { LINES_ASSETS, LINES_INSTRUCTIONS, noteHint, viaNote } from './linesSession.ts';
 import { isCoordinatorTool, LINES_MESSAGES_MAX, LINES_STARTS_MAX, type LinesGate } from './linesTools.ts';
 import { codexCollaborationMode } from './codexPlanMode.ts';
@@ -235,6 +243,16 @@ When the user says to settle or write the plan, call EnterPlanMode, then write t
  * answeredPlanOpen): KEEP_PLANNING_MESSAGE went with that answer alone.
  */
 export const PLAN_TALK_PROMPT = `(Lines: your latest plan is not approved yet, and the user is still talking about it. ${PLAN_TALK_RULE} When they say to update the plan, put in what was agreed since you proposed it, then call ExitPlanMode.)`;
+
+/**
+ * Goes with either of those where Kubi is offered. Whether to design first is the one
+ * question about a plan with a card of its own (KubiChoice), and the answer on that card
+ * is what turns Design mode on.
+ */
+export const PLAN_TALK_KUBI_RULE =
+  'One question is not answered as text: whether to design it first, or to see it before it is built. ' +
+  `Ask the opening question of your Kubi instructions then ("${KUBI_DESIGN_LABEL}" or "${KUBI_SKIP_LABEL}"), and nothing else about the design. ` +
+  'If they skip it, the plan stands: propose it again as it is.';
 
 /** The settle prompt "Settle plan" sends. */
 export const PLAN_DESIGN_SETTLE_PROMPT =
@@ -447,13 +465,11 @@ export function promptTextOf(message: Record<string, unknown>): string {
 /**
  * Conversation mode's voice addendum: rides with every spoken prompt as an extra
  * text block, the same way the MCP connection hint does, so the transcript keeps
- * only what was said and a Codex session gets the identical text. The browser
- * reads aloud only the `SPOKEN_MARK` lines it asks for; everything else stays
- * on screen.
+ * only what was said and a Codex session gets the identical text. It asks for Quick
+ * view's block, which the browser shows as a card and reads aloud, so a spoken
+ * prompt carries this note alone. Mid-turn, the `SPOKEN_MARK` lines are read out.
  */
-export const VOICE_PROMPT = `(This message was spoken in Lines conversation mode; your replies are read aloud.)
-Start your final reply with a short spoken summary: a Markdown blockquote whose first line begins with "${SPOKEN_MARK} ", one to three plain sentences, no code, paths, links or lists. Then write your normal full answer below it; only the summary is read aloud.
-While you work, you may add a separate line starting with "${SPOKEN_MARK} " only for something the user must hear now: a blocker, or a decision you need from them. Use this sparingly.`;
+export const VOICE_PROMPT = quickVoicePrompt(SPOKEN_MARK);
 
 /**
  * Asks the agent to keep a task list on multi-step work. The web's Compact
@@ -1534,10 +1550,10 @@ function planRevisedNote(planPath: string): string {
 }
 
 /**
- * Fold the revised-plan note into a keep-planning deny reason. Placed before the
- * user's words (PLAN_REPLY_MARKER) so the card still renders only those back.
+ * Fold a note of ours into a keep-planning deny reason. Placed before the user's
+ * words (PLAN_REPLY_MARKER) so the card still renders only those back.
  */
-function withPlanRevisedNote(denyMessage: string | undefined, note: string): string {
+function withPlanNote(denyMessage: string | undefined, note: string): string {
   if (!denyMessage) return note;
   const at = denyMessage.indexOf(PLAN_REPLY_MARKER);
   return at === -1
@@ -1697,7 +1713,9 @@ export function lastHumanGesture(events: TranscriptEvent[]): string | null {
 }
 
 /** {@link lastHumanGesture}, with who it came through: a message steered in by the coordinator is one too. */
-function lastGesture(events: TranscriptEvent[]): ({ text: string; attachments?: Attachment[] } & ViaFields) | null {
+function lastGesture(
+  events: TranscriptEvent[],
+): ({ text: string; attachments?: Attachment[]; voice?: boolean } & ViaFields) | null {
   // Resolutions store `toolName: ''`, so the tool has to come from the request.
   const tools = new Map<string, string>();
   for (const event of events) {
@@ -1724,6 +1742,7 @@ function lastGesture(events: TranscriptEvent[]): ({ text: string; attachments?: 
       return {
         text: text ? `${RETRY_GESTURE_PREAMBLE}\n\n${text}` : RETRY_GESTURE_PREAMBLE,
         ...(attachments?.length ? { attachments } : {}),
+        ...(data.voice ? { voice: true } : {}),
         ...viaOf(data),
       };
     }
@@ -1772,6 +1791,60 @@ function assistantTextOf(message: { type?: string; message?: unknown }): string 
     .map((b) => b.text)
     .join('\n\n')
     .trim();
+}
+
+/**
+ * An agent message with its `quick` block taken out of the text and stored beside it
+ * (see shared/quickReply.ts), whatever the setting says: the agent may write one
+ * because an earlier message asked. A result repeats the reply's text, so it is
+ * cleaned too. Always a copy; the same object when there is no block.
+ */
+export function withQuick<T extends { type?: unknown }>(msg: T): T {
+  const said = (text: string) => {
+    const taken = takeQuick(text);
+    return { ...taken, text: taken.text || (taken.quick ? quickText(taken.quick) : '') };
+  };
+  if (msg.type === 'result') {
+    const { result } = msg as { result?: unknown };
+    if (typeof result !== 'string') return msg;
+    const { text } = said(result);
+    return text === result ? msg : { ...msg, result: text };
+  }
+  if (msg.type !== 'assistant' || subagentParentId(msg)) return msg;
+  const message = (msg as { message?: { content?: unknown } }).message;
+  if (!Array.isArray(message?.content)) return msg;
+  const content = message.content as { type?: unknown; text?: unknown }[];
+  const at = content.findIndex((b) => b?.type === 'text' && typeof b.text === 'string' && b.text.trim());
+  if (at < 0) return msg;
+  const block = content[at]!;
+  const { text, quick } = said(block.text as string);
+  if (text === block.text) return msg;
+  return {
+    ...msg,
+    message: { ...message, content: content.map((b, i) => (i === at ? { ...b, text } : b)) },
+    ...(quick ? { quick } : {}),
+  };
+}
+
+/**
+ * The short version the agent wrote for the plan it is proposing now: this turn's
+ * newest, unless an earlier plan had it or a question was asked since. What led to a
+ * question is about that question.
+ */
+export function planQuick(events: TranscriptEvent[]): QuickReply | undefined {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i]!;
+    if (event.kind === 'user') return undefined;
+    if (
+      event.kind === 'permission' &&
+      ['ExitPlanMode', 'AskUserQuestion'].includes((event.data as PermissionRequestData).toolName)
+    ) {
+      return undefined;
+    }
+    const quick = event.kind === 'sdk' ? storedQuick((event.data as { quick?: unknown } | null)?.quick) : undefined;
+    if (quick) return quick;
+  }
+  return undefined;
 }
 
 export function normalizeCodexMcpStatuses(raw: unknown): McpServerStatusInfo[] {
@@ -2030,6 +2103,8 @@ interface PromptExtra extends ViaFields {
 /** What pushTurn needs to route a turn that opens here (see prompt). */
 interface TurnRouteHint {
   source: TurnSource;
+  /** What was asked, without the notes pushed along with it. */
+  words: string;
   lastTurnFailed: boolean;
   retryWithFeedback: boolean;
 }
@@ -2295,6 +2370,8 @@ export class SessionManager {
   /** The plan side-chat's side query (see planSideChat.ts). A field for the same
    *  reason forkSession is: so a test can stand in for the SDK. */
   planChatRunner: PlanChatRunner = runPlanChatTurn;
+  /** Sessions whose plan was sent back for its short version, until it comes again. */
+  private quickAsked = new Set<string>();
   /** How long one side question may run before it is abandoned. */
   planChatTimeoutMs = 5 * 60_000;
   /** The side question in flight per plan card, keyed `sessionId\0requestId`. */
@@ -3699,7 +3776,8 @@ export class SessionManager {
     const startedAt = meta.turnStartedAt;
     const pick = await this.decideTurn({
       rule,
-      prompt: promptTextOf(message),
+      // Without the notes that ride along: they are not what the turn is about.
+      prompt: hint.words,
       currentModel: meta.model,
       currentEffort: meta.reasoningEffort,
       source: hint.source,
@@ -4172,7 +4250,7 @@ export class SessionManager {
       meta,
       {
         type: 'user',
-        message: { role: 'user', content: this.promptContent(last.text, last.attachments, false, this.planNoteFor(meta, last.text), this.overlapSent.get(sessionId), last) },
+        message: { role: 'user', content: this.promptContent(last.text, last.attachments, this.quickNoteFor(meta, last.text, last.voice), this.planNoteFor(meta, last.text), this.overlapSent.get(sessionId), last) },
         parent_tool_use_id: null,
       },
       { attachments: last.stored },
@@ -5123,7 +5201,7 @@ export class SessionManager {
     const last = this.lastPromptForRetry(sessionId);
     if (!last) return;
     this.markRetry(sessionId);
-    this.prompt(sessionId, last.text, last.source, last.attachments, [], undefined, undefined, undefined, viaOf(last));
+    this.prompt(sessionId, last.text, last.source, last.attachments, [], undefined, undefined, last.voice, viaOf(last));
   }
 
   /** The user's newest input for the failed turn + attachments rehydrated from
@@ -5147,6 +5225,8 @@ export class SessionManager {
         attachments: PromptAttachment[];
         /** The same attachments as the refs already on disk, for a re-push that must not stage them again. */
         stored: Attachment[];
+        /** It was spoken, so its answer is read aloud. */
+        voice?: boolean;
       } & ViaFields)
     | null {
     // A compaction emits no 'user' event, so stripping changes nothing here —
@@ -5154,7 +5234,7 @@ export class SessionManager {
     const events = withoutCompactSpans(this.store.loadTranscript(sessionId));
     const last = events.filter((e) => e.kind === 'user').at(-1);
     const data = last?.data as
-      | ({ text?: string; source?: TurnSource; attachments?: Attachment[] } & ViaFields)
+      | ({ text?: string; source?: TurnSource; attachments?: Attachment[]; voice?: boolean } & ViaFields)
       | undefined;
 
     // For the failures where the phrasing is what failed, say so in the re-sent
@@ -5172,6 +5252,7 @@ export class SessionManager {
         source: data?.source ?? 'user',
         attachments: this.reloadAttachments(sessionId, found.attachments),
         stored: found.attachments ?? [],
+        ...(found.voice ? { voice: true } : {}),
         ...viaOf(found),
       };
     }
@@ -5186,6 +5267,7 @@ export class SessionManager {
       source: data.source ?? 'user',
       attachments,
       stored: data.attachments ?? [],
+      ...(data.voice ? { voice: true } : {}),
       ...viaOf(data),
     };
   }
@@ -5580,11 +5662,11 @@ export class SessionManager {
     const overlap = text.startsWith('/') ? null : this.takeHints(meta);
     if (overlap) this.overlapSent.set(sessionId, overlap);
     else this.overlapSent.delete(sessionId);
-    const content = this.promptContent(text, attachments, voice, this.planNoteFor(meta, text), overlap, extra);
+    const content = this.promptContent(text, attachments, this.quickNoteFor(meta, text, voice), this.planNoteFor(meta, text), overlap, extra);
     this.pushTurnSafely(
       meta,
       { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null },
-      { route: { source, lastTurnFailed, retryWithFeedback }, attachments: stored },
+      { route: { source, words: text, lastTurnFailed, retryWithFeedback }, attachments: stored },
     );
   }
 
@@ -5604,7 +5686,20 @@ export class SessionManager {
     const design = planDesignPromptFor(meta);
     if (design) return design;
     // A slash command goes to the CLI alone.
-    return !text.startsWith('/') && this.hasAnsweredPlan(meta.id) ? PLAN_TALK_PROMPT : null;
+    if (text.startsWith('/') || !this.hasAnsweredPlan(meta.id)) return null;
+    return kubiDesignEnabled() ? `${PLAN_TALK_PROMPT}\n(${PLAN_TALK_KUBI_RULE})` : PLAN_TALK_PROMPT;
+  }
+
+  /**
+   * The note that asks for the reply's short version, or null: conversation mode's for
+   * a spoken prompt, Quick view's while it is on. Not for a typed message to the
+   * coordinator, whose replies are short, nor for a slash command.
+   */
+  private quickNoteFor(meta: SessionMeta, text: string, voice?: boolean): string | null {
+    if (voice) return VOICE_PROMPT;
+    if (text.startsWith('/') || isLinesSession(meta)) return null;
+    if (this.store.loadSettings()?.quickReplies !== true) return null;
+    return meta.permissionMode === 'plan' ? QUICK_PLAN_PROMPT : QUICK_PROMPT;
   }
 
   /**
@@ -5624,7 +5719,8 @@ export class SessionManager {
   private promptContent(
     text: string,
     attachments: PromptAttachment[],
-    voice?: boolean,
+    /** Asks for the reply's short version (see quickNoteFor). */
+    quickNote?: string | null,
     /** Design mode's note or the open plan's, riding with the text (see planNoteFor). */
     planNote?: string | null,
     /** Another session edited this one's files (see takeOverlapHint). */
@@ -5638,7 +5734,7 @@ export class SessionManager {
       ...(text ? [{ type: 'text', text }] : []),
       ...(via?.via ? [{ type: 'text', text: viaNote(via.via) }] : []),
       ...(mcpHint ? [{ type: 'text', text: mcpHint }] : []),
-      ...(voice ? [{ type: 'text', text: VOICE_PROMPT }] : []),
+      ...(quickNote ? [{ type: 'text', text: quickNote }] : []),
       ...(planNote ? [{ type: 'text', text: planNote }] : []),
       ...(overlap ? [{ type: 'text', text: overlap }] : []),
     ];
@@ -7300,7 +7396,10 @@ export class SessionManager {
         source === 'user' && meta0 ? this.takeQueuedPlanReply(meta0, actor) : ([] as string[]);
       const body = [planCommentsBody(comments), ...folded].filter(Boolean).join('\n\n');
       if (body) denyMessage = keepPlanningReason(body);
-      if (revisedPlan) denyMessage = withPlanRevisedNote(denyMessage, planRevisedNote(revisedPlan));
+      if (revisedPlan) denyMessage = withPlanNote(denyMessage, planRevisedNote(revisedPlan));
+      if (kubiDesignEnabled() && denyMessage?.startsWith(KEEP_PLANNING_MESSAGE) && denyMessage.includes(PLAN_REPLY_MARKER)) {
+        denyMessage = withPlanNote(denyMessage, PLAN_TALK_KUBI_RULE);
+      }
     }
     // updatedInput is recorded so a worker rpc re-send after a bridge restart
     // can be answered from the transcript with the exact approved input — the
@@ -8230,7 +8329,9 @@ export class SessionManager {
     }
   }
 
-  handleWorkerEvent(sessionId: string, msg: Record<string, unknown> & { type: string }) {
+  handleWorkerEvent(sessionId: string, raw: Record<string, unknown> & { type: string }) {
+    // The reply's short version leaves the text here, before anything reads it.
+    const msg = withQuick(raw);
     // Codex events are translated into SDK shape and then fall straight through
     // this same function. That boundary is the whole design: everything below —
     // the `result` settle pass, `markTurnLive`, the transcript format on disk and
@@ -8612,7 +8713,7 @@ export class SessionManager {
       { item: { type: 'agentMessage', id: open.id, text: open.text } },
       { newId: () => randomUUID(), model: meta ? resolveModelId(meta.model) : '' },
     );
-    for (const message of messages) {
+    for (const message of messages.map(withQuick)) {
       live.codexLastText = assistantTextOf(message) || live.codexLastText;
       this.handleWorkerEvent(sessionId, message as SdkShapedMessage);
     }
@@ -8718,7 +8819,7 @@ export class SessionManager {
     if (method === 'item/completed') {
       const item = params.item as { type?: unknown; text?: unknown } | undefined;
       if (item?.type === 'plan' && typeof item.text === 'string' && item.text.trim()) {
-        live.codexPlanText = item.text;
+        live.codexPlanText = takeQuick(item.text).text || item.text;
       }
     }
     // Whatever ends the turn ends the open message too: keep what streamed before
@@ -8727,7 +8828,7 @@ export class SessionManager {
     // Read before the settle below: it may flush a queued prompt, and that opens
     // the next turn with a flag of its own.
     const designing = live.codexDesignTurn === true || planDesignActive(meta);
-    for (const message of messages) {
+    for (const message of messages.map(withQuick)) {
       // Remembered before the event is handled, so a settle in the same batch
       // still sees the text that arrived with it.
       const text = assistantTextOf(message);
@@ -10168,6 +10269,10 @@ export class SessionManager {
       }
     }
 
+    if (toolName === 'ExitPlanMode' && !resend && this.planLacksQuick(sessionId)) {
+      return { behavior: 'deny', message: PLAN_QUICK_MISSING };
+    }
+
     // In a workflow plan step the plan-review card is the gate: it surfaces via
     // askPermission below, and approving it advances the workflow (see
     // resolvePermission) rather than implementing in-place, so the step stays
@@ -10435,6 +10540,24 @@ export class SessionManager {
       : { behavior: 'deny', message: answer.denyMessage || 'User denied this tool call in the UI.' };
   }
 
+  /**
+   * Whether this plan goes back to the agent for its short version, or for one that says
+   * enough to approve from. Once per plan: one that comes without again is shown in full.
+   */
+  private planLacksQuick(sessionId: string): boolean {
+    const parts = () => {
+      const { text, facts = [] } = planQuick(this.store.loadTranscript(sessionId)) ?? {};
+      return facts.length + (text ? 1 : 0);
+    };
+    const wanted = this.store.loadSettings()?.quickReplies === true && parts() <= QUICK_ITEMS_MAX;
+    if (wanted && !this.quickAsked.has(sessionId)) {
+      this.quickAsked.add(sessionId);
+      return true;
+    }
+    this.quickAsked.delete(sessionId);
+    return false;
+  }
+
   /** Why an asset may not be saved into the project now: planning changes no file. */
   private assetSaveRefusal(meta: SessionMeta | undefined, toolName: string, input: Record<string, unknown>): string | null {
     if (meta?.permissionMode !== 'plan' || !isAssetSave(toolName, input)) return null;
@@ -10465,10 +10588,12 @@ export class SessionManager {
   ): Promise<PermissionAnswer> {
     const state = this.liveState(sessionId);
     if (!skipEmit) {
+      const quick = toolName === 'ExitPlanMode' ? planQuick(this.store.loadTranscript(sessionId)) : undefined;
       this.emitEvent(sessionId, 'permission', {
         requestId,
         toolName,
         input,
+        ...(quick ? { quick } : {}),
         guardReason,
         ...(judgePaused ? { judgePaused: true } : {}),
         ...(askReason ? { askReason } : {}),

@@ -204,6 +204,7 @@ const AI_PERMISSION_JUDGE_MODEL_KEY = 'lines.aiPermissionJudgeModel';
 const COMPRESS_RESPONSES_KEY = 'lines.compressResponses';
 const PARALLEL_AWARENESS_KEY = 'lines.parallelAwareness';
 const SUGGESTED_REPLIES_KEY = 'lines.suggestedReplies';
+const QUICK_VIEW_KEY = 'lines.quickView';
 const CLAUDE_CODE_MODE_KEY = 'lines.claudeCodeMode';
 const PLAN_REASONING_EFFORT_KEY = 'lines.planReasoningEffort';
 const SMART_ROUTING_KEY = 'lines.smartRouting';
@@ -1663,6 +1664,8 @@ interface UiState {
   /** Keep gitignored files out of the file tree and the Cmd+P palette. Persisted
    *  in localStorage, local-only (never synced — it is a per-browser view choice). */
   hideIgnored: boolean;
+  /** Quick view: replies and plans as their short versions. Per browser, unlike `quickReplies`. */
+  quickView: boolean;
   /** Transcript compaction level; persisted in localStorage. */
   compactionLevel: CompactionLevel;
   /** Show server-generated 1-2 sentence turn summaries in Compact view; off shows agent narration instead. */
@@ -1683,6 +1686,8 @@ interface UiState {
   parallelAwareness: boolean;
   /** Offer short replies under the agent's last message. Global. */
   suggestedReplies: boolean;
+  /** Agents on this computer write short versions of their replies. Undefined until somebody chose. Global. */
+  quickReplies?: boolean;
   /** Experimental: run Claude queries with Code Mode on. Global. */
   claudeCodeMode: boolean;
   /** Dictation language: `auto` or an ISO 639-1 code. Synced with the settings. */
@@ -2033,6 +2038,7 @@ interface UiState {
   setCompressResponses: (on: boolean) => void;
   setParallelAwareness: (on: boolean) => void;
   setSuggestedReplies: (on: boolean) => void;
+  setQuickReplies: (on: boolean) => void;
   setClaudeCodeMode: (on: boolean) => void;
   setVoiceLanguage: (code: string) => void;
   setVoiceTranslate: (on: boolean) => void;
@@ -2048,6 +2054,7 @@ interface UiState {
   setTypesafeKey: (key: string) => void;
   clearTypesafeKey: () => void;
   setHideIgnored: (on: boolean) => void;
+  setQuickView: (on: boolean) => void;
   setAssetsOpen: (open: boolean, at?: string | null) => void;
   /**
    * Open a folder's or an asset's tab: `preview` (a plain click) in the strip's preview
@@ -2263,6 +2270,7 @@ export const useStore = create<UiState>((set, get) => {
         compressResponses: s.compressResponses,
         parallelAwareness: s.parallelAwareness,
         suggestedReplies: s.suggestedReplies,
+        ...(s.quickReplies === undefined ? {} : { quickReplies: s.quickReplies }),
         claudeCodeMode: s.claudeCodeMode,
         voiceLanguage: s.voiceLanguage,
         voiceTranslate: s.voiceTranslate,
@@ -2527,6 +2535,8 @@ export const useStore = create<UiState>((set, get) => {
       compressResponses: s.compressResponses ?? state.compressResponses,
       parallelAwareness: s.parallelAwareness ?? state.parallelAwareness,
       suggestedReplies: s.suggestedReplies ?? state.suggestedReplies,
+      // Not kept from the machine before: unset means it was never asked for there.
+      quickReplies: s.quickReplies,
       claudeCodeMode: s.claudeCodeMode ?? state.claudeCodeMode,
       voiceLanguage: s.voiceLanguage ?? state.voiceLanguage,
       voiceTranslate: s.voiceTranslate ?? state.voiceTranslate,
@@ -2586,6 +2596,12 @@ export const useStore = create<UiState>((set, get) => {
     const id = s.primaryDeviceId ?? '';
     set({ guestLayouts: { ...s.guestLayouts, [id]: { ...s.guestLayouts[id], ...patch } } });
     sendToMachine(id, { type: 'saveSessionLayout', layout: patch });
+  };
+
+  /** Quick view is on here, and the computer now on screen was never told to write short versions. */
+  const askForQuickReplies = () => {
+    const { quickView, quickReplies, access } = get();
+    if (quickView && quickReplies === undefined && !access) get().setQuickReplies(true);
   };
 
   /**
@@ -2760,6 +2776,7 @@ export const useStore = create<UiState>((set, get) => {
   lastFileSave: null,
   transcriptJump: null,
   hideIgnored: loadHideIgnored(),
+  quickView: localStorage.getItem(QUICK_VIEW_KEY) === 'true',
   compactionLevel: loadCompactionLevel(),
   turnSummariesEnabled: loadTurnSummariesEnabled(),
   autoContinueInterrupted: loadAutoContinueInterrupted(),
@@ -2865,6 +2882,8 @@ export const useStore = create<UiState>((set, get) => {
     // Its settings, which waited in its slice while another machine was on screen.
     const { settings } = get().machines[deviceId];
     if (settings) applySettings(settings);
+    else set({ quickReplies: undefined });
+    if (get().bootstrapped) askForQuickReplies();
   },
   setMachineOffline: (offline, deviceId) =>
     set((state) => {
@@ -3446,6 +3465,13 @@ export const useStore = create<UiState>((set, get) => {
     set({ hideIgnored: on });
   },
 
+  setQuickView: (on) => {
+    localStorage.setItem(QUICK_VIEW_KEY, String(on));
+    set({ quickView: on });
+    // Off leaves them being written: the replies in between are short too once it is back on.
+    if (on && !get().quickReplies) get().setQuickReplies(true);
+  },
+
   setCompactionLevel: (level) => {
     localStorage.setItem(COMPACTION_LEVEL_KEY, level);
     set({ compactionLevel: level });
@@ -3530,6 +3556,11 @@ export const useStore = create<UiState>((set, get) => {
   setSuggestedReplies: (on) => {
     localStorage.setItem(SUGGESTED_REPLIES_KEY, String(on));
     set({ suggestedReplies: on });
+    pushSettings();
+  },
+
+  setQuickReplies: (on) => {
+    set({ quickReplies: on });
     pushSettings();
   },
 
@@ -4095,6 +4126,10 @@ export const useStore = create<UiState>((set, get) => {
         if (fromPrimary && msg.settings) applySettings(msg.settings);
         // No settings there yet, or another machine's sessions: the tabs still go by both.
         else rejoinTabs();
+        if (fromPrimary) {
+          if (!msg.settings) set({ quickReplies: undefined });
+          askForQuickReplies();
+        }
         // Somebody else's machine: its owner's sidebar layout, kept per machine.
         // A session share sends none, and its list stays flat.
         if (msg.access) {

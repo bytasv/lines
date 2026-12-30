@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { spokenLine } from '@lines/shared';
 import type { ConversationUi } from '../store';
 import type { TranscriptItem } from '../lib/transcript';
 import { conversationLevel } from '../lib/useConversation';
@@ -92,5 +93,6 @@ export function readingBlock(c: ConversationUi | null, sessionId: string, item: 
   if (!piece) return -1;
   if (item.kind === 'assistant') return item.blocks.findIndex((b) => b.type === 'text' && b.text === piece);
   if (item.kind === 'streaming') return item.text.includes(piece) ? 0 : -1;
+  if (item.kind === 'quick-turn') return spokenLine(item.quick) === piece ? 0 : -1;
   return -1;
 }

@@ -4,7 +4,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import type { TranscriptEvent } from '@lines/shared';
-import { collectTurns, findStepStart, scanTurnActivity, unresolvedPermissionIds } from './sessions.ts';
+import {
+  collectTurns,
+  findStepStart,
+  planQuick,
+  scanTurnActivity,
+  unresolvedPermissionIds,
+  withQuick,
+} from './sessions.ts';
 
 let seq = 0;
 const ev = (kind: TranscriptEvent['kind'], data: unknown): TranscriptEvent =>
@@ -281,4 +288,38 @@ test('findStepStart falls back to the newest started marker, then to -1', () => 
   const events = [started(0), user('one'), assistant(text('a')), started(3), user('two')];
   assert.equal(findStepStart(events, 7), 3); // seq-independent: index of the started(3) event
   assert.equal(findStepStart([user('x')], 0), -1);
+});
+
+// Quick view: the block an agent begins its last message with
+
+const BLOCK = '```quick\n{"title":"It works"}\n```';
+const message = (...content: unknown[]) => ({ type: 'assistant', message: { content } });
+
+test('withQuick stores the short version beside the text, on a copy', () => {
+  const raw = message({ type: 'thinking', thinking: 'hm' }, text(`${BLOCK}\n\nLong answer.`));
+  const clean = withQuick(raw) as typeof raw & { quick?: unknown };
+  assert.deepEqual(clean.quick, { title: 'It works' });
+  assert.deepEqual(clean.message.content[1], text('Long answer.'));
+  assert.match((raw.message.content[1] as { text: string }).text, /quick/);
+  assert.equal(withQuick(clean), clean);
+});
+
+test('withQuick never leaves a message empty', () => {
+  assert.deepEqual((withQuick(message(text(BLOCK))) as ReturnType<typeof message>).message.content, [text('It works')]);
+});
+
+test('withQuick cleans the result that repeats the reply, and leaves the rest alone', () => {
+  assert.deepEqual(withQuick({ type: 'result', result: `${BLOCK}\n\nLong answer.` }), { type: 'result', result: 'Long answer.' });
+  const sub = { ...message(text(`${BLOCK}\nx`)), parent_tool_use_id: 't1' };
+  for (const msg of [sub, message(text('Plain.')), message(tool('Read', {})), { type: 'result' }]) assert.equal(withQuick(msg), msg);
+});
+
+test('planQuick is this turn\'s, and not an earlier plan\'s', () => {
+  const short = (title: string) => ev('sdk', { ...message(text('x')), quick: { title } });
+  assert.deepEqual(planQuick([user('plan'), short('A list'), assistant(tool('ExitPlanMode', {}))]), { title: 'A list' });
+  assert.equal(planQuick([user('one'), short('Old'), user('plan'), assistant(text('hm'))]), undefined);
+  const plan = ev('permission', { requestId: 'p1', toolName: 'ExitPlanMode', input: {} });
+  assert.equal(planQuick([user('plan'), short('First'), plan, assistant(text('again'))]), undefined);
+  const question = ev('permission', { requestId: 'q1', toolName: 'AskUserQuestion', input: {} });
+  assert.equal(planQuick([user('plan'), short('Which one?'), question, assistant(text('written'))]), undefined);
 });

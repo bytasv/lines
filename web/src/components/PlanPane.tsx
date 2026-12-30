@@ -4,6 +4,7 @@
  * chat is the session's own; a question about the plan is asked there.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Button, Menu, Modal, Tooltip, UnstyledButton } from '@mantine/core';
 import { IconCheck, IconChevronDown, IconFileText } from '@tabler/icons-react';
 import type { SessionMeta, TranscriptEvent } from '@lines/shared';
@@ -13,7 +14,7 @@ import { pendingPermissions } from '../lib/pendingPermissions';
 import { permissionModeLabel } from '../lib/permissionModes';
 import { askAboutPlan, replyInChat, usePlanActions } from '../lib/planActions';
 import { closePhonePlan, openPlan, readPlan, usePhonePlanOpen, usePlanReading } from '../lib/sessionPane';
-import { PLAN_STATE_LABEL, type SessionPlan } from '../lib/sessionPlans';
+import { PLAN_STATE_LABEL, shortPlan, type SessionPlan } from '../lib/sessionPlans';
 import { readPlanComments, useStore } from '../store';
 import { AskCard, AskFooter, AskHeader, askStyles } from './AskCard';
 import { CommentablePlan, PlanCommentList, usePlanComments } from './CommentablePlan';
@@ -22,6 +23,7 @@ import { PaneColumn, PaneFooter, PaneToggles } from './PaneSplit';
 import { TapGuard } from './PermissionPrompt';
 import { PHONE_PALETTE, PhoneBar } from './PhoneBar';
 import styles from './PlanPane.module.css';
+import { QuickAnswer } from './QuickAnswer';
 
 /** The Plan switch: like Design's, it ends the chat's title row, or heads the open pane's. */
 export function PlanToggle({ open, onClick }: { open: boolean; onClick: () => void }) {
@@ -110,11 +112,14 @@ function PlanReview({
   session,
   plan,
   latest,
+  bar,
   phone,
 }: {
   session: SessionMeta;
   plan: SessionPlan;
   latest: boolean;
+  /** Where in the pane's row of controls the switch to the whole text goes. A phone has it under the short version. */
+  bar?: HTMLElement | null;
   phone?: boolean;
 }) {
   const sessionId = session.id;
@@ -126,6 +131,11 @@ function PlanReview({
   const owner = useSessionOwner(sessionId);
   // Conversation mode has no message box to attach a passage to.
   const talking = useStore((s) => s.conversation?.sessionId === sessionId);
+  // Quick view: the plan's short version, with the whole text and its comments under "Full plan".
+  const quickView = useStore((s) => s.quickView);
+  const quick = quickView ? shortPlan(plan, text) : undefined;
+  const [full, setFull] = useState(false);
+  const toggleFull = () => setFull((v) => !v);
 
   // Which comment's passage to emphasize: the one being rewritten, else the one pointed at.
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -164,34 +174,58 @@ function PlanReview({
 
   return (
     <>
+      {quick &&
+        bar &&
+        createPortal(
+          <UnstyledButton className={`${styles.version} ${styles.full}`} aria-expanded={full} onClick={toggleFull}>
+            Full plan
+            <IconChevronDown size={12} />
+          </UnstyledButton>,
+          bar,
+        )}
       <div className={styles.scroll} data-testid="plan-text">
-        <div className={styles.column}>
-          <CommentablePlan
-            sessionId={sessionId}
-            text={text}
-            readOnly={!waiting || !actions.mayWrite}
-            onAdd={review.add}
-            comments={comments}
-            activeId={emphasized}
-            onHover={setActiveId}
-            onEditComment={review.update}
-            onDeleteComment={review.remove}
-            scrollRequest={scrollRequest}
-            fz={phone ? undefined : 'md'}
-            onAsk={
-              actions.mayWrite && !session.readOnly && !talking ? (quote) => askAboutPlan(sessionId, quote) : undefined
-            }
-          />
-          <PlanCommentList
-            sessionId={sessionId}
-            comments={comments}
-            activeId={emphasized}
-            onActive={setActiveId}
-            onEditing={setEditingId}
-            onUpdate={review.update}
-            onRemove={review.remove}
-            onReveal={(id) => setScrollRequest((r) => ({ id, nonce: (r?.nonce ?? 0) + 1 }))}
-          />
+        <div className={styles.column} data-quick={quick ? '' : undefined}>
+          {quick && (
+            <div className={styles.quick}>
+              <QuickAnswer
+                plan="whole"
+                quick={quick}
+                fullLabel={phone ? 'Full plan' : undefined}
+                open={full}
+                onToggle={toggleFull}
+              />
+            </div>
+          )}
+          {(!quick || full) && (
+            <>
+              <CommentablePlan
+                sessionId={sessionId}
+                text={text}
+                readOnly={!waiting || !actions.mayWrite}
+                onAdd={review.add}
+                comments={comments}
+                activeId={emphasized}
+                onHover={setActiveId}
+                onEditComment={review.update}
+                onDeleteComment={review.remove}
+                scrollRequest={scrollRequest}
+                fz={phone ? undefined : 'md'}
+                onAsk={
+                  actions.mayWrite && !session.readOnly && !talking ? (quote) => askAboutPlan(sessionId, quote) : undefined
+                }
+              />
+              <PlanCommentList
+                sessionId={sessionId}
+                comments={comments}
+                activeId={emphasized}
+                onActive={setActiveId}
+                onEditing={setEditingId}
+                onUpdate={review.update}
+                onRemove={review.remove}
+                onReveal={(id) => setScrollRequest((r) => ({ id, nonce: (r?.nonce ?? 0) + 1 }))}
+              />
+            </>
+          )}
         </div>
       </div>
       <PaneFooter says={says} phone={phone}>
@@ -235,6 +269,7 @@ export function PlanPane({
   onClose: () => void;
 }) {
   const { shown, latest } = useShownPlan(session.id, plans);
+  const [bar, setBar] = useState<HTMLElement | null>(null);
   return (
     <PaneColumn
       sessionId={session.id}
@@ -245,10 +280,11 @@ export function PlanPane({
             {designToggle}
           </PaneToggles>
           <Versions sessionId={session.id} plans={plans} />
+          <span ref={setBar} className={styles.barEnd} />
         </>
       }
     >
-      <PlanReview key={shown.requestId} session={session} plan={shown} latest={shown === latest} />
+      <PlanReview key={shown.requestId} session={session} plan={shown} latest={shown === latest} bar={bar} />
     </PaneColumn>
   );
 }
@@ -301,12 +337,15 @@ export function PlanDock({
 }) {
   const { mayApprove, canApprove, busy, approve } = usePlanActions(sessionId, plan);
   const owner = useSessionOwner(sessionId);
+  const quickView = useStore((s) => s.quickView);
+  const { content } = useFileContent(quickView && plan?.quick ? plan.planPath : undefined);
   if (plan?.state !== 'waiting' || pendingPermissions(events ?? []).length > 0) return null;
+  const quick = quickView ? shortPlan(plan, content ?? plan.text) : undefined;
   return (
     <div className={`lines-transcript-column ${styles.dock}`}>
       <TapGuard key={plan.requestId}>
         <AskCard phone testId="plan-card" label="Plan ready">
-          <AskHeader mark="plan" title={plan.title} />
+          {quick ? <QuickAnswer quick={quick} plan="brief" /> : <AskHeader mark="plan" title={plan.title} />}
           {!mayApprove && (
             <div className={askStyles.note}>
               Waiting for {owner?.name ?? owner?.email ?? 'the owner'} to approve this.

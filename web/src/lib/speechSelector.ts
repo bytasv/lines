@@ -12,7 +12,7 @@
  *
  * Pure, tested in server/src/speechSelector.test.ts.
  */
-import { SPOKEN_MARK } from '@lines/shared';
+import { SPOKEN_MARK, spokenLine, type QuickReply } from '@lines/shared';
 import type { ToolBlock, TranscriptItem } from './transcript.ts';
 import { narrationLabel, turnSteps, type TurnStep } from './turnSteps.ts';
 import { firstSentences, speechText } from './speechText.ts';
@@ -232,10 +232,12 @@ function questionCue(input: Record<string, unknown>): string {
   return `${speechText(q.question)}${choices}${more}`;
 }
 
-function permissionCue(item: Extract<TranscriptItem, { kind: 'permission' }>): string {
+function permissionCue(item: Extract<TranscriptItem, { kind: 'permission' }>, toldPlan: boolean): string {
   switch (item.data.toolName) {
-    case 'ExitPlanMode':
-      return 'The plan is ready. Say approve, or tell me what to change.';
+    case 'ExitPlanMode': {
+      const about = item.data.quick && !toldPlan ? ` ${spokenLine(item.data.quick)}` : '';
+      return `The plan is ready.${about} Say approve, or tell me what to change.`;
+    }
     case 'AskUserQuestion':
       return questionCue(item.data.input);
     case 'Bash':
@@ -268,6 +270,8 @@ export function selectSpeech(input: SelectorInput): SpeechLine[] {
   const { items, turnKey, live } = input;
   const out: SpeechLine[] = [];
   let spokeMarked = false;
+  /** The turn's own short version, read already: a plan's card repeats it. */
+  let quickRead: QuickReply | undefined;
 
   // Checklist: the task list's first appearance, then each step as it becomes active.
   if (input.checklist !== 'off' && live) {
@@ -313,7 +317,15 @@ export function selectSpeech(input: SelectorInput): SpeechLine[] {
   for (const item of items) {
     if (item.kind === 'assistant' || item.kind === 'streaming') {
       const text = item.kind === 'assistant' ? assistantText(item) : item.text;
+      if (item.quick) {
+        quickRead = item.quick;
+        spokeMarked = true;
+        const line = spokenLine(item.quick);
+        out.push({ key: `${turnKey}:say:${keyText(line)}`, kind: 'summary', text: line, piece: line });
+      }
       for (const piece of spokenPieces(text, item.kind === 'assistant')) {
+        // The summary an agent used to write: the short version says it.
+        if (item.quick && piece.quote) continue;
         const spoken = speechText(piece.text);
         if (!spoken) continue;
         spokeMarked = true;
@@ -328,7 +340,7 @@ export function selectSpeech(input: SelectorInput): SpeechLine[] {
       continue;
     }
     if (item.kind === 'permission' && !item.resolution) {
-      out.push({ key: `${turnKey}:perm:${item.data.requestId}`, kind: 'cue', text: permissionCue(item) });
+      out.push({ key: `${turnKey}:perm:${item.data.requestId}`, kind: 'cue', text: permissionCue(item, !!quickRead) });
       continue;
     }
     if (item.kind === 'result') {
@@ -391,7 +403,9 @@ function spokenOf(text: string, complete: boolean): string[] {
  * Conversation mode's transcript: in a turn the user spoke, the agent's
  * replies show only what was read aloud — its 🔊 lines (or, when it wrote
  * none, the two sentences read in their place), as ordinary reply text. The
- * written answer and narration between tool calls are left out; tool calls,
+ * written answer and narration between tool calls are left out, except of a reply
+ * that has a short version: that one is shown and read, with the rest behind "Full
+ * reply" (quickTurns). Tool calls,
  * checklists, cards and results are untouched, and so is every typed turn.
  * Outside the mode the transcript is not passed through this at all, so the
  * full written answers are all there when the user goes back to reading.
@@ -418,12 +432,17 @@ function spokenTurn(turn: TranscriptItem[], since: number): TranscriptItem[] {
   if (!spoken) return turn;
   const marked = turn.some(
     (i) =>
+      ((i.kind === 'assistant' || i.kind === 'streaming') && !!i.quick) ||
       (i.kind === 'assistant' && spokenOf(assistantText(i), true).length > 0) ||
       (i.kind === 'streaming' && spokenOf(i.text, false).length > 0),
   );
   const fallback = marked ? null : fallbackAnswer(turn);
   const out: TranscriptItem[] = [];
   for (const item of turn) {
+    if ((item.kind === 'assistant' || item.kind === 'streaming') && item.quick) {
+      out.push(item);
+      continue;
+    }
     if (item.kind === 'assistant') {
       const thinking = item.blocks.filter((b) => b.type === 'thinking');
       const said = item === fallback?.item ? [fallback.text] : spokenOf(assistantText(item), true);

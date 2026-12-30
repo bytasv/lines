@@ -8,6 +8,7 @@ import {
   isPlanFilePath,
   type PermissionRequestData,
   type PlanChatEventData,
+  type QuickReply,
   type SessionMeta,
   type TranscriptEvent,
 } from '@lines/shared';
@@ -39,6 +40,16 @@ export interface SessionPlan {
   data: PermissionRequestData;
   /** The questions once asked about it in its side chat. */
   planChat?: PlanChatEventData[];
+  /** Its short version, for Quick view. None once the plan was edited: it would tell of the old one. */
+  quick?: QuickReply;
+}
+
+/**
+ * The short version to show for a plan that reads `text` now: one that is still about that
+ * text, and says more than a title and a sentence, which are nothing to approve from.
+ */
+export function shortPlan(plan: SessionPlan | undefined, text: string): QuickReply | undefined {
+  return plan?.quick?.facts && text.trim() === plan.text.trim() ? plan.quick : undefined;
 }
 
 /** First non-empty plan line, markdown decoration stripped. */
@@ -97,6 +108,9 @@ export function sessionPlans(
       approvable: latest && (verdict === null || (kept && !session?.planDesign)),
       data: card.data,
       planChat: card.planChat,
+      ...(card.data.quick && !(latest && card.planEdited) && !card.planChat?.some((e) => e.role === 'answer' && e.planEdited)
+        ? { quick: card.data.quick }
+        : {}),
     };
   });
 }

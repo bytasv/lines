@@ -87,7 +87,7 @@ function drawnBy(tool: ToolBlock): DrawnLayer[] {
 
 /** Every call in a row, a sub-agent's own included: it may be the one that draws. */
 function toolsIn(item: TranscriptItem): ToolBlock[] {
-  if (item.kind === 'agent-turn') return item.items.flatMap(toolsIn);
+  if (item.kind === 'agent-turn' || item.kind === 'quick-turn') return item.items.flatMap(toolsIn);
   if (item.kind !== 'tool-group') return [];
   return item.tools.flatMap((t) => [...(t.children ?? []).flatMap(toolsIn), t]);
 }

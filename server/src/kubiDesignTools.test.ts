@@ -307,7 +307,7 @@ describe('where the tools are offered', () => {
     // Shared text with codex: an edit meant for one engine must not move the other.
     // Changing Claude's text on purpose means updating this hash.
     const text = linesToolManifest({ kubi: true }).instructions ?? '';
-    assert.equal(createHash('sha256').update(text).digest('hex'), '654a24578be3efeb41e7da5c10de096be48c0d69491de9050c3decc6fe9d9aa5');
+    assert.equal(createHash('sha256').update(text).digest('hex'), '9fb32acf79520b4dd16f94d688d25022a6b3b6477b44b04b02e7a4429c5d01b6');
   });
 
   test('only in the Kubi manifest, with the instruction that points at them', () => {
@@ -456,7 +456,8 @@ describe('build in code', () => {
     // Claude Code cuts the rest off without a word: 4,096 characters, 2,048 in the oldest CLI Lines accepts.
     assert.ok(instructions.length <= 4096, `${instructions.length} characters`);
     const kept = instructions.slice(0, 2048);
-    assert.match(kept, /ask once with AskUserQuestion, alone in its call: one question, exactly two options/);
+    assert.match(kept, /Before planning or implementing a bigger visual change/);
+    assert.match(kept, /when they ask whether to design it first, ask once with AskUserQuestion, alone in its call: one question, exactly two options/);
     assert.match(kept, /"Design it in Kubi first" and "Skip, implement"/);
     assert.match(kept, /say in your message before it what is about to change/);
     assert.match(kept, /"A few directions", also when they add nothing, is two or three different takes/);

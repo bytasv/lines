@@ -62,6 +62,7 @@ import type { WorkflowPackage, PackageAction, PackageRun, PackageFiles } from '.
 import type { HandshakeAccept, HandshakeConfirm, HandshakeOffer } from './e2ee.ts';
 import type { GenDraft } from './genAi.ts';
 import { GEN_PROPOSE_TOOL } from './genAi.ts';
+import type { QuickReply } from './quickReply.ts';
 import type {
   KubiDesignRequest,
   KubiPictures,
@@ -2128,6 +2129,8 @@ export interface PermissionRequestData {
   input: Record<string, unknown>;
   /** 'expired' = the server no longer holds this request (restart/interrupt); re-prompt needed. */
   resolution?: 'allow' | 'deny' | 'expired';
+  /** On a plan: its short version, for Quick view (see quickReply.ts). */
+  quick?: QuickReply;
   /**
    * On resolutions: which path produced this answer. Optional — absent on
    * transcripts written before it existed, which every consumer must read as
@@ -4325,6 +4328,10 @@ export interface UserUiSettings {
    *  On unless explicitly `false`; off also skips the model call. Global, read
    *  fresh on every settle. */
   suggestedReplies?: boolean;
+  /** Ask agents to begin their last message with a short version of it, for Quick
+   *  view. Off unless explicitly `true`: the bolt sets it. Global, read fresh on
+   *  every prompt. */
+  quickReplies?: boolean;
   /**
    * Experimental: start every Claude query with
    * `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`, so the CLI may batch tool calls into
@@ -6097,6 +6104,9 @@ export * from './changelog.ts';
  */
 export * from './stepUpdates.ts';
 export * from './voiceTurn.ts';
+
+/** Quick view: the short version of a reply. `./quickReply.ts` imports nothing. */
+export * from './quickReply.ts';
 
 /** The record of closed session tabs. `./sessionTabs.ts` imports only types from here. */
 export * from './sessionTabs.ts';

@@ -34,6 +34,7 @@ import { WorkflowStepper } from './WorkflowStepper';
 import { PackagePanel } from './workflow/PackagePanel';
 import { StudioConceptQuestion } from './workflow/WorkflowChoices';
 import { SuggestedReplies } from './SuggestedReplies';
+import { QuickButton } from './QuickButton';
 import { NewSessionPicker } from './NewSessionPicker';
 import pickerStyles from './NewSessionPicker.module.css';
 import { showsNewSessionView } from '../lib/recentWorkflows';
@@ -202,6 +203,7 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
   const canPrompt = useCanOnSession(sessionId, 'prompt');
   const promptNeedsApproval = useCanOnSession(sessionId, 'promptNeedsApproval') && guest;
   const suggestedReplies = useStore((s) => s.suggestedReplies);
+  const quickView = useStore((s) => s.quickView);
   /** The composer holds nothing to send. Unknown until it says so. */
   const [composerEmpty, setComposerEmpty] = useState(false);
   const sending = useStore((s) => (s.sendingPrompts[sessionId]?.length ?? 0) > 0);
@@ -375,6 +377,7 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
             </UnseenMark>
           </ActionIcon>
         )}
+        {!lines && !showPicker && <QuickButton />}
         {canShare && (
           <Tooltip label="Share this session" withArrow>
             <ActionIcon
@@ -524,6 +527,7 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
             connected={remote.isRemote ? health.connected : connected}
           />
         ) : undefined}
+        quick={quickView}
         suggestedReplies={<SuggestedReplies session={session} events={events ?? []} available={canTapReply} />}
       />
     )}

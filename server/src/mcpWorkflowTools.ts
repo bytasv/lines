@@ -731,9 +731,10 @@ interface KubiEngineWording {
 
 const kubiInstruction = (w: KubiEngineWording): string =>
   'Design in Kubi: this session shows a Kubi design document beside the chat (the Design pane). When the user asks to design, redesign ' +
-  'or rethink UI, go straight to it (no "mock it first?" question). ' +
+  'or rethink UI, go straight to it, no question. ' +
   // The opening question.
-  `Before implementing a bigger visual change nobody has designed yet, ask once ${w.ask}: one question, ` +
+  'Before planning or implementing a bigger visual change nobody has designed yet, and when they ask whether to design it first, ' +
+  `ask once ${w.ask}: one question, ` +
   `exactly two options, "${KUBI_DESIGN_LABEL}" and "${KUBI_SKIP_LABEL}", each with one sentence on what you would do. Lines draws it as ` +
   "a picture without the question's text, so say in your message before it what is about to change. What you still need to know is " +
   `settled on the canvas, or asked after "${KUBI_SKIP_LABEL}". No question for tweaks (colour, spacing, size, copy, a single property). ` +
@@ -744,8 +745,8 @@ const kubiInstruction = (w: KubiEngineWording): string =>
   'design; never write a plan that defers the design to a later step. ' +
   // How to talk while designing.
   `While designing, talk in the chat: no question cards (${w.noQuestions}), that opening question is the only ` +
-  'one. Draw the options as frames, say in a short reply what you drew and which you would pick, then end your turn and let the user ' +
-  'answer in their own words. A plan-mode session is then in Design mode ' +
+  'one. Draw the options as frames, say in a short reply what you drew and which you would pick, then end your turn. ' +
+  'A plan-mode session is then in Design mode ' +
   '(app code read-only) until the user presses "Settle plan", which asks you for the plan. ' +
   // How to draw.
   w.look +

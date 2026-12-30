@@ -6461,7 +6461,8 @@
         "replies are hidden while the composer has text, in read-only or conversation mode, during the workflow concept choice, and for guests whose prompts need approval",
         "the setting off skips the model call; a result's replies never show after a newer prompt, interjection, deletion or newer turn",
         "questions, slash commands and replies over 40 characters are dropped; at most three replies",
-        "While an answered plan is still open, \"Update the plan\" is the first reply, whatever the model says or whether it fails; the total stays at three."
+        "While an answered plan is still open, \"Update the plan\" is the first reply, whatever the model says or whether it fails; the total stays at three.",
+        "when the agent's short version lists up to three options, those are the replies and no model is asked; with more, no options are offered as replies and the model is still not asked"
       ],
       "architecturalRules": [
         "replies are a transcript event keyed to the result seq, not SessionMeta state; older clients ignore the unknown kind",
@@ -6636,6 +6637,92 @@
       "dependencies": [
         "wiro.ai",
         "Cloudflare R2 (assets bucket)"
+      ]
+    },
+    {
+      "id": "quick-view",
+      "name": "Quick view",
+      "doc": "features/quick-view.md",
+      "purpose": "Short versions of replies and plans: a title, a sentence and the few things it comes down to, with the full text one press away. Agents write the short version as a fenced quick block the bridge stores beside the text; a per-browser bolt switches the view, and a machine setting makes its agents write them.",
+      "covers": [],
+      "entryPoints": [
+        "server/src/quickPrompt.ts",
+        "server/src/sessions.ts",
+        "web/src/components/Transcript.tsx",
+        "web/src/components/PlanPane.tsx",
+        "web/src/components/QuickButton.tsx"
+      ],
+      "files": [
+        "shared/quickReply.ts",
+        "server/src/quickPrompt.ts",
+        "server/src/sessions.ts",
+        "server/src/replySuggestions.ts",
+        "web/src/lib/quickView.ts",
+        "web/src/lib/sessionPlans.ts",
+        "web/src/components/QuickAnswer.tsx",
+        "web/src/components/QuickAnswer.module.css",
+        "web/src/components/QuickButton.tsx",
+        "web/src/components/CopyBlocks.tsx",
+        "web/src/lib/rehypeSourceSpans.ts",
+        "web/src/components/Transcript.tsx",
+        "web/src/components/PlanPane.tsx",
+        "web/src/components/SuggestedReplies.tsx",
+        "web/src/components/SessionView.tsx",
+        "web/src/lib/speechSelector.ts",
+        "web/src/components/ReadAloud.tsx",
+        ".kubi/quick.ts",
+        ".kubi/components/QuickAnswer.kubi.tsx"
+      ],
+      "symbols": [
+        "takeQuick",
+        "storedQuick",
+        "quickText",
+        "spokenLine",
+        "keyFacts",
+        "copyBlock",
+        "quickTurns",
+        "shortPlan",
+        "planQuick",
+        "planLacksQuick",
+        "withQuick",
+        "QUICK_PROMPT",
+        "QUICK_PLAN_PROMPT",
+        "PLAN_QUICK_MISSING",
+        "quickVoicePrompt",
+        "optionReplies",
+        "QuickAnswer",
+        "PlanDock",
+        "QuickTurn"
+      ],
+      "tests": [
+        "server/src/quickReply.test.ts",
+        "server/src/quickView.test.ts",
+        "server/src/rehypeSourceSpans.test.ts",
+        "server/src/sessions.queue.test.ts",
+        "server/src/sessions.turns.test.ts",
+        "server/src/sessions.codex.test.ts",
+        "server/src/replySuggestions.test.ts"
+      ],
+      "businessRules": [
+        "a quick block counts only at the start of a message, after a short preface; a broken block is dropped unless nothing else was written; a half-written block stays hidden while streaming",
+        "a reply without a readable block stays full; a stored single say is read as the title",
+        "a reply shows at most three facts or numbers; a plan keeps up to eight facts, the rest is counted as more",
+        "options are answered with the suggested replies only when there are at most three; with more the user types",
+        "round marks carry no action: only the agent's pick is emphasised, yellow signs need the user, nothing in the list is clickable",
+        "a plan without a short version, or with three or fewer facts, is sent back once to a Claude agent; a Codex plan is never sent back",
+        "copy on hover applies to code blocks, quotes and tables only",
+        "the bolt is per browser; the machine's quickReplies setting makes its agents write short versions"
+      ],
+      "architecturalRules": [
+        "shared/quickReply.ts is pure and read by both the bridge and the web; the web reads every stored shape through storedQuick"
+      ],
+      "relatedDecisions": [],
+      "dependencies": [
+        "suggested-replies",
+        "permissions-and-plan-mode",
+        "conversation-mode",
+        "transcript-rendering",
+        "mobile-client"
       ]
     }
   ]

@@ -13,6 +13,7 @@ import type {
 } from '@lines/shared';
 import { createStore } from './store.ts';
 import { GuardAllowlist } from './autoGuard.ts';
+import { PLAN_QUICK_MISSING, QUICK_PLAN_PROMPT, QUICK_PROMPT } from './quickPrompt.ts';
 import { SessionManager, VOICE_PROMPT } from './sessions.ts';
 import type { WorkerClient } from './workerClient.ts';
 
@@ -54,10 +55,12 @@ function harness(over: Partial<SessionMeta> = {}, workerOpts: { linkOpen?: boole
   const sessions = new SessionManager(store, new GuardAllowlist(store), (m) => broadcasts.push(m));
   const pushes: Record<string, unknown>[] = [];
   const closes: string[] = [];
+  const rpcResults: unknown[] = [];
   sessions.attachWorker({
     push: (_sid: string, message: unknown) => pushes.push(message as Record<string, unknown>),
     close: (sid: string) => closes.push(sid),
     interrupt: () => {},
+    rpcResult: (_id: string, result: unknown) => rpcResults.push(result),
     // The one guard against a push being buffered into a *future* query.
     get linkOpen() {
       return workerOpts.linkOpen ?? true;
@@ -83,7 +86,7 @@ function harness(over: Partial<SessionMeta> = {}, workerOpts: { linkOpen?: boole
     closes.length = 0;
     return events().length;
   };
-  return { sessions, store, broadcasts, stage, onDisk, queue, events, pushes, closes, live };
+  return { sessions, store, broadcasts, stage, onDisk, queue, events, pushes, closes, rpcResults, live };
 }
 
 /** Put items straight on the queue — the in-memory meta is the same object get() returns. */
@@ -735,6 +738,115 @@ describe('spoken prompts (conversation mode)', () => {
     const user = h.events().filter((e) => e.kind === 'user').at(-1);
     assert.equal((user?.data as { voice?: boolean }).voice, true);
   });
+});
+
+describe('Quick view: the note that asks for a short version', () => {
+  const texts = (push: Record<string, unknown> | undefined) =>
+    ((push?.message as { content: { type: string; text?: string }[] }).content ?? []).map((b) => b.text);
+  const quickly = (over: Partial<SessionMeta> = {}) => {
+    const h = harness({ status: 'idle', ...over });
+    h.store.saveSettings({ quickReplies: true } as never);
+    return h;
+  };
+  const shortPlan = (facts: number) => ({
+    title: 'You will get a list',
+    text: 'Today there is none.',
+    facts: Array.from({ length: facts }, (_, i) => ({ title: `Title ${i}`, text: 'There is none today.' })),
+  });
+
+  test('rides with a prompt while the setting is on, and only then', () => {
+    const h = quickly();
+    h.sessions.userPrompt(SID, 'hello');
+    assert.deepEqual(texts(h.pushes.at(-1)), ['hello', QUICK_PROMPT]);
+    assert.equal((h.events().find((e) => e.kind === 'user')!.data as { text: string }).text, 'hello');
+
+    const planning = quickly({ permissionMode: 'plan' });
+    planning.sessions.userPrompt(SID, 'plan it');
+    assert.deepEqual(texts(planning.pushes.at(-1)), ['plan it', QUICK_PLAN_PROMPT]);
+
+    const off = harness({ status: 'idle' });
+    off.sessions.userPrompt(SID, 'hello');
+    assert.deepEqual(texts(off.pushes.at(-1)), ['hello']);
+  });
+
+  test('a spoken prompt gets its own note, never two', () => {
+    const h = quickly();
+    h.sessions.userPrompt(SID, 'hello', [], [], { voice: true });
+    assert.deepEqual(texts(h.pushes.at(-1)), ['hello', VOICE_PROMPT]);
+  });
+
+  test('not with a slash command, a message to the coordinator, or a typed steer', () => {
+    const slash = quickly();
+    slash.sessions.userPrompt(SID, '/compact');
+    assert.deepEqual(texts(slash.pushes.at(-1)), ['/compact']);
+
+    const lines = quickly({ role: 'lines' });
+    lines.sessions.userPrompt(SID, 'what is running?');
+    assert.ok(!texts(lines.pushes.at(-1)).includes(QUICK_PROMPT));
+
+    const steered = quickly({ status: 'running' });
+    steered.live();
+    steered.sessions.userPrompt(SID, 'also the tests');
+    assert.deepEqual(texts(steered.pushes.at(-1)), ['also the tests']);
+  });
+
+  test('a retry of a spoken prompt is still spoken', () => {
+    const h = quickly();
+    h.sessions.userPrompt(SID, 'hello', [], [], { voice: true });
+    h.sessions.handleWorkerEvent(SID, { type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['boom'] });
+    assert.equal(h.sessions.lastPromptForRetry(SID)?.voice, true);
+    h.sessions.retryTurn(SID);
+    assert.deepEqual(texts(h.pushes.at(-1)).slice(-1), [VOICE_PROMPT]);
+    assert.equal((h.events().filter((e) => e.kind === 'user').at(-1)!.data as { voice?: boolean }).voice, true);
+  });
+
+  test('the block leaves the reply before it is stored, and goes on the plan it led to', async () => {
+    const h = quickly({ permissionMode: 'plan' });
+    h.sessions.userPrompt(SID, 'plan it');
+    const short = shortPlan(3);
+    const text = `\`\`\`quick\n${JSON.stringify(short)}\n\`\`\`\n\nThe plan is written.`;
+    h.sessions.handleWorkerEvent(SID, { type: 'assistant', message: { content: [{ type: 'text', text }] } });
+    const said = h.events().at(-1)!.data as { quick?: unknown; message: { content: { text: string }[] } };
+    assert.deepEqual(said.quick, short);
+    assert.equal(said.message.content[0]!.text, 'The plan is written.');
+
+    void h.sessions.handleWorkerRpc({
+      id: 'p1',
+      sessionId: SID,
+      kind: 'canUseTool',
+      resend: false,
+      payload: { toolName: 'ExitPlanMode', input: { plan: '# A list' } },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const card = h.events().find((e) => e.kind === 'permission')!.data as { quick?: unknown };
+    assert.deepEqual(card.quick, short);
+  });
+
+  for (const [what, facts] of [['without its short version', 0], ['with one that says too little', 2]] as const) {
+    test(`a plan ${what} goes back once, then shows as it is`, async () => {
+      const h = quickly({ permissionMode: 'plan' });
+      h.sessions.userPrompt(SID, 'plan it');
+      if (facts) {
+        const text = `\`\`\`quick\n${JSON.stringify(shortPlan(facts))}\n\`\`\`\n\nThe plan is written.`;
+        h.sessions.handleWorkerEvent(SID, { type: 'assistant', message: { content: [{ type: 'text', text }] } });
+      }
+      const cards = () => h.events().filter((e) => e.kind === 'permission').length;
+      const propose = (id: string) =>
+        h.sessions.handleWorkerRpc({
+          id,
+          sessionId: SID,
+          kind: 'canUseTool',
+          resend: false,
+          payload: { toolName: 'ExitPlanMode', input: { plan: '# A list' } },
+        });
+      await propose('p1');
+      assert.deepEqual(h.rpcResults, [{ behavior: 'deny', message: PLAN_QUICK_MISSING }]);
+      assert.equal(cards(), 0);
+      void propose('p2');
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert.equal(cards(), 1);
+    });
+  }
 });
 
 describe('cancelQueued', () => {

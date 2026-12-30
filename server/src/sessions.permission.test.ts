@@ -26,7 +26,7 @@ import {
   type PlanComment,
 } from '@lines/shared';
 import { GuardAllowlist } from './autoGuard.ts';
-import { planReplyDecision, SessionManager } from './sessions.ts';
+import { PLAN_TALK_KUBI_RULE, planReplyDecision, SessionManager } from './sessions.ts';
 import { createStore } from './store.ts';
 import type { WorkerClient, WorkerRpc } from './workerClient.ts';
 
@@ -845,6 +845,10 @@ const keepPlanning = (h: ReturnType<typeof harness>, actor?: Actor) =>
     actor,
   );
 
+/** The user's words on a kept plan as the agent gets them where Kubi is offered. */
+const keptReason = (words: string) =>
+  keepPlanningReason(words).replace(PLAN_REPLY_MARKER, `${PLAN_TALK_KUBI_RULE}\n\n${PLAN_REPLY_MARKER}`);
+
 test('Keep planning folds a queued message in, exactly as typing it at the card would', async () => {
   const h = harness({ mode: 'plan' });
   void h.sessions.handleWorkerRpc(canUseTool('p1', 'ExitPlanMode'));
@@ -855,8 +859,8 @@ test('Keep planning folds a queued message in, exactly as typing it at the card 
 
   const last = h.cards().at(-1)!;
   assert.equal(last.resolution, 'deny');
-  // Byte-identical to the typed-reply path: the same words must read the same way.
-  assert.equal(last.denyMessage, decide({ text: 'add a rollback step' })!.denyMessage);
+  // Byte-identical to the typed-reply path (below): the same words must read the same way.
+  assert.equal(last.denyMessage, keptReason('add a rollback step'));
   assert.deepEqual(h.s1().queued, [], 'the row is gone, not left to strand');
 });
 
@@ -868,7 +872,7 @@ test('several queued messages fold in order, into one reason', async () => {
   keepPlanning(h);
   await settle();
 
-  assert.equal(h.cards().at(-1)?.denyMessage, keepPlanningReason('first\n\nsecond'));
+  assert.equal(h.cards().at(-1)?.denyMessage, keptReason('first\n\nsecond'));
   assert.deepEqual(h.s1().queued, []);
 });
 
@@ -881,7 +885,7 @@ test('comments and a queued message compose into one marker', async () => {
   await settle();
 
   const msg = h.cards().at(-1)!.denyMessage!;
-  assert.equal(msg, keepPlanningReason('1. On "step 3": add a rollback\n\nand rename the flag'));
+  assert.equal(msg, keptReason('1. On "step 3": add a rollback\n\nand rename the flag'));
   assert.equal(msg.split(PLAN_REPLY_MARKER).length, 2, 'one marker, not one per body');
 });
 
@@ -917,8 +921,27 @@ test('a typed reply does not also eat the queue', async () => {
 
   const last = h.cards().at(-1)!;
   assert.equal(last.resolvedBy, 'plan-reply');
-  assert.ok(!last.denyMessage!.includes('queued earlier'));
+  assert.equal(last.denyMessage, keptReason('typed now'));
   assert.equal(h.s1().queued?.length, 1, 'still queued, untouched');
+});
+
+test('the rule on designing first comes with the user\'s words, and only where Kubi is offered', async () => {
+  const answer = async () => {
+    const h = harness({ mode: 'plan' });
+    void h.sessions.handleWorkerRpc(canUseTool('p1', 'ExitPlanMode'));
+    await settle();
+    h.sessions.userPrompt('s1', 'shall we design it first?');
+    await settle();
+    assert.deepEqual(h.answered.at(-1), { behavior: 'deny', message: h.cards().at(-1)!.denyMessage });
+    return h.cards().at(-1)!.denyMessage!;
+  };
+  assert.equal(await answer(), keptReason('shall we design it first?'));
+  process.env.LINES_KUBI_DESIGN = '0';
+  try {
+    assert.equal(await answer(), keepPlanningReason('shall we design it first?'));
+  } finally {
+    delete process.env.LINES_KUBI_DESIGN;
+  }
 });
 
 test('a paused queue is never released by a Keep planning click', async () => {

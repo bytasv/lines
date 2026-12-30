@@ -870,6 +870,25 @@ test("a plan-mode turn's final message is raised as a plan to approve", async ()
   assert.match(String(card!.input?.plan), /Add the flag/);
 });
 
+test('a codex plan is shown without its quick block, which goes on the card', async () => {
+  process.env.LINES_CODEX_PATH = FAKE_CODEX;
+  await refreshCodex();
+  const h = harness();
+  h.sessions.setPermissionMode('s1', 'plan');
+  h.sessions.prompt('s1', 'add a flag');
+  await settle();
+  const text = '```quick\n{"title":"You will get a flag"}\n```\n\n1. Add the flag';
+  h.sessions.handleWorkerEvent('s1', notify('item/completed', { item: { type: 'plan', id: 'i1', text } }));
+  h.sessions.handleWorkerEvent('s1', notify('turn/completed', { turn: { id: 't1', status: 'completed' } }));
+  await settle();
+  const card = h.broadcasts
+    .filter((m) => m.type === 'event' && m.event.kind === 'permission')
+    .map((m) => (m as { event: { data: { toolName?: string; input?: { plan?: string }; quick?: unknown } } }).event.data)
+    .find((d) => d.toolName === 'ExitPlanMode');
+  assert.equal(card?.input?.plan, '1. Add the flag');
+  assert.deepEqual(card?.quick, { title: 'You will get a flag' });
+});
+
 test('an ordinary codex turn raises no plan card', async () => {
   process.env.LINES_CODEX_PATH = FAKE_CODEX;
   await refreshCodex();

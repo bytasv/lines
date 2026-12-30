@@ -8,6 +8,7 @@ import { assetFileKind, isExternalHref } from '@lines/shared';
 import { rehypeFilePaths } from '../lib/rehypeFilePaths';
 import { rehypeColorSwatches } from '../lib/rehypeColorSwatches';
 import { rehypeFileStrip } from '../lib/rehypeFileStrip';
+import { rehypeSourceSpans } from '../lib/rehypeSourceSpans';
 import { InlineColorSwatch } from './InlineColorSwatch';
 import { markdownFileUrl, markdownLinkPath, markdownLinkSession } from '../lib/markdownImage';
 import { FileChip, SettledReply } from './FileChip';
@@ -16,6 +17,7 @@ import { MarkdownImage, MarkdownLinkContent } from './MarkdownImage';
 import { SessionChip } from './SessionChip';
 import { resolveFileLink, useStore } from '../store';
 import { AddToAssets } from './assets/AddToAssets';
+import { CopyBlocks } from './CopyBlocks';
 
 const urlTransform = (url: string): string => markdownFileUrl(url) ?? defaultUrlTransform(url);
 
@@ -47,8 +49,17 @@ const litePlugins: PluggableList = [rehypeFilePaths, rehypeColorSwatches];
 const fullPlugins: PluggableList = [highlightPlugin, rehypeFilePaths, rehypeColorSwatches];
 
 /** The same two for a settled reply, whose files stand in a strip at its end. */
-const liteStripPlugins: PluggableList = [...litePlugins, rehypeFileStrip];
-const fullStripPlugins: PluggableList = [...fullPlugins, rehypeFileStrip];
+const liteStripPlugins: PluggableList = [...litePlugins, rehypeFileStrip, rehypeSourceSpans];
+const fullStripPlugins: PluggableList = [...fullPlugins, rehypeFileStrip, rehypeSourceSpans];
+
+/** Only the strip of a reply whose text is not shown (Quick view). */
+const filesOnlyPlugins: PluggableList = [
+  ...litePlugins,
+  rehypeFileStrip,
+  () => (tree: { children: { properties?: Record<string, unknown> }[] }) => {
+    tree.children = tree.children.filter((node) => node.properties?.dataFiles);
+  },
+];
 
 /**
  * Whether this document has anything for the highlighter to act on — a fence or an
@@ -74,16 +85,19 @@ function hasCodeBlock(text: string): boolean {
  * people (see lib/markdownImage). A file on the machine is a `FileChip`.
  *
  * `strip` is a settled reply's own name: its files load their small pictures, and its
- * media files stand in a `FileStrip` at its end.
+ * media files stand in a `FileStrip` at its end. `reply` is the whole message it is part of:
+ * given, pointing at code, a quote or a table offers to copy it, or that.
  */
 export const Markdown = memo(function Markdown({
   text,
   onLinkClick,
   strip,
+  reply,
 }: {
   text: string;
   onLinkClick?: (href: string) => void;
   strip?: string;
+  reply?: string;
 }) {
   // Starts true when there is nothing to defer, so those documents render once.
   const [highlighted, setHighlighted] = useState(() => !hasCodeBlock(text));
@@ -200,7 +214,7 @@ export const Markdown = memo(function Markdown({
     [onLinkClick],
   );
 
-  return (
+  const body = (
     <SettledReply value={strip ?? null}>
       <Typography fz="sm" className="md-body">
         <ReactMarkdown
@@ -214,4 +228,23 @@ export const Markdown = memo(function Markdown({
       </Typography>
     </SettledReply>
   );
+  return reply === undefined ? body : <CopyBlocks source={text} reply={reply}>{body}</CopyBlocks>;
 });
+
+/** The pictures, clips and sounds a reply shows, without its text. */
+export const ReplyFiles = memo(function ReplyFiles({ text, name }: { text: string; name: string }) {
+  return (
+    <SettledReply value={name}>
+      <ReactMarkdown remarkPlugins={remarkPlugins} urlTransform={urlTransform} rehypePlugins={filesOnlyPlugins} components={fileComponents}>
+        {text}
+      </ReactMarkdown>
+    </SettledReply>
+  );
+});
+
+const fileComponents: Components = {
+  div({ node }) {
+    const files = node?.properties?.dataFiles;
+    return Array.isArray(files) ? <FileStrip files={files.map(String)} /> : null;
+  },
+};

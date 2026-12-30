@@ -9,6 +9,8 @@ export function TranscriptSection() {
   const setTurnSummariesEnabled = useStore((s) => s.setTurnSummariesEnabled);
   const suggestedReplies = useStore((s) => s.suggestedReplies);
   const setSuggestedReplies = useStore((s) => s.setSuggestedReplies);
+  const quickReplies = useStore((s) => s.quickReplies);
+  const setQuickReplies = useStore((s) => s.setQuickReplies);
 
   return (
     <SettingsGroup>
@@ -40,6 +42,12 @@ export function TranscriptSection() {
         description="When the agent stops and waits for you, offer up to three short replies to tap under its message"
         checked={suggestedReplies}
         onChange={setSuggestedReplies}
+      />
+      <SettingsSwitchRow
+        label="Short versions of replies"
+        description="Agents begin each reply and plan with a short, plain version, which Quick view shows; makes replies a little longer"
+        checked={quickReplies ?? false}
+        onChange={setQuickReplies}
       />
     </SettingsGroup>
   );

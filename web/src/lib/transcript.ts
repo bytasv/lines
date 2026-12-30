@@ -13,6 +13,7 @@ import type {
   PlanChatEventData,
   PromptMention,
   ProviderSwitchData,
+  QuickReply,
   StepPromptInfo,
   TranscriptEvent,
   TurnSource,
@@ -26,7 +27,9 @@ import {
   isRecoveringResult,
   isStoppedResult,
   resultErrorText,
+  storedQuick,
   subagentParentId,
+  takeQuick,
 } from '@lines/shared';
 import type { ResultSpendPayload } from '@lines/shared';
 import { START_SESSION_TOOL } from './startSession.ts';
@@ -74,6 +77,18 @@ export interface AgentTurnItem {
   kind: 'agent-turn';
   key: string; // `t${firstChild.key}` — stable
   items: TranscriptItem[]; // the agent's assistant/tool-group/permission/result items
+}
+
+/** Quick view: a reply that has a short version, with the work that led to it (see quickView.ts). */
+export interface QuickTurnItem {
+  kind: 'quick-turn';
+  /** `q` and the key of the row the stretch of work began under: the same while its reply streams and after. */
+  key: string;
+  quick: QuickReply;
+  /** What "Full reply" opens, unfolded. */
+  items: TranscriptItem[];
+  /** It introduces a plan, which has the same short version where it is approved: still open there, or answered. */
+  plan?: 'open' | 'answered';
 }
 
 export interface ResultItem {
@@ -155,12 +170,15 @@ export type TranscriptItem =
       key: string;
       blocks: AssistantBlock[];
       isAnswer?: boolean;
+      /** The reply's short version, for Quick view and conversation mode. */
+      quick?: QuickReply;
       /** Conversation mode: what is left of a reply in a spoken turn, the lines read aloud (see spokenView). */
       spoken?: boolean;
     }
   | ToolGroupItem
   | AgentTurnItem
-  | { kind: 'streaming'; key: string; text: string; spoken?: boolean }
+  | QuickTurnItem
+  | { kind: 'streaming'; key: string; text: string; quick?: QuickReply; spoken?: boolean }
   /** Only pushed when the model differs from the previous init (see buildTranscript):
    *  the CLI restarts per turn, so an undeduped row would repeat every turn.
    *  `changed` marks a later one — a mid-session model switch, not a session start —
@@ -178,6 +196,8 @@ export type TranscriptItem =
       planChat?: PlanChatEventData[];
       /** ExitPlanMode only: how many comments an approval carried. */
       planComments?: number;
+      /** ExitPlanMode only: the agent wrote to the plan's file after proposing it. */
+      planEdited?: boolean;
       /** `gen_propose` only: the run this card became. */
       run?: GenRun;
     }
@@ -558,10 +578,11 @@ export function buildTranscript(
           // The deny reason arrives on the resolution event, not the request.
           if (data.denyMessage) existing.data = { ...existing.data, denyMessage: data.denyMessage };
         } else {
+          const asked = data.quick ? { ...data, quick: storedQuick(data.quick) } : data;
           const item: TranscriptItem = {
             kind: 'permission',
             key: `p${event.seq}`,
-            data: withPlanFileText(data, lastPlanWrite ?? sessionPlanWrite),
+            data: withPlanFileText(asked, lastPlanWrite ?? sessionPlanWrite),
             resolution: data.resolution,
           };
           permissionItems.set(data.requestId, item as never);
@@ -812,10 +833,15 @@ export function buildTranscript(
             const message = (msg as { message?: { model?: string; content?: SdkContentBlock[] } }).message;
             let pending: AssistantBlock[] = [];
             let flushCount = 0;
+            let quickPlaced = false;
             const flush = () => {
               if (pending.length === 0) return;
               const key = flushCount === 0 ? `a${event.seq}` : `a${event.seq}.${flushCount}`;
-              sink.items.push({ kind: 'assistant', key, blocks: pending });
+              const quick = storedQuick((msg as { quick?: unknown }).quick);
+              // The bridge took it off the message's first text: that is the row it belongs to.
+              const quicked = quick && !quickPlaced && pending.some((b) => b.type === 'text');
+              if (quicked) quickPlaced = true;
+              sink.items.push({ kind: 'assistant', key, blocks: pending, ...(quicked ? { quick } : {}) });
               pending = [];
               flushCount++;
             };
@@ -848,6 +874,8 @@ export function buildTranscript(
                   // main agent's ExitPlanMode card.
                   lastPlanWrite = tool;
                   sessionPlanWrite = tool;
+                  const path = tool.input.file_path;
+                  for (const card of permissionItems.values()) if (path && card.data.input?.planPath === path) card.planEdited = true;
                 }
                 // Full level (groupTools=false): each tool is its own 1-tool group,
                 // which ToolGroup renders as a bare card — i.e. ungrouped. A question
@@ -1007,7 +1035,9 @@ export function buildTranscript(
   }
 
   if (streamingActive && streamingText) {
-    items.push({ kind: 'streaming', key: 'streaming', text: streamingText });
+    // The short version is on its way in ahead of the reply: its block is never shown as text.
+    const { text, quick } = takeQuick(streamingText, true);
+    if (text || quick) items.push({ kind: 'streaming', key: 'streaming', text, ...(quick ? { quick } : {}) });
   }
 
   // Answers an older question card never recorded come from its tool's result.
@@ -1090,6 +1120,10 @@ function samePlanChat(a?: PlanChatEventData[], b?: PlanChatEventData[]): boolean
   return a.every((entry, i) => entry === b[i]);
 }
 
+/** A streaming reply's is read anew on every rebuild, so identity is not enough. */
+const sameQuick = (a: QuickReply | undefined, b: QuickReply | undefined): boolean =>
+  a === b || (!!a && !!b && JSON.stringify(a) === JSON.stringify(b));
+
 /** The previous object when content-equal, else the fresh one (nested reuse applied). */
 function reuseItem(old: TranscriptItem, next: TranscriptItem): TranscriptItem {
   if (old === next) return old;
@@ -1123,7 +1157,7 @@ function reuseItem(old: TranscriptItem, next: TranscriptItem): TranscriptItem {
     }
     case 'assistant': {
       const o = old as typeof next;
-      if (o.isAnswer !== next.isAnswer || o.blocks.length !== next.blocks.length) return next;
+      if (o.isAnswer !== next.isAnswer || o.blocks.length !== next.blocks.length || !sameQuick(o.quick, next.quick)) return next;
       for (let i = 0; i < next.blocks.length; i++) {
         if (o.blocks[i].type !== next.blocks[i].type || o.blocks[i].text !== next.blocks[i].text) {
           return next;
@@ -1142,7 +1176,8 @@ function reuseItem(old: TranscriptItem, next: TranscriptItem): TranscriptItem {
         : next;
     }
     case 'streaming':
-      return (old as typeof next).text === next.text ? old : next;
+      if (!sameQuick((old as typeof next).quick, next.quick)) return next;
+      return (old as typeof next).text === next.text ? old : { ...next, quick: (old as typeof next).quick };
     case 'system-init': {
       const o = old as typeof next;
       return o.model === next.model && o.changed === next.changed && o.from === next.from ? o : next;
@@ -1164,6 +1199,7 @@ function reuseItem(old: TranscriptItem, next: TranscriptItem): TranscriptItem {
       return o.resolution === next.resolution &&
         o.resolvedTs === next.resolvedTs &&
         o.planComments === next.planComments &&
+        o.planEdited === next.planEdited &&
         samePermissionData(o.data, next.data) &&
         samePlanChat(o.planChat, next.planChat) &&
         sameRun(o.run, next.run)
@@ -1198,6 +1234,12 @@ function reuseItem(old: TranscriptItem, next: TranscriptItem): TranscriptItem {
       const o = old as AgentTurnItem;
       const items = reconcileItems(o.items, next.items);
       return items === o.items ? o : { ...next, items };
+    }
+    case 'quick-turn': {
+      const o = old as QuickTurnItem;
+      const items = reconcileItems(o.items, next.items);
+      const quick = sameQuick(o.quick, next.quick) ? o.quick : next.quick;
+      return items === o.items && quick === o.quick && o.plan === next.plan ? o : { ...next, items, quick };
     }
   }
 }
@@ -1241,6 +1283,36 @@ function reuseTool(old: ToolBlock, next: ToolBlock): ToolBlock {
   if (!old.children || !next.children) return next;
   const children = reconcileItems(old.children, next.children);
   return children === old.children ? old : { ...next, children };
+}
+
+/** A row that stands on its own between two stretches of the agent's work. */
+export function isTurnBoundary(it: TranscriptItem): boolean {
+  return (
+    it.kind === 'user' ||
+    // Not a turn boundary, but a rendering one: an interjection folded into the
+    // agent-turn card above it would appear to have happened before itself.
+    it.kind === 'interject' ||
+    it.kind === 'system-init' ||
+    it.kind === 'workflow' ||
+    it.kind === 'goal' ||
+    it.kind === 'context-compact' ||
+    it.kind === 'provider-switch' ||
+    // A warning for the user: folded into the turn it would go unseen.
+    it.kind === 'parallel-overlap' ||
+    it.kind === 'lines' ||
+    it.kind === 'gen' ||
+    (it.kind === 'permission' && it.data.toolName === 'ExitPlanMode') ||
+    // A generation's card is what was made, not a step on the way.
+    (it.kind === 'permission' && it.data.toolName === GEN_PROPOSE_TOOL) ||
+    // A question's card is the question and, once answered, its decision log:
+    // the tool row it replaces was a boundary, so the card is one too.
+    (it.kind === 'permission' && isQuestionTool(it.data.toolName)) ||
+    // An MCP authorization request is the same kind of thing: the turn cannot
+    // continue until the user acts on it, so it must not fold away.
+    (it.kind === 'permission' && !!it.data.elicitation && !it.resolution) ||
+    (it.kind === 'tool-group' && it.tools.length === 1 && isQuestionTool(it.tools[0].name)) ||
+    it.kind === 'quick-turn'
+  );
 }
 
 /**
@@ -1297,31 +1369,7 @@ export function foldAgentTurns(items: TranscriptItem[]): TranscriptItem[] {
     buf = [];
   };
   for (const it of items) {
-    const isBoundary =
-      it.kind === 'user' ||
-      // Not a turn boundary, but a rendering one: an interjection folded into the
-      // agent-turn card above it would appear to have happened before itself.
-      it.kind === 'interject' ||
-      it.kind === 'system-init' ||
-      it.kind === 'workflow' ||
-      it.kind === 'goal' ||
-      it.kind === 'context-compact' ||
-      it.kind === 'provider-switch' ||
-      // A warning for the user: folded into the turn it would go unseen.
-      it.kind === 'parallel-overlap' ||
-      it.kind === 'lines' ||
-      it.kind === 'gen' ||
-      (it.kind === 'permission' && it.data.toolName === 'ExitPlanMode') ||
-      // A generation's card is what was made, not a step on the way.
-      (it.kind === 'permission' && it.data.toolName === GEN_PROPOSE_TOOL) ||
-      // A question's card is the question and, once answered, its decision log:
-      // the tool row it replaces was a boundary, so the card is one too.
-      (it.kind === 'permission' && isQuestionTool(it.data.toolName)) ||
-      // An MCP authorization request is the same kind of thing: the turn cannot
-      // continue until the user acts on it, so it must not fold away.
-      (it.kind === 'permission' && !!it.data.elicitation && !it.resolution) ||
-      (it.kind === 'tool-group' && it.tools.length === 1 && isQuestionTool(it.tools[0].name));
-    if (isBoundary) {
+    if (isTurnBoundary(it)) {
       flush();
       out.push(it);
     } else {
@@ -1350,7 +1398,7 @@ export function findItemIndexForSeq(items: TranscriptItem[], seq: number, toolUs
   const assistantPrefix = `a${seq}.`;
   const contains = (item: TranscriptItem): boolean => {
     if (direct.has(item.key) || item.key.startsWith(assistantPrefix)) return true;
-    if (item.kind === 'agent-turn') return item.items.some(contains);
+    if (item.kind === 'agent-turn' || item.kind === 'quick-turn') return item.items.some(contains);
     if (item.kind === 'gen' || item.kind === 'permission') return toolUseId !== undefined && item.run?.start.jobId === toolUseId;
     if (item.kind === 'tool-group') {
       return item.tools.some(
@@ -1496,7 +1544,7 @@ export function backgroundTaskOrigins(
 }
 
 /** True when an assistant item carries a non-empty text block (not thinking-only). */
-function hasText(item: Extract<TranscriptItem, { kind: 'assistant' }>): boolean {
+export function hasText(item: Extract<TranscriptItem, { kind: 'assistant' }>): boolean {
   return item.blocks.some((b) => b.type === 'text' && b.text.trim().length > 0);
 }
 

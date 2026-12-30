@@ -14,7 +14,7 @@ import {
   type WorkflowState,
 } from '@lines/shared';
 import { GuardAllowlist } from './autoGuard.ts';
-import { answeredPlanOpen, PLAN_DESIGN_PROMPT, PLAN_TALK_PROMPT, SessionManager, withoutPlanTalk } from './sessions.ts';
+import { answeredPlanOpen, PLAN_DESIGN_PROMPT, PLAN_TALK_KUBI_RULE, PLAN_TALK_PROMPT, SessionManager, withoutPlanTalk } from './sessions.ts';
 import { createStore } from './store.ts';
 import { WorkflowEngine } from './workflows.ts';
 
@@ -236,13 +236,14 @@ test('answeredPlanOpen: only for the newest plan, kept, in a session still plann
 });
 
 const carriesNote = (message: unknown) =>
-  (message as { message: { content: { text?: string }[] } }).message.content.some((b) => b.text === PLAN_TALK_PROMPT);
+  (message as { message: { content: { text?: string }[] } }).message.content.some((b) => b.text?.startsWith(PLAN_TALK_PROMPT));
 
 test('a prompt sent after a kept plan carries the note, and the transcript does not show it', () => {
   const h = harness();
   h.sessions.prompt('s1', 'will we keep Y?');
   assert.equal(h.pushed.length, 1);
   assert.equal(carriesNote(h.pushed[0]), true);
+  assert.ok(JSON.stringify(h.pushed[0]).includes(JSON.stringify(PLAN_TALK_KUBI_RULE).slice(1, -1)), 'designing first has its card');
   const said = h.store.loadTranscript('s1').filter((e) => e.kind === 'user').at(-1)!;
   assert.equal((said.data as { text: string }).text, 'will we keep Y?');
   assert.ok(!JSON.stringify(said).includes('Lines: your latest plan'));
