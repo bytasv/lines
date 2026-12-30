@@ -378,6 +378,16 @@ describe('the Design pane for a Full-access guest', () => {
     }
   });
 
+  test('may have the looks of its page saved, like the owner, and nobody short of Full access', () => {
+    assert.equal(authorizeMessage(msg('kubiLooks'), OWNER_ACCESS).ok, true);
+    assert.equal(authorizeMessage(msg('kubiLooks'), guest('full')).ok, true);
+    assert.equal(authorizeMessage(msg('kubiLooks'), guest('full', { scope: 'session', sessionIds: ['s1'] })).ok, true);
+    assert.equal(authorizeMessage(msg('kubiLooks', 's2'), guest('full', { scope: 'session', sessionIds: ['s1'] })).ok, false);
+    for (const preset of ['view', 'prompt', 'collaborator'] as const) {
+      assert.equal(authorizeMessage(msg('kubiLooks'), guest(preset)).ok, false, preset);
+    }
+  });
+
   test('only Full access may link a document; the collaborator preset may not', () => {
     assert.equal(authorizeMessage(msg('setSessionDesign'), guest('full')).ok, true);
     assert.equal(authorizeMessage(msg('setSessionDesign'), guest('collaborator')).ok, false);

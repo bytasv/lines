@@ -6158,7 +6158,8 @@
         "server/src/kubiDesignRelay.ts",
         "server/src/kubiRunner.ts",
         "server/src/kubiPreview.ts",
-        "web/src/components/DesignPreview.tsx"
+        "web/src/components/DesignPreview.tsx",
+        "server/src/kubiLooks.ts"
       ],
       "files": [
         "web/src/components/KubiPane.tsx",
@@ -6177,6 +6178,7 @@
         "web/src/lib/linesCapture.ts",
         "shared/kubiDesign.ts",
         "server/src/kubiDesignRelay.ts",
+        "server/src/kubiLooks.ts",
         "server/src/kubiRunner.ts",
         "server/src/kubiCapture.ts",
         "server/src/kubiGuard.ts",

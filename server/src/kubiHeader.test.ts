@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { KUBI_GUARD_MAX_FILES } from '@lines/shared';
-import { filesReading, liveReading, rowLine } from '../../web/src/lib/kubiHeader.ts';
+import { elsewhereText, filesReading, liveElsewhere, liveReading, rowLine } from '../../web/src/lib/kubiHeader.ts';
 
 describe('rowLine', () => {
   const quiet = { problem: null, activity: null, saveState: null };
@@ -96,8 +96,37 @@ describe('liveReading', () => {
     assert.deepEqual(liveReading({ ...broken, runner: { state: 'login' } }), reading);
   });
 
+  it('says where they run when that is another computer, and what the runner there is doing before it', () => {
+    const editor = { ...used, serving: false, elsewhere: true };
+    const away = { ...running, editor, elsewhere: { machine: 'Personal' } };
+    assert.deepEqual(liveReading(away), { hint: 'on Personal', alert: false });
+    assert.deepEqual(liveReading({ ...away, elsewhere: { machine: null } }), { hint: 'on another computer', alert: false });
+    assert.equal(liveReading({ ...away, runner: { state: 'starting' } }).hint, 'starting…');
+    assert.equal(liveReading({ ...away, runner: { state: 'stopped' } }).hint, 'off');
+    assert.equal(liveReading({ ...away, runner: { state: 'offline' } }).hint, 'offline');
+    assert.equal(elsewhereText('Personal'), 'They run on Personal. Here you see how each last looked.');
+    assert.equal(elsewhereText(null), 'They run on another computer. Here you see how each last looked.');
+  });
+
   it('drops an old connect error once connected, or once started again', () => {
     assert.equal(liveReading({ ...running, connectError: 'old' }).hint, '72 ready');
     assert.equal(liveReading({ ...running, editor: null, runner: { state: 'starting' }, connectError: 'old' }).hint, 'starting…');
+  });
+});
+
+describe('liveElsewhere', () => {
+  const editor = { linked: true, trusted: true, online: true, serving: false, components: 0 };
+
+  it('takes the word of Kubi, which tried to reach them', () => {
+    assert.equal(liveElsewhere({ ...editor, elsewhere: true }, false), true);
+    // Still building, or not looked at yet.
+    assert.equal(liveElsewhere(editor, false), false);
+    assert.equal(liveElsewhere(null, false), false);
+  });
+
+  it('and that of a window which sits at another machine, until they load in it after all', () => {
+    assert.equal(liveElsewhere(null, true), true);
+    assert.equal(liveElsewhere(editor, true), true);
+    assert.equal(liveElsewhere({ ...editor, serving: true }, true), false);
   });
 });

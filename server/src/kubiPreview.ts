@@ -63,13 +63,14 @@ export interface KubiPreviewDeps {
   shoot: (shot: KubiPreviewShot) => Promise<KubiShotOutcome>;
   /** The document the session links now, or null. */
   projectOf: (sessionId: string) => string | null;
-  /** The Design worker's window, which runs take turns with. The machine has one; a test has its own. */
-  window?: { turn: Promise<unknown> };
+  /** The Design worker's window; a test has its own. */
+  window?: typeof WORKER_WINDOW;
   now?: () => number;
   ttlMs?: number;
 }
 
-const WINDOW: { turn: Promise<unknown> } = { turn: Promise.resolve() };
+/** The Design worker's window, of which the machine has one: pictures and looks (kubiLooks.ts) take turns with it. */
+export const WORKER_WINDOW: { turn: Promise<unknown> } = { turn: Promise.resolve() };
 
 /** A design call's error, for a person: the sentences after the first tell the agent what to do about it. */
 function forPhone(error: string): string {
@@ -149,7 +150,7 @@ export class KubiPreviews {
     const run: Run = { ask, done: 0, total: 0, taken: new Map(), next: null };
     this.runs.set(sessionId, run);
     this.progress(sessionId, run);
-    const window = this.deps.window ?? WINDOW;
+    const window = this.deps.window ?? WORKER_WINDOW;
     window.turn = window.turn
       .then(() => this.take(sessionId, run))
       .catch((err: unknown) => {

@@ -58,6 +58,7 @@ export function useFixtureDesign(
       createError: null,
       unlinked: false,
       editorRunner: { linked: true, online: true, serving: true, trusted: true, components: 72 },
+      elsewhere: false,
       empty: false,
       liveComponents: { hash: 'fixture', count: 72, failed: 0 },
       connectError: null,

@@ -110,6 +110,7 @@ import { isCodexSession } from './sessions.ts';
 import { ensureLinesSession, linesRefusal, promptLines } from './linesSession.ts';
 import { captureForAgent, kubiRepo, kubiWebOrigin } from './kubiCapture.ts';
 import { sceneForAgent } from './kubiScene.ts';
+import { KubiLooks } from './kubiLooks.ts';
 import { KubiPreviews } from './kubiPreview.ts';
 import { gitToplevel, KubiRunnerManager, kubiSetupMissingText, productionRunner, type KubiRunnerOptions } from './kubiRunner.ts';
 import { AGENT_AUTH_WAIT_MS, McpAuthPending, type McpAuthSettled } from './mcpAuth.ts';
@@ -1303,7 +1304,14 @@ function buildHello(
   if (access.scope !== 'owner') {
     return {
       type: 'hello',
-      bridge: { version: BRIDGE_VERSION, appProtocol: APP_PROTOCOL_VERSION, planApproval: true, genAi: true, genUpload: true },
+      bridge: {
+        version: BRIDGE_VERSION,
+        appProtocol: APP_PROTOCOL_VERSION,
+        designLooks: kubiDesignEnabled() && hasDesktopShell(),
+        planApproval: true,
+        genAi: true,
+        genUpload: true,
+      },
       sessions,
       // Only the library entries this guest can launch or needs for visible runs.
       ...guestLibrary(ctx, access, sessions),
@@ -1371,6 +1379,7 @@ function buildHello(
       version: BRIDGE_VERSION,
       appProtocol: APP_PROTOCOL_VERSION,
       designPreviews: kubiDesignEnabled() && hasDesktopShell(),
+      designLooks: kubiDesignEnabled() && hasDesktopShell(),
       planApproval: true,
       genAi: true,
       genUpload: true,
@@ -1560,6 +1569,9 @@ function kubiRelayFor(ctx: UserContext): KubiDesignRelay {
   return relay;
 }
 
+/** Opens the desktop app's Design worker, or keeps it open; false where there is none. */
+const wakeKubiWorker = (sessionId: string): boolean => hasDesktopShell() && requestKubiWorker(sessionId);
+
 /** Each user's pictures of their designs, for a phone (kubiPreview.ts). Broadcast the same way. */
 const kubiPreviews = new WeakMap<UserContext, KubiPreviews>();
 function kubiPreviewsFor(ctx: UserContext): KubiPreviews {
@@ -1568,13 +1580,28 @@ function kubiPreviewsFor(ctx: UserContext): KubiPreviews {
     previews = new KubiPreviews({
       broadcast: (msg) => ctx.broadcast(msg),
       relay: kubiRelayFor(ctx),
-      wakeWorker: (sessionId) => hasDesktopShell() && requestKubiWorker(sessionId),
+      wakeWorker: wakeKubiWorker,
       shoot: requestKubiShot,
       projectOf: (sessionId) => ctx.sessions.get(sessionId)?.design?.projectId ?? null,
     });
     kubiPreviews.set(ctx, previews);
   }
   return previews;
+}
+
+/** Each user's looks of their live components, for a Design pane elsewhere (kubiLooks.ts). */
+const kubiLooks = new WeakMap<UserContext, KubiLooks>();
+function kubiLooksFor(ctx: UserContext): KubiLooks {
+  let looks = kubiLooks.get(ctx);
+  if (!looks) {
+    looks = new KubiLooks({
+      relay: kubiRelayFor(ctx),
+      wakeWorker: wakeKubiWorker,
+      projectOf: (sessionId) => ctx.sessions.get(sessionId)?.design?.projectId ?? null,
+    });
+    kubiLooks.set(ctx, looks);
+  }
+  return looks;
 }
 
 /**
@@ -2215,6 +2242,10 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
       break;
     case 'kubiPreviewShot':
       await kubiPreviewsFor(ctx).shot(msg);
+      break;
+    // Full access too (MESSAGE_AUTHZ): what comes of it is Kubi's to give out, to the document's members.
+    case 'kubiLooks':
+      kubiLooksFor(ctx).request(msg.sessionId, msg.pageId);
       break;
     // Owner only (MESSAGE_AUTHZ): it starts a process that runs the owner's Kubi jobs.
     case 'kubiRunner':

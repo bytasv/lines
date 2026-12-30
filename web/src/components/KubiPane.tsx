@@ -73,6 +73,8 @@ import {
 import { readAppTokens } from '../lib/appTokens';
 import { readCapture } from '../lib/captureBytes';
 import { mintKubiToken } from '../lib/clerk';
+import { useDevices } from '../lib/devices';
+import { sitsElsewhere } from '../lib/e2ee';
 import { isPreviewing } from '../lib/fullPreview';
 import { settlePlanDesign, useDesignSettles } from '../lib/planActions';
 import { overlayOpen } from '../lib/platform';
@@ -102,6 +104,7 @@ import {
 } from '../lib/kubiEmbed';
 import {
   dropKubiRequest,
+  isWorkerOp,
   kubiShotAnswered,
   markKubiClaimed,
   TAB_ID,
@@ -134,7 +137,16 @@ import {
 import { kubiDesignedAt, kubiPrep, markKubiDesigned, NOT_PREPARING, type KubiPrep } from '../lib/kubiPrep';
 import { kubiCover } from '../lib/kubiCover';
 import { useFrameFocused } from '../lib/pageFocus';
-import { filesReading, liveInUse, liveReading, rowLine, type GuardView, type LiveReading } from '../lib/kubiHeader';
+import {
+  elsewhereText,
+  filesReading,
+  liveElsewhere,
+  liveInUse,
+  liveReading,
+  rowLine,
+  type GuardView,
+  type LiveReading,
+} from '../lib/kubiHeader';
 import { buildTranscript } from '../lib/transcript';
 import { useStore } from '../store';
 import { buildExpandedPrompt } from '../lib/mentions';
@@ -211,6 +223,8 @@ const OPEN_TIMEOUT_MS = 60_000;
 const OPEN_TIMEOUT_TEXT = 'Kubi did not open the linked document within a minute.';
 /** How long Kubi's empty editor may take to load when creating a document. */
 const NEW_TIMEOUT_MS = 30_000;
+/** How long a window leaves making the session's document to the one that got the agent's call. */
+const OTHER_WINDOW_MS = 60_000;
 /** One Kubi request (create, read); a render gets {@link RENDER_TIMEOUT_MS}. */
 const REPLY_TIMEOUT_MS = 30_000;
 const RENDER_TIMEOUT_MS = 120_000;
@@ -222,6 +236,14 @@ const SHOW_FRAME_TIMEOUT_MS = 30_000;
 const SHOT_TIMEOUT_MS = 20_000;
 /** How long pictures wait for the repo's live components to connect; then they are taken without. */
 const PICTURES_CONNECT_MS = 60_000;
+/** How long saving looks waits for them: without them there are none to save. */
+const LOOKS_CONNECT_MS = 90_000;
+/** One `saveLooks`: Kubi takes up to a minute over a page (SAVE_LOOKS_MS there), then goes back to the one it came from. */
+const SAVE_LOOKS_TIMEOUT_MS = 100_000;
+/** How often one page is asked about, when Kubi gives way to other calls before it is done. */
+const SAVE_LOOKS_ROUNDS = 5;
+/** A page gone back to is asked about again after this long. */
+const LOOKS_AGAIN_MS = 60_000;
 /**
  * What one list_components call keeps back from its relay budget for the
  * catalogue after waiting for the live components to connect. The wait itself
@@ -309,6 +331,11 @@ export interface KubiDesign {
   unlinked: boolean;
   /** The editor's view of the repo's runner (linked, trusted, live), once Kubi reports it. */
   editorRunner: EditorRunnerView | null;
+  /**
+   * The repo's components run on another computer of the user's: Kubi draws them here as
+   * they last looked. Never on a guest's pane, which has none of the runner at all.
+   */
+  elsewhere: boolean;
   /**
    * The current page has nothing on it (an untouched seed frame counts as
    * nothing). Null until Kubi reports it: an older Kubi keeps today's cover.
@@ -425,8 +452,23 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
   const isGuest = guest !== null;
   const guestRef = useRef(isGuest);
   guestRef.current = isGuest;
+  const deviceId = useStore((s) => s.sessionMachine[sessionId] ?? s.primaryDeviceId ?? '');
+  /** The session's machine has a Design worker, which can save looks for this pane and do the agent's work. */
+  const hasWorker = useStore((s) => !!s.machines[deviceId]?.bridge?.designLooks);
+  const elsewhere = !isGuest && liveElsewhere(editorRunner, sitsElsewhere(deviceId));
+  /**
+   * The agent's calls are that worker's then: `list_components` would wait here for what never
+   * comes. Not before there is a document, or this pane and the worker would each make one.
+   */
+  const leavesCalls = elsewhere && hasWorker && projectId !== null;
+  const leavesCallsRef = useRef(leavesCalls);
+  leavesCallsRef.current = leavesCalls;
   // What the open document's Kubi handles beyond the base protocol (`ready.features`).
   const [features, setFeatures] = useState<KubiFeature[]>([]);
+  /** The components cannot run here, and the session's machine can have Kubi save how they look (server/src/kubiLooks.ts). */
+  const wantsLooks = ready && hasWorker && (isGuest || elsewhere) && features.includes('looks');
+  const wantsLooksRef = useRef(wantsLooks);
+  wantsLooksRef.current = wantsLooks;
   const [openProjectId, setOpenProjectId] = useState<string | null>(null);
   /** A `members` sent and not yet answered: what it asked, and what was recorded before it. */
   const membersPending = useRef<{ projectId: string; diff: { add: string[]; remove: string[] }; sent: string[]; at: number } | null>(null);
@@ -732,6 +774,9 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
         case 'seen':
           if (!guestRef.current) send({ type: 'designsSeen', sessionId, nodeIds: msg.nodeIds });
           break;
+        case 'looksWanted':
+          if (wantsLooksRef.current) send({ type: 'kubiLooks', sessionId, pageId: msg.pageId });
+          break;
         case 'reply':
           replies.current.get(msg.requestId)?.({ ok: msg.ok, data: msg.data, error: msg.error });
           break;
@@ -821,16 +866,23 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
   // detached by the time an unmount cleanup runs. Anything still waiting on the
   // frame fails now rather than at its timeout.
   const frameWindow = useRef<Window | null>(null);
+  const mounts = useRef(0);
   useEffect(() => {
     closed.current = false;
+    const mount = ++mounts.current;
     const pending = replies.current;
     return () => {
-      closed.current = true;
       // No pane, no canvas to point at: the composer drops the chip.
       setKubiSelection(sessionId, null);
       frameWindow.current?.postMessage(kubiFrame({ type: 'flush' }), origin);
-      for (const resolve of [...pending.values()]) resolve({ ok: false, error: PANE_CLOSED });
-      notify();
+      // In a dev build React closes a pane as it opens, and on a hot reload, and opens it again at once.
+      // What it had begun then goes on: the session's first document, a call of the agent's.
+      queueMicrotask(() => {
+        if (mounts.current !== mount) return;
+        closed.current = true;
+        for (const resolve of [...pending.values()]) resolve({ ok: false, error: PANE_CLOSED });
+        notify();
+      });
     };
   }, [origin, notify, sessionId]);
   const onFrameLoad = useCallback(() => {
@@ -1135,10 +1187,25 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     if (r?.state === 'failed') return `kubi-connect stopped for ${r.root}: ${r.message ?? 'its log is in the Design pane’s ⋮ menu, under Live components'}.`;
     if (connectErrorRef.current) return connectErrorRef.current;
     const e = editorRunnerRef.current;
+    if (e?.elsewhere) return 'they run on the session’s computer, which this browser cannot reach. The user has to open the session in Lines there.';
     // A retry is still coming: keep waiting rather than report the failure it may heal.
     if (e?.error && !(e.linked && e.trusted) && !retryTimer.current) return e.error;
     return null;
   }, []);
+
+  /** The live components in the Design worker, whose runner may only be starting: whether they are there within `ms`. */
+  const connectWorker = useCallback(
+    async (ms: number): Promise<boolean> => {
+      if (liveConnected()) return true;
+      await waitFor(() => runnerRef.current !== null, 5_000, '').catch(() => undefined);
+      const root = runnerRef.current?.root;
+      if (root && isKubiConfigured(root)) {
+        await waitFor(() => liveConnected() || liveBlocked() !== null, ms, '').catch(() => undefined);
+      }
+      return liveConnected();
+    },
+    [waitFor, liveConnected, liveBlocked],
+  );
 
   /** The live catalogue, after an optional wait for builds (new definitions, or a rebuild after a sync). */
   const runComponents = useCallback(
@@ -1151,13 +1218,17 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
       if (!liveConnected()) {
         setActivity('Connecting the repo’s live components…');
         await waitFor(
-          () => liveConnected() || liveBlocked() !== null,
+          () => liveConnected() || leavesCallsRef.current || liveBlocked() !== null,
           Math.max(5_000, RELAY_BUDGET_MS - (Date.now() - started) - LIVE_CONNECT_MARGIN_MS),
           `${KUBI_STILL_CONNECTING} the repo's live components are not connected yet ` +
             `(kubi-connect: ${runnerRef.current?.state ?? 'not started'}; a first start builds the components). ` +
             'The Design pane shows the progress; call list_components again to keep waiting. Do not ask the user to ' +
             'connect anything: Lines does that itself.',
         );
+        // The bridge asks again at once, and this pane leaves that one alone.
+        if (leavesCallsRef.current) {
+          throw new Error(`${KUBI_STILL_CONNECTING} the repo's live components run on the session's computer: call list_components again.`);
+        }
         const blocked = liveConnected() ? null : liveBlocked();
         if (blocked) {
           throw new Error(
@@ -1283,14 +1354,8 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
         const wanted = listed.filter((f) => !have.includes(f.id));
         const warnings: string[] = [];
 
-        // Live components come from the repo's kubi-connect, which may only be starting.
-        if (wanted.some((f) => f.live) && !liveConnected()) {
-          await waitFor(() => runnerRef.current !== null, 5_000, '').catch(() => undefined);
-          const root = runnerRef.current?.root;
-          if (root && isKubiConfigured(root)) {
-            await waitFor(() => liveConnected() || liveBlocked() !== null, PICTURES_CONNECT_MS, '').catch(() => undefined);
-          }
-          if (!liveConnected()) warnings.push('The live components were not connected, so the pictures may be missing some.');
+        if (wanted.some((f) => f.live) && !(await connectWorker(PICTURES_CONNECT_MS))) {
+          warnings.push('The live components were not connected, so the pictures may be missing some.');
         }
 
         const frames: KubiPreviewFrame[] = [];
@@ -1359,12 +1424,52 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [ensureProject, ask, cwd, sessionId, reopenFrame],
+    [ensureProject, ask, cwd, sessionId, reopenFrame, connectWorker],
   );
+
+  /**
+   * How a page's live components look, saved by Kubi for a Design pane that cannot run
+   * them (server/src/kubiLooks.ts). Only the Design worker is ever asked, as for pictures.
+   */
+  const runLooks = useCallback(
+    async (page: string): Promise<{ saved: number }> => {
+      const started = Date.now();
+      if (!linked.current) throw new Error('No Kubi document is linked to this session.');
+      // Nobody sees this window to reload it.
+      const { problem, ready, features } = frameState.current;
+      if (problem || (ready && !features.includes('looks'))) reopenFrame();
+      await ensureProject(defaultDocumentName(cwd, session.name));
+      if (!frameState.current.features.includes('looks')) throw new Error('This Kubi does not save how components look.');
+      if (!(await connectWorker(LOOKS_CONNECT_MS))) throw new Error('The live components did not connect.');
+      let saved = 0;
+      for (let round = 1; ; round++) {
+        const reply = await ask({ type: 'saveLooks', requestId: newRequestId(), pageId: page }, SAVE_LOOKS_TIMEOUT_MS);
+        if (!reply.ok) throw new Error(reply.error || 'Kubi could not save how the components look.');
+        const result = (reply.data ?? {}) as { saved?: unknown; complete?: unknown };
+        if (typeof result.saved === 'number') saved += result.saved;
+        // It gave way to another call, or ran out of time: once more for the rest, while there is time.
+        const again = round < SAVE_LOOKS_ROUNDS && Date.now() - started < RELAY_BUDGET_MS - SAVE_LOOKS_TIMEOUT_MS;
+        if (result.complete === true || !again) return { saved };
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ensureProject, ask, cwd, reopenFrame, connectWorker],
+  );
+
+  // Design open where the components cannot run: the session's machine draws the page and has Kubi save
+  // how they look, for what changed there since. An edit made here is Kubi's to notice (`looksWanted`).
+  const looksAsked = useRef(new Map<string, number>());
+  useEffect(() => {
+    const page = `${openProjectId} ${pageId}`;
+    if (!wantsLooks || !pageId || Date.now() - (looksAsked.current.get(page) ?? 0) < LOOKS_AGAIN_MS) return;
+    looksAsked.current.set(page, Date.now());
+    send({ type: 'kubiLooks', sessionId, pageId });
+  }, [wantsLooks, openProjectId, pageId, sessionId]);
 
   // Relayed agent calls: claim each once, then run the granted ones in order.
   const requests = useKubiRequests(sessionId);
   const running = useRef(false);
+  const savingLooks = useRef(false);
   // The desktop Design worker leaves a new call to a window the user sees for a moment.
   const [claimTick, setClaimTick] = useState(0);
   useEffect(() => {
@@ -1372,9 +1477,9 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     if (isGuest) return;
     let recheck: number | null = null;
     for (const q of requests) {
-      if (q.claimed) continue;
-      // Nobody but the worker takes pictures, so there is nobody to leave those for.
-      const wait = KUBI_WORKER && q.request.op !== 'preview' ? q.receivedAt + KUBI_WORKER_CLAIM_DELAY_MS - Date.now() : 0;
+      if (q.claimed || leavesCalls) continue;
+      // Nobody else takes the worker's own calls, so there is nobody to leave those for.
+      const wait = KUBI_WORKER && !isWorkerOp(q.request.op) ? q.receivedAt + KUBI_WORKER_CLAIM_DELAY_MS - Date.now() : 0;
       if (wait > 0) {
         recheck = recheck === null ? wait : Math.min(recheck, wait);
         continue;
@@ -1386,50 +1491,56 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     const cleanup = () => {
       if (timer !== null) window.clearTimeout(timer);
     };
-    const next = requests.find((q) => q.granted);
-    if (!next || running.current) return cleanup;
-    running.current = true;
-    const { request } = next;
-    void (async () => {
-      try {
-        const data =
-          request.op === 'render'
-            ? await runRender(request.input)
-            : request.op === 'capture'
-              ? await runCapture(request.input)
-              : request.op === 'captureLines'
-                ? await runCaptureLines(request.input)
-                : request.op === 'components'
-                  ? await runComponents(request)
-                  : request.op === 'copyIsland'
-                    ? await runCopyIsland(request)
-                    : request.op === 'setIslandProps'
-                      ? await runSetIslandProps(request)
-              : request.op === 'scene'
-                ? await runScene(request.input)
-              : request.op === 'delete'
-                ? await runDelete(request.nodeIds)
-                : request.op === 'preview'
-                  ? await runPreview(request.requestId, request.input)
-                : await runRead({ nodeIds: request.nodeIds, code: request.code, depth: request.depth, query: request.query });
-        send({ type: 'kubiDesignResult', sessionId, requestId: request.requestId, tabId: TAB_ID, ok: true, data });
-      } catch (err) {
-        send({
-          type: 'kubiDesignResult',
-          sessionId,
-          requestId: request.requestId,
-          tabId: TAB_ID,
-          ok: false,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      } finally {
-        setActivity(null);
-        running.current = false;
-        dropKubiRequest(request.requestId);
-      }
-    })();
+    const start = (next: (typeof requests)[number] | undefined, lane: { current: boolean }) => {
+      if (!next || lane.current) return;
+      lane.current = true;
+      const { request } = next;
+      void (async () => {
+        try {
+          const data =
+            request.op === 'render'
+              ? await runRender(request.input)
+              : request.op === 'capture'
+                ? await runCapture(request.input)
+                : request.op === 'captureLines'
+                  ? await runCaptureLines(request.input)
+                  : request.op === 'components'
+                    ? await runComponents(request)
+                    : request.op === 'copyIsland'
+                      ? await runCopyIsland(request)
+                      : request.op === 'setIslandProps'
+                        ? await runSetIslandProps(request)
+                : request.op === 'scene'
+                  ? await runScene(request.input)
+                : request.op === 'delete'
+                  ? await runDelete(request.nodeIds)
+                  : request.op === 'preview'
+                    ? await runPreview(request.requestId, request.input)
+                  : request.op === 'looks'
+                    ? await runLooks(request.pageId)
+                  : await runRead({ nodeIds: request.nodeIds, code: request.code, depth: request.depth, query: request.query });
+          send({ type: 'kubiDesignResult', sessionId, requestId: request.requestId, tabId: TAB_ID, ok: true, data });
+        } catch (err) {
+          send({
+            type: 'kubiDesignResult',
+            sessionId,
+            requestId: request.requestId,
+            tabId: TAB_ID,
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        } finally {
+          if (lane === running) setActivity(null);
+          lane.current = false;
+          dropKubiRequest(request.requestId);
+        }
+      })();
+    };
+    // Looks take a while, and Kubi gives way while it saves them: beside the other calls, never before one.
+    start(requests.find((q) => q.granted && q.request.op !== 'looks'), running);
+    start(requests.find((q) => q.granted && q.request.op === 'looks'), savingLooks);
     return cleanup;
-  }, [requests, sessionId, runRender, runRead, runCapture, runCaptureLines, runDelete, runComponents, runCopyIsland, runSetIslandProps, runScene, runPreview, claimTick, isGuest]);
+  }, [requests, sessionId, runRender, runRead, runCapture, runCaptureLines, runDelete, runComponents, runCopyIsland, runSetIslandProps, runScene, runPreview, runLooks, claimTick, isGuest, leavesCalls]);
 
   /**
    * Lines connects the repo's live components by itself — no click, no browser
@@ -1530,11 +1641,24 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
   }, [ensureProject, cwd]);
   // Opening the pane with no document makes the session's one, behind the splash: the pane never
   // opens on an empty screen. Not after the user unlinked it (they pick another), nor after a failure.
+  // A call of the agent's opens the pane in every window that has the session on screen: the one that gets
+  // the call makes the document, and another only when there is none long after. The Design worker, which
+  // nobody sees, makes one for a call of its own alone.
+  const called = requests.length > 0;
+  const callTaken = useRef(false);
   useEffect(() => {
-    if (isGuest || projectId || unlinked || createError || creation.current) return;
-    createDocument();
+    if (requests.length) callTaken.current = !requests.some((q) => q.granted);
+  }, [requests]);
+  useEffect(() => {
+    if (isGuest || KUBI_WORKER || called || projectId || unlinked || createError || creation.current) return;
+    if (!callTaken.current) {
+      createDocument();
+      return;
+    }
+    const timer = setTimeout(createDocument, OTHER_WINDOW_MS);
+    return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId]);
+  }, [projectId, called]);
   const reload = useCallback(() => setFrameKey((k) => k + 1), []);
 
   /**
@@ -1611,6 +1735,7 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     createError,
     unlinked,
     editorRunner,
+    elsewhere,
     empty: content && content.pageId === pageId ? content.layers === 0 : null,
     liveComponents,
     connectError,
@@ -1678,6 +1803,12 @@ export function KubiHeaderControls({ design }: { design: KubiDesign }) {
   );
 }
 
+/** The session's machine as its owner named it, for "They run on …". */
+function useMachineName(sessionId: string): string | null {
+  const deviceId = useStore((s) => s.sessionMachine[sessionId] ?? s.primaryDeviceId);
+  return useDevices((s) => s.devices?.find((d) => d.id === deviceId)?.name ?? null);
+}
+
 /** Why the live components are not connected: Lines' own failure, or the editor's. */
 function connectErrorOf(design: KubiDesign): string | null {
   const editor = design.editorRunner;
@@ -1705,6 +1836,7 @@ function DesignMenu({ design }: { design: KubiDesign }) {
   const [opened, setOpened] = useState(false);
   const runner = useKubiRunner(design.sessionId);
   const selection = useKubiSelection(design.sessionId)?.selection ?? null;
+  const machine = useMachineName(design.sessionId);
   const live = design.guest
     ? null
     : liveReading({
@@ -1712,6 +1844,7 @@ function DesignMenu({ design }: { design: KubiDesign }) {
         editor: design.editorRunner,
         live: design.liveComponents,
         connectError: connectErrorOf(design),
+        elsewhere: design.elsewhere ? { machine } : null,
       });
   const files = filesReading(design.guard);
   // A click on the canvas lands in Kubi's frame, where no click-outside hears it: the window loses the focus instead.
@@ -1991,7 +2124,8 @@ function KubiSplash({
 
   const configured = !!runner && isKubiConfigured(runner.root);
   const editor = design.editorRunner;
-  const liveUp = !!editor && editor.linked && editor.trusted && editor.serving;
+  // Running on another computer, they are nothing to wait for here.
+  const liveUp = liveInUse(editor) || design.elsewhere;
   const liveStage: SplashStage =
     prep.stage === 'render'
       ? 'render'
@@ -2792,6 +2926,7 @@ function syncToCode(sessionId: string, selection: KubiSelection): void {
  */
 function LiveComponents({ design, reading }: { design: KubiDesign; reading: LiveReading }) {
   const status = useKubiRunner(design.sessionId);
+  const machine = useMachineName(design.sessionId);
   // Mounted as the menu opens, so what needs a look is unfolded by then.
   const [open, setOpen] = useState(reading.alert);
   useEffect(() => {
@@ -2841,7 +2976,9 @@ function LiveComponents({ design, reading }: { design: KubiDesign; reading: Live
           {connectError && <span data-tone="red">{connectError}</span>}
           {up && editor?.error && editor.error !== connectError && <span data-tone="red">{editor.error}</span>}
           {up &&
-            (liveInUse(editor) ? (
+            (design.elsewhere ? (
+              <span>{elsewhereText(machine)}</span>
+            ) : liveInUse(editor) ? (
               <span>
                 Live in this document: {editor!.components} component{editor!.components === 1 ? '' : 's'}.
               </span>
@@ -2889,6 +3026,8 @@ function LiveStatusBanner({ design }: { design: KubiDesign }) {
   const error =
     design.connectError ??
     (runner.state === 'failed' ? (runner.message ?? 'kubi-connect stopped.') : editor?.error && !used ? editor.error : null);
+  // On another computer: nothing connects here, and there is nothing to wait for.
+  if (design.elsewhere && !error) return null;
   const label = error
     ? `Live components could not connect: ${error}`
     : runner.state === 'starting'

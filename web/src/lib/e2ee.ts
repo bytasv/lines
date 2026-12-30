@@ -296,6 +296,13 @@ export function readHostDeviceId(): string | null {
   return localStorage.getItem(HOST_DEVICE_KEY);
 }
 
+/** Whether this window is known to sit at another machine than this one. A plain browser does not know where it sits. */
+export function sitsElsewhere(deviceId: string): boolean {
+  const host = readHostDeviceId();
+  // '' is a direct bridge, which has no id to compare.
+  return host !== null && deviceId !== '' && host !== deviceId;
+}
+
 /** deviceId -> the invite tokens this browser presents as a guest on that machine. */
 const GUEST_GRANTS_KEY = 'lines.guestGrants';
 /** An invite's grant, held between landing on `/join/…` and claiming it. */

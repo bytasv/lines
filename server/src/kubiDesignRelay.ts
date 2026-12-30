@@ -47,6 +47,12 @@ export interface KubiRelayClocks {
   reofferMs?: number;
 }
 
+/** What each call is broadcast as. One that only the Design worker takes has a name of its own: a tab from before that call, still open somewhere, would open its Design pane for it. */
+const OFFERED_AS: Partial<Record<KubiDesignRequest['op'], 'kubiPreviewRequest' | 'kubiLooksRequest'>> = {
+  preview: 'kubiPreviewRequest',
+  looks: 'kubiLooksRequest',
+};
+
 export type KubiRelayOutcome = { ok: true; data: unknown } | { ok: false; error: string };
 
 /** A relayed call without its id: the bridge mints that per request. */
@@ -94,6 +100,7 @@ interface Pending {
   op: KubiDesignRequest['op'];
   /** The tab the claim went to; null until one claims. */
   tabId: string | null;
+  onClaimed?: () => void;
   /** The one way out: clears the clock, forgets the request, resolves the call. */
   finish: (outcome: KubiRelayOutcome, cancelTabs: boolean) => void;
   timer: ReturnType<typeof setTimeout>;
@@ -121,8 +128,8 @@ export class KubiDesignRelay {
     private readonly onUnclaimed?: (sessionId: string) => boolean,
   ) {}
 
-  /** Relay one call and wait for the browser's answer, a timeout, or `signal`. */
-  request(sessionId: string, call: KubiRelayOp, signal?: AbortSignal): Promise<KubiRelayOutcome> {
+  /** Relay one call and wait for the browser's answer, a timeout, or `signal`. `onClaimed`: a tab begins on it. */
+  request(sessionId: string, call: KubiRelayOp, signal?: AbortSignal, onClaimed?: () => void): Promise<KubiRelayOutcome> {
     const requestId = randomUUID();
     const request = { requestId, ...call } as KubiDesignRequest;
     return new Promise<KubiRelayOutcome>((resolve) => {
@@ -138,11 +145,8 @@ export class KubiDesignRelay {
       const noPane = () => finish({ ok: false, error: NO_PANE_ERROR }, true);
       const timer = setTimeout(noPane, this.clocks.claimMs);
       timer.unref?.();
-      // Under a name of its own: only the Design worker takes a `preview`, and a tab from before there was
-      // one, still open somewhere, would open its Design pane for it.
-      const offer = () =>
-        this.broadcast({ type: call.op === 'preview' ? 'kubiPreviewRequest' : 'kubiDesignRequest', sessionId, request });
-      const entry: Pending = { sessionId, op: request.op, tabId: null, finish, timer, waiting: [] };
+      const offer = () => this.broadcast({ type: OFFERED_AS[call.op] ?? 'kubiDesignRequest', sessionId, request });
+      const entry: Pending = { sessionId, op: request.op, tabId: null, onClaimed, finish, timer, waiting: [] };
       const nudge = setTimeout(() => {
         if (entry.tabId !== null || !this.pending.has(requestId) || !this.onUnclaimed?.(sessionId)) return;
         clearTimeout(entry.timer);
@@ -187,6 +191,7 @@ export class KubiDesignRelay {
     );
     p.timer.unref?.();
     this.broadcast({ type: 'kubiDesignClaimed', sessionId, requestId, tabId });
+    p.onClaimed?.();
     return true;
   }
 

@@ -195,7 +195,8 @@ export function mayReceive(
   // The agent's Kubi design calls run in the owner's browser, signed in to the
   // owner's Kubi: a guest's tab would draw into the guest's own account instead,
   // and the HTML is the owner's design work. Never sent to a guest at all, and
-  // neither is anything about the pictures taken of those designs.
+  // neither is anything about the pictures taken of those designs, nor what a guest's
+  // own `kubiLooks` asks of the owner's Design worker.
   if (
     msg.type === 'kubiDesignRequest' ||
     msg.type === 'kubiDesignClaimed' ||
@@ -203,7 +204,8 @@ export function mayReceive(
     msg.type === 'kubiPreviewRequest' ||
     msg.type === 'kubiPreviewProgress' ||
     msg.type === 'kubiPreviewResult' ||
-    msg.type === 'kubiPreviewShotDone'
+    msg.type === 'kubiPreviewShotDone' ||
+    msg.type === 'kubiLooksRequest'
   ) {
     return false;
   }

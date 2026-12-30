@@ -1073,7 +1073,9 @@ export type KubiDesignRequest =
   | { requestId: string; op: 'copyIsland'; nodeId: string; name: string; target?: KubiDesignTarget }
   | { requestId: string; op: 'setIslandProps'; nodeId: string; props?: Record<string, unknown>; story?: string }
   | { requestId: string; op: 'scene'; input: KubiSceneRequest }
-  | { requestId: string; op: 'preview'; input: KubiPreviewInput };
+  | { requestId: string; op: 'preview'; input: KubiPreviewInput }
+  /** How the live components on a page look, saved by Kubi for browsers that cannot run them. */
+  | { requestId: string; op: 'looks'; pageId: string };
 
 /** The Kubi design tools by their full names (server/src/mcpWorkflowTools.ts). */
 export const RENDER_DESIGN_TOOL = 'mcp__lines__render_design';
@@ -1084,6 +1086,11 @@ export const EDIT_3D_TOOL = 'mcp__lines__edit_3d';
 
 /** A browser tab's id for claiming relayed requests: random per page load. */
 export const KUBI_TAB_ID = /^[A-Za-z0-9_-]{8,64}$/;
+
+/** A page of a Kubi document (its own are `page-<digits>`). */
+export function isKubiPageId(v: unknown): v is string {
+  return typeof v === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(v);
+}
 
 // ---------------------------------------------------------------------------
 // Kubi's local runner (`kubi-connect`) for a session's repo

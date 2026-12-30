@@ -285,6 +285,8 @@ describe('Kubi design relay', () => {
     { type: 'kubiPreviewProgress', sessionId: 's1', done: 0, total: 2 },
     { type: 'kubiPreviewResult', sessionId: 's1', pictures: null, problem: 'signedOut' },
     { type: 'kubiPreviewShotDone', sessionId: 's1', requestId: 'r2', shotId: 'shot-1', ok: true },
+    // Asked for by a guest's own pane too, and done in the owner's Design worker alone.
+    { type: 'kubiLooksRequest', sessionId: 's1', request: { requestId: 'r3', op: 'looks', pageId: 'page-1' } },
   ];
   const guests: SocketAccess[] = [
     { scope: 'machine', caps: capsForPreset('full', 'machine') },

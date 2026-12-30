@@ -33,8 +33,9 @@ Lines is monochrome. These rules hold for app UI, the landing page and every des
 
 ## Design proposals (Kubi)
 
-Design proposals stay on the machine they were made on. Their code lives in `.kubi/proposals/`, which git ignores, is registered in `.kubi/proposals/index.tsx`, and is drawn with the `Proposal` island (its `proposal` arg picks one).
+The code of a design proposal stays on the machine it was made on. It lives in `.kubi/proposals/`, which git ignores, is registered in `.kubi/proposals/index.tsx`, and is drawn with the `Proposal` island (its `proposal` arg picks one).
 
+- How a proposal placed in a document looks may be stored at Kubi: the document keeps that, sample data included, for its members and anyone with its link.
 - Never commit a proposal, and never import `.kubi/proposals/` from a tracked file other than `.kubi/components/Proposal.kubi.tsx`: a fresh clone does not have the folder.
 - `.kubi/components/*.kubi.tsx` holds definitions of the app's real components only. These are committed; Kubi does not find ignored definitions.
 

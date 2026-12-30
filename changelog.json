@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.121",
+      "date": "2026-12-30",
+      "items": [
+        {
+          "text": "Open a session’s Design on another computer, or as a guest with Full access, and you now see how each component last looked instead of an empty striped box (the computer running the session needs the newest desktop app to keep them fresh).",
+          "image": "web-0.1.121-designs-on-any-computer.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.120",
       "date": "2026-12-30",
       "items": [

@@ -8,9 +8,11 @@
  * are cancelled by the bridge after its claim clock (20 s); a stale entry is also
  * dropped here after a while in case that cancel never arrived.
  *
- * A `preview` (pictures of the designs, for a phone) comes the same way, but only
- * into the queue of the desktop app's hidden Design worker. Any other window would
- * open its Design pane for it, in front of the user, and take the worker's work.
+ * A `preview` (pictures of the designs, for a phone) and a `looks` (how the live
+ * components look, for a pane that cannot run them) come the same way, but only into
+ * the queue of the desktop app's hidden Design worker on the session's own machine. Any
+ * other window would open its Design pane for it, in front of the user, and take the
+ * worker's work.
  */
 import { useSyncExternalStore } from 'react';
 import type { KubiDesignRequest } from '@lines/shared';
@@ -44,9 +46,17 @@ function prune(now = Date.now()): void {
   for (const [id, q] of queue) if (!q.granted && now - q.receivedAt > STALE_MS) queue.delete(id);
 }
 
-/** A request from the bridge (`kubiDesignRequest`, `kubiPreviewRequest`). `worker`: this window is the Design worker. */
+/** Whether only the Design worker takes this call. */
+export function isWorkerOp(op: KubiDesignRequest['op']): boolean {
+  return op === 'preview' || op === 'looks';
+}
+
+/**
+ * A request from the bridge (`kubiDesignRequest`, `kubiPreviewRequest`, `kubiLooksRequest`).
+ * `worker`: this window is the Design worker of the machine that sent it.
+ */
 export function addKubiRequest(sessionId: string, request: KubiDesignRequest, worker: boolean): void {
-  if (request.op === 'preview' && !worker) return;
+  if (isWorkerOp(request.op) && !worker) return;
   prune();
   if (queue.has(request.requestId)) return;
   queue.set(request.requestId, { sessionId, request, receivedAt: Date.now(), claimed: false, granted: false });

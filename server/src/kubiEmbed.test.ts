@@ -323,6 +323,31 @@ describe('members', () => {
   });
 });
 
+describe('live components on another computer', () => {
+  const status = { type: 'runnerStatus', linked: true, online: true, serving: false, trusted: true, components: 72 };
+  test('the runner status says so only when Kubi does', () => {
+    assert.deepEqual(parseKubiMessage(frame({ ...status, elsewhere: true })), { ...status, elsewhere: true });
+    for (const elsewhere of [undefined, false, 'yes', 1]) {
+      assert.deepEqual(parseKubiMessage(frame({ ...status, elsewhere })), status, String(elsewhere));
+    }
+  });
+  test('Kubi says which page lacks a look', () => {
+    assert.deepEqual(parseKubiMessage(frame({ type: 'looksWanted', pageId: 'page-2' })), { type: 'looksWanted', pageId: 'page-2' });
+    assert.equal(parseKubiMessage(frame({ type: 'looksWanted', pageId: '../x' })), null);
+    assert.equal(parseKubiMessage(frame({ type: 'looksWanted' })), null);
+  });
+  test('a Kubi that saves their looks announces it, and is asked for a page', () => {
+    const msg = parseKubiMessage(ready({ features: ['looks', 'members', 'flying'] }));
+    assert.deepEqual(msg?.type === 'ready' && msg.features, ['members', 'looks']);
+    assert.deepEqual(kubiFrame({ type: 'saveLooks', requestId: 'r1', pageId: 'page-2' }), {
+      protocol: KUBI_EMBED_PROTOCOL,
+      type: 'saveLooks',
+      requestId: 'r1',
+      pageId: 'page-2',
+    });
+  });
+});
+
 describe('unseen designs', () => {
   test('ready says whether this Kubi can tell what was seen, and whether it has 3D', () => {
     const msg = parseKubiMessage(ready({ features: ['members', 'preview', 'unseen', 'scene3d'] }));

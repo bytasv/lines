@@ -179,6 +179,7 @@ import { applyKubiPreviewProgress, applyKubiPreviewResult } from './lib/kubiPrev
 import { addKubiRequest, dropKubiRequest, kubiRequestClaimed, kubiShotDone } from './lib/kubiRequests';
 import { applyKubiRunnerStatus } from './lib/kubiRunner';
 import { KUBI_WORKER } from './lib/kubiWorker';
+import { sitsElsewhere } from './lib/e2ee';
 import { chatCovered } from './lib/fullPreview';
 import { genEnabledNow } from './lib/gen';
 import { useDevices } from './lib/devices';
@@ -4222,7 +4223,9 @@ export const useStore = create<UiState>((set, get) => {
       // open Design pane reads it.
       case 'kubiDesignRequest':
       case 'kubiPreviewRequest':
-        addKubiRequest(msg.sessionId, msg.request, KUBI_WORKER);
+      case 'kubiLooksRequest':
+        // The Design worker of another of the user's machines may be linked to this one too.
+        addKubiRequest(msg.sessionId, msg.request, KUBI_WORKER && !sitsElsewhere(from));
         break;
       case 'kubiDesignClaimed':
         kubiRequestClaimed(msg.requestId, msg.tabId);

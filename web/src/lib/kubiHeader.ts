@@ -60,18 +60,35 @@ export function liveInUse(editor: { linked: boolean; trusted: boolean; serving: 
   return !!editor && editor.linked && editor.trusted && editor.serving;
 }
 
+/**
+ * Whether they run on another computer than the one this window is on: Kubi says it cannot
+ * reach them, or this window knows that it sits at another machine than the session's
+ * (`away`). Once they load here, they are here.
+ */
+export function liveElsewhere(editor: { serving: boolean; elsewhere?: boolean } | null, away: boolean): boolean {
+  return !editor?.serving && (away || !!editor?.elsewhere);
+}
+
+/** Where they run then, for the menu. */
+export function elsewhereText(machine: string | null): string {
+  return `They run on ${machine ?? 'another computer'}. Here you see how each last looked.`;
+}
+
 /** The repo's live components, in a few words. */
 export function liveReading({
   runner,
   editor,
   live,
   connectError,
+  elsewhere = null,
 }: {
   runner: Pick<KubiRunnerStatus, 'state'> | null;
   editor: { linked: boolean; trusted: boolean; serving: boolean; components: number } | null;
   /** The catalogue as Kubi reported it. Its `count` includes the failed ones. */
   live: { count: number; failed: number } | null;
   connectError: string | null;
+  /** They run on another computer ({@link liveElsewhere}): on this machine, by name when it is known. */
+  elsewhere?: { machine: string | null } | null;
 }): LiveReading {
   const state = runner?.state ?? 'off';
   if (state === 'failed') return { hint: 'stopped', tone: 'red', alert: true };
@@ -82,6 +99,7 @@ export function liveReading({
   if (connectError && !inUse) return { hint: 'could not connect', tone: 'red', alert: true };
   if (state === 'login') return { hint: 'approving…', alert: false };
   if (state === 'offline') return { hint: 'offline', tone: 'yellow', alert: false };
+  if (elsewhere) return { hint: `on ${elsewhere.machine ?? 'another computer'}`, alert: false };
   if (!inUse) return { hint: 'connecting…', alert: false };
   const failed = live?.failed ?? 0;
   const ready = Math.max(0, (live?.count ?? editor?.components ?? 0) - failed);

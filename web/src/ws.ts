@@ -1828,6 +1828,7 @@ const BACKGROUND_TYPES: ReadonlySet<ClientMessage['type']> = new Set<ClientMessa
   'stepVersions',
   'recipeVersions',
   'kubiPreview',
+  'kubiLooks',
 ]);
 
 /** A prompt frame at least this big (or carrying attachments) shows a sending row. */

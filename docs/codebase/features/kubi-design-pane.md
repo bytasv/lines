@@ -54,6 +54,12 @@ the web build has `VITE_KUBI_URL`, production included.
 - **Pane state.** Open or closed is remembered per session in this browser.
 - **Designing from a phone.** The desktop app runs the Design pane in a hidden window when no window
   the user sees has it open, so the agent designs on the Mac while the user drives it from a phone.
+- **Live components on another computer.** A component's code runs only on the computer with the repo, so a
+  pane elsewhere (another computer, or a Full-access guest) draws how each component last looked: the
+  project's saved looks, which Kubi keeps and draws without any of the component's code. The pane asks
+  the session's computer to save the looks of the open page when Design opens, and again when something on
+  the page has none. The ⋮ menu says "They run on <machine>. Here you see how each last looked." Agent design
+  calls then go to that computer's Design worker, not to this pane, when it has the desktop app.
 - **Pictures of designs on a phone.** A phone has no Design pane, so it shows pictures instead. After a
   turn that drew designs, the turn's reply gets a list of small pictures, each with the design's name and
   the line the agent gave it. A tap opens the designs full screen, where the phone can swipe between them,
@@ -72,6 +78,8 @@ the web build has `VITE_KUBI_URL`, production included.
   `copy_island`, `set_island_props` (`server/src/mcpWorkflowTools.ts`, see
   [workflow-mcp-tools](workflow-mcp-tools.md)).
 - Bridge relay: `server/src/kubiDesignRelay.ts`, enabled by `kubiDesignEnabled()`.
+- Saved looks: `server/src/kubiLooks.ts` (`KubiLooks.request`, one page at a time, joined while waiting);
+  the `kubiLooks` message from the pane and `kubiLooksRequest` to the Design worker.
 - Runner: `server/src/kubiRunner.ts`, started from `kubiRunnerAction` in `server/src/index.ts`.
 - Phone pictures: `web/src/components/DesignPreview.tsx` (list under the reply, full-screen viewer,
   `useDesignsOffered`), `server/src/kubiPreview.ts` (one run at a time per session, held pictures), and
@@ -162,6 +170,7 @@ Kubi's dev stack on the machine, it comes from the Kubi checkout and talks to th
 - Header readings: `server/src/kubiHeader.test.ts`.
 - Designs not seen yet: `server/src/sessions.unseenDesigns.test.ts`, and the `unseenChange` cases in
   `kubiDesignTools.test.ts`; `designsSeen` is covered in `messageAuthz.test.ts` and `broadcastScope.test.ts`.
+- Saved looks: `server/src/kubiLooks.test.ts`, `messageAuthz.test.ts` (who may send `kubiLooks`).
 - Phone pictures: `server/src/kubiPreview.test.ts`, `kubiCamera.test.ts`, `pictureZoom.test.ts`.
 - Kubi's embed and drawn-size tests live in the Kubi repo under `apps/web/utils/embed/` and `apps/web/utils/agentChat/`.
 
@@ -198,6 +207,10 @@ Kubi's dev stack on the machine, it comes from the Kubi checkout and talks to th
 - The agent's Kubi instructions must fit under the 4,096 characters Claude Code keeps of an MCP server's
   instructions. The opening rule and what its answer means sit in the first 2,048, which
   `kubiDesignTools.test.ts` holds.
+- Saved looks may be asked for by the session's owner and by a Full-access guest, and only for the session's
+  own document. Only the desktop app's Design worker on the session's computer saves them, so a computer
+  without the desktop app shows the looks as old as the last save there. A pane elsewhere never creates a
+  document for them, and the agent's calls wait for that computer's worker only once a document is linked.
 - Open or closed is remembered per session in this browser; a session that has never been opened
   starts closed.
 - A relayed call nobody claims within `KUBI_NUDGE_MS` (2.5 s) makes the bridge ask the desktop shell

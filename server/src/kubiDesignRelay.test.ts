@@ -164,6 +164,20 @@ describe('a preview', () => {
   });
 });
 
+describe('saving looks', () => {
+  test('goes out under a name of its own: a tab from before it would run it as a canvas read', async () => {
+    const { relay: r, sent } = relay();
+    const call = r.request('s1', { op: 'looks', pageId: 'page-2' });
+    assert.deepEqual(sent.map((m) => m.type), ['kubiLooksRequest']);
+    const { request } = sent[0] as Extract<ServerMessage, { type: 'kubiLooksRequest' }>;
+    assert.deepEqual(request, { requestId: request.requestId, op: 'looks', pageId: 'page-2' });
+    assert.equal(r.claim('s1', request.requestId, TAB_A), true);
+    assert.equal(r.runsPreview('s1', request.requestId, TAB_A), false, 'and photographs nothing');
+    r.result('s1', request.requestId, TAB_A, true, { saved: 3 }, undefined);
+    assert.deepEqual(await call, { ok: true, data: { saved: 3 } });
+  });
+});
+
 describe('kubiDesignEnabled', () => {
   test('on unless LINES_KUBI_DESIGN=0', () => {
     assert.equal(kubiDesignEnabled({}), true);

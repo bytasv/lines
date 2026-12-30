@@ -53,6 +53,12 @@ export const Drawing = { args: { over: { activity: 'Drawing “Pair a machine”
 export const NotSaved = { args: { over: { saveState: 'error' } } };
 export const SignedOut = { args: { over: { problem: 'signedOut', ready: false, saveState: null } } };
 export const MenuOpen = { args: { menu: true } };
+export const LiveComponentsElsewhere = {
+  args: {
+    menu: true,
+    over: { elsewhere: true, editorRunner: { linked: true, online: true, serving: false, trusted: true, components: 72, elsewhere: true } },
+  },
+};
 export const LiveComponentsStopped = {
   args: {
     menu: true,

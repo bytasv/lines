@@ -205,6 +205,13 @@ export interface BridgeInfo {
    */
   designPreviews?: boolean;
   /**
+   * Whether this machine can have Kubi save how a page's live components look, for a
+   * Design pane where they cannot run (`kubiLooks`): only where the desktop app runs
+   * the bridge. Guests are told too, since theirs is such a pane. Absent from a bridge
+   * older than this field, which answers that message with an error on screen.
+   */
+  designLooks?: boolean;
+  /**
    * Whether this bridge takes `approvePlan`: approving a plan after a message has
    * already answered its card. Absent from a bridge older than this field, which
    * cannot, so a client then offers Approve only while the card is pending.
@@ -3223,6 +3230,9 @@ export const MESSAGE_AUTHZ: Record<ClientMessage['type'], MessageAuthz> = {
   // Pictures of the owner's designs, taken in the owner's own desktop app.
   kubiPreview: { needs: 'owner' },
   kubiPreviewShot: { needs: 'owner' },
+  // Full access, like the Design pane that sends it: it opens a page of the linked
+  // document in the owner's desktop app, and changes nothing on it.
+  kubiLooks: { needs: 'session', cap: 'manageSessions' },
   // The sidebar's groups and manual order: part of the owner's settings, but the
   // one part a machine guest who may manage sessions shares and edits with them.
   saveSessionLayout: { needs: 'machine', cap: 'manageSessions' },
@@ -3522,6 +3532,12 @@ export type ClientMessage =
       shotId: string;
       shot: KubiPreviewShot;
     }
+  /**
+   * A Design pane that cannot run the repo's live components shows this page: have Kubi
+   * save how they look now, where they do run (server/src/kubiLooks.ts). Not answered:
+   * the pane gets them from Kubi. Only to a bridge with `BridgeInfo.designLooks`.
+   */
+  | { type: 'kubiLooks'; sessionId: string; pageId: string }
   /** Replace the machine's sidebar layout (see `SessionLayout`); each field present replaces that map. */
   | { type: 'saveSessionLayout'; layout: SessionLayout }
   | { type: 'completeSession'; sessionId: string }
@@ -5414,6 +5430,8 @@ export type ServerMessage =
   | { type: 'kubiDesignRequest'; sessionId: string; request: KubiDesignRequest }
   /** The same for a `preview`, which only the desktop app's hidden Design worker claims (web lib/kubiWorker.ts). */
   | { type: 'kubiPreviewRequest'; sessionId: string; request: KubiDesignRequest }
+  /** And for a `looks`: a tab from before it would run one as a canvas read. */
+  | { type: 'kubiLooksRequest'; sessionId: string; request: KubiDesignRequest }
   /**
    * Kubi's runner for a repo changed (or was asked after). Deliberately no
    * `sessionId`: one runner serves every session of its repo, and without one the

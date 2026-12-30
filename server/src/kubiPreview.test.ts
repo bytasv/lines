@@ -463,16 +463,20 @@ function read<T>(hook: () => T): T {
 
 describe('which window takes them', () => {
   const preview: KubiDesignRequest = { requestId: 'p1', op: 'preview', input: { layers: ['a'] } };
+  const looks: KubiDesignRequest = { requestId: 'l1', op: 'looks', pageId: 'page-1' };
   const design: KubiDesignRequest = { requestId: 'd1', op: 'read' };
-  test('the Design worker alone: any other leaves a preview be, and still draws', () => {
+  test('the Design worker alone: any other leaves a preview and the saving of looks be, and still draws', () => {
     addKubiRequest('s1', preview, false);
+    addKubiRequest('s1', looks, false);
     addKubiRequest('s1', design, false);
     assert.deepEqual(read(() => useKubiRequests('s1')).map((q) => q.request.requestId), ['d1']);
     dropKubiRequest('d1');
 
     addKubiRequest('s1', preview, true);
-    assert.deepEqual(read(() => useKubiRequests('s1')).map((q) => q.request.requestId), ['p1']);
+    addKubiRequest('s1', looks, true);
+    assert.deepEqual(read(() => useKubiRequests('s1')).map((q) => q.request.requestId).sort(), ['l1', 'p1']);
     dropKubiRequest('p1');
+    dropKubiRequest('l1');
   });
 });
 

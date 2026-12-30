@@ -16,6 +16,7 @@ import {
   KUBI_REQUEST_ID,
   UNSEEN_DESIGNS_MAX,
   isDesignProjectId,
+  isKubiPageId,
   type KubiDesignTarget,
   type KubiSceneInput,
   type SessionMeta,
@@ -33,8 +34,8 @@ export type KubiErrorCode = 'forbidden' | 'not-found' | 'load-failed';
 export type KubiErrorReason = 'timeout' | 'network' | `http-${number}`;
 const KUBI_ERROR_REASON = /^(?:timeout|network|http-[1-5]\d\d)$/;
 /** Protocol additions a Kubi announces in `ready.features`. */
-export type KubiFeature = 'members' | 'preview' | 'unseen' | 'scene3d';
-const KUBI_FEATURES: readonly KubiFeature[] = ['members', 'preview', 'unseen', 'scene3d'];
+export type KubiFeature = 'members' | 'preview' | 'unseen' | 'scene3d' | 'looks';
+const KUBI_FEATURES: readonly KubiFeature[] = ['members', 'preview', 'unseen', 'scene3d', 'looks'];
 
 /**
  * One email a `members` could not apply: `no-account` (no Kubi account with that verified email
@@ -113,11 +114,15 @@ export type KubiToLines =
       serving: boolean;
       trusted: boolean;
       components: number;
+      /** It is online, but not to be reached from this browser: Kubi draws the components as they last looked. */
+      elsewhere?: boolean;
       repo?: string;
       error?: string;
     }
   /** These layers of the last `unseen` were on screen long enough to be seen, or are gone. */
   | { type: 'seen'; nodeIds: string[] }
+  /** A live component on this page changed since it was last drawn where it runs, or never was. */
+  | { type: 'looksWanted'; pageId: string }
   /** The answer to `members`: the emails that could not be added or removed, each with why. */
   | { type: 'membersResult'; ok: boolean; failed: KubiMemberFailure[] }
   /** The one answer to a `createProject`, `renderDesign` or `getCanvas`. `data` is checked by its reader. */
@@ -210,6 +215,12 @@ export type LinesToKubi =
   | { type: 'copyIsland'; requestId: string; nodeId: string; name: string; target?: KubiDesignTarget }
   /** Switch an island instance to a story and/or props. */
   | { type: 'setIslandProps'; requestId: string; nodeId: string; props?: Record<string, unknown>; story?: string }
+  /**
+   * Save how the live components on this page look, for browsers that cannot run them. Where
+   * `ready.features` has `looks`. Answered with how many were `saved`, and `complete: false`
+   * when Kubi stopped before all were: for another request, or out of time.
+   */
+  | { type: 'saveLooks'; requestId: string; pageId: string }
   /** Approve the repo's kubi-connect device login as the signed-in user (the pane's Connect click). */
   | { type: 'approveRunner'; requestId: string; code: string }
   /** The page's top-level frames, or only the ones `nodeIds` are in. Where `ready.features` has `preview`, as the next. */
@@ -244,8 +255,6 @@ function dim(v: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null;
 }
 
-/** Longest page id kept (Kubi's are `page-<digits>`). */
-const PAGE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 /** Most pages one message may list. */
 export const MAX_PAGES = 500;
 
@@ -257,7 +266,7 @@ function str(v: unknown, max: number): string | null {
 }
 
 function pageId(v: unknown): string | null {
-  return typeof v === 'string' && PAGE_ID.test(v) ? v : null;
+  return isKubiPageId(v) ? v : null;
 }
 
 function mode(v: unknown): KubiMode | null {
@@ -310,6 +319,10 @@ export function parseKubiMessage(data: unknown): KubiToLines | null {
       const pid = pageId(m.pageId);
       return pid ? { type: 'page', pageId: pid } : null;
     }
+    case 'looksWanted': {
+      const pid = pageId(m.pageId);
+      return pid ? { type: 'looksWanted', pageId: pid } : null;
+    }
     case 'pages': {
       const ps = pages(m.pages);
       return ps ? { type: 'pages', pages: ps } : null;
@@ -361,6 +374,7 @@ export function parseKubiMessage(data: unknown): KubiToLines | null {
         serving: m.serving as boolean,
         trusted: m.trusted as boolean,
         components,
+        ...(m.elsewhere === true ? { elsewhere: true } : {}),
         ...(repo ? { repo } : {}),
         ...(error ? { error } : {}),
       };
