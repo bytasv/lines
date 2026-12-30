@@ -19,7 +19,11 @@ the web build has `VITE_KUBI_URL`, production included.
   (Kubi, document, components, live, islands, frames) instead of an empty or half-built canvas.
   It lifts when the agent hands the design over: a question, a plan, a pick, or the turn ending.
 - **Empty documents.** A document Lines creates starts blank. Until the agent draws, the pane shows
-  Lines' own empty state instead of Kubi's empty page.
+  Lines' own empty state instead of Kubi's empty page. When the document has other pages, that state
+  says "This page is empty" and offers buttons to them.
+- **Reopening the page.** The pane remembers which page of a document the user had open, per browser.
+  After a reload or a long time off screen, Kubi opens the first page; the pane switches back to the
+  remembered one before showing the canvas, so an empty first page does not flash up.
 - **Canvas notes.** Select a layer, type a note and pin it. Notes collect across layers and go out
   as one message with Send.
 - **3D scenes.** The agent's `edit_3d` call makes a 3D scene in the open document: a layer of boxes,
@@ -107,6 +111,8 @@ the web build has `VITE_KUBI_URL`, production included.
 - `web/src/lib/kubiRunner.ts` — runner status per repo root.
 - `web/src/lib/kubiSelection.ts` — canvas selection attached to the next message.
 - `web/src/lib/kubiCover.ts` — which cover sits over the frame: splash, Lines' empty state, or none.
+- `web/src/lib/kubiPage.ts` — the page the user had open in a document, remembered per browser, and the
+  rule for switching back to it.
 - `web/src/lib/kubiHeader.ts` — the header's readings: the row's one line, the no-file-changes check's wording, and the live components' hint, tone and alert.
 - `web/src/lib/kubiNotes.ts` — canvas notes per session: pinned, shown as chips, folded into one message on send.
 - `web/src/lib/linesCapture.ts` — in-tab capture of Lines pages for `capture_ui`.
@@ -167,7 +173,7 @@ Kubi's dev stack on the machine, it comes from the Kubi checkout and talks to th
 - `server/src/kubiDesignRelay.test.ts`, `kubiDesignTools.test.ts`, `kubiEmbed.test.ts`,
   `kubiGuard.test.ts`, `kubiCapture.test.ts`, `kubiRunner.test.ts`, `kubiSelection.test.ts`,
   `kubiPrep.test.ts`, `sessions.design.test.ts`, `sessions.kubiScaffold.test.ts`.
-- `server/src/kubiCover.test.ts`, `server/src/kubiNotes.test.ts`, `server/src/kubiRootVariables.test.ts`.
+- `server/src/kubiCover.test.ts`, `server/src/kubiPage.test.ts`, `server/src/kubiNotes.test.ts`, `server/src/kubiRootVariables.test.ts`.
 - Header readings: `server/src/kubiHeader.test.ts`.
 - Designs not seen yet: `server/src/sessions.unseenDesigns.test.ts`, and the `unseenChange` cases in
   `kubiDesignTools.test.ts`; `designsSeen` is covered in `messageAuthz.test.ts` and `broadcastScope.test.ts`.
@@ -250,6 +256,12 @@ Kubi's dev stack on the machine, it comes from the Kubi checkout and talks to th
   hand, and the frame stays mounted beneath it. Kubi reports whether its page has anything on it;
   an untouched starter frame counts as nothing. Until Kubi reports, the splash behaves as before.
 - The "Your design is ready" finish plays only over a canvas with content.
+- The page the user had open is remembered per document in this browser. A new frame that opens another
+  page switches to the remembered one, and the splash holds until Kubi confirms it, for at most 5 seconds;
+  after that the pane goes on with the page Kubi opened and keeps the remembered one. A remembered page
+  that the document no longer has is ignored. The hidden Design worker neither reads nor writes it.
+- The empty state names the document's other pages (up to 5; the ⋮ menu lists them all) only when there
+  are other pages. A one-page document keeps "Nothing designed yet".
 - Canvas notes: "Add note" (or ⌘/Ctrl+Enter) pins the typed text on the attached selection. Notes
   stay above the composer as numbered chips, and a chip selects its layers again, changing page
   first if needed. Send folds them into one numbered message: each note's layers go in as a Kubi

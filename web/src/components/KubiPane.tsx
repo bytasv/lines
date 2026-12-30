@@ -136,6 +136,7 @@ import {
 } from '../lib/kubiHosts';
 import { kubiDesignedAt, kubiPrep, markKubiDesigned, NOT_PREPARING, type KubiPrep } from '../lib/kubiPrep';
 import { kubiCover } from '../lib/kubiCover';
+import { pageToReopen, readKubiPage, writeKubiPage } from '../lib/kubiPage';
 import { useFrameFocused } from '../lib/pageFocus';
 import {
   elsewhereText,
@@ -338,7 +339,8 @@ export interface KubiDesign {
   elsewhere: boolean;
   /**
    * The current page has nothing on it (an untouched seed frame counts as
-   * nothing). Null until Kubi reports it: an older Kubi keeps today's cover.
+   * nothing). Null until Kubi reports it, and while a page just switched to may
+   * still be loading: an older Kubi keeps today's cover.
    */
   empty: boolean | null;
   /** The live catalogue as Kubi last reported it. */
@@ -385,6 +387,10 @@ function useDesignGuest(sessionId: string): DesignGuest | null {
 const MEMBERS_SYNC_MS = 60_000;
 /** A `members` Kubi never answered stops blocking the next one after this long. */
 const MEMBERS_REPLY_MS = 30_000;
+/** How long the pane waits for Kubi to open the page the user was on before it shows the one Kubi opened. */
+const REOPEN_PAGE_MS = 5_000;
+/** Kubi calls a page empty while its layers are still on the way: right after a switch, empty is believed only this much later. */
+const PAGE_SETTLE_MS = 3_000;
 
 /**
  * Everything the header controls and the frame share. Runs in the session's
@@ -442,6 +448,13 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
   const [editorRunner, setEditorRunner] = useState<EditorRunnerView | null>(null);
   const [liveComponents, setLiveComponents] = useState<{ hash: string; count: number; failed: number } | null>(null);
   const [content, setContent] = useState<{ pageId: string; layers: number } | null>(null);
+  /** Counts page switches, and is 0 again once the last one has had time to load its layers. */
+  const [pageSwitches, setPageSwitches] = useState(0);
+  useEffect(() => {
+    if (!pageSwitches) return;
+    const t = setTimeout(() => setPageSwitches(0), PAGE_SETTLE_MS);
+    return () => clearTimeout(t);
+  }, [pageSwitches]);
   /** The page Kubi last reported, and a canvas note's layers waiting for theirs to open. */
   const pageIdRef = useRef<string | null>(null);
   const pendingFocus = useRef<{ pageId: string; nodeIds: string[] } | null>(null);
@@ -493,6 +506,8 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
   linked.current = projectId;
   const creatingRef = useRef(false);
   const waiters = useRef(new Set<() => void>());
+  /** The page the user was on, asked of a new frame that opened another: the pane is not ready until it is there. */
+  const reopening = useRef<{ pageId: string; timer: ReturnType<typeof setTimeout> } | null>(null);
   const replies = useRef(new Map<string, (reply: KubiReply) => void>());
   const closed = useRef(false);
   const notify = useCallback(() => {
@@ -679,6 +694,8 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     frameState.current = { ...frameState.current, ready: false, loadedProjectId: null, needsProject: false, problem: null };
     usedFor.current = null;
     stopConnectRetry();
+    if (reopening.current) clearTimeout(reopening.current.timer);
+    reopening.current = null;
     authTrail.current = 'not asked';
     setKubiSelection(sessionId, null);
     setReady(false);
@@ -689,6 +706,7 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     setPageId(null);
     pageIdRef.current = null;
     setContent(null);
+    setPageSwitches(0);
     setProblem(null);
     setFeatures([]);
     setOpenProjectId(null);
@@ -697,22 +715,36 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
   }, [src, frameKey, notify, sessionId, stopConnectRetry]);
 
   useEffect(() => {
+    /** The document is open, on the page the user is to see. */
+    const opened = () => {
+      if (reopening.current) clearTimeout(reopening.current.timer);
+      reopening.current = null;
+      frameState.current = { ...frameState.current, ready: true };
+      setReady(true);
+      notify();
+    };
+    /** The hidden Design worker shares this storage, and its page is not the user's. */
+    const remember = (id: string, page: string) => {
+      if (!KUBI_WORKER) writeKubiPage(id, page);
+    };
     const onMessage = (event: MessageEvent) => {
       if (!isFromKubi(event, origin, frameRef.current?.contentWindow ?? null)) return;
       const msg = parseKubiMessage(event.data);
       if (!msg) return;
       switch (msg.type) {
-        case 'ready':
+        case 'ready': {
+          const reopen = KUBI_WORKER
+            ? null
+            : pageToReopen({ opened: msg.pageId, pages: msg.pages, remembered: readKubiPage(msg.projectId) });
           frameState.current = {
             ...frameState.current,
-            ready: true,
+            ready: false,
             loadedProjectId: msg.projectId,
             needsProject: false,
             problem: null,
             projectName: msg.projectName,
             features: msg.features ?? [],
           };
-          setReady(true);
           setProblem(null);
           setProjectName(msg.projectName);
           setPages(msg.pages);
@@ -723,7 +755,18 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
           setOpenProjectId(msg.projectId);
           persist(msg.projectId, msg.projectName);
           sendTheme();
+          if (reopen) {
+            // Kubi opened the first page. The splash stays up and the agent's calls wait until the switch is done;
+            // unconfirmed, the pane goes on with the page there is and keeps the remembered one for next time.
+            if (reopening.current) clearTimeout(reopening.current.timer);
+            reopening.current = { pageId: reopen, timer: setTimeout(opened, REOPEN_PAGE_MS) };
+            post({ type: 'selectPage', pageId: reopen });
+          } else {
+            remember(msg.projectId, msg.pageId);
+            opened();
+          }
           break;
+        }
         case 'membersResult': {
           const pending = membersPending.current;
           membersPending.current = null;
@@ -782,7 +825,12 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
           break;
         case 'page':
           setPageId(msg.pageId);
+          setPageSwitches((n) => n + 1);
           pageIdRef.current = msg.pageId;
+          if (reopening.current?.pageId === msg.pageId) opened();
+          else if (!reopening.current && frameState.current.loadedProjectId) {
+            remember(frameState.current.loadedProjectId, msg.pageId);
+          }
           // A canvas note's layers, waiting for their page to open.
           if (pendingFocus.current?.pageId === msg.pageId) {
             post({ type: 'selectLayers', nodeIds: pendingFocus.current.nodeIds });
@@ -880,6 +928,8 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
       queueMicrotask(() => {
         if (mounts.current !== mount) return;
         closed.current = true;
+        if (reopening.current) clearTimeout(reopening.current.timer);
+        reopening.current = null;
         for (const resolve of [...pending.values()]) resolve({ ok: false, error: PANE_CLOSED });
         notify();
       });
@@ -1736,7 +1786,8 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     unlinked,
     editorRunner,
     elsewhere,
-    empty: content && content.pageId === pageId ? content.layers === 0 : null,
+    empty:
+      !content || content.pageId !== pageId || (content.layers === 0 && pageSwitches > 0) ? null : content.layers === 0,
     liveComponents,
     connectError,
     retryConnect,
@@ -2310,15 +2361,38 @@ function KubiSplash({
   );
 }
 
-/** Over a canvas with nothing on it: Lines' empty state, never a blank Kubi page or an empty frame. */
-function EmptyCanvas({ onOpenBlank }: { onOpenBlank: () => void }) {
+/** Most pages the empty state names; the ⋮ menu has them all. */
+const EMPTY_PAGES_MAX = 5;
+
+/**
+ * Over a canvas with nothing on it: Lines' empty state, never a blank Kubi page or an empty frame.
+ * A document with other pages is not an empty one: it says so, and leads to them.
+ */
+function EmptyCanvas({ design, onOpenBlank }: { design: KubiDesign; onOpenBlank: () => void }) {
+  const others = design.pages.filter((p) => p.id !== design.pageId);
   return (
     <div className={classes.emptyCanvas}>
       <Stack className={classes.link} gap="sm" align="center">
-        <Text fw={600}>Nothing designed yet</Text>
+        <Text fw={600}>{others.length ? 'This page is empty' : 'Nothing designed yet'}</Text>
         <Text size="sm" c="dimmed" ta="center">
-          Ask in the chat — “redesign the settings page” — and the agent draws it here, as layers you can edit.
+          {others.length
+            ? 'This design has other pages:'
+            : 'Ask in the chat — “redesign the settings page” — and the agent draws it here, as layers you can edit.'}
         </Text>
+        {others.slice(0, EMPTY_PAGES_MAX).map((p) => (
+          <Button
+            key={p.id}
+            size="compact-sm"
+            variant="default"
+            maw="100%"
+            title={p.name}
+            onClick={() => design.post({ type: 'selectPage', pageId: p.id })}
+          >
+            <Text span inherit truncate="end">
+              {p.name}
+            </Text>
+          </Button>
+        ))}
         <Button size="compact-xs" variant="subtle" color="gray" onClick={onOpenBlank}>
           Open blank canvas
         </Button>
@@ -2407,7 +2481,9 @@ export function KubiFrame({
           ) : (
             !design.picturing && splash
           )}
-          {!guestBlocked && !design.picturing && cover === 'empty' && <EmptyCanvas onOpenBlank={() => setBlankOpened(true)} />}
+          {!guestBlocked && !design.picturing && cover === 'empty' && (
+            <EmptyCanvas design={design} onOpenBlank={() => setBlankOpened(true)} />
+          )}
         </div>
       ) : guestBlocked ? (
         <GuestPane design={design} />

@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.124",
+      "date": "2026-12-30",
+      "items": [
+        {
+          "text": "Design now comes back on the page you were on after a reload, not on an empty first page that made it look as if your work was gone. An empty page now shows buttons to the design’s other pages.",
+          "image": "web-0.1.124-design-reopens-page.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.123",
       "date": "2026-12-30",
       "items": [
