@@ -1065,6 +1065,16 @@
   ],
   "desktop": [
     {
+      "version": "0.2.122",
+      "date": "2026-12-30",
+      "items": [
+        {
+          "text": "Ask whether to design something first while a plan is open, and the agent now lets you choose: design it in Kubi, or skip and implement. It also asks before planning a bigger visual change.",
+          "image": "desktop-next-design-first-choice.png"
+        }
+      ]
+    },
+    {
       "version": "0.2.118",
       "date": "2026-12-29",
       "items": [
@@ -1356,10 +1366,5 @@
       ]
     }
   ],
-  "desktopPending": [
-    {
-      "text": "Ask whether to design something first while a plan is open, and the agent now lets you choose: design it in Kubi, or skip and implement. It also asks before planning a bigger visual change.",
-      "image": "desktop-next-design-first-choice.png"
-    }
-  ]
+  "desktopPending": []
 }
