@@ -51,8 +51,9 @@
   opacity: 0.5;
 }
 
+/* Two fills on one track: the week, and the 5-hour limit in front of it. */
 .bar {
-  display: block;
+  display: grid;
   width: 20px;
   height: 3px;
   overflow: hidden;
@@ -60,22 +61,38 @@
   background: color-mix(in srgb, currentColor 22%, transparent);
 }
 
+/* The text's grey is see-through at rest; the rail's own colour under it keeps the week
+   from tinting this fill. */
 .bar > span {
-  display: block;
-  height: 100%;
+  z-index: 1;
+  grid-area: 1 / 1;
   min-width: 3px;
   border-radius: 1.5px;
-  background: currentColor;
-  transition:
-    width 240ms ease,
-    background 160ms ease;
+  background: linear-gradient(currentColor, currentColor) var(--lines-chrome);
+  transition: width 240ms ease;
 }
 
-.bar[data-tone='yellow'] > span {
+.bar > span[data-tone='yellow'] {
   background: var(--mantine-color-yellow-5);
 }
 
-.bar[data-tone='red'] > span {
+/* Between the track and the 5-hour fill in strength, so that one reads first. Used up,
+   it is as red as any (the last rule). */
+.bar > span[data-week] {
+  z-index: 0;
+  background: color-mix(in srgb, currentColor 45%, transparent);
+}
+
+/* Stronger on light, where a pale yellow is lost in the track. */
+.bar > span[data-week][data-tone='yellow'] {
+  background: light-dark(
+    color-mix(in srgb, var(--mantine-color-yellow-5) 75%, transparent),
+    color-mix(in srgb, var(--mantine-color-yellow-5) 45%, transparent)
+  );
+}
+
+.bar > span[data-tone='red'],
+.bar > span[data-week][data-tone='red'] {
   background: var(--mantine-color-red-6);
 }
 

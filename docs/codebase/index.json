@@ -582,7 +582,7 @@
         "UsageIndicator",
         "windowElapsed",
         "windowTone",
-        "leadingWindow",
+        "barWindows",
         "bindingWindows",
         "modelName",
         "formatTimeLeft",
@@ -699,7 +699,7 @@
         "a transcript turn card shows that result's own billed cost (CostLineage over every result in seq order, compaction-hidden ones included), never the raw total_cost_usd",
         "a codex turn's usage is the growth of the thread's running total across all its tokenUsage notifications (codexUsageStep), not the last request's usage alone",
         "lastCostUsd/lastTokens are the turn's own: emptied as a turn starts (resetTurnFigures) and added to by every result it settles",
-        "the trigger, the card and a phone's cards read one window rule (usageWindows.ts), so their colours cannot disagree: yellow above 75% used, red at 100%; an elapsed, soft or over-but-allowed window stays neutral; the trigger's bar shows the 5-hour window unless a fuller binding window has a tone; a reached limit is always red"
+        "the trigger, the card and a phone's cards read one window rule (usageWindows.ts), so their colours cannot disagree: yellow from 85% used, red at 100%; an elapsed, soft or over-but-allowed window stays neutral; the trigger draws the 5-hour window in front and the week muted behind, the week replaced by a fuller binding weekly limit with a tone; a reached limit always shows red, on the full window, else on the front one drawn"
       ],
       "architecturalRules": [
         "reuses the existing accumulate-on-result pass in server/src/sessions.ts that already owns totalCostUsd/totalTokens, instead of a new tracking mechanism",

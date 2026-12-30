@@ -105,7 +105,7 @@ export default {
 export const BothProviders = {};
 export const CardOpen = { args: { open: true } };
 export const ClaudeOnly = { args: { level: 'claude-only' } };
-/** Claude's weekly limit is running out, so its bar stands for that one, in yellow at rest too. */
+/** Claude's weekly limit is running out: a dim yellow, at rest too, behind the neutral 5-hour one. */
 export const NearLimit = { args: { level: 'near' } };
 /** ChatGPT's 5-hour limit is reached, with a reset to spend. */
 export const AtLimit = { args: { level: 'limit', open: true } };

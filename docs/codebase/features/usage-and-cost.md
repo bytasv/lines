@@ -9,7 +9,7 @@ Every place spend is measured and shown, all fed by the same accumulate-on-`resu
 `server/src/sessions.ts`:
 
 - **Plan usage** — the logged-in user's Claude-plan usage (5-hour / weekly windows, same data as
-  Claude Code's `/usage`) as one trigger in the rail and the docs header, a bar per plan, opening a card
+  Claude Code's `/usage`) as one trigger in the rail and the docs header, a bar per plan, the 5-hour limit in front of the week, opening a card
   with each limit and the spend.
 - **Spend by model** — chat-turn spend split by the model that produced it, so the plan-usage
   hover card can show a `/usage`-style breakdown instead of the single untagged cost/token
@@ -112,7 +112,7 @@ Every place spend is measured and shown, all fed by the same accumulate-on-`resu
 - `UsageIndicator` — renders the trigger and card, gated on `auth.loggedIn` for the owner and on a non-null snapshot for a machine guest; keeps the Claude chip while a session is stopped by a sign-out
 - `claudeConnection` (`web/src/lib/recoveryStatus.ts`) — the Claude connection status line for the popover, from the sessions' `recovering` stamps and sign-out state; shares its wording with the transcript status line via `recoveryText`
 - `guestUsage` (`server/src/userContext.ts`) — the allowlist that cuts a snapshot down to the windows, plan and limit flag for a machine guest
-- `windowElapsed`, `bindingWindows`, `windowTone`, `leadingWindow` (`web/src/lib/usageWindows.ts`) — the window rules: elapsed, binding, tone, and which window the trigger's bar shows
+- `windowElapsed`, `bindingWindows`, `windowTone`, `barWindows` (`web/src/lib/usageWindows.ts`) — the window rules: elapsed, binding, tone, and which windows a plan's bar shows
 - `ModelSpend` — `{ costUsd, tokens, turns }` for one model id
 - `ModelSpendMap` — `Record<modelId, ModelSpend>`
 - `SessionMeta.costByModel` — per-session spend map, keyed by resolved model id
@@ -469,8 +469,8 @@ session-level `hasEstimatedSpend` reading.
   work carried on by workspace credits), and the payload does not say which. The bridge learns it:
   seen at or past 100% while usage is still allowed, the window is marked `soft` and remembered in
   the OpenAI account file until the next login; seen at 100% while blocked with the weekly window
-  not full, it is enforced again. A soft window is shown dimmed with a note and never drives the
-  bar, so the weekly limit does.
+  not full, it is enforced again. A soft window is shown dimmed with a note and draws no fill in the
+  bar, so the bar shows the week.
 - The reset button appears only when a reset is spendable now (`applicable_available_count`);
   resets held while no limit needs one are shown as saved.
 - OpenAI's live `plan_type` wins over the plan stored at login. Window labels are derived from the
@@ -502,16 +502,18 @@ session-level `hasEstimatedSpend` reading.
   rejected token): the chip stays, empty.
 - Staleness is also the reason a reading must never look current past its own window. A window
   whose reset time has passed is shown dimmed, with "Window reset — waiting for a fresh reading"
-  in place of the reset line, and it no longer drives the bar; if every window has passed, the
-  bar falls back to all of them. The poller schedules a refetch shortly after the earliest reset
+  in place of the reset line, and it draws no fill in the bar; if every window has passed, the
+  bar shows them anyway, neutral. The poller schedules a refetch shortly after the earliest reset
   so this state is brief. Clock skew between the browser and the reset time can shift that label.
 - A window with no reset time reported is kept and shown with the dimmed note "Reset time not
   reported", never silently without a reset line. The bridge logs the raw `five_hour` object once
   when this happens for the five-hour window.
 - The trigger, the card and a phone's cards read one window rule (`web/src/lib/usageWindows.ts`), so
-  their colours cannot disagree: yellow above 75% used, red at 100%. An elapsed, soft or
-  over-but-allowed window stays neutral. The trigger's bar shows the 5-hour window, unless a fuller
-  binding window has a tone. A reached limit is always red.
+  their colours cannot disagree: yellow from 85% used, red at 100%. An elapsed, soft or
+  over-but-allowed window stays neutral. The trigger draws the 5-hour window in front and the week muted
+  behind it; a fuller binding weekly limit with a tone takes the week's place. A week less
+  used than the 5-hour window is hidden behind it. A reached limit always shows red: on the window
+  that is full, else on the front one drawn.
 - A 429 from the usage endpoint pauses polling until its `retry-after` (or the poll interval when
   absent). While paused, neither the interval poll nor the per-turn refresh makes a request, so
   turns cannot extend the rate limit. Other failures are logged once per distinct message, so a
@@ -706,8 +708,8 @@ session-level `hasEstimatedSpend` reading.
 
 There are two plans, one per connected account, rendered from one trigger and one card so they
 cannot drift. The rail and the docs header show one trigger: a mark over a bar for each plan, grey until it is
-hovered, focused or its card is open. Each bar is that plan's 5-hour window, unless a fuller limit has
-a tone. Amber and red show at rest too. Each plan's spend rows are its own provider's only. On a
+hovered, focused or its card is open. Each plan's bar is its 5-hour window in front, the week muted behind it.
+Yellow from 85% and red show at rest too. Each plan's spend rows are its own provider's only. On a
 phone, each plan is a small card; a tap opens a sheet holding the same card, showing only that plan.
 The ChatGPT numbers come from
 `GET https://chatgpt.com/backend-api/wham/usage` — the same endpoint the Codex CLI's own status

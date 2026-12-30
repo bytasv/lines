@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import type { ModelOption, UsageSnapshot, UsageWindow } from '@lines/shared';
+import type { ModelOption, ModelProvider, UsageSnapshot, UsageWindow } from '@lines/shared';
 import { formatSpendUsd, formatTimeLeft, formatTokens, modelName } from '../../web/src/lib/format.ts';
-import { bindingWindows, leadingWindow, windowTone } from '../../web/src/lib/usageWindows.ts';
+import { barWindows, bindingWindows, windowTone } from '../../web/src/lib/usageWindows.ts';
 
-/** How the web UI reads plan limits: which one leads, and when it gets a colour. */
+/** How the web UI reads plan limits: which ones get a bar, and when they get a colour. */
 
 const HOUR = 60 * 60 * 1000;
 const inHours = (h: number) => new Date(Date.now() + h * HOUR).toISOString();
@@ -23,9 +23,9 @@ const usage = (windows: UsageWindow[], extra: Partial<UsageSnapshot> = {}): Usag
 const claudeTone = (w: UsageWindow) => windowTone(w, 'anthropic', usage([w]));
 
 describe('windowTone', () => {
-  test('is yellow above 75% and red at 100%', () => {
-    assert.equal(claudeTone(window('five_hour', 75)), null);
-    assert.equal(claudeTone(window('five_hour', 76)), 'yellow');
+  test('is yellow from 85% and red at 100%', () => {
+    assert.equal(claudeTone(window('five_hour', 84)), null);
+    assert.equal(claudeTone(window('five_hour', 85)), 'yellow');
     assert.equal(claudeTone(window('five_hour', 99)), 'yellow');
     assert.equal(claudeTone(window('five_hour', 100)), 'red');
   });
@@ -36,7 +36,7 @@ describe('windowTone', () => {
   });
 
   test('keeps its colour when the reset time is unknown', () => {
-    assert.equal(claudeTone(window('five_hour', 80, { resetsAt: null })), 'yellow');
+    assert.equal(claudeTone(window('five_hour', 85, { resetsAt: null })), 'yellow');
   });
 
   test('stays neutral past the limit only while OpenAI still allows work', () => {
@@ -46,44 +46,64 @@ describe('windowTone', () => {
   });
 });
 
-describe('leadingWindow', () => {
-  const lead = (...windows: UsageWindow[]) => {
-    const found = leadingWindow(usage(windows), 'anthropic');
-    return found && [found.window.id, found.tone];
-  };
+describe('barWindows', () => {
+  const elapsed = { resetsAt: inHours(-1) };
+  /** Front to back: id, tone, and `empty` for one with no current reading. */
+  const rows = (snapshot: UsageSnapshot, provider: ModelProvider = 'anthropic') =>
+    barWindows(snapshot, provider)?.map((b) => [b.window.id, b.tone, ...(b.current ? [] : ['empty'])]);
+  const bars = (...windows: UsageWindow[]) => rows(usage(windows));
 
-  test('is the 5-hour window by default, whatever its place', () => {
-    assert.deepEqual(lead(window('seven_day', 61), window('five_hour', 34)), ['five_hour', null]);
+  test('puts the 5-hour window in front of the week, whatever their order', () => {
+    const expected = [['five_hour', null], ['seven_day', null]];
+    assert.deepEqual(bars(window('five_hour', 32), window('seven_day', 79)), expected);
+    assert.deepEqual(bars(window('seven_day', 79), window('five_hour', 32)), expected);
   });
 
-  test('gives way to a fuller window only once that one has a tone', () => {
-    assert.deepEqual(lead(window('five_hour', 34), window('seven_day', 75)), ['five_hour', null]);
-    assert.deepEqual(lead(window('five_hour', 34), window('seven_day', 76)), ['seven_day', 'yellow']);
-    assert.deepEqual(lead(window('five_hour', 90), window('seven_day', 80)), ['five_hour', 'yellow']);
+  test('colours each by its own window', () => {
+    assert.deepEqual(bars(window('five_hour', 34), window('seven_day', 88)), [['five_hour', null], ['seven_day', 'yellow']]);
+    assert.deepEqual(bars(window('five_hour', 90), window('seven_day', 100)), [['five_hour', 'yellow'], ['seven_day', 'red']]);
   });
 
-  test('skips soft and elapsed windows', () => {
-    assert.deepEqual(lead(window('five_hour', 100, { soft: true }), window('seven_day', 40)), ['seven_day', null]);
-    assert.deepEqual(
-      lead(window('five_hour', 20), window('seven_day', 100, { resetsAt: inHours(-1) })),
-      ['five_hour', null],
-    );
+  test('lets a fuller weekly window stand in for the week only once that one has a tone', () => {
+    const base = [window('five_hour', 20), window('seven_day', 50)];
+    assert.deepEqual(bars(...base, window('seven_day_opus', 90)), [['five_hour', null], ['seven_day_opus', 'yellow']]);
+    assert.deepEqual(bars(...base, window('seven_day_sonnet', 100)), [['five_hour', null], ['seven_day_sonnet', 'red']]);
+    assert.deepEqual(bars(...base, window('seven_day_opus', 84)), [['five_hour', null], ['seven_day', null]]);
+  });
+
+  test('keeps a soft or elapsed 5-hour window in front, empty', () => {
+    const expected = [['five_hour', null, 'empty'], ['seven_day', null]];
+    assert.deepEqual(bars(window('five_hour', 100, { soft: true }), window('seven_day', 40)), expected);
+    assert.deepEqual(bars(window('five_hour', 100, elapsed), window('seven_day', 40)), expected);
+  });
+
+  test('leaves out an elapsed week', () => {
+    assert.deepEqual(bars(window('five_hour', 20), window('seven_day', 100, elapsed)), [['five_hour', null]]);
   });
 
   test('falls back to every window when none binds', () => {
-    const all = [window('five_hour', 90, { resetsAt: inHours(-1) }), window('seven_day', 95, { resetsAt: inHours(-1) })];
+    const all = [window('five_hour', 90, elapsed), window('seven_day', 95, elapsed)];
     assert.deepEqual(bindingWindows(usage(all)), all);
-    assert.deepEqual(lead(...all), ['five_hour', null]);
+    assert.deepEqual(bars(...all), [['five_hour', null], ['seven_day', null]]);
   });
 
-  test('is red whenever the provider says the limit is reached', () => {
-    const found = leadingWindow(usage([window('primary', 40)], { limitReached: true }), 'openai');
-    assert.equal(found?.tone, 'red');
+  test('is one fill for a single window', () => {
+    assert.deepEqual(rows(usage([window('primary', 40)]), 'openai'), [['primary', null]]);
+  });
+
+  test('always shows red when the provider says the limit is reached', () => {
+    const reached = (...windows: UsageWindow[]) => rows(usage(windows, { limitReached: true }), 'openai');
+    assert.deepEqual(reached(window('primary', 40), window('secondary', 50)), [['primary', 'red'], ['secondary', null]]);
+    assert.deepEqual(reached(window('primary', 100, { soft: true }), window('secondary', 50)), [
+      ['primary', null, 'empty'],
+      ['secondary', 'red'],
+    ]);
+    assert.deepEqual(reached(window('primary', 40), window('secondary', 100)), [['primary', null], ['secondary', 'red']]);
   });
 
   test('is null without a reading', () => {
-    assert.equal(leadingWindow(null, 'anthropic'), null);
-    assert.equal(leadingWindow(usage([]), 'anthropic'), null);
+    assert.equal(barWindows(null, 'anthropic'), null);
+    assert.equal(barWindows(usage([]), 'anthropic'), null);
   });
 });
 

@@ -43,8 +43,8 @@ import {
 import { useClaudeLoginNeeded, useIsGuest } from '../lib/can';
 import { claudeConnection, type ClaudeConnection } from '../lib/recoveryStatus';
 import {
+  barWindows,
   bindingWindows,
-  leadingWindow,
   overButAllowed,
   percentTone,
   windowElapsed,
@@ -655,20 +655,24 @@ function UsageCard({ plans, heading, hideHeading, ...spend }: UsageCardProps & {
 }
 
 /**
- * The one button for every plan: a mark over a bar each, grey until it is hovered,
- * focused or its card is open. A limit running out keeps its colour at rest.
+ * The one button for every plan: a mark over a bar each, the 5-hour limit in front of a
+ * fainter week. Grey until it is hovered, focused or its card is open; a limit running
+ * out keeps its colour at rest. A week less used than the 5-hour limit is hidden behind it.
  * Forwards its ref and props so it can be a HoverCard's target.
  */
 const UsageTrigger = forwardRef<
   HTMLButtonElement,
   { plans: Plan[]; placement: 'rail' | 'header' } & ComponentPropsWithoutRef<'button'>
 >(function UsageTrigger({ plans, placement, className, ...button }, ref) {
-  const bars = plans.map((plan) => ({ provider: plan.provider, lead: leadingWindow(plan.usage, plan.provider) }));
-  const says = bars.map(({ provider, lead }) =>
-    lead
-      ? `${PLAN_NAMES[provider]} ${Math.round(lead.window.utilization)}%${lead.tone === 'red' ? ', limit reached' : ''}`
-      : `${PLAN_NAMES[provider]}, no data yet`,
-  );
+  const shown = plans.map(({ provider, usage }) => ({ provider, bars: barWindows(usage, provider) }));
+  const says = shown.map(({ provider, bars }) => {
+    if (!bars) return `${PLAN_NAMES[provider]}, no data yet`;
+    const limits = bars
+      .filter((bar) => bar.current)
+      .map(({ window: w }) => `${shortWindowLabel(w)} ${Math.round(w.utilization)}%`);
+    const reached = bars.some((bar) => bar.tone === 'red') ? ', limit reached' : '';
+    return `${PLAN_NAMES[provider]} ${limits.join(', ')}${reached}`;
+  });
   return (
     <UnstyledButton
       {...button}
@@ -677,13 +681,23 @@ const UsageTrigger = forwardRef<
       data-placement={placement}
       aria-label={`Plan usage: ${says.join('; ')}`}
     >
-      {bars.map(({ provider, lead }) => (
+      {shown.map(({ provider, bars }) => (
         // No reading: a dimmed mark over an empty bar, never a `0`, which would
         // read as "0% used".
-        <span key={provider} className={styles.plan} data-empty={!lead || undefined}>
+        <span key={provider} className={styles.plan} data-empty={!bars || undefined}>
           <ProviderMark provider={provider} size={16} />
-          <span className={styles.bar} data-tone={lead?.tone ?? undefined}>
-            {lead && <span style={{ width: `${Math.min(100, lead.window.utilization)}%` }} />}
+          <span className={styles.bar}>
+            {bars?.map(
+              ({ window: w, tone, current }, i) =>
+                current && (
+                  <span
+                    key={w.id}
+                    data-tone={tone ?? undefined}
+                    data-week={i > 0 || undefined}
+                    style={{ width: `${Math.min(100, w.utilization)}%` }}
+                  />
+                ),
+            )}
           </span>
         </span>
       ))}

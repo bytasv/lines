@@ -8,9 +8,9 @@ import type { ModelProvider, UsageSnapshot, UsageWindow } from '@lines/shared';
 /** Hue is for attention only: no tone means there is nothing to look at. */
 export type UsageTone = 'yellow' | 'red';
 
-/** Yellow above 75% used, red at 100%. */
+/** Yellow from 85% used, red at 100%. */
 export function percentTone(percent: number): UsageTone | null {
-  return percent >= 100 ? 'red' : percent > 75 ? 'yellow' : null;
+  return percent >= 100 ? 'red' : percent >= 85 ? 'yellow' : null;
 }
 
 /** True when the window's `resetsAt` has passed: its reading predates the reset,
@@ -47,21 +47,39 @@ export function windowTone(w: UsageWindow, provider: ModelProvider, usage: Usage
   return percentTone(w.utilization);
 }
 
+/** One fill of a plan's bar. Not `current`: a soft or elapsed reading, so nothing is drawn for it. */
+export interface UsageBar {
+  window: UsageWindow;
+  tone: UsageTone | null;
+  current: boolean;
+}
+
 /**
- * The one window a single bar stands for: the 5-hour limit, unless a fuller one is
- * running out. Null without a reading.
+ * What a plan's bar shows, front to back: the 5-hour limit, then the week. The front one
+ * never stands for another window; the one behind gives way to a fuller weekly limit that
+ * is running out, and is left out when nothing else limits the account. Null without a
+ * reading.
  */
-export function leadingWindow(
-  usage: UsageSnapshot | null,
-  provider: ModelProvider,
-): { window: UsageWindow; tone: UsageTone | null } | null {
+export function barWindows(usage: UsageSnapshot | null, provider: ModelProvider): UsageBar[] | null {
   if (!usage || usage.windows.length === 0) return null;
-  const windows = bindingWindows(usage);
+  const binding = bindingWindows(usage);
+  const bar = (window: UsageWindow): UsageBar => ({
+    window,
+    tone: windowTone(window, provider, usage),
+    current: binding.includes(window),
+  });
   // Anthropic's session window by name where it exists, else simply the first:
   // OpenAI's primary window is already first (see parseOpenaiUsage).
-  let window = windows.find((w) => w.id === 'five_hour') ?? windows[0];
-  for (const w of windows) {
-    if (w.utilization > window.utilization && windowTone(w, provider, usage)) window = w;
+  const front = usage.windows.find((w) => w.id === 'five_hour') ?? usage.windows[0];
+  const others = binding.filter((w) => w !== front);
+  let behind = others.find((w) => w.id === 'seven_day') ?? others[0];
+  for (const w of others) {
+    if (w.utilization > behind.utilization && windowTone(w, provider, usage)) behind = w;
   }
-  return { window, tone: usage.limitReached ? 'red' : windowTone(window, provider, usage) };
+  const bars = behind ? [bar(front), bar(behind)] : [bar(front)];
+  if (usage.limitReached && !bars.some((b) => b.tone === 'red')) {
+    const first = bars.find((b) => b.current);
+    if (first) first.tone = 'red';
+  }
+  return bars;
 }
