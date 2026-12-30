@@ -169,12 +169,12 @@ export const QuickAnswer = memo(function QuickAnswer({
   open?: boolean;
   onToggle?: () => void;
 }) {
-  const { options = [], steps = [], numbers = [], facts: all = [] } = quick;
+  const { list: names = [], options = [], steps = [], numbers = [], facts: all = [] } = quick;
   const facts = plan === 'whole' ? all : plan ? keyFacts(quick) : all.slice(0, QUICK_ITEMS_MAX);
   // What is left out. Not of a plan, which has its own place for the rest.
   const more = plan || only ? 0 : (quick.more ?? 0) + all.length - facts.length;
   // The start of a longer list counts, unless its facts have signs that say more.
-  const counted = more > 0 && !facts.some((fact) => fact.state);
+  const counted = more > 0 && !names.length && !facts.some((fact) => fact.state);
   const words = quick.copy ? copyText : null;
   const listed = options.length + steps.length + numbers.length + facts.length > 0 || !!words || !!quick.ask;
   return (
@@ -188,6 +188,13 @@ export const QuickAnswer = memo(function QuickAnswer({
           </div>
           {quick.text && <p className={styles.text}>{quick.text}</p>}
         </div>
+      )}
+      {names.length > 0 && (!only || only === 'list') && (
+        <ul className={styles.names} role="list" data-testid="quick-names">
+          {names.map((name, i) => (
+            <li key={i}>{name}</li>
+          ))}
+        </ul>
       )}
       {listed && (!only || only === 'list') && (
         <ul className={styles.list} data-steps={steps.length > 0 || undefined} role="list">

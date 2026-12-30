@@ -51,6 +51,8 @@ export interface QuickReply {
   text?: string;
   /** Up to three of a reply. A plan has more: it is told whole in them. */
   facts?: QuickFact[];
+  /** The things the user asked for, all by name: "Lavender, 24". */
+  list?: string[];
   options?: QuickOption[];
   numbers?: QuickNumber[];
   steps?: QuickStep[];
@@ -78,6 +80,8 @@ export const QUICK_ITEMS_MAX = 3;
 const FACTS_MAX = 8;
 /** More choices or steps than this are not short, and cutting them would hide a decision. */
 const ROWS_MAX = 12;
+/** Names are short, so more of them fit; past it the rest is counted in `more`. */
+const NAMES_MAX = 20;
 const RUN_MAX = 500;
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*([^\n]*)$/m;
@@ -230,6 +234,12 @@ function readFact(item: Record<string, unknown>): QuickFact | null {
   return { ...(about ? { title: about } : {}), text: said, ...(state ? { state } : {}) };
 }
 
+/** Names, however they were written: as strings, or as rows with a title. */
+function readNames(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => heading(isObject(item) ? (item.title ?? item.name ?? item.text) : item, 100) ?? []);
+}
+
 function readQuick(raw: unknown, hasCopy: boolean): QuickReply | undefined {
   if (!isObject(raw)) return undefined;
   const [head, body] = headOf(raw);
@@ -262,14 +272,20 @@ function readQuick(raw: unknown, hasCopy: boolean): QuickReply | undefined {
   if (!title || !facts || !options || !numbers || !steps) return undefined;
   if (options.length > ROWS_MAX || steps.length > ROWS_MAX) return undefined;
 
+  const list = readNames(raw.list);
   const copy = hasCopy ? heading(raw.copy, 40) : undefined;
   const ask = plain(raw.ask, 200);
   const told = typeof raw.more === 'number' && raw.more >= 1 ? Math.floor(raw.more) : 0;
-  const more = told + Math.max(0, facts.length - FACTS_MAX) + Math.max(0, numbers.length - QUICK_ITEMS_MAX);
+  const more =
+    told +
+    Math.max(0, facts.length - FACTS_MAX) +
+    Math.max(0, list.length - NAMES_MAX) +
+    Math.max(0, numbers.length - QUICK_ITEMS_MAX);
   return {
     title,
     ...(text ? { text } : {}),
     ...(facts.length ? { facts: facts.slice(0, FACTS_MAX) } : {}),
+    ...(list.length ? { list: list.slice(0, NAMES_MAX) } : {}),
     ...(options.length ? { options } : {}),
     ...(numbers.length ? { numbers: numbers.slice(0, QUICK_ITEMS_MAX) } : {}),
     ...(steps.length ? { steps } : {}),
@@ -323,6 +339,7 @@ export function keyFacts(quick: QuickReply): QuickFact[] {
 /** The short version as text: what copying it gives, and the reply when nothing else was written. */
 export function quickText(quick: QuickReply): string {
   const lines = [
+    ...(quick.list ?? []).map((name) => `- ${name}`),
     ...(quick.facts ?? []).map((f) => `- ${f.title ? `${f.title}: ` : ''}${f.text}`),
     ...(quick.numbers ?? []).map((n) => `- ${n.title}: ${n.now}${n.was ? ` (was ${n.was})` : ''}`),
     ...(quick.options ?? []).map((o, i) => `${i + 1}. ${o.title}${o.pick ? ' (my pick)' : ''}${o.text ? `: ${o.text}` : ''}`),
@@ -338,6 +355,7 @@ export function spokenLine(quick: QuickReply): string {
   const parts = [
     quick.title,
     ...(quick.text ? [quick.text] : []),
+    ...(quick.list ? [quick.list.join('; ')] : []),
     ...keyFacts(quick).map((f) => `${f.title ? `${f.title}: ` : ''}${f.text}`),
     ...(quick.numbers ?? []).map((n) => `${n.title}: ${n.now}${n.was ? `, was ${n.was}` : ''}`),
     ...(quick.options ?? []).flatMap((o, i) => [`Option ${i + 1}${o.pick ? ', my pick' : ''}: ${o.title}`, ...(o.text ? [o.text] : [])]),

@@ -16,7 +16,7 @@ import type {
 import { keepPlanningReason, waitsForUser } from '@lines/shared';
 import { GuardAllowlist } from './autoGuard.ts';
 import { GoalEngine } from './goals.ts';
-import { lastTurn, parseReplies, replyRequest, ReplySuggester } from './replySuggestions.ts';
+import { lastTurn, parseAbout, parseReplies, replyRequest, ReplySuggester } from './replySuggestions.ts';
 import { SessionManager } from './sessions.ts';
 import { createStore } from './store.ts';
 import { WorkflowEngine } from './workflows.ts';
@@ -158,6 +158,28 @@ test('replyRequest sends the end of a long message', () => {
   assert.doesNotMatch(prompt, /START/);
   assert.equal(prompt.length, 3_000 + '<message>\n\n</message>'.length);
 });
+
+test('replyRequest asks what the replies answer only when told to', () => {
+  assert.doesNotMatch(replyRequest('x', { laterSteps: false }).systemPrompt, /ABOUT:/);
+  assert.match(replyRequest('x', { laterSteps: false, about: true }).systemPrompt, /ABOUT:/);
+});
+
+for (const [name, answer, about, replies] of [
+  ['a line and replies', 'ABOUT: Takes 1 and 3 can be removed.\nYes, remove them', 'Takes 1 and 3 can be removed.', ['Yes, remove them']],
+  ['in bold, after the replies', 'Push\n**About:** The work is not pushed.', 'The work is not pushed.', ['Push']],
+  ['in quotes', 'ABOUT: "It is not pushed."\nPush', 'It is not pushed.', ['Push']],
+  ['no line', 'Push', undefined, ['Push']],
+  ['an empty line', 'ABOUT:\nPush', undefined, ['Push']],
+  ['too long', `ABOUT: ${'x'.repeat(161)}\nPush`, undefined, ['Push']],
+  ['short enough to be a reply', 'ABOUT: Old takes', 'Old takes', []],
+  ['followed by NONE', 'ABOUT: It only reports.\nNONE', 'It only reports.', []],
+  ['no answer', null, undefined, []],
+] as const) {
+  test(`parseAbout: ${name}`, () => {
+    assert.equal(parseAbout(answer), about);
+    assert.deepEqual(parseReplies(answer), replies);
+  });
+}
 
 for (const [name, answer, expected] of [
   ['one per line', 'Yes, commit and push\nCommit only', ['Yes, commit and push', 'Commit only']],
@@ -438,4 +460,51 @@ test('an open plan\'s update still comes before the options, and takes the place
   await h.turn('user', optionsReply('The queue', 'The table', 'Both'));
   assert.deepEqual(repliesOf(h), [['Update the plan', 'The queue', 'The table', 'Both']]);
   assert.equal(h.replies.systemPrompts.length, 0);
+});
+
+// Quick view: what the replies answer, when the short version does not say it
+
+const shortReply = (quick: object) => '```quick\n' + JSON.stringify(quick) + '\n```\n\nThe long version.';
+const ABOUT_ANSWER = 'ABOUT: Takes 1 and 3 can be removed.\nYes, remove takes 1 and 3';
+
+test('a short version without a question gets what its replies answer', async () => {
+  const h = harness();
+  h.replies.next = ABOUT_ANSWER;
+  await h.turn('user', shortReply({ title: 'Take 2 is calmer' }));
+  assert.match(h.replies.systemPrompts[0], /ABOUT:/);
+  assert.deepEqual(
+    h.suggested().map(({ replies, about }) => ({ replies, about })),
+    [{ replies: ['Yes, remove takes 1 and 3'], about: 'Takes 1 and 3 can be removed.' }],
+  );
+});
+
+test('a short version that asks, or a reply without one, needs no such line', async () => {
+  for (const text of [shortReply({ title: 'Take 2 is calmer', ask: 'Should I remove takes 1 and 3?' }), 'Want me to push?']) {
+    const h = harness();
+    // Even when the model writes it unasked.
+    h.replies.next = ABOUT_ANSWER;
+    await h.turn('user', text);
+    assert.doesNotMatch(h.replies.systemPrompts[0], /ABOUT:/);
+    assert.deepEqual(repliesOf(h), [['Yes, remove takes 1 and 3']]);
+    assert.equal(h.suggested()[0].about, undefined);
+  }
+});
+
+test('options from the short version carry no such line', async () => {
+  const h = harness();
+  await h.turn('user', optionsReply('Push', 'Wait'));
+  assert.equal(h.suggested()[0].about, undefined);
+});
+
+test('what the replies answer is not stored without a reply of the model', async () => {
+  const none = harness();
+  none.replies.next = 'ABOUT: It only reports.\nNONE';
+  await none.turn('user', shortReply({ title: 'All done' }));
+  assert.deepEqual(none.suggested(), []);
+
+  const plan = planned();
+  plan.replies.next = 'ABOUT: It only reports.\nNONE';
+  await plan.turn('user', shortReply({ title: 'All done' }));
+  assert.deepEqual(repliesOf(plan), [['Update the plan']]);
+  assert.equal(plan.suggested()[0].about, undefined);
 });

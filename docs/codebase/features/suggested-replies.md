@@ -35,7 +35,10 @@ While a plan the user answered with a message is still open, `Update the plan` c
    failed, the setting is off, `waitsForUser` is false, or the turn's text is empty.
 2. `lastTurn` takes the text the agent said after its last tool call. The helper (Haiku, or GPT for a GPT session,
    through `sessions.helper`) gets the last 3,000 characters in `<message>` tags.
-3. `parseReplies` reads the lines before a `NONE` line as replies; `NONE` ends the list, and what follows it is
+3. When the turn's short version has neither options nor a question, the same request also asks for an `ABOUT:`
+   line: one sentence on what the replies answer. `parseAbout` keeps it when it is 160 characters or fewer, and
+   `parseReplies` never reads that line as a reply.
+   `parseReplies` reads the lines before a `NONE` line as replies; `NONE` ends the list, and what follows it is
    an explanation. It keeps up to three short lines, dropping questions, slash commands and anything over 40 characters.
    With an open answered plan (`SessionManager.hasAnsweredPlan`), the prompt tells the model not to offer plan updates or
    approvals and drops the leftover rule, and the list is `Update the plan` followed by the model's replies.
@@ -77,6 +80,9 @@ While a plan the user answered with a message is still open, `Update the plan` c
   the workflow concept choice, or for a guest whose prompts need approval.
 - A turn's replies are never shown after a newer turn, a new prompt, or a deletion.
 - The setting off skips the model call, not just the row.
+- The line saying what the replies answer is asked for only when the short version has neither options nor a question.
+  It is stored with the replies only when at least one model reply is left, so the fixed "Update the plan" alone has none.
+  It is drawn above the replies in Quick view only, inside the row, and it stays there when a reply is tapped.
 
 ## Architectural rules
 

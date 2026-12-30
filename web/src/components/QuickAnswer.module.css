@@ -60,6 +60,32 @@
   gap: 9px;
 }
 
+/* What was asked for, by name alone: closer together than things with a text of their own. */
+.names {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--quick-name);
+}
+
+.names li {
+  display: flex;
+  gap: 9px;
+}
+
+.names li::before {
+  content: '';
+  flex-shrink: 0;
+  width: 4px;
+  height: 4px;
+  margin-top: 7px;
+  border-radius: 50%;
+  background: var(--quick-quiet);
+}
+
 .item {
   display: flex;
   gap: var(--quick-gap);

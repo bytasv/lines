@@ -1949,6 +1949,8 @@ export interface ReplySuggestionsData {
   resultSeq: number;
   /** Sent exactly as written when tapped. One to three. */
   replies: string[];
+  /** What they answer, in one sentence: only when the message's short version does not say it. */
+  about?: string;
 }
 
 /** Another session of the same user working in the same git work tree. */

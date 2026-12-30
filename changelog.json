@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.123",
+      "date": "2026-12-30",
+      "items": [
+        {
+          "text": "Short versions in Quick view now say more: ask which things there are and you get them by name, and anything the agent offers to do is in there too, so you know what the suggested replies answer (needs the newest desktop app).",
+          "image": "web-0.1.123-short-version-answers.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.122",
       "date": "2026-12-30",
       "items": [

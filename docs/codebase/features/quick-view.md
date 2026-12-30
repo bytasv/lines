@@ -14,6 +14,10 @@ Agents write the short version themselves. The short version is a fenced `quick`
 message of a turn; the bridge takes it out and stores it beside the text, so everything that reads replies
 sees the full text. A plan's block says more than a reply's and is what the user approves from.
 
+An offer the agent makes in its reply (something it can do, or a choice of next steps) is always in the short
+version: in its `ask` question, or as `options`. When the user asks which or what things there are, the short
+version gives them all by name in a `list`, without descriptions; the descriptions stay in the full reply.
+
 ## Entry points
 
 - `server/src/quickPrompt.ts` — the note that asks for the block (`QUICK_PROMPT`, `QUICK_PLAN_PROMPT`,
@@ -54,6 +58,12 @@ sees the full text. A plan's block says more than a reply's and is what the user
   short version, and its card has none.
 - Copy on hover shows only on code blocks, quotes and tables, including those inside lists. "Copy reply" sits in
   the same bar, so a reply without such a block has no copy button.
+- An offer made in passing in the full reply is in the short version too: as the `ask` question, or as options
+  when it is a choice. It is never invented: an agent with nothing to offer writes no `ask`.
+- A question about things (which, what) gets its answer as a `list` of names, up to 20, with the rest counted
+  as "N more". The names are copied and read aloud like the rest of the short version.
+- A short version with neither options nor a question gets a line above the reply buttons saying what they
+  answer (see suggested-replies). It is shown only in Quick view.
 - Conversation mode reads the short version aloud.
 
 ## Dependencies

@@ -51,6 +51,7 @@ export const Done = {};
 export const Why = { args: { quick: SHORT.why } };
 export const Checked = { args: { quick: SHORT.checked } };
 export const LongList = { args: { quick: SHORT.longList } };
+export const Names = { args: { quick: SHORT.names } };
 export const Options = { args: { quick: SHORT.options } };
 export const Numbers = { args: { quick: SHORT.numbers } };
 export const Steps = { args: { quick: SHORT.steps } };

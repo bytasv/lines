@@ -13,6 +13,17 @@
   padding-right: 28px;
 }
 
+/* What the replies answer, on a line of its own over them. */
+.about {
+  flex: 0 0 100%;
+  color: var(--composer-muted);
+  font-size: var(--mantine-font-size-xs);
+  line-height: var(--mantine-line-height);
+  text-align: right;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
 .pill {
   position: relative;
   max-width: 100%;

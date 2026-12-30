@@ -37,6 +37,22 @@ export const SHORT = {
     ],
     more: 4,
   },
+  names: {
+    title: '10 plant types in the northern meadow',
+    text: '189 plants in layers, from low groundcover to tall grasses and shrubs.',
+    list: [
+      'Creeping thyme, 32',
+      'Sedum, 28',
+      'Lavender, 24',
+      'Wild strawberry, 21',
+      'Yarrow, 18',
+      'Coneflower, 16',
+      'Salvia, 15',
+      'Feather reed grass, 14',
+      'Switchgrass, 12',
+      'Panicle hydrangea, 9',
+    ],
+  },
   options: {
     title: 'Small job behind the app, medium for every panel',
     text: 'The main background and sidebar are quick. Panels, cards and phone screens each paint their own colour, so each one needs its own change.',

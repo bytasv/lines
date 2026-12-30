@@ -110,6 +110,22 @@ describe('takeQuick', () => {
     assert.equal(takeQuick(`${fence({ title: 'Many', numbers })}\nBody.`).quick!.more, 1);
   });
 
+  test('a list is names, and what does not fit is counted', () => {
+    const list = (value: unknown) => takeQuick(`${fence({ title: 'Plants', list: value })}\nBody.`).quick!;
+    assert.deepEqual(list(['Lavender, 24', '**Sedum**', { title: 'Yarrow' }, '', null]).list, ['Lavender, 24', 'Sedum', 'Yarrow']);
+    const long = list(Array.from({ length: 23 }, (_, i) => `Plant ${i}`));
+    assert.equal(long.list!.length, 20);
+    assert.equal(long.more, 3);
+    // One that cannot be read costs the list, not the short version.
+    assert.deepEqual(list('Lavender'), { title: 'Plants' });
+  });
+
+  test('a list is in the copied text and read aloud', () => {
+    const quick = { title: 'Two plants', list: ['Lavender, 24', 'Sedum, 28'] };
+    assert.equal(quickText(quick), 'Two plants\n\n- Lavender, 24\n- Sedum, 28');
+    assert.equal(spokenLine(quick), 'Two plants. Lavender, 24; Sedum, 28.');
+  });
+
   test('options are never cut: too many, or one unreadable, and the reply stays full', () => {
     const options = (n: number) => Array.from({ length: n }, (_, i) => ({ title: `Option ${i}` }));
     assert.equal(takeQuick(`${fence({ title: 'Pick', options: options(7) })}\nBody.`).quick!.options!.length, 7);

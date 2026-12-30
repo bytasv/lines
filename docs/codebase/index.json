@@ -6452,6 +6452,7 @@
         "lastTurn",
         "replyRequest",
         "parseReplies",
+    "parseAbout",
         "ReplySuggester",
         "currentSuggestions",
         "firstSaidAfter",
@@ -6471,7 +6472,8 @@
         "the setting off skips the model call; a result's replies never show after a newer prompt, interjection, deletion or newer turn",
         "questions, slash commands and replies over 40 characters are dropped; at most three replies",
         "While an answered plan is still open, \"Update the plan\" is the first reply, whatever the model says or whether it fails; the total stays at three.",
-        "when the agent's short version lists up to three options, those are the replies and no model is asked; with more, no options are offered as replies and the model is still not asked"
+        "when the agent's short version lists up to three options, those are the replies and no model is asked; with more, no options are offered as replies and the model is still not asked",
+        "the line saying what the replies answer is asked only when the short version has neither options nor a question, and is stored only with at least one model reply"
       ],
       "architecturalRules": [
         "replies are a transcript event keyed to the result seq, not SessionMeta state; older clients ignore the unknown kind",
@@ -6720,7 +6722,10 @@
         "round marks carry no action: only the agent's pick is emphasised, yellow signs need the user, nothing in the list is clickable",
         "a plan without a short version, or with three or fewer facts, is sent back once to a Claude agent; a Codex plan is never sent back",
         "copy on hover applies to code blocks, quotes and tables only",
-        "the bolt is per browser; the machine's quickReplies setting makes its agents write short versions"
+        "the bolt is per browser; the machine's quickReplies setting makes its agents write short versions",
+        "an offer in the full reply is always in the short version, as its question or as options; it is never invented",
+        "a question about which or what things gives the short version's answer as a list of names, up to 20, without descriptions",
+        "a short version with neither options nor a question gets a line above the reply buttons, shown in Quick view only"
       ],
       "architecturalRules": [
         "shared/quickReply.ts is pure and read by both the bridge and the web; the web reads every stored shape through storedQuick"

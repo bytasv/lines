@@ -6,8 +6,9 @@
  *       npx tsx server/scripts/spike-quick.ts print <scenario number>
  *       npx tsx server/scripts/spike-quick.ts check <file with one reply>
  *
- * The first ten scenarios are the ones the design was drawn from, the last is a plan. Each prompt carries
- * what the agent would have found out by itself, so no run needs a repo or a tool.
+ * The first ten scenarios are the ones the design was drawn from. Of the next three, one makes an
+ * offer in passing, which must be in `ask`, one makes none, so it must have no `ask`, and one asks
+ * for things by name, which must all be in `list`. The last is a plan. Each prompt carries what the agent would have found out by itself, so no run needs a repo or a tool.
  * "Compress responses" is on, as its style is the likeliest to leak into the block.
  *
  * `claude` needs the terminal CLI signed in (`claude auth status`): Lines' own
@@ -76,6 +77,21 @@ const SCENARIOS: { ask: string; found: string; plan?: true }[] = [
     ask: 'release a new desktop version',
     found:
       'You bumped desktop to 0.2.12, pushed, and triggered the "Release desktop" workflow; its guard job is running. 0.2.11 had shipped moments before from a concurrent run, hence 0.2.12. You will check back when the macOS build, sign and publish job is done.',
+  },
+  {
+    ask: 'make take 2 calmer and put it on the page',
+    found:
+      "Take 2 is calmer now: the movement is half as fast and the bright flash at the start is gone. It is on the landing page in place of the old picture. Takes 1 and 3 are still there from before; you can remove them if the user wants, and say so in the middle of the reply, not at its end. The page loads 0.3 s faster, as the new file is smaller (4.1 MB to 1.8 MB). You checked it in Chromium at desktop and phone size, not in Safari. Nothing is committed. You end the reply on what you checked.",
+  },
+  {
+    ask: 'can you rename the "Runs" tab? It should say "History"',
+    found:
+      'You renamed the tab to "History" in v0.8.2, with its page title and the empty state, on the desktop and the phone. The address stays /runs, so old links keep working. New tests pass. The work is finished, committed and live.',
+  },
+  {
+    ask: 'what plants do we have in the northern meadow?',
+    found:
+      '189 plants of 10 types, in layers. Groundcover: creeping thyme 32 (sunny edge), sedum 28 (between the stones), wild strawberry 21 (under the shrubs). Middle: lavender 24 (along the path), yarrow 18, coneflower 16, salvia 15. Tall: feather reed grass 14 (the back row), switchgrass 12. Shrubs: panicle hydrangea 9 (the corners).',
   },
   {
     ask: 'plan it: a subtle grey gradient behind the main window',

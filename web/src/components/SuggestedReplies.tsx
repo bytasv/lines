@@ -26,6 +26,7 @@ const SMOOTH = 'cubic-bezier(0.3, 0.7, 0.2, 1)';
 interface Pick {
   resultSeq: number;
   replies: string[];
+  about?: string;
   reply: string;
   /** Where in the pill it was tapped; its middle from the keyboard. */
   at: { x: number; y: number };
@@ -112,6 +113,7 @@ export function SuggestedReplies({
   available: boolean;
 }) {
   const isPhone = useIsPhone();
+  const quickView = useStore((s) => s.quickView);
   const row = useRef<HTMLDivElement>(null);
   const flyer = useRef<HTMLDivElement>(null);
   const shownAt = useRef(0);
@@ -142,7 +144,7 @@ export function SuggestedReplies({
       e.detail === 0
         ? { x: el.offsetWidth / 2, y: el.offsetHeight / 2 }
         : { x: (e.clientX - box.left) / scale, y: (e.clientY - box.top) / scale };
-    setPick({ resultSeq: shown.resultSeq, replies: shown.replies, reply, at, tappedAt: performance.now() });
+    setPick({ resultSeq: shown.resultSeq, replies: shown.replies, about: shown.about, reply, at, tappedAt: performance.now() });
     // Sending in a preview tab keeps it.
     useStore.getState().pinSessionTab(session.id);
     send({ type: 'prompt', sessionId: session.id, text: reply });
@@ -320,6 +322,8 @@ export function SuggestedReplies({
         role="group"
         aria-label="Suggested replies"
       >
+        {/* In the row, so its height and the pills' places in it stay what the flight measures. */}
+        {quickView && shown.about && <div className={styles.about}>{shown.about}</div>}
         {shown.replies.map((reply) => {
           const picked = pick?.reply === reply;
           return (
