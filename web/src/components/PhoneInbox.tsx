@@ -1,10 +1,9 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Menu, UnstyledButton } from '@mantine/core';
-import { IconCheck, IconDots, IconX } from '@tabler/icons-react';
-import { isLinesSession, type SessionTabRef } from '@lines/shared';
+import { IconArrowRight, IconCheck, IconDots, IconEye, IconX } from '@tabler/icons-react';
+import { isLinesSession } from '@lines/shared';
 import type { InboxEntry } from '../lib/inbox';
 import { primeKeyboard } from '../lib/keyboardPrimer';
-import { lastSaid } from '../lib/lastSaid';
 import { linesActivity } from '../lib/lines';
 import { openSessions } from '../lib/sessionTabs';
 import { useExitDelay } from '../lib/useExitDelay';
@@ -12,7 +11,7 @@ import { useInbox, useInboxCount, type OpenInbox } from '../lib/useInbox';
 import { useSessionTabLabels } from '../lib/useSessionTabLabels';
 import { useStore } from '../store';
 import { BrandMark } from './BrandMark';
-import { Fold, InboxActs, InboxBody, useCanComplete, useOtherMachine, useRowState } from './Inbox';
+import { Fold, InboxActs, InboxBody, useCanComplete, useOtherMachine, useRowState, useRowTab } from './Inbox';
 import { inboxName } from './InboxButton';
 import { LinesGlow } from './LinesMark';
 import { LinesFoot, LinesTalk, useLinesPanel } from './LinesTalk';
@@ -68,7 +67,7 @@ export function PhoneInboxButton() {
 }
 
 /**
- * A phone's inbox: what has something for the user, then the sessions that are open, each
+ * A phone's inbox: the open sessions, then the others that have something for the user, each
  * of them once. It lies over the lists and under the session, which shrinks into its row as
  * this comes up and grows back out of the one that is picked.
  */
@@ -105,7 +104,7 @@ export function PhoneInbox() {
 
 function List({ root }: { root: React.RefObject<HTMLElement | null> }) {
   const inbox = useInbox(root);
-  const { rows, dealt, completed } = inbox;
+  const { rows, dealt, markAllSeen } = inbox;
   const tabs = useStore((s) => s.sessionTabs);
   const current = useStore((s) => s.selectedSessionId);
   const closeOthers = useStore((s) => s.closeOtherSessionTabs);
@@ -114,26 +113,29 @@ function List({ root }: { root: React.RefObject<HTMLElement | null> }) {
   const { lines, talking } = useLinesPanel();
   const showSession = useStore((s) => s.showSession);
 
-  const all = useMemo(() => openSessions(tabs), [tabs]);
-  // One completed here has lost its tab, and stays in its place to be taken back.
-  const [held, setHeld] = useState(all);
-  const next = [...held.filter((t) => all.some((a) => a.id === t.id) || completed(t.id)).map((t) => all.find((a) => a.id === t.id) ?? t),
-    ...all.filter((a) => !held.some((t) => t.id === a.id))];
-  if (next.length !== held.length || next.some((t, i) => t !== held[i])) setHeld(next);
-  const open = held.filter((t) => !rows.some((row) => row.id === t.id));
-
-  const waiting = rows.filter((row) => row.needsYou);
-  const finished = rows.filter((row) => !row.needsYou);
-  const left = waiting.filter((row) => !dealt(row.id)).length;
-  const news = (entries: InboxEntry[]) =>
-    entries.map((entry) => <News key={entry.id} entry={entry} inbox={inbox} labels={labels} away={talking} />);
+  const open = openSessions(tabs).length;
+  const left = rows.filter((row) => row.needsYou && !dealt(row.id)).length;
+  const section = (label: string, entries: InboxEntry[]) =>
+    entries.length > 0 && (
+      <>
+        <div className={styles.label}>{label}</div>
+        <div className={styles.jumps}>
+          {entries.map((entry) => (
+            <Row key={entry.id} entry={entry} current={entry.open && entry.id === current} inbox={inbox} labels={labels} away={talking} />
+          ))}
+        </div>
+      </>
+    );
   return (
     <>
       <PhoneBar
         corner
         title="Inbox"
-        meta={[left > 0 && `${left} need${left === 1 ? 's' : ''} you`, `${all.length} open`].filter(Boolean).join(' · ')}
+        meta={[left > 0 && `${left} need${left === 1 ? 's' : ''} you`, `${open} open`].filter(Boolean).join(' · ')}
       >
+        <UnstyledButton className={styles.seenAll} disabled={!markAllSeen} onClick={() => markAllSeen?.()}>
+          Mark all seen
+        </UnstyledButton>
         <NewSessionTile
           onClick={() => {
             primeKeyboard();
@@ -147,10 +149,7 @@ function List({ root }: { root: React.RefObject<HTMLElement | null> }) {
             </PhoneIconButton>
           </Menu.Target>
           <Menu.Dropdown>
-            <Menu.Item disabled={finished.every((row) => dealt(row.id))} onClick={inbox.markSeen}>
-              Mark finished as seen
-            </Menu.Item>
-            <Menu.Item disabled={all.length < 2 || !current} onClick={closeOthers}>
+            <Menu.Item disabled={open < 2 || !current} onClick={closeOthers}>
               Close other sessions
             </Menu.Item>
           </Menu.Dropdown>
@@ -159,14 +158,9 @@ function List({ root }: { root: React.RefObject<HTMLElement | null> }) {
       <PhoneNotice />
       <PushNotice />
       <div className={styles.scroll} hidden={talking}>
-        <Section label="Needs you">{news(waiting)}</Section>
-        <Section label="Finished">{news(finished)}</Section>
-        <Section label="Open">
-          {open.map((tab) => (
-            <Open key={tab.id} tab={tab} current={tab.id === current} inbox={inbox} labels={labels} />
-          ))}
-        </Section>
-        {rows.length + open.length === 0 && <p className={styles.none}>No open sessions</p>}
+        {section('Open', rows.filter((row) => row.open))}
+        {section('Not open', rows.filter((row) => !row.open))}
+        {rows.length === 0 && <p className={styles.none}>No open sessions</p>}
       </div>
       {lines && talking && (
         <LinesTalk key={lines.id} session={lines} phone onFull={() => showSession(lines.id, { asSession: true })} />
@@ -176,124 +170,103 @@ function List({ root }: { root: React.RefObject<HTMLElement | null> }) {
   );
 }
 
-function Section({ label, children }: { label: string; children: ReactNode[] }) {
-  if (children.length === 0) return null;
-  return (
-    <>
-      <div className={styles.label}>{label}</div>
-      <div className={styles.jumps}>{children}</div>
-    </>
-  );
-}
-
-type Labels = ReturnType<typeof useSessionTabLabels>;
-
-/** A session with something for the user, answered where it is listed. */
-function News({ entry, inbox, labels, away }: { entry: InboxEntry; inbox: OpenInbox; labels: Labels; away: boolean }) {
+/** A session: the whole title and how it is going. One that wants something opens to be answered in place; a tap on any other goes there. */
+function Row({
+  entry,
+  current,
+  inbox,
+  labels,
+  away,
+}: {
+  entry: InboxEntry;
+  /** The session under the inbox. */
+  current: boolean;
+  inbox: OpenInbox;
+  labels: ReturnType<typeof useSessionTabLabels>;
+  away: boolean;
+}) {
   const { id } = entry;
   const row = useRowState(entry, inbox);
-  const showSession = useStore((s) => s.showSession);
-  const elsewhere = useOtherMachine(id);
-  const ends = useCanComplete(id) && entry.kind === 'done';
-  const el = useRef<HTMLDivElement>(null);
-  const { current, moved } = inbox;
-  useEffect(() => {
-    if (moved && current === id) el.current?.scrollIntoView({ block: 'nearest' });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [moved]);
-  if (!row) return null;
-  const { session, verdict, gist } = row;
-  const open = current === id && !away && (!verdict || inbox.held);
-  const show = () => showSession(id);
-  const lines = isLinesSession(session);
-  const place = [labels.projectLabelOf(session), labels.machineNameOf(elsewhere)].filter(Boolean).join(' · ');
-  return (
-    <div ref={el} className={styles.jump} data-session={id} data-open={open || undefined} data-done={verdict !== null || undefined}>
-      <UnstyledButton
-        className={styles.jumpPick}
-        data-wide={ends || undefined}
-        aria-expanded={open}
-        disabled={verdict !== null}
-        onClick={() => (lines ? show() : inbox.setCurrent(open ? null : id))}
-      >
-        <span className={styles.mark}>{verdict ? <IconCheck size={14} stroke={2.5} /> : <StatusMark session={session} />}</span>
-        <span className={styles.rowText}>
-          <span className={styles.jumpName}>{session.name}</span>
-          <span className={styles.rowMeta}>
-            {verdict ?? <StatusLine session={session} detail={null} project={place} />}
-          </span>
-          {!open && !verdict && gist && <span className={styles.jumpLast}>{gist}</span>}
-        </span>
-      </UnstyledButton>
-      <div className={styles.jumpActs}>
-        <InboxActs
-          name={session.name}
-          completed={inbox.completed(id)}
-          onComplete={ends && !verdict ? () => inbox.complete(id) : undefined}
-          onUndo={() => inbox.undo(id)}
-          onOpen={show}
-        />
-      </div>
-      <Fold open={open}>
-        <div className={styles.jumpBody}>
-          <InboxBody entry={entry} row={row} inbox={inbox} onOpen={show} />
-        </div>
-      </Fold>
-    </div>
-  );
-}
-
-/** An open session: the whole title, how it is going, and the last thing said, where this browser has loaded it. A tap goes there. */
-function Open({ tab, current, inbox, labels }: { tab: SessionTabRef; current: boolean; inbox: OpenInbox; labels: Labels }) {
-  const { id } = tab;
-  const session = useStore((s) => s.sessions[id]);
-  const events = useStore((s) => s.transcripts[id]);
+  const tab = useRowTab(entry);
   const showSession = useStore((s) => s.showSession);
   const closeSessionTab = useStore((s) => s.closeSessionTab);
   const elsewhere = useOtherMachine(id);
-  const away = labels.awayOf(tab);
-  const ends = useCanComplete(id, away !== null);
-  const ended = inbox.completed(id);
-  const last = useMemo(() => (events ? lastSaid(events) : null), [events]);
-  const name = session?.name ?? tab.name ?? 'Session';
+  const wants = entry.kind !== null;
+  // A tab that asks for nothing says first that its machine cannot be reached.
+  const lost = !wants && tab ? labels.awayOf(tab) : null;
+  const ends = useCanComplete(id, lost !== null) && (!wants || entry.kind === 'done');
+  const el = useRef<HTMLDivElement>(null);
+  const { moved } = inbox;
+  const inHand = inbox.current === id;
+  // Before the session shrinks into its row, which has to be where it stays (useMorph).
+  useLayoutEffect(() => {
+    if (inHand) el.current?.scrollIntoView({ block: 'nearest' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moved]);
+  if (!row && !tab) return null;
+  const session = row?.session;
+  const verdict = row?.verdict ?? null;
+  const completed = inbox.completed(id);
+  const name = session?.name ?? tab?.name ?? 'Session';
+  const open = wants && inHand && !away && (!verdict || inbox.held);
+  const show = () => showSession(id);
+  const unfolds = wants && !verdict && !isLinesSession(session);
   // The machine only where it is another one: the bar behind this says which this is.
-  const machine = labels.showMachine ? labels.machineNameOf(session ? elsewhere : tab.deviceId) : null;
-  const place = [session ? labels.projectLabelOf(session) : tab.project, machine].filter(Boolean).join(' · ');
+  const machine = !entry.open || labels.showMachine ? labels.machineNameOf(session ? elsewhere : tab?.deviceId) : null;
+  const place = [session ? labels.projectLabelOf(session) : tab?.project, machine].filter(Boolean).join(' · ');
+  const onComplete = ends && !verdict ? () => inbox.complete(id) : undefined;
+  const onClose = tab && !completed ? () => closeSessionTab(id, { alone: true }) : undefined;
   return (
-    <div className={styles.jump} data-session={id} data-current={current || undefined} data-done={ended || undefined}>
+    <div
+      ref={el}
+      className={styles.jump}
+      data-session={id}
+      data-current={current || undefined}
+      data-open={open || undefined}
+      data-done={verdict !== null || undefined}
+      data-quiet={(!wants && session?.status !== 'running') || undefined}
+    >
       <UnstyledButton
         className={styles.jumpPick}
-        data-wide={ends || undefined}
+        data-wide={(!!onComplete && !!onClose) || completed || undefined}
         aria-current={current || undefined}
-        disabled={ended}
-        onClick={() => showSession(id)}
+        aria-expanded={unfolds ? open : undefined}
+        disabled={verdict !== null && (!entry.open || completed)}
+        onClick={() => (unfolds ? inbox.setCurrent(open ? null : id) : show())}
       >
         <span className={styles.mark}>
-          {ended ? <IconCheck size={14} stroke={2.5} /> : session ? <StatusMark session={session} /> : <OnlineDot on={false} />}
+          {verdict ? <IconCheck size={14} stroke={2.5} /> : session ? <StatusMark session={session} /> : <OnlineDot on={false} />}
         </span>
         <span className={styles.rowText}>
           <span className={styles.jumpName}>{name}</span>
           <span className={styles.rowMeta}>
-            {ended ? (
-              'Completed'
-            ) : session && !away ? (
-              <StatusLine session={session} detail={null} project={place} />
-            ) : (
-              [away, place].filter(Boolean).join(' · ')
-            )}
+            {verdict ??
+              (session && !lost ? <StatusLine session={session} detail={null} project={place} /> : [lost, place].filter(Boolean).join(' · '))}
           </span>
-          {last && !ended && <span className={styles.jumpLast}>{last}</span>}
         </span>
       </UnstyledButton>
       <div className={styles.jumpActs}>
-        <InboxActs
-          name={name}
-          completed={ended}
-          onComplete={ends ? () => inbox.complete(id) : undefined}
-          onUndo={() => inbox.undo(id)}
-          onClose={() => closeSessionTab(id, { alone: true })}
-        />
+        <InboxActs name={name} completed={completed} onComplete={onComplete} onUndo={() => inbox.undo(id)} onClose={onClose} />
       </div>
+      {row && (
+        <Fold open={open}>
+          <div className={styles.jumpBody}>
+            <InboxBody entry={entry} row={row} inbox={inbox} onOpen={show} />
+            <div className={styles.jumpMoves}>
+              {inbox.canMarkSeen(id) && (
+                <UnstyledButton onClick={() => inbox.markSeen(id)}>
+                  <IconEye size={16} />
+                  Mark seen
+                </UnstyledButton>
+              )}
+              <UnstyledButton onClick={show}>
+                <IconArrowRight size={15} />
+                Go to session
+              </UnstyledButton>
+            </div>
+          </div>
+        </Fold>
+      )}
     </div>
   );
 }
@@ -303,7 +276,7 @@ function Open({ tab, current, inbox, labels }: { tab: SessionTabRef; current: bo
  * picked one as that goes. The layer is moved and clipped, never scaled: the
  * transcript measures its rows to hold the reader's place, and a scaled measure
  * would move the text. Over a list there is no session to play with. A row further down
- * than the screen stays there: the inbox opens on what needs the user, which is on top.
+ * than the screen stays there: the inbox opens on its top, or on the row that waits.
  */
 function useMorph(
   list: React.RefObject<HTMLElement | null>,

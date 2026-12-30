@@ -291,13 +291,12 @@ const SESSION_SORT_ORDER = [
 const SESSION_SORT_RANK = new Map(SESSION_SORT_ORDER.map((m, i) => [m.label, i]));
 
 /**
- * The closest thing to a last-activity clock: `updatedAt` is stamped by every
- * `SessionManager.upsert`, and `adoptSynced` deliberately does not restamp, so it
- * already means "last change made here or synced from elsewhere". Falls back to
- * `createdAt` for a session that has not been upserted since it was made.
+ * When something last happened in the session (`SessionMeta.activeAt`). A bridge from
+ * before that clock has only `updatedAt`, which every save moves, a rename or a look
+ * at the session included.
  */
 function lastActivityAt(session: SessionMeta): number {
-  return session.updatedAt ?? session.createdAt;
+  return session.activeAt ?? session.updatedAt ?? session.createdAt;
 }
 
 /** The sidebar's activity clock, for the time a session row shows. */

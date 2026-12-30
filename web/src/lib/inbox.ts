@@ -1,6 +1,6 @@
 /**
- * The inbox: which sessions have something for the user, what each of them wants,
- * and how many there are. Read off `sessionRowMeta`, so a row here never disagrees
+ * The inbox: the sessions that are open and the others with something for the user,
+ * what each of them wants, and how many do. Read off `sessionRowMeta`, so a row here never disagrees
  * with the session's row in the sidebar.
  *
  * Pure on purpose, like `phoneLayers.ts`: the server's node:test runner exercises it.
@@ -15,11 +15,13 @@ import {
   type PlanChatEventData,
   type SessionGroup,
   type SessionMeta,
+  type SessionTabRef,
   type TranscriptEvent,
 } from '@lines/shared';
 import { planVerdict, type PlanVerdict } from './askLog.ts';
 import { splitRecommended } from './askDraft.ts';
 import { isWorkflowFinished, RECENT_FINISH_MS, sessionActivityAt, sessionRowMeta, tracksSeen } from './format.ts';
+import { openSessions } from './sessionTabs.ts';
 import { CONTINUE_HERE_MESSAGE, START_SESSION_TOOL } from './startSession.ts';
 
 export type InboxKind = 'permission' | 'question' | 'plan' | 'interrupted' | 'failed' | 'parked' | 'done';
@@ -27,13 +29,22 @@ export type InboxKind = 'permission' | 'question' | 'plan' | 'interrupted' | 'fa
 export interface InboxEntry {
   /** The session. */
   id: string;
-  kind: InboxKind;
+  /** What it wants. Null: an open tab that wants nothing. */
+  kind: InboxKind | null;
   /** The agent cannot go on without the user. The rest have finished, and nobody has looked yet. */
   needsYou: boolean;
+  /** It has a tab: the section it is listed in. */
+  open: boolean;
+}
+
+/** Whether the user has put aside what the session had for them (`markSeen`), and nothing has happened in it since. */
+export function isQuiet(session: SessionMeta): boolean {
+  return session.seenAt !== undefined && session.seenAt >= sessionActivityAt(session);
 }
 
 /** What a session has for the user, or null for nothing. */
 function kindOf(session: SessionMeta, now: number): InboxKind | null {
+  if (isQuiet(session)) return null;
   const row = sessionRowMeta(session);
   if (!tracksSeen(row)) return null;
   const { status, workflow } = session;
@@ -55,7 +66,12 @@ function kindOf(session: SessionMeta, now: number): InboxKind | null {
   return workflow?.started && !isWorkflowFinished(session) ? null : 'done';
 }
 
-/** Every session with something for the user, the last one to move first. */
+/** Those at work first, then the last one to move. */
+function inOrder(a: SessionMeta, b: SessionMeta): number {
+  return Number(b.status === 'running') - Number(a.status === 'running') || sessionActivityAt(b) - sessionActivityAt(a);
+}
+
+/** Every session with something for the user, tab or no tab: what is counted. */
 export function inboxEntries({
   sessions,
   groups,
@@ -71,15 +87,37 @@ export function inboxEntries({
   isAway?: (sessionId: string) => boolean;
   now?: number;
 }): InboxEntry[] {
-  const found: { entry: InboxEntry; at: number }[] = [];
-  for (const session of Object.values(sessions)) {
+  const found: InboxEntry[] = [];
+  for (const session of Object.values(sessions).sort(inOrder)) {
     const { id } = session;
     if (session.archived || isSessionMuted(session, groups) || isShared?.(id) || isAway?.(id)) continue;
     const kind = kindOf(session, now);
     if (!kind) continue;
-    found.push({ entry: { id, kind, needsYou: kind !== 'parked' && kind !== 'done' }, at: sessionActivityAt(session) });
+    found.push({ id, kind, needsYou: kind !== 'parked' && kind !== 'done', open: false });
   }
-  return found.sort((a, b) => b.at - a.at).map(({ entry }) => entry);
+  return found;
+}
+
+/**
+ * What the inbox lists: every session tab, those that want nothing too, then the
+ * `entries` that have none. A tab whose session is not here (its machine is off) goes last.
+ */
+export function inboxRows({
+  entries,
+  sessions,
+  tabs,
+}: {
+  entries: readonly InboxEntry[];
+  sessions: Record<string, SessionMeta>;
+  tabs: readonly SessionTabRef[];
+}): InboxEntry[] {
+  const wants = new Map(entries.map((e) => [e.id, e]));
+  const ids = openSessions(tabs).map((tab) => tab.id);
+  const [here, gone] = [ids.filter((id) => sessions[id]), ids.filter((id) => !sessions[id])];
+  here.sort((a, b) => inOrder(sessions[a], sessions[b]));
+  const open = [...here, ...gone].map((id): InboxEntry => ({ ...(wants.get(id) ?? { id, kind: null, needsYou: false }), open: true }));
+  const have = new Set(ids);
+  return [...open, ...entries.filter((e) => !have.has(e.id))];
 }
 
 export interface InboxCount {
@@ -97,18 +135,35 @@ export function inboxCount(entries: readonly InboxEntry[], ...onScreen: (string 
 }
 
 /**
- * The rows of an open inbox, given the ones it has. Nothing moves under the
- * pointer: a row that was dealt with keeps its place, and a new one joins at the
- * end. One that comes back wanting something of the other section's kind leaves
- * its place for the end of that section, or a session would be listed twice.
+ * The rows of an open inbox, given the ones it has and the ones there would be now.
+ * Nothing moves under the pointer: a row keeps its place, and a new one joins at the
+ * end. One whose tab was opened or closed leaves its place for the end of the other
+ * section, or a session would be listed twice. One that was dealt with stays as what it
+ * was, to say what came of it, unless it is `quiet`: put aside, it has nothing to say.
  */
-export function keepRows(rows: readonly InboxEntry[], entries: readonly InboxEntry[]): InboxEntry[] {
-  const live = new Map(entries.map((e) => [e.id, e]));
-  const kept = rows
-    .filter((row) => (live.get(row.id)?.needsYou ?? row.needsYou) === row.needsYou)
-    .map((row) => live.get(row.id) ?? row);
+export function keepRows(
+  rows: readonly InboxEntry[],
+  now: readonly InboxEntry[],
+  {
+    quiet = () => false,
+    pinned = () => false,
+  }: {
+    quiet?: (id: string) => boolean;
+    /** Stays whatever became of it: completed here, with its tab gone, or being written in. */
+    pinned?: (id: string) => boolean;
+  } = {},
+): InboxEntry[] {
+  const live = new Map(now.map((e) => [e.id, e]));
+  const kept = rows.flatMap((row): InboxEntry[] => {
+    const next = live.get(row.id);
+    if (pinned(row.id)) return [next?.open === row.open && next.kind ? next : row];
+    // A closed tab goes; one without a tab was dealt with.
+    if (!next) return row.open || quiet(row.id) ? [] : [row];
+    if (next.open !== row.open) return [];
+    return [next.kind || !row.kind || quiet(row.id) ? next : row];
+  });
   const have = new Set(kept.map((row) => row.id));
-  return [...kept, ...entries.filter((e) => !have.has(e.id))];
+  return [...kept, ...now.filter((e) => !have.has(e.id))];
 }
 
 /** The row to go on to after `id`: the next one still waiting on the user, wrapping round; null when none is. */

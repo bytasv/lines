@@ -5181,7 +5181,7 @@
       "id": "inbox",
       "name": "Inbox",
       "doc": "features/inbox.md",
-      "purpose": "What needs the user across every connected machine in one list: the logo (desktop rail, phone corner) opens it, each row says what a session is stopped on and takes the answer in place (permission, question, plan, Continue, Retry, approve a finished step, or words), and finished sessions wait until seen. One count drives the logo, the browser tab and the app badge. The logo’s panel also holds the conversation with the coordinator, which replaces the list while it works or has something new.",
+      "purpose": "What needs the user across every connected machine, and every open session tab, in one list (Open, then Not open): the logo (desktop rail, phone corner) opens it, each row says what a session is stopped on and takes the answer in place (permission, question, plan, Continue, Retry, approve a finished step, or words), and finished sessions wait until seen. One count drives the logo, the browser tab and the app badge. The logo’s panel also holds the conversation with the coordinator, which replaces the list while it works or has something new.",
       "covers": [],
       "entryPoints": [
         "web/src/components/InboxButton.tsx",
@@ -5208,7 +5208,8 @@
         "server/src/sessions.ts",
         "server/src/workflows.ts",
         "web/src/components/LinesTalk.tsx",
-        "web/src/lib/lines.ts"
+        "web/src/lib/lines.ts",
+        "server/src/index.ts"
       ],
       "symbols": [
         "inboxEntries",
@@ -5227,7 +5228,12 @@
         "inboxOf",
         "pendingTools",
         "ackSession",
-        "parkSeen"
+        "parkSeen",
+        "inboxRows",
+        "isQuiet",
+        "markSeen",
+        "activeAt",
+        "seenAt"
       ],
       "tests": [
         "server/src/inbox.test.ts",
@@ -5235,18 +5241,24 @@
         "server/src/workflows.advance.test.ts",
         "server/src/workflows.rewind.test.ts",
         "server/src/lastSaid.test.ts",
-        "server/src/phoneLayers.test.ts"
+        "server/src/phoneLayers.test.ts",
+        "server/src/sessions.activity.test.ts",
+        "server/src/messageAuthz.test.ts"
       ],
       "businessRules": [
         "listed: sidebar row reading (sessionRowMeta); left out: archived, muted, shared-machine and not-linked sessions",
         "needs the user: permission, question, plan, interrupted, failed; finished (24h, until seen): done, clean park, completed workflow",
         "the count is what needs the user, minus the session on screen while the window has focus; finished work is a dot, not a number",
-        "a finished turn or parked step is seen only while its session is on screen with focus"
+        "a finished turn or parked step is seen only while its session is on screen with focus",
+        "open tabs are listed whatever they want, and only what wants something is counted",
+        "Mark seen puts a session out of the count until its activity clock moves on; the request stays open",
+        "the activity clock (activeAt) moves on turn start, asks, answers, settles, failures and stops, never on saves, renames, groups or looks"
       ],
       "architecturalRules": [
         "inbox.ts is pure and read off sessionRowMeta, so the sidebar and the inbox cannot disagree",
         "answers use the transcript cards' own messages; the inbox adds no approval path",
-        "desktop and phone rows share InboxBody/InboxActs so an answer does the same on both"
+        "desktop and phone rows share InboxBody/InboxActs so an answer does the same on both",
+        "the activity clock is set by setStatus and the direct writes; a new direct status write must stamp activeAt"
       ],
       "relatedDecisions": [
         "session-and-project-ui",

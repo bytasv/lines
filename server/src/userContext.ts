@@ -307,9 +307,9 @@ export class GuestGenFilter {
 export function guestSession(full: SessionMeta): SessionMeta {
   // It waits on something of the owner's; which tool is not said.
   const session = isGenAiTool(full.pendingPermissionTool ?? '') ? { ...full, pendingPermissionTool: undefined } : full;
-  const { unseenDesigns, ...rest } = session;
+  const { unseenDesigns, seenAt, ...rest } = session;
   const asked = [...(session.queued ?? []), ...(session.steering ?? [])].some((m) => m.viaAsk) || session.workflow?.taskVia;
-  if (!unseenDesigns && !asked) return session;
+  if (!unseenDesigns && seenAt === undefined && !asked) return session;
   if (!asked) return rest;
   const { taskVia: _task, ...workflow } = session.workflow ?? {};
   return {

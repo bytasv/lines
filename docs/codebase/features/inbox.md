@@ -2,7 +2,7 @@
 
 ## Purpose
 
-What needs the user, across every connected machine, in one list. On a desktop the Lines mark at the
+What needs the user, across every connected machine, and the open session tabs, in one list. On a desktop the Lines mark at the
 top of the machine rail (and in the documentation's header) opens it beside the logo, ⌘J toggles it.
 On a phone the same mark stands in the top left of every screen and opens it over them.
 
@@ -31,14 +31,16 @@ while the panel was shut. Its field answers a card in words, dictated or typed, 
 
 ## Files
 
-- `web/src/lib/inbox.ts` — pure: `inboxEntries`, `inboxCount`, `keepRows`, `nextWaiting`,
-  `openRequest`, `answerTo`, `planEdited`, `answerWords`
+- `web/src/lib/inbox.ts` — pure: `inboxEntries`, `inboxRows`, `isQuiet`, `inboxCount`, `keepRows`,
+  `nextWaiting`, `openRequest`, `answerTo`, `planEdited`, `answerWords`
 - `web/src/lib/useInbox.ts` — `useInboxCount`, `useInbox`, `useInboxDraft`, `dictatingIn`, `verdictOf`
 - `web/src/components/Inbox.module.css` — the popover, rows and reply field, on the composer's palette
 - `web/src/store.ts` — `inboxOpen`, `setInboxOpen`, `inboxOf`, `sessionOnScreen`, `showSession`
   (closes the inbox), `AckSession` in `App.tsx` (marks what is on screen as seen)
-- `server/src/sessions.ts` — `pendingTools` (what each open permission card asks about) and
-  `ackSession` (a parked step is marked seen)
+- `server/src/sessions.ts` — `pendingTools` (what each open permission card asks about), the activity
+  clock (`activeAt`, stamped by `setStatus` and the direct writes), `ackSession` (a parked step is
+  marked seen) and `markSeen` (puts a session aside, with `seenAt`)
+- `server/src/index.ts` — handles `markSeen`; owner only
 - `server/src/workflows.ts` — clears `parkSeen` when a step parks again (rewind, a clean park)
 
 ## What is listed
@@ -51,7 +53,15 @@ Source is the sidebar's own row reading (`sessionRowMeta`), so a row and its sid
   A sign-in failure has no words to give, so it is only opened.
 - Finished (not counted, shown under "Finished"): a finished turn, a clean workflow park, a
   completed workflow. Only for `RECENT_FINISH_MS` (24 hours), and only until it is seen.
-- Order: last moved first, inside each section.
+- Order: sessions at work first, then the last to move, in each section.
+
+## Sections
+
+- **Open**: every open session tab, idle ones included. A muted, shared or unreachable tab is listed
+  too, but never asks for anything and is not counted.
+- **Not open**: sessions without a tab that are listed by the rules above, as before.
+- A row that changes section (its tab is opened or closed) moves to the end of the other one while the
+  inbox is open. Rows do not reorder under the pointer otherwise.
 
 ## The count
 
@@ -74,14 +84,22 @@ The session on screen is counted as looked at only while the window has focus. O
   the machine on screen. Otherwise the row opens the session.
 - Any row: a message sent from its line goes as the next message in the session.
 - Finished: Mark completed closes the tab and completes the session (the same as the session's own
-  menu); Undo unarchives it and reopens the tab where it was. Mark all seen acknowledges every
-  finished row.
+  menu); Undo unarchives it and reopens the tab where it was.
+- Idle and running rows have nothing to mark: a click goes to the session.
 
 After an answer, the next row that waits on the user opens and takes the focus. A row that is being
 typed in, or dictated into, does not move; the next one waits until the words are sent or left.
 Rows do not move while the inbox is open: a row dealt with keeps its place until it closes.
 
 ## Seen
+
+- Mark seen (per row, and Mark all seen for every row that wants something, but not Lines' own) puts
+  the session out of the count, the tab title and the badge on every device. An open tab stays, quiet.
+  An unopened row leaves the list. The request stays unanswered, and the row comes back at the next
+  thing that happens in the session.
+- Looking at a waiting session does not mark it seen; only the button does.
+- The clock behind this is the session's activity clock (see [session-and-project-ui](session-and-project-ui.md)),
+  so viewing, renaming or regrouping a finished session does not bring it back to the top.
 
 - A finished turn is seen when its session is on screen with focus (`ackSession`, status `done` to
   `idle`).
@@ -106,8 +124,9 @@ Rows do not move while the inbox is open: a row dealt with keeps its place until
 - The inbox lies over the three layers, which keep their place (`phoneView` is not changed). Swipes
   are off while it is up. Opening it from a session shrinks the session into the picked row, and
   picking a row grows the session back.
-- Sections: Needs you, Finished, Open. Open lists every open session once, each with × to close, and
-  ✓ to complete when it is not running. The ⋯ menu has Mark finished as seen and Close other sessions.
+- Sections: Open, then Not open, as on the desktop. A tapped row that wants something opens in place
+  with Mark seen and Go to session, two 40px buttons. Open rows keep × to close and ✓ to complete when
+  not running. Mark all seen is in the header; the ⋯ menu has Close other sessions.
 - Turning the phone, going to a session or a machine, or a URL change closes it in the same update.
 
 ## Data flow
@@ -119,12 +138,15 @@ Rows do not move while the inbox is open: a row dealt with keeps its place until
 - Answers are the normal messages (`permissionResponse`, `prompt`, `continueTurn`, `retryTurn`,
   `workflowApprove`, `completeSession`, `unarchiveSession`, `ackSession`). What the list shows after
   an answer is the transcript's answer, or the words given here until the bridge says otherwise.
-- Open tabs on a phone's inbox are the shared tab list (see [session-and-project-ui](session-and-project-ui.md)).
+- Open tabs in the inbox are the shared tab list (see [session-and-project-ui](session-and-project-ui.md)).
 
 ## Tests
 
-- `server/src/inbox.test.ts` — what is listed and as what, the count, rows kept in place, the row to
-  go on to, which request a row may answer, answers in words
+- `server/src/inbox.test.ts` — what is listed and as what, the open sections, the count, rows kept in
+  place, the row to go on to, which request a row may answer, answers in words
+- `server/src/sessions.activity.test.ts` — what moves the activity clock and what does not, Mark seen
+  with an older or newer clock
+- `server/src/messageAuthz.test.ts` — a guest cannot mark the owner's sessions seen
 - `server/src/sessions.permission.test.ts` — two open cards, the newest left, no stale tool after a
   flush or a closed query
 - `server/src/workflows.advance.test.ts`, `server/src/workflows.rewind.test.ts` — `parkSeen` set by
@@ -137,7 +159,8 @@ Rows do not move while the inbox is open: a row dealt with keeps its place until
 - A session's inbox row is the sidebar's row: same words, same status. Anything the sidebar leaves out
   of a count (muted, archived, shared) is left out here too.
 - A finish is news for 24 hours and until seen; what needs the user is news until answered, whatever
-  the time.
+  the time. Mark seen takes either out of the count until the session next has activity.
+- Open tabs are listed whatever they want; only what wants something is counted.
 - A card answered on another device shows that answer, and its row is dealt with here too.
 - The count never shows a session the user is looking at.
 - Lines is in the list only when it needs the user or has replied while the panel was shut; opening its

@@ -35,7 +35,7 @@ export interface ShellArgs {
   phone?: PhoneView | 'connecting' | 'offline';
   /** The inbox. Shut unless it says so. */
   inbox?: 'open' | 'shut';
-  /** What there is for the user: only what has finished, or nothing. Without it, all of it. */
+  /** What there is for the user: only what has finished, or nothing (the open tabs stay). Without it, all of it. */
   news?: 'finished' | 'none';
   /** The selected session, one of the ones below. */
   sessionId?: string;
@@ -75,6 +75,9 @@ const PARKED: SessionMeta = {
   },
 };
 
+/** Nothing going on, and nothing to tell. */
+const AT_REST: SessionMeta = { ...SESSION_IDLE, id: 'kubi-session-at-rest', name: 'Document the relay flags', status: 'idle' };
+
 /** The sessions there are, how many minutes ago each last moved, and what was said in the ones the store is not seeded with. */
 const SESSIONS: [session: SessionMeta, minutes: number, events?: TranscriptEvent[]][] = [
   [SESSION_RUNNING, 0],
@@ -86,9 +89,13 @@ const SESSIONS: [session: SessionMeta, minutes: number, events?: TranscriptEvent
   [SESSION_WORKFLOW, 0],
   [SESSION_IDLE, 14],
   [PARKED, 22, CONVERSATION_EVENTS],
+  [AT_REST, 35, CONVERSATION_EVENTS],
   [SESSION_FAILED, 1440],
 ];
 const OPEN = [SESSION_RUNNING, SESSION_WAITING, PHONE_BUSY, SESSION_OTHER_PROJECT, SESSION_WORKFLOW].map((s) => s.id);
+/** With the inbox up: one at rest too, and one that failed and was marked seen. The rest have no tab. */
+const OPEN_IN_INBOX = [SESSION_RUNNING, SESSION_WAITING, ASK_PENDING_SESSION, SESSION_OTHER_PROJECT, SESSION_IDLE, AT_REST, SESSION_FAILED].map((s) => s.id);
+const SEEN = new Set([SESSION_FAILED.id]);
 
 const OPENING = { connecting: FIXTURE_DEVICES[2].id, offline: DEVICE_MINI };
 
@@ -114,6 +121,8 @@ function startAt({ phone, inbox, news, sessionId = SESSION_RUNNING.id }: ShellAr
     sessions: byId(([session, minutes]) => ({
       ...(over(session) ? settled(session) : session),
       updatedAt: now - minutes * 60_000,
+      activeAt: now - minutes * 60_000,
+      ...(SEEN.has(session.id) ? { seenAt: now - minutes * 60_000 } : {}),
       ...(session.status === 'running' ? { turnStartedAt: now - 42_000 } : {}),
     })),
     transcripts: byId(([session, , events]) => events ?? transcripts[session.id] ?? []),
@@ -122,7 +131,7 @@ function startAt({ phone, inbox, news, sessionId = SESSION_RUNNING.id }: ShellAr
     activeProject: FIXTURE_PROJECTS[0].path,
     activeFileTab: null,
     selectedSessionId: sessionId,
-    sessionTabs: [...new Set([...OPEN, sessionId])].map((id) => ({ id })),
+    sessionTabs: [...new Set([...(inbox === 'open' ? OPEN_IN_INBOX : OPEN), sessionId])].map((id) => ({ id })),
     inboxOpen: inbox === 'open',
     phoneView: phone ? (opening ? 'sessions' : (phone as PhoneView)) : null,
     phoneLetGo: null,

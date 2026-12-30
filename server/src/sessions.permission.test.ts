@@ -329,6 +329,54 @@ test("a click on a live card is recorded as the user's", async () => {
   assert.equal(h.cards().at(-1)?.resolvedBy, 'user');
 });
 
+test('asking and being answered move the activity clock, each card of two', async () => {
+  const h = harness();
+  const moved = () => {
+    const at = h.s1().activeAt!;
+    const more = at > last;
+    last = at;
+    return more;
+  };
+  let last = h.s1().activeAt!;
+  assert.equal(last, 1, 'a session from before the clock goes by when it was made');
+  void h.sessions.handleWorkerRpc(canUseTool('r1', 'Bash'));
+  await settle();
+  assert.ok(moved(), 'asked');
+  void h.sessions.handleWorkerRpc(canUseTool('r2', 'Bash'));
+  await settle();
+  assert.ok(moved(), 'asked again');
+  h.sessions.resolvePermission('s1', 'r2', true);
+  assert.equal(h.s1().status, 'waiting-permission');
+  assert.ok(moved(), 'one answered');
+  h.sessions.resolvePermission('s1', 'r1', true);
+  assert.ok(moved(), 'both answered');
+});
+
+test('a request marked seen stays open, and a new one is news again', async () => {
+  const h = harness();
+  void h.sessions.handleWorkerRpc(canUseTool('r1', 'Bash'));
+  await settle();
+  const at = h.s1().activeAt!;
+  const quiet = () => (h.s1().seenAt ?? 0) >= h.s1().activeAt!;
+
+  h.sessions.markSeen('s1', at - 1);
+  assert.equal(quiet(), false, 'something came since');
+  h.sessions.markSeen('s1', at);
+  assert.ok(quiet());
+  assert.equal(h.s1().activeAt, at);
+  assert.equal(h.s1().status, 'waiting-permission');
+  assert.equal(h.cards().at(-1)?.resolution, undefined);
+
+  // Neither a look at it nor its settings bring it back.
+  h.sessions.ackSession('s1');
+  h.sessions.setStatus('s1', 'waiting-permission');
+  assert.ok(quiet());
+
+  void h.sessions.handleWorkerRpc(canUseTool('r2', 'Bash'));
+  await settle();
+  assert.equal(quiet(), false);
+});
+
 test('a typed composer reply to a plan is recorded as plan-reply', async () => {
   const h = harness({ mode: 'plan' });
   void h.sessions.handleWorkerRpc(canUseTool('r1', 'ExitPlanMode'));

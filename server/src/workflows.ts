@@ -633,6 +633,7 @@ export class WorkflowEngine {
       i < stepIndex! ? 'done' : i === stepIndex ? 'waiting-approval' : 'pending',
     );
     wf.parkSeen = undefined; // a new park, whatever was seen of the one before
+    meta.seenAt = undefined;
     // Outputs published by a step that no longer counts as finished would still be
     // substituted into a later `{outputs.<name>}`, silently handing on work that
     // was rewound away.

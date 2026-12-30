@@ -1691,6 +1691,14 @@ export interface SessionMeta {
   turnStartedAt?: number;
   /** ms epoch of the last upsert — last-write-wins key for cross-instance sync. */
   updatedAt?: number;
+  /**
+   * ms epoch of the last thing that happened in the session: a turn started, asked,
+   * was answered, settled, failed or was stopped. Never moved by looking at it or
+   * by changing its name, group or settings. Always rises, whatever the clock does.
+   */
+  activeAt?: number;
+  /** The `activeAt` the user has put aside (`markSeen`): the inbox leaves the session alone until it moves on. */
+  seenAt?: number;
   /** Prompts sent while busy, held for FIFO auto-send after each turn completes. */
   queued?: QueuedPrompt[];
   /** Interrupt/error/crash suspended auto-flush; the next user send resumes it. */
@@ -3165,6 +3173,8 @@ export const MESSAGE_AUTHZ: Record<ClientMessage['type'], MessageAuthz> = {
   // point, and it grants nothing.
   presence: { needs: 'session', cap: null },
   ackSession: { needs: 'session', cap: null },
+  // Quiets the owner's own inbox, on all their devices.
+  markSeen: { needs: 'owner' },
   contextBreakdown: { needs: 'session', cap: 'readFiles' },
 
   // --- workflow driving
@@ -3460,6 +3470,8 @@ export type ClientMessage =
    *  cancelQueued. */
   | { type: 'interjectQueued'; sessionId: string; queuedId: string }
   | { type: 'ackSession'; sessionId: string }
+  /** Put aside what the session has for the user. `at`: the `activeAt` they saw, so that what came since stays news. */
+  | { type: 'markSeen'; sessionId: string; at: number }
   | { type: 'archiveSession'; sessionId: string }
   /** The user's own title for the session; the bridge trims it and caps it at SESSION_NAME_MAX. */
   | { type: 'renameSession'; sessionId: string; name: string }

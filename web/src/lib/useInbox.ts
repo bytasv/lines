@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
-import type { PermissionRequestData, SessionMeta, SessionTabRef } from '@lines/shared';
+import { isLinesSession, type PermissionRequestData, type SessionMeta, type SessionTabRef } from '@lines/shared';
 import { inboxOf, linesOnScreen, sessionOnScreen, useStore } from '../store';
 import { send } from '../ws';
 import { isTyping } from './askKeys';
-import { answerTo, answerWords, inboxCount, keepRows, nextWaiting, type InboxCount, type InboxEntry } from './inbox';
+import { sessionActivityAt } from './format';
+import { answerTo, answerWords, inboxCount, inboxRows, isQuiet, keepRows, nextWaiting, type InboxCount, type InboxEntry } from './inbox';
 import { isPhoneNow, useIsPhone } from './layout';
 import { usePageFocused } from './pageFocus';
 
@@ -76,16 +77,16 @@ const LOAD_PATIENCE_MS = 8_000;
 interface Told {
   /** In words, for its row. Null leaves them to the answer the transcript records. */
   words: string | null;
-  /** The row goes at once, rather than staying to say what came of it. */
-  hidden?: boolean;
+  /** Marked seen: quiet at once, with nothing to say about it. */
+  seen?: boolean;
   /** The session no longer wants what it wanted: if it wants something now, that is new. */
   landed?: boolean;
 }
 
 export interface OpenInbox {
-  /** In the order they came: nothing moves while the inbox is open. */
+  /** The open tabs, then the rest, each in the order they came: nothing moves while the inbox is open. */
   rows: InboxEntry[];
-  /** The row whose session was dealt with, here or on another device. */
+  /** The row wanted something and its session was dealt with, here or on another device, or it was completed here. */
   dealt: (id: string) => boolean;
   /** What was done here, when no answer in the transcript says it. */
   told: (id: string) => string | null;
@@ -100,19 +101,30 @@ export interface OpenInbox {
   complete: (id: string) => void;
   completed: (id: string) => boolean;
   undo: (id: string) => void;
-  /** Takes what has finished off the list, unread or not. */
-  markSeen: () => void;
+  /** Whether a row has something to mark seen. */
+  canMarkSeen: (id: string) => boolean;
+  /** Takes the session out of the count, on every device, until something happens in it. What it asks stays open. */
+  markSeen: (id: string) => void;
+  /** All of them but Lines' own, whose conversation is a click away. Null when there is none. */
+  markAllSeen: (() => void) | null;
 }
+
+/** The section a row is in, and whether it waits on the user: a change of either is news about it. */
+const sameNews = (a: InboxEntry, b: InboxEntry) => a.open === b.open && a.needsYou === b.needsYou;
 
 /** The rows of an inbox for as long as it is open, and what is done in it. `root` is the element it is drawn in. */
 export function useInbox(root: React.RefObject<HTMLElement | null>): OpenInbox {
-  const all = useInboxEntries();
+  const wanting = useInboxEntries();
   const sessions = useStore((s) => s.sessions);
+  const tabs = useStore((s) => s.sessionTabs);
+  const all = useMemo(() => inboxRows({ entries: wanting, sessions, tabs }), [wanting, sessions, tabs]);
   const [{ current, moved }, setHand] = useState<{ current: string | null; moved: number }>(() => ({
-    current: nextWaiting(all, () => true, null) ?? all[0]?.id ?? null,
+    current: nextWaiting(all, () => true, null) ?? all.find((row) => row.kind)?.id ?? null,
     moved: 0,
   }));
   const [toldAll, setToldAll] = useState<Record<string, Told>>({});
+  /** Completed here, with the tab it had and where, to take it back. `sure` once the session says so too. */
+  const [ended, setEnded] = useState<Record<string, { tab?: SessionTabRef; at: number; sure?: boolean }>>({});
 
   // Kept while rendering, not in an effect after it: a row must not go and come back.
   const [kept, setKept] = useState(all);
@@ -122,13 +134,21 @@ export function useInbox(root: React.RefObject<HTMLElement | null>): OpenInbox {
   const busy = dictatingIn(inHand) || writingIn(inHand);
   const entries = useMemo(() => {
     const row = busy ? kept.find((r) => r.id === current) : undefined;
-    return row ? all.filter((e) => e.id !== row.id || e.needsYou === row.needsYou) : all;
+    return row ? all.filter((e) => e.id !== row.id || sameNews(e, row)) : all;
   }, [all, busy, kept, current]);
-  const live = useMemo(() => new Set(entries.map((e) => e.id)), [entries]);
-  const next = keepRows(kept, entries);
+  /** What wants something now. */
+  const live = useMemo(() => new Set(entries.filter((e) => e.kind).map((e) => e.id)), [entries]);
+  const next = keepRows(kept, entries, {
+    quiet: (id) => !!sessions[id] && isQuiet(sessions[id]),
+    pinned: (id) => !!ended[id] || (busy && id === current),
+  });
   if (next.length !== kept.length || next.some((row, i) => row !== kept[i])) setKept(next);
   const rows = useMemo(
-    () => kept.filter((row) => sessions[row.id] && !toldAll[row.id]?.hidden),
+    () =>
+      kept.flatMap((row): InboxEntry[] => {
+        if (!row.open) return sessions[row.id] && !toldAll[row.id]?.seen ? [row] : [];
+        return [row.kind && toldAll[row.id]?.seen ? { ...row, kind: null, needsYou: false } : row];
+      }),
     [kept, sessions, toldAll],
   );
 
@@ -158,14 +178,17 @@ export function useInbox(root: React.RefObject<HTMLElement | null>): OpenInbox {
     }, SETTLE_MS);
   }, []);
   const tell = useCallback((id: string, words?: string) => put(id, { words: words ?? null }), [put]);
-  const dealt = (id: string) => !live.has(id) || (!!toldAll[id] && !toldAll[id].landed);
+  const wants = useMemo(() => new Set(rows.filter((row) => row.kind).map((row) => row.id)), [rows]);
+  const over = (id: string) => !live.has(id) || (!!toldAll[id] && !toldAll[id].landed);
+  const dealt = (id: string) => !!ended[id] || (wants.has(id) && over(id));
 
   // --- the row in hand ---
   const latest = useRef({ rows, dealt });
   latest.current = { rows, dealt };
-  const over = current !== null && dealt(current);
+  // Marked seen, it is over as well, and says nothing about it.
+  const done = current !== null && (dealt(current) || !wants.has(current));
   useEffect(() => {
-    if (!over) return;
+    if (!done) return;
     const go = () => {
       // Written anywhere in the panel, a word must not lose the keyboard to the next row.
       const panel = root.current?.closest('[data-lines-panel]') ?? root.current;
@@ -173,19 +196,17 @@ export function useInbox(root: React.RefObject<HTMLElement | null>): OpenInbox {
         timer = setTimeout(go, HELD_MS);
         return;
       }
-      const { rows: now, dealt: done } = latest.current;
+      const { rows: now, dealt: isDealt } = latest.current;
       setHand((hand) => {
-        const to = nextWaiting(now, (id) => !done(id), hand.current);
+        const to = nextWaiting(now, (id) => !isDealt(id), hand.current);
         return { current: to, moved: to ? hand.moved + 1 : hand.moved };
       });
     };
     let timer = setTimeout(go, PAUSE_MS);
     return () => clearTimeout(timer);
-  }, [over, root]);
+  }, [done, root]);
 
   // --- cleaning up ---
-  /** Completed here, with the tab it had and where, to take it back. `sure` once the session says so too. */
-  const [ended, setEnded] = useState<Record<string, { tab?: SessionTabRef; at: number; sure?: boolean }>>({});
   useEffect(() => {
     setEnded((all) => {
       let after = all;
@@ -221,16 +242,17 @@ export function useInbox(root: React.RefObject<HTMLElement | null>): OpenInbox {
     },
     [ended],
   );
-  const markSeen = () => {
-    for (const row of rows) {
-      if (row.needsYou || dealt(row.id)) continue;
-      if (send({ type: 'ackSession', sessionId: row.id })) put(row.id, { words: null, hidden: true });
-    }
+  // One the installed app runs is that app's to change.
+  const canMarkSeen = (id: string) => wants.has(id) && !dealt(id) && !!sessions[id] && !sessions[id].readOnly;
+  const markSeen = (id: string) => {
+    if (!canMarkSeen(id)) return;
+    if (send({ type: 'markSeen', sessionId: id, at: sessionActivityAt(sessions[id]) })) put(id, { words: null, seen: true });
   };
+  const markable = rows.filter((row) => canMarkSeen(row.id) && !isLinesSession(sessions[row.id]));
 
   const setCurrent = useCallback((id: string | null) => setHand((hand) => ({ ...hand, current: id })), []);
 
-  useTranscripts([...(current ? [current] : []), ...rows.map((row) => row.id)]);
+  useTranscripts([...(current ? [current] : []), ...rows.filter((row) => row.kind).map((row) => row.id)]);
 
   return {
     rows,
@@ -240,11 +262,13 @@ export function useInbox(root: React.RefObject<HTMLElement | null>): OpenInbox {
     current,
     moved,
     setCurrent,
-    held: over && busy,
+    held: done && busy,
     complete,
     completed: (id) => !!ended[id],
     undo,
+    canMarkSeen,
     markSeen,
+    markAllSeen: markable.length ? () => markable.forEach((row) => markSeen(row.id)) : null,
   };
 }
 

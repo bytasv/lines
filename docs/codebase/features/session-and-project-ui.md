@@ -205,8 +205,9 @@ an older build or an older list cannot reopen a closed tab. Only opening the tab
   status
 - `waitingPermissionMeta(tool)` — maps a pending tool name to `{ label, color }`
 - `SessionSort` — `'status' | 'activity' | 'created' | 'manual'`; the sidebar's persisted sort choice
-- `lastActivityAt(session)` — `session.updatedAt ?? session.createdAt`; the closest thing to a
-  last-activity clock, since there is no dedicated last-turn field
+- `lastActivityAt(session)` — `session.activeAt`, falling back to `updatedAt`, then `createdAt`. The
+  activity clock moves when something happens in a session (a turn starts, asks, is answered, settles,
+  fails or is stopped), not on a save, a rename, a group change or a look at it
 - `compareSessions(mode, order?)` — comparator for a sidebar session list. `manual` follows the
   project's hand-placed id order, with unplaced sessions first, newest first; `status` ranks by
   `SESSION_SORT_RANK` (urgency), tie-broken by `lastActivityAt` descending; `activity` sorts by

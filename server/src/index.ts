@@ -1839,7 +1839,7 @@ async function handleMessage(ctx: UserContext, ws: BrowserLink, msg: ClientMessa
   const locked = typeof target === 'string' ? ctx.lockReason(target) : null;
   if (locked && !READ_ONLY_MESSAGES.has(msg.type)) {
     // Opening a session marks it read; here that would rewrite the installed app's row.
-    if (msg.type === 'ackSession' || msg.type === 'designsSeen') return;
+    if (msg.type === 'ackSession' || msg.type === 'markSeen' || msg.type === 'designsSeen') return;
     throw new Error(locked);
   }
   const refused = typeof target === 'string' ? linesRefusal(ctx.sessions.get(target), msg.type) : null;
@@ -2172,6 +2172,9 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
     }
     case 'ackSession':
       sessions.ackSession(msg.sessionId);
+      break;
+    case 'markSeen':
+      sessions.markSeen(msg.sessionId, msg.at);
       break;
     case 'archiveSession':
       sessions.archiveSession(msg.sessionId);

@@ -7,6 +7,8 @@ import {
   answerWords,
   inboxCount,
   inboxEntries,
+  inboxRows,
+  isQuiet,
   keepRows,
   nextWaiting,
   openRequest,
@@ -67,6 +69,22 @@ describe('what is in it', () => {
   test('the last one to move comes first', () => {
     const list = [asks('old', 'Bash', { updatedAt: NOW - 3 * HOUR }), session('new', 'done'), asks('mid', 'Bash', { updatedAt: NOW - HOUR })];
     assert.deepEqual(entries(list).map((e) => e.id), ['new', 'mid', 'old']);
+  });
+
+  test('what moves it is activity, not a save: an old finish that was only renamed stays where it was', () => {
+    const list = [asks('ask', 'Bash', { activeAt: NOW - HOUR }), session('renamed', 'done', { activeAt: NOW - 2 * HOUR, updatedAt: NOW })];
+    assert.deepEqual(entries(list).map((e) => e.id), ['ask', 'renamed']);
+    assert.deepEqual(kinds([session('done', 'done', { activeAt: NOW - 25 * HOUR, updatedAt: NOW })]), {});
+  });
+
+  test('one marked seen is quiet, whatever it wants, until something happens in it', () => {
+    const at = { activeAt: NOW - HOUR, seenAt: NOW - HOUR };
+    const list = (over: Partial<SessionMeta>) => [asks('ask', 'Bash', over), session('failed', 'error', over), session('done', 'done', over)];
+    assert.deepEqual(kinds(list(at)), {});
+    assert.deepEqual(inboxCount(entries(list(at))), { waiting: 0, finished: false });
+    assert.deepEqual(Object.keys(kinds(list({ ...at, activeAt: NOW }))), ['ask', 'failed', 'done']);
+    // From a bridge without the clock, the last save counts.
+    assert.equal(isQuiet(asks('old', 'Bash', { seenAt: NOW - 1 })), false);
   });
 
   test('a finish leaves after a day; what needs the user never does', () => {
@@ -140,8 +158,53 @@ describe('the count on the logo', () => {
   });
 });
 
+describe('what it lists', () => {
+  const rows = (list: SessionMeta[], tabs: string[], over: Parameters<typeof entries>[1] = {}) =>
+    inboxRows({ entries: entries(list, over), sessions: all(...list), tabs: tabs.map((id) => ({ id })) });
+  const shown = (out: InboxEntry[]) => out.map((e) => `${e.open ? 'open' : 'not'} ${e.id} ${e.kind ?? '-'}`);
+  const ago = (hours: number) => ({ activeAt: NOW - hours * HOUR });
+
+  test('every session tab, then what wants something without one, each once', () => {
+    const list = [asks('ask', 'Bash', ago(3)), session('idle', 'idle', ago(1)), session('done', 'done', ago(2)), session('closed', 'idle')];
+    assert.deepEqual(shown(rows(list, ['idle', 'file:/a.ts', 'folder:f', 'ask'])), ['open idle -', 'open ask permission', 'not done done']);
+  });
+
+  test('those at work first, then the last one to move, in both sections', () => {
+    const list = [
+      asks('a', 'Bash', ago(1)),
+      session('b', 'running', ago(5)),
+      session('c', 'idle', ago(2)),
+      session('d', 'running', ago(4)),
+      asks('e', 'Bash', ago(3)),
+      session('f', 'done', ago(2)),
+    ];
+    assert.deepEqual(rows(list, ['c', 'a', 'b', 'd']).map((e) => e.id), ['d', 'b', 'a', 'c', 'f', 'e']);
+  });
+
+  test('a tab whose session is not here comes last', () => {
+    assert.deepEqual(shown(rows([session('here', 'idle', ago(50))], ['gone', 'here'])), ['open here -', 'open gone -']);
+  });
+
+  test('a muted, shared or unreachable tab is listed, and asks for nothing', () => {
+    const list = [asks('muted', 'Bash', { groupId: 'g' }), asks('theirs'), asks('away')];
+    const over = {
+      groups: [{ id: 'g', name: 'Parked', muted: true }],
+      isShared: (id: string) => id === 'theirs',
+      isAway: (id: string) => id === 'away',
+    };
+    assert.deepEqual(shown(rows(list, ['muted', 'theirs', 'away'], over)), ['open muted -', 'open theirs -', 'open away -']);
+    assert.deepEqual(rows(list, [], over), []);
+  });
+
+  test('marked seen, a tab stays and a session without one leaves', () => {
+    const seen = { activeAt: NOW, seenAt: NOW };
+    assert.deepEqual(shown(rows([asks('tab', 'Bash', seen), asks('none', 'Bash', seen)], ['tab'])), ['open tab -']);
+  });
+});
+
 describe('the rows of an open inbox', () => {
-  const entry = (id: string, needsYou = true): InboxEntry => ({ id, kind: needsYou ? 'permission' : 'done', needsYou });
+  const entry = (id: string, needsYou = true, open = false): InboxEntry => ({ id, kind: needsYou ? 'permission' : 'done', needsYou, open });
+  const idle = (id: string): InboxEntry => ({ id, kind: null, needsYou: false, open: true });
   const ids = (rows: InboxEntry[]) => rows.map((r) => r.id);
 
   test('one that was dealt with keeps its place, and a new one joins at the end', () => {
@@ -149,15 +212,41 @@ describe('the rows of an open inbox', () => {
     assert.deepEqual(ids(keepRows(rows, [entry('d'), entry('c'), entry('a')])), ['a', 'b', 'c', 'd']);
   });
 
-  test('one that moves to the other section is listed once, at its end', () => {
-    const rows = [entry('a', false), entry('b', false)];
-    const next = keepRows(rows, [entry('a'), entry('b', false)]);
-    assert.deepEqual(ids(next), ['b', 'a']);
-    assert.equal(next[1].needsYou, true);
+  test('one whose tab was closed or opened is listed once, at the end of the other section', () => {
+    const rows = [entry('a', true, true), entry('b', true, true), entry('c')];
+    const next = keepRows(rows, [entry('b', true, true), entry('a'), entry('c')]);
+    assert.deepEqual(ids(next), ['b', 'c', 'a']);
+    assert.equal(next[2].open, false);
+    assert.deepEqual(ids(keepRows(next, rows)), ['b', 'c', 'a']);
+  });
+
+  test('one that wants something else now keeps its place', () => {
+    const next = keepRows([entry('a', false), entry('b', false)], [entry('b', false), entry('a')]);
+    assert.deepEqual(ids(next), ['a', 'b']);
+    assert.equal(next[0].needsYou, true);
+  });
+
+  test('an open one that was dealt with stays as what it was; put aside, it is quiet', () => {
+    const rows = [entry('a', true, true), entry('b')];
+    const now = [idle('a')];
+    assert.deepEqual(keepRows(rows, now), rows);
+    assert.deepEqual(keepRows(rows, now, { quiet: () => true }), now, 'and one without a tab leaves');
+    // What wanted nothing before has nothing to say either.
+    const [woken] = keepRows([idle('a')], [entry('a', true, true)]);
+    assert.equal(woken.kind, 'permission');
+  });
+
+  test('a closed tab goes, but not one that was completed here', () => {
+    const rows = [idle('a'), idle('b')];
+    assert.deepEqual(ids(keepRows(rows, [idle('b')])), ['b']);
+    assert.deepEqual(ids(keepRows(rows, [idle('b')], { pinned: (id) => id === 'a' })), ['a', 'b']);
+    // Completed while it had news: for a moment it is one that is not open.
+    const done = [entry('a', false, true), idle('b')];
+    assert.deepEqual(keepRows(done, [idle('b'), entry('a', false)], { pinned: (id) => id === 'a' }), done);
   });
 
   test('a row takes over what its session wants now', () => {
-    const [row] = keepRows([entry('a')], [{ id: 'a', kind: 'question', needsYou: true }]);
+    const [row] = keepRows([entry('a')], [{ id: 'a', kind: 'question', needsYou: true, open: false }]);
     assert.equal(row.kind, 'question');
   });
 

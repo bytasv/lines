@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { UnstyledButton } from '@mantine/core';
-import { IconArrowUpRight, IconCheck, IconCircleCheck, IconX } from '@tabler/icons-react';
+import { IconArrowRight, IconCheck, IconCircleCheck, IconEye, IconX, type Icon } from '@tabler/icons-react';
 import {
   ASSET_DELETE_TOOL,
   assetsToDelete,
@@ -10,6 +10,7 @@ import {
   packageStepReady,
   type PermissionRequestData,
   type SessionMeta,
+  type SessionTabRef,
   type TranscriptEvent,
 } from '@lines/shared';
 import { useCanOnSession } from '../lib/can';
@@ -32,8 +33,9 @@ import cs from './Composer.module.css';
 import styles from './Inbox.module.css';
 import { InboxReply } from './InboxReply';
 import { PermissionPrompt } from './PermissionPrompt';
-import { StatusMark } from './PhoneBar';
+import { OnlineDot, StatusMark } from './PhoneBar';
 import { PlanAsk, planParts } from './PlanAsk';
+import { PressTooltip } from './PressTooltip';
 
 /** As much of what the agent last said as a row has room for, once it is open. */
 const SAID_CHARS = 500;
@@ -56,6 +58,8 @@ export interface RowState {
 
 function gistOf(entry: InboxEntry, session: SessionMeta, ask: PermissionRequestData | null, events: RowState['events']): string | null {
   switch (entry.kind) {
+    case null:
+      return null;
     case 'permission':
     case 'question': {
       if (!ask) return sessionStatusDetail(session);
@@ -74,7 +78,12 @@ function gistOf(entry: InboxEntry, session: SessionMeta, ask: PermissionRequestD
   }
 }
 
-/** Null once the session is gone. */
+/** The tab a row stands for; none in the section of those that are not open. */
+export function useRowTab(entry: InboxEntry): SessionTabRef | undefined {
+  return useStore((s) => (entry.open ? s.sessionTabs.find((tab) => tab.id === entry.id) : undefined));
+}
+
+/** Null while the session is not here: gone, or an open one on a machine this browser has not reached. */
 export function useRowState(entry: InboxEntry, inbox: OpenInbox): RowState | null {
   const { id } = entry;
   const session = useStore((s) => s.sessions[id]);
@@ -203,6 +212,7 @@ function Ask({ entry, row, inbox, onOpen }: BodyProps) {
     case 'parked':
       return <StepAsk session={session} inbox={inbox} onOpen={onOpen} />;
     case 'done':
+    case null:
       return null;
     default:
       if (ask && entry.kind === 'plan') return <PlanAsk key={ask.requestId} sessionId={id} data={ask} />;
@@ -258,7 +268,7 @@ export function InboxBody(props: BodyProps) {
       {replies && (
         <InboxReply
           session={session}
-          kind={late ? 'done' : kind}
+          kind={late || !kind ? 'done' : kind}
           ask={late ? null : ask}
           onSent={(words) => inbox.tell(session.id, `You: “${words}”`)}
         />
@@ -267,11 +277,22 @@ export function InboxBody(props: BodyProps) {
   );
 }
 
+function Act({ icon: Glyph, size = 16, tip, label, onClick }: { icon: Icon; size?: number; tip: string; label: string; onClick: () => void }) {
+  return (
+    <PressTooltip label={tip} openDelay={250} position="top" offset={4}>
+      <UnstyledButton className={styles.act} aria-label={label} onClick={onClick}>
+        <Glyph size={size} />
+      </UnstyledButton>
+    </PressTooltip>
+  );
+}
+
 /** A row's corner: what to do with the session without going there. Once completed, only taking that back. */
 export function InboxActs({
   name,
   completed,
   onComplete,
+  onSeen,
   onUndo,
   onOpen,
   onClose,
@@ -280,6 +301,8 @@ export function InboxActs({
   completed: boolean;
   /** Only for a session that is not working. */
   onComplete?: () => void;
+  /** Only for one that wants something. */
+  onSeen?: () => void;
   onUndo: () => void;
   onOpen?: () => void;
   onClose?: () => void;
@@ -295,21 +318,10 @@ export function InboxActs({
   }
   return (
     <span className={styles.acts}>
-      {onComplete && (
-        <UnstyledButton className={styles.act} title="Mark completed" aria-label={`Mark ${name} completed`} onClick={onComplete}>
-          <IconCircleCheck size={16} />
-        </UnstyledButton>
-      )}
-      {onOpen && (
-        <UnstyledButton className={styles.act} title="Open session" aria-label={`Open ${name}`} onClick={onOpen}>
-          <IconArrowUpRight size={14} />
-        </UnstyledButton>
-      )}
-      {onClose && (
-        <UnstyledButton className={styles.act} title="Close tab" aria-label={`Close ${name}`} onClick={onClose}>
-          <IconX size={14} />
-        </UnstyledButton>
-      )}
+      {onComplete && <Act icon={IconCircleCheck} tip="Mark completed" label={`Mark ${name} completed`} onClick={onComplete} />}
+      {onSeen && <Act icon={IconEye} tip="Mark seen" label={`Mark ${name} seen`} onClick={onSeen} />}
+      {onOpen && <Act icon={IconArrowRight} size={15} tip="Go to session" label={`Go to ${name}`} onClick={onOpen} />}
+      {onClose && <Act icon={IconX} size={14} tip="Close tab" label={`Close ${name}`} onClick={onClose} />}
     </span>
   );
 }
@@ -334,10 +346,13 @@ export function useOtherMachine(id: string): string | undefined {
   });
 }
 
+/** The list has the keyboard back, for Esc and Tab to go on from, before what had it goes away. */
+const toList = (el: Element | null) => el?.closest<HTMLElement>('[tabindex="-1"]')?.focus({ preventScroll: true });
+
 function Row({
   entry,
   inbox,
-  labels: { projectLabelOf, machineNameOf },
+  labels: { projectLabelOf, machineNameOf, awayOf },
   away,
   onOpen,
 }: {
@@ -348,51 +363,67 @@ function Row({
   onOpen: (id: string) => void;
 }) {
   const row = useRowState(entry, inbox);
+  const tab = useRowTab(entry);
   const elsewhere = useOtherMachine(entry.id);
   const ends = useCanComplete(entry.id) && entry.kind === 'done';
   const pick = useRef<HTMLButtonElement>(null);
   const { current, moved } = inbox;
-  // The next one opened by itself: the keyboard goes along, unless its card has taken it.
+  // The next one opened by itself: the keyboard goes along, unless its card has taken it. The
+  // first is only brought into sight, from under those at work.
   useEffect(() => {
-    if (!moved || current !== entry.id || away) return;
-    pick.current?.focus({ preventScroll: true });
+    if (current !== entry.id || away) return;
+    if (moved) pick.current?.focus({ preventScroll: true });
     pick.current?.parentElement?.scrollIntoView({ block: 'nearest' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [moved]);
-  if (!row) return null;
-  const { session, verdict, gist, code } = row;
-  const { label, color } = sessionRowMeta(session);
+  if (!row && !tab) return null;
+  const session = row?.session;
+  const verdict = row?.verdict ?? null;
+  const name = session?.name ?? tab?.name ?? 'Session';
+  const status = session && sessionRowMeta(session);
+  const wants = entry.kind !== null;
+  // A tab that asks for nothing says first that its machine cannot be reached.
+  const lost = !wants && tab ? awayOf(tab) : null;
   // Out of sight, no card is up either: one takes the keyboard as it mounts.
-  const open = current === entry.id && !away && (!verdict || inbox.held);
+  const open = wants && current === entry.id && !away && (!verdict || inbox.held);
   const show = () => onOpen(entry.id);
   // What Lines wants, it says in its own conversation, a click away in this panel.
-  const lines = isLinesSession(session);
+  const unfolds = wants && !verdict && !isLinesSession(session);
+  const place = session
+    ? [projectLabelOf(session), machineNameOf(elsewhere), formatAgo(sessionActivityAt(session))]
+    : [tab?.project, machineNameOf(tab?.deviceId)];
   return (
-    <div className={styles.row} data-open={open || undefined} data-done={verdict !== null || undefined} data-session={entry.id}>
+    <div
+      className={styles.row}
+      data-open={open || undefined}
+      data-done={verdict !== null || undefined}
+      data-quiet={(!wants && session?.status !== 'running') || undefined}
+      data-session={entry.id}
+    >
       <UnstyledButton
         ref={pick}
         className={styles.pick}
-        aria-expanded={open}
-        disabled={verdict !== null}
-        onClick={() => (lines ? show() : inbox.setCurrent(open ? null : entry.id))}
+        aria-expanded={unfolds ? open : undefined}
+        disabled={verdict !== null && (!entry.open || inbox.completed(entry.id))}
+        onClick={() => (unfolds ? inbox.setCurrent(open ? null : entry.id) : show())}
       >
-        <span className={styles.mark}>{verdict ? <IconCheck size={13} stroke={2.5} /> : <StatusMark session={session} />}</span>
+        <span className={styles.mark}>
+          {verdict ? <IconCheck size={13} stroke={2.5} /> : session ? <StatusMark session={session} /> : <OnlineDot on={false} />}
+        </span>
         <span className={styles.text}>
           <span className={styles.top}>
-            <span className={styles.name}>{session.name}</span>
-            <span className={styles.corner}>
-              {[projectLabelOf(session), machineNameOf(elsewhere), formatAgo(sessionActivityAt(session))].filter(Boolean).join(' · ')}
-            </span>
+            <span className={styles.name}>{name}</span>
+            <span className={styles.corner}>{place.filter(Boolean).join(' · ')}</span>
           </span>
           <span className={styles.meta}>
             {verdict ?? (
               <>
-                <span className={styles.word} data-tone={color}>
-                  {label.charAt(0).toUpperCase() + label.slice(1)}
+                <span className={styles.word} data-tone={status?.color}>
+                  {lost ?? (status ? status.label.charAt(0).toUpperCase() + status.label.slice(1) : 'Not connected')}
                 </span>
-                {!open && gist && (
-                  <span className={styles.gist} data-code={code || undefined}>
-                    {gist}
+                {!open && row?.gist && (
+                  <span className={styles.gist} data-code={row.code || undefined}>
+                    {row.gist}
                   </span>
                 )}
               </>
@@ -401,22 +432,32 @@ function Row({
         </span>
       </UnstyledButton>
       <InboxActs
-        name={session.name}
+        name={name}
         completed={inbox.completed(entry.id)}
         onComplete={ends && !verdict ? () => inbox.complete(entry.id) : undefined}
+        onSeen={
+          inbox.canMarkSeen(entry.id)
+            ? () => {
+                toList(pick.current);
+                inbox.markSeen(entry.id);
+              }
+            : undefined
+        }
         onUndo={() => inbox.undo(entry.id)}
         onOpen={show}
       />
-      <Fold open={open}>
-        <InboxBody entry={entry} row={row} inbox={inbox} onOpen={show} />
-      </Fold>
+      {row && (
+        <Fold open={open}>
+          <InboxBody entry={entry} row={row} inbox={inbox} onOpen={show} />
+        </Fold>
+      )}
     </div>
   );
 }
 
 /**
- * What the logo opens on a desktop: every session that wants something, to answer where it is
- * listed. It stays as it was, `away`, while the conversation with Lines is in its place.
+ * What the logo opens on a desktop: the open sessions, then the others that want something, each
+ * to answer where it is listed. It stays as it was, `away`, while the conversation with Lines is in its place.
  */
 export function Inbox({ away = false, onOpen }: { away?: boolean; onOpen: (id: string) => void }) {
   const root = useRef<HTMLDivElement>(null);
@@ -429,10 +470,11 @@ export function Inbox({ away = false, onOpen }: { away?: boolean; onOpen: (id: s
   useLayoutEffect(() => {
     if (!away) root.current?.focus({ preventScroll: true });
   }, [away]);
-  const waiting = inbox.rows.filter((row) => row.needsYou);
-  const finished = inbox.rows.filter((row) => !row.needsYou);
-  const rows = (entries: InboxEntry[]) =>
-    entries.map((entry) => <Row key={entry.id} entry={entry} inbox={inbox} labels={labels} away={away} onOpen={onOpen} />);
+  const { markAllSeen } = inbox;
+  const sections = [
+    { label: 'Open', rows: inbox.rows.filter((row) => row.open) },
+    { label: 'Not open', rows: inbox.rows.filter((row) => !row.open) },
+  ].filter(({ rows }) => rows.length > 0);
   return (
     <div ref={root} className={`${cs.palette} ${styles.list}`} tabIndex={-1} hidden={away} aria-label="Inbox" role="group" data-testid="inbox">
       {error && error !== before && (
@@ -440,22 +482,29 @@ export function Inbox({ away = false, onOpen }: { away?: boolean; onOpen: (id: s
           {error}
         </p>
       )}
-      {waiting.length > 0 && <div className={styles.label}>Needs you</div>}
-      {rows(waiting)}
-      {finished.length > 0 && (
-        <div className={styles.label}>
-          Finished
-          <UnstyledButton
-            className={cs.ghostButton}
-            disabled={finished.every((row) => inbox.dealt(row.id))}
-            onClick={inbox.markSeen}
-          >
-            Mark all seen
-          </UnstyledButton>
-        </div>
-      )}
-      {rows(finished)}
-      {inbox.rows.length === 0 && <p className={styles.empty}>Nothing waits on you.</p>}
+      {sections.map(({ label, rows }, i) => (
+        <Fragment key={label}>
+          <div className={styles.label}>
+            {label}
+            {i === 0 && (
+              <UnstyledButton
+                className={cs.ghostButton}
+                disabled={!markAllSeen}
+                onClick={() => {
+                  toList(root.current);
+                  markAllSeen?.();
+                }}
+              >
+                Mark all seen
+              </UnstyledButton>
+            )}
+          </div>
+          {rows.map((entry) => (
+            <Row key={entry.id} entry={entry} inbox={inbox} labels={labels} away={away} onOpen={onOpen} />
+          ))}
+        </Fragment>
+      ))}
+      {sections.length === 0 && <p className={styles.empty}>No open sessions</p>}
     </div>
   );
 }

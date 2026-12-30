@@ -184,6 +184,12 @@ describe('MESSAGE_AUTHZ', () => {
     }
   });
 
+  test('a guest cannot quiet the owner’s inbox', () => {
+    for (const preset of ['view', 'full'] as const) {
+      assert.equal(authorizeMessage(msg('markSeen'), guest(preset)).ok, false, preset);
+    }
+  });
+
   test('view only may watch but not act', () => {
     const viewer = guest('view');
     assert.equal(authorizeMessage(msg('loadTranscript'), viewer).ok, true);

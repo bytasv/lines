@@ -844,7 +844,7 @@
 
 /* The one just seen, or the one that is open: lit like a picked answer, not framed. */
 .jump:is([data-current], [data-open]) {
-  background: light-dark(var(--mantine-color-white), #2b2b2b);
+  background: var(--composer-card-lit);
 }
 
 .jumpPick {
@@ -876,22 +876,26 @@
   line-height: 18px;
 }
 
+/* It wants nothing: neither its name nor its mark calls. */
+.jump[data-quiet] .jumpName {
+  font-weight: 400;
+  color: var(--composer-muted);
+}
+
+.jump[data-quiet] .mark > * {
+  animation: none;
+}
+
+.jump[data-quiet] .needs[data-tone] {
+  color: inherit;
+}
+
 .jump:is([data-current], [data-open]) .jumpName {
   color: var(--phone-strong);
 }
 
 .jump[data-done] :is(.jumpName, .mark) {
   color: var(--composer-muted);
-}
-
-.jumpLast {
-  margin-top: 4px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--composer-faint);
 }
 
 /* A row's corner and its fold are the desktop inbox's (Inbox.module.css), at a thumb's size. */
@@ -917,6 +921,42 @@
   padding: 0 4px;
   font-size: 13px;
   line-height: 18px;
+}
+
+/* What an open row ends in: what a closed one leaves to a tap. */
+.jumpBody > .jumpMoves {
+  display: flex;
+  gap: 8px;
+}
+
+.jumpMoves > button {
+  flex: 1;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: 10px;
+  background: var(--phone-track);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--composer-text);
+}
+
+/* Takes what the title leaves, in the bar of the inbox. */
+.seenAll {
+  flex: none;
+  height: 40px;
+  padding: 0 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--composer-strong);
+}
+
+.seenAll:disabled {
+  color: var(--composer-faint);
+  cursor: default;
 }
 
 .none {

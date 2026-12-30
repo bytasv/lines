@@ -2,8 +2,8 @@ import { PhoneInbox, PhoneInboxButton } from '../../web/src/components/PhoneInbo
 import { withAppWindow, withSessionStore } from '../decorators';
 import { SHELL_ARG_TYPES, withShellState } from '../shellState';
 
-// A phone's inbox: what has something for you, answered where it is listed, then the sessions that
-// are open. The logo in the corner opens it over every screen and is its way out. Alone here; the
+// A phone's inbox: the open sessions, then the others that have something for you, answered where
+// they are listed; an open row ends in Mark seen and Go to session. The logo in the corner opens it over every screen and is its way out. Alone here; the
 // `Phone Inbox` story of App has the rest of the phone under it.
 export default {
   component: PhoneInbox,

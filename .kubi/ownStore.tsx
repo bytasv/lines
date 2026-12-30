@@ -37,15 +37,17 @@ function madeOf(session: SessionMeta, msg: ClientMessage): Partial<SessionMeta> 
     case 'prompt':
     case 'retryTurn':
     case 'continueTurn':
-      return { ...WORKING, turnStartedAt: Date.now() };
+      return { ...WORKING, turnStartedAt: Date.now(), activeAt: Date.now() };
     case 'workflowApprove': {
       const { stepIndex: i, stepStatuses } = workflow!;
       const next = stepStatuses.map((s, at) => (at === i ? 'done' : at === i + 1 ? 'running' : s));
-      return { ...WORKING, turnStartedAt: Date.now(), workflow: { ...workflow!, stepIndex: i + 1, stepStatuses: next } };
+      return { ...WORKING, turnStartedAt: Date.now(), activeAt: Date.now(), workflow: { ...workflow!, stepIndex: i + 1, stepStatuses: next } };
     }
     case 'ackSession':
       if (status === 'done') return { status: 'idle' };
       return workflow ? { workflow: { ...workflow, parkSeen: true } } : null;
+    case 'markSeen':
+      return { seenAt: msg.at, ...(status === 'done' ? { status: 'idle' } : {}) };
     case 'completeSession':
       return { archived: true, completed: true, archivedAt: Date.now() };
     case 'unarchiveSession':

@@ -15,6 +15,8 @@
   --composer-shadow: light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.6));
   /* The sunken card and the quiet toolbar controls on it. */
   --composer-card: light-dark(var(--mantine-color-gray-0), #212121);
+  /* The same card picked, open or under the pointer. */
+  --composer-card-lit: light-dark(var(--mantine-color-white), #2b2b2b);
   --composer-card-inset: light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.3));
   --composer-card-top: light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.38));
   --composer-label: light-dark(var(--mantine-color-gray-6), #7a7a7a);

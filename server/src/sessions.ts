@@ -2145,6 +2145,19 @@ const PARALLEL_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 /** Most stored transcripts one parallelSessions call replays. */
 const PARALLEL_REPLAY_MAX = 30;
 
+/** Something happened in the session. Always later than the last time, whatever this machine's clock says. */
+function markActive(meta: SessionMeta): void {
+  meta.activeAt = Math.max(Date.now(), (meta.activeAt ?? 0) + 1);
+}
+
+/** Takes what has finished off a session as news: a turn's 'done', or a step's park. False when there was none. */
+function lookedAt(meta: SessionMeta): boolean {
+  if (meta.status === 'done') meta.status = 'idle';
+  else if (meta.status === 'waiting-approval' && meta.workflow && !meta.workflow.parkSeen) meta.workflow.parkSeen = true;
+  else return false;
+  return true;
+}
+
 export class SessionManager {
   private sessions = new Map<string, SessionMeta>();
   /**
@@ -2351,7 +2364,10 @@ export class SessionManager {
         meta.errorMessage = run.status;
         meta.turnSource = undefined;
         meta.turnStartedAt = undefined;
+        markActive(meta);
       }
+      // From before there was such a clock.
+      meta.activeAt ??= meta.updatedAt ?? meta.createdAt;
       // A verdict from a previous process proved nothing durable about this one.
       if (meta.contextCompact?.ok === false) meta.contextCompact = undefined;
       // Background tasks are per-CLI-process and live-only. A persisted set
@@ -2497,6 +2513,7 @@ export class SessionManager {
   }
 
   private upsert(meta: SessionMeta) {
+    meta.activeAt ??= meta.updatedAt ?? meta.createdAt;
     meta.updatedAt = Date.now(); // LWW key for cross-instance sync
     this.sessions.set(meta.id, meta);
     this.persist();
@@ -2571,6 +2588,8 @@ export class SessionManager {
     // What was seen on the other machine says nothing about this one, and only
     // calls that ran here are tracked here.
     meta.unseenDesigns = cur?.unseenDesigns;
+    // Written by a build that has no such clock.
+    meta.activeAt ??= cur?.activeAt ?? meta.updatedAt ?? meta.createdAt;
     this.sessions.set(meta.id, meta);
     this.persist();
     this.broadcast({ type: 'sessionUpsert', session: meta });
@@ -2631,6 +2650,8 @@ export class SessionManager {
   setStatus(id: string, status: SessionStatus, errorMessage?: string, errorKind?: SessionErrorKind) {
     const meta = this.sessions.get(id);
     if (!meta) return;
+    // The status it has already is how a change of settings is written: nothing happened.
+    if (status !== 'idle' && status !== meta.status) markActive(meta);
     meta.status = status;
     meta.errorMessage = errorMessage;
     // Same lifetime as the message it qualifies, so every 3-arg caller clears it.
@@ -2661,10 +2682,21 @@ export class SessionManager {
    */
   ackSession(id: string) {
     const meta = this.sessions.get(id);
-    if (!meta) return;
-    if (meta.status === 'done') meta.status = 'idle';
-    else if (meta.status === 'waiting-approval' && meta.workflow && !meta.workflow.parkSeen) meta.workflow.parkSeen = true;
-    else return;
+    if (meta && lookedAt(meta)) this.upsert(meta);
+  }
+
+  /**
+   * The user has put aside what the session has for them, a request it waits on too:
+   * that stays open, and the inbox leaves it alone until the session next moves. `at`
+   * is the `activeAt` they saw: with an older one, something came since that they did not.
+   */
+  markSeen(id: string, at: unknown) {
+    const meta = this.sessions.get(id);
+    if (!meta || typeof at !== 'number') return;
+    const active = meta.activeAt ?? meta.updatedAt ?? meta.createdAt;
+    if (!(at >= active)) return; // NaN too
+    if (!lookedAt(meta) && meta.seenAt === active) return;
+    meta.seenAt = active;
     this.upsert(meta);
   }
 
@@ -2735,8 +2767,8 @@ export class SessionManager {
   /**
    * Link the session's design pane to a Kubi document, or unlink it (null). The
    * pane re-sends the link each time Kubi reports the document loaded, so an
-   * unchanged link is not written: `updatedAt` is the sidebar's activity clock
-   * and the sync key, and a pane reload is not activity.
+   * unchanged link is not written: `updatedAt` is the sync key, and a pane reload
+   * is no change.
    */
   setSessionDesign(id: string, design: unknown) {
     const meta = this.sessions.get(id);
@@ -2765,8 +2797,8 @@ export class SessionManager {
   }
 
   /**
-   * Not through `upsert`: that stamps `updatedAt`, the sidebar's activity clock
-   * and the sync key, and looking at a design is not activity.
+   * Not through `upsert`: that stamps `updatedAt`, the sync key, and what was seen
+   * here says nothing about another machine (see `adoptSynced`).
    */
   private setUnseenDesigns(id: string, change: (cur: string[]) => string[]) {
     const meta = this.sessions.get(id);
@@ -6221,7 +6253,10 @@ export class SessionManager {
     // the step — abandonCompaction has already put that status back, and 'idle' here
     // would drop the park and leave the step with no way to be approved.
     if (reparked) this.persistMeta(sessionId);
-    else this.setStatus(sessionId, 'idle');
+    else {
+      if (meta && isSessionInterruptible(meta.status)) markActive(meta);
+      this.setStatus(sessionId, 'idle');
+    }
   }
 
   /**
@@ -7711,6 +7746,7 @@ export class SessionManager {
           // finished) — Continue resumes it as a workflow turn, and its eventual
           // result parks the step for approve/retry the normal way.
           meta.interruptedAt = Date.now();
+          markActive(meta);
           // A plan-approval / question card still open is the user's to answer, and
           // auto-continue's nudge ("continue the task from there") would read as an
           // approval nobody gave. Keep the banner and the clickable card; park the
@@ -7765,6 +7801,7 @@ export class SessionManager {
             failed.turnSource = undefined;
             failed.turnStartedAt = undefined;
             failed.interruptedAt = Date.now();
+            markActive(failed);
             this.upsert(failed);
           }
         }
@@ -8494,6 +8531,8 @@ export class SessionManager {
         // stamped for it was wrong — a result buffered while the bridge was away
         // can land after the reconcile that flagged its session.
         metaNow.interruptedAt = undefined;
+        // A compaction over a parked or failed step leaves that as old as it was.
+        if (!compactionTurn) markActive(metaNow);
         source = metaNow.turnSource ?? 'user';
         metaNow.turnSource = undefined;
         metaNow.turnStartedAt = undefined;
@@ -10444,7 +10483,10 @@ export class SessionManager {
     const tool = elicitation ? `Authorize ${elicitation.serverName || 'an MCP server'}` : toolName;
     state.pendingTools.set(requestId, tool);
     const pendingMeta = this.sessions.get(sessionId);
-    if (pendingMeta) pendingMeta.pendingPermissionTool = tool;
+    if (pendingMeta) {
+      pendingMeta.pendingPermissionTool = tool;
+      markActive(pendingMeta); // a second card leaves the status as it is
+    }
     this.setStatus(sessionId, 'waiting-permission');
     // Cards that are open together are one wait.
     if (!state.pendingPermissions.size) state.permissionWaitSince = Date.now();
@@ -10457,6 +10499,7 @@ export class SessionManager {
           // Another card is still open: the session goes on waiting, on the newest one left.
           const left = [...state.pendingTools.values()].at(-1);
           if (left !== undefined) meta.pendingPermissionTool = left;
+          markActive(meta);
           this.setStatus(sessionId, left === undefined ? 'running' : 'waiting-permission');
         }
         resolve(answer);

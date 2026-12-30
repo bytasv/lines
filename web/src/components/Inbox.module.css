@@ -66,7 +66,8 @@
   padding: 0;
   border: 1px solid light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.07));
   border-radius: 12px;
-  background: var(--lines-popover);
+  /* As behind a phone's: the cards on it are the same. */
+  background: var(--lines-chrome);
   box-shadow: 0 14px 34px light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.6));
 }
 
@@ -76,7 +77,7 @@
   flex: 0 1 auto;
   min-height: 0;
   box-sizing: border-box;
-  padding: 6px;
+  padding: 8px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -104,7 +105,7 @@
   align-items: center;
   justify-content: space-between;
   min-height: 22px;
-  padding: 10px 4px 4px 10px;
+  padding: 10px 4px 4px 8px;
   font-size: 11px;
   font-weight: 600;
   line-height: 14px;
@@ -112,7 +113,7 @@
 }
 
 .label:first-child {
-  padding-top: 4px;
+  padding-top: 0;
 }
 
 .list .empty {
@@ -130,20 +131,20 @@
 
 .row {
   position: relative;
-  border-radius: 9px;
+  border-radius: 10px;
+  background: var(--composer-card);
+  box-shadow:
+    inset 0 0 2px 1px var(--composer-card-inset),
+    inset 0 1px 0 var(--composer-card-top);
   transition: background 160ms ease;
 }
 
 .row + .row {
-  margin-top: 2px;
+  margin-top: 6px;
 }
 
-.row:hover:not([data-done]) {
-  background: var(--lines-hover);
-}
-
-.row[data-open] {
-  background: var(--lines-selected);
+.row:is(:hover:not([data-done]), [data-open]) {
+  background: var(--composer-card-lit);
 }
 
 .pick {
@@ -152,8 +153,8 @@
   gap: 9px;
   width: 100%;
   box-sizing: border-box;
-  padding: 8px 10px;
-  border-radius: 9px;
+  padding: 10px 11px;
+  border-radius: 10px;
 }
 
 .pick:disabled {
@@ -203,8 +204,22 @@
   line-height: 18px;
 }
 
-.row[data-done] .name {
+.row:is([data-done], [data-quiet]) .name {
   color: var(--composer-muted);
+}
+
+/* It wants nothing: its mark neither calls nor lights a word. */
+.row[data-quiet] .name {
+  font-weight: 400;
+}
+
+.row[data-quiet] .mark > * {
+  margin: 0;
+  animation: none;
+}
+
+.row[data-quiet] .word[data-tone] {
+  color: inherit;
 }
 
 .meta {
@@ -251,14 +266,19 @@
   visibility: hidden;
 }
 
+/* The name stops short of three of them, whatever stood there. */
+.row:has(> .acts > :nth-child(3)):is(:hover, [data-open], :has(> .acts:focus-within)) .corner {
+  min-width: 76px;
+}
+
 .acts {
   display: flex;
 }
 
 .row > .acts {
   position: absolute;
-  top: 6px;
-  right: 7px;
+  top: 8px;
+  right: 8px;
   gap: 2px;
   opacity: 0;
 }
@@ -276,6 +296,7 @@
 
   .row .corner {
     visibility: hidden;
+    min-width: 76px;
   }
 }
 
@@ -319,7 +340,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 0 10px 10px;
+  padding: 0 11px 11px;
 }
 
 .body p {
