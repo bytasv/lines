@@ -18,9 +18,22 @@ test('a tab further in is reached along the card’s top, by a curve on either s
   assert.ok(composerOutline(SECOND, 0).startsWith('M0 40 A10 10 0 0 1 10 30 H68 A10 10 0 0 0 78 20 V10 A10 10 0 0 1 88 0 H152 A10 10 0 0 1 162 10 V20 A10 10 0 0 0 172 30 H630'));
 });
 
-test('drawn outside, every edge is as far out: corners rounder, the curves tighter', () => {
-  const out = composerOutline(SECOND, 2);
-  // In a box 2px larger on every side, where the shape itself starts at 2,2.
-  assert.ok(out.startsWith('M0 42 A12 12 0 0 1 12 30 H70 A8 8 0 0 0 78 22 V12 A12 12 0 0 1 90 0 H154 A12 12 0 0 1 166 12 V22 A8 8 0 0 0 174 30'), out);
-  assert.ok(out.includes('644 42') && out.includes('632 164') && out.endsWith('0 152 Z'), out);
+test('drawn inside, every edge is as far in: corners tighter, the curves rounder', () => {
+  const inside = composerOutline(SECOND, 1);
+  // In the same box as the shape itself, so the two bound a band.
+  assert.ok(inside.startsWith('M1 40 A9 9 0 0 1 10 31 H68 A11 11 0 0 0 79 20 V10 A9 9 0 0 1 88 1 H152 A9 9 0 0 1 161 10 V20 A11 11 0 0 0 172 31 H630'), inside);
+  assert.ok(inside.endsWith('A9 9 0 0 1 639 40 V150 A9 9 0 0 1 630 159 H10 A9 9 0 0 1 1 150 Z'), inside);
+});
+
+test('a negative inset goes outside, corners rounder and the curves tighter', () => {
+  const out = composerOutline(SECOND, -2);
+  assert.ok(out.startsWith('M-2 40 A12 12 0 0 1 10 28 H68 A8 8 0 0 0 76 20 V10 A12 12 0 0 1 88 -2'), out);
+  assert.ok(out.endsWith('H10 A12 12 0 0 1 -2 150 Z'), out);
+});
+
+test('without a tab it is the rounded card alone', () => {
+  assert.equal(
+    composerOutline({ ...FIRST, tab: 0, up: 0 }),
+    'M0 10 A10 10 0 0 1 10 0 H630 A10 10 0 0 1 640 10 V120 A10 10 0 0 1 630 130 H10 A10 10 0 0 1 0 120 Z',
+  );
 });

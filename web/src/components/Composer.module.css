@@ -1,4 +1,4 @@
-/* The composer: a card on a 1px wrap that carries the running ring, the same at
+/* The composer: a card, with the running light along its edge, the same at
    every width (a phone's sizes are at the end, under `data-phone`). Colours go
    through `.palette` so the dropdowns, which render in a portal outside the card,
    read the same surface, border and text shades. */
@@ -36,7 +36,11 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  padding: 4px 0 16px;
+  /* `.around` and `.paste` fill what is inside this padding, so that has to stay the tabs
+     and the card alone: anything else in here is absolute or fixed, or they grow with it. */
+  --composer-above: 4px;
+  --composer-below: 16px;
+  padding: var(--composer-above) 0 var(--composer-below);
 }
 
 .wrap {
@@ -76,32 +80,48 @@
   transition-delay: 0s;
 }
 
-/* A running session's halo and ring glow past the card's edge; during a file
-   drag nothing should show outside the box. */
-.wrap[data-drop] > .halo,
-.wrap[data-drop] > .ring {
-  visibility: hidden;
-}
-
-/* Running: a blurred, pulsing halo behind the card and a thin ring just
-   outside its edge. */
-.halo,
-.ring {
+/* What runs along the composer's edge: the light (ComposerLight.tsx) and the paste key's
+   outline (ComposerPasteHint.tsx). One box over the tabs and the card, as wide as `.wrap`. */
+.around,
+.paste {
   position: absolute;
-  overflow: hidden;
+  inset: var(--composer-above) -2px var(--composer-below);
+  z-index: 2;
+  border-radius: 10px;
   pointer-events: none;
 }
 
+/* Running: a thin ring on the card's edge, and a blurred, pulsing halo from there inwards.
+   Hidden during a file drag, and until `.wrap` is back below the scrim after it. */
+.around {
+  --composer-light: light-dark(var(--mantine-color-gray-7), var(--mantine-color-white));
+
+  /* The turning layers are far larger, and would count as something to scroll to. */
+  overflow: hidden;
+  transition: visibility 0s linear 200ms;
+}
+
+.around[data-drop] {
+  visibility: hidden;
+  transition-delay: 0s;
+}
+
+/* Cut to the outline once that is measured. Until then nothing shows: this lies over the card. */
+.halo,
+.ring,
+.cut {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(50%);
+}
+
+/* Blurred before it is cut: the blur ends at the edge. */
 .halo {
-  inset: -2px;
-  border-radius: 12px;
   filter: blur(3px);
   animation: composer-fade-in 500ms ease-out both;
 }
 
 .ring {
-  inset: -1px;
-  border-radius: 11px;
   animation: composer-fade-in 400ms ease-out both;
 }
 
@@ -119,43 +139,19 @@
   animation: composer-spin 3200ms linear infinite;
 }
 
-/* With tabs over the card the light goes around the open one too (ComposerLight.tsx): as tall
-   as both, and cut to their outline rather than to a box. */
-.around {
-  position: absolute;
-  inset: 0 0 auto;
-  pointer-events: none;
-}
-
-.around[data-drop] {
-  visibility: hidden;
-}
-
-.around > .halo,
-.around > .ring {
-  overflow: visible;
-  border-radius: 0;
-}
-
-.cut {
-  position: absolute;
-  inset: 0;
-}
-
 /* It turns around the same place of the card, a tab further down. */
-.around .spinner {
+[data-tab] .spinner {
   top: -600px;
 }
 
-/* Opacity sits on the spinners: the halo and ring fade in and out to 1. The
-   halo's spinner also breathes, from 0.45 to 1 of its 0.4. */
+/* Opacity sits on the spinner: the halo fades in and out to 1. It also breathes, from
+   0.45 to 1 of its 0.4. */
 .haloSpinner {
   opacity: 0.4;
   background: conic-gradient(
-    rgba(110, 165, 235, 0) 0deg,
-    rgba(110, 165, 235, 0) 260deg,
-    rgba(150, 195, 250, 0.85) 325deg,
-    rgba(110, 165, 235, 0) 360deg
+    transparent 0deg 260deg,
+    color-mix(in srgb, var(--composer-light) 75%, transparent) 325deg,
+    transparent 360deg
   );
   animation:
     composer-spin 3200ms linear infinite,
@@ -163,13 +159,7 @@
 }
 
 .ringSpinner {
-  opacity: 0.85;
-  background: conic-gradient(
-    rgba(120, 175, 240, 0) 0deg,
-    rgba(120, 175, 240, 0) 275deg,
-    rgb(185, 218, 255) 332deg,
-    rgba(120, 175, 240, 0) 360deg
-  );
+  background: conic-gradient(transparent 0deg 275deg, var(--composer-light) 332deg, transparent 360deg);
 }
 
 /* A sunken card. The transparent border only shows for a remote session (its
@@ -197,11 +187,6 @@
 .paste {
   --paste-accent: var(--mantine-primary-color-filled);
 
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  border-radius: inherit;
-  pointer-events: none;
   opacity: 0;
   visibility: hidden;
   transition:
@@ -213,18 +198,6 @@
   opacity: 1;
   visibility: visible;
   transition: opacity 160ms ease 150ms;
-}
-
-.paste:not([data-tabs]) {
-  background: color-mix(in srgb, var(--paste-accent) 3%, transparent);
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--paste-accent) 60%, transparent),
-    0 0 14px color-mix(in srgb, var(--paste-accent) 12%, transparent);
-}
-
-/* Tabs: the open one and the card have one outline, measured. */
-.paste[data-tabs] {
-  inset: 0 0 auto;
 }
 
 .pasteLine {
@@ -1480,10 +1453,13 @@
 
 /* 14px from the screen's sides, in line with the ask cards and the queue. */
 .root[data-phone] {
-  padding: 0 0 var(--lines-phone-bottom, 10px);
+  --composer-above: 0px;
+  --composer-below: var(--lines-phone-bottom, 10px);
 }
 
 [data-phone] > .wrap,
+[data-phone] > .around,
+[data-phone] > .paste,
 [data-phone] .genCard {
   border-radius: 12px;
 }
@@ -1496,10 +1472,6 @@
 
 /* The ring alone, in a square just big enough to turn behind the card: a phone
    holds the whole turning layer in memory, at three times its size. */
-[data-phone] .ring {
-  border-radius: 13px;
-}
-
 [data-phone] .spinner {
   --turn: max(600px, 130vw);
   top: calc(50% - var(--turn) / 2);
@@ -1508,19 +1480,11 @@
   height: var(--turn);
 }
 
-[data-phone] .ringSpinner {
-  opacity: 1;
-  background: conic-gradient(
-    transparent 0deg 275deg,
-    light-dark(rgb(75, 132, 190), rgb(185, 218, 255)) 332deg,
-    transparent 360deg
-  );
-}
-
 /* Compact on a desktop, in a chat as narrow as a phone: the wide composer's gap
    under it and its inset. */
 .root[data-narrow] {
-  padding: 4px 0 16px;
+  --composer-above: 4px;
+  --composer-below: 16px;
 }
 
 [data-narrow] .card {

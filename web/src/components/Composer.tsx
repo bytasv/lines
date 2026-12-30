@@ -1,4 +1,4 @@
-import { type ComponentProps, type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { canInterjectWith, isStudio } from '@lines/shared';
 import {
   ActionIcon,
@@ -1914,12 +1914,6 @@ export function Composer({
     </MantineTooltip.Group>
   );
 
-  const lit = (tabs?: ComponentProps<typeof ComposerLight>['tabs']) =>
-    light !== 'hidden' && (
-      // No halo on a phone: a blur repainted for as long as a turn runs.
-      <ComposerLight exiting={light === 'exiting'} halo={!isPhone} dropping={drop.zone !== 'off'} tabs={tabs} />
-    );
-
   return (
     // One root at both widths: turning a phone must not remount the prompt, or
     // take a dictation in progress away from under the mic.
@@ -1935,7 +1929,6 @@ export function Composer({
     >
       {genOffered && (
         <div className={styles.tabbed} data-drop={(onGen && drop.zone !== 'off') || undefined}>
-          {lit({ open: tab, under: dropRef })}
           <ComposerTabs tab={tab} onChange={(next) => setComposerTab(session.id, next)} />
           {onGen && (
             <div
@@ -1948,7 +1941,6 @@ export function Composer({
               <FileDropPanel zone={drop.zone} files={drop.files} adds="Adds to what you generate from" flush />
             </div>
           )}
-          <ComposerPasteHint active={pasteReady} what={onGen ? 'media' : undefined} tabs={{ open: tab, under: dropRef }} />
         </div>
       )}
       {/* Chat's own stays mounted behind Gen AI, so its draft and a dictation survive the switch. */}
@@ -1957,7 +1949,6 @@ export function Composer({
         style={tab === 'gen' ? { display: 'none' } : undefined}
         data-drop={drop.zone !== 'off' ? drop.zone : undefined}
       >
-        {!genOffered && lit()}
         <div
           ref={dropRef}
           className={styles.card}
@@ -1969,8 +1960,12 @@ export function Composer({
         >
           {body}
         </div>
-        {!genOffered && <ComposerPasteHint active={pasteReady} />}
       </div>
+      {light !== 'hidden' && (
+        // No halo on a phone: a blur repainted for as long as a turn runs.
+        <ComposerLight exiting={light === 'exiting'} halo={!isPhone} dropping={drop.zone !== 'off'} open={genOffered ? tab : undefined} />
+      )}
+      <ComposerPasteHint active={pasteReady} what={onGen ? 'media' : undefined} open={genOffered ? tab : undefined} />
       {assetDrop.cover}
       <FileDropScrim active={drop.zone !== 'off'} />
     </div>

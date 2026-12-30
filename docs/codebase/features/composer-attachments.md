@@ -25,7 +25,9 @@ Make picking and sending an image from the composer feel immediate, especially o
 - `web/src/components/FileDrop.tsx` (drop panel over the composer and the dimmed backdrop)
 - `web/src/lib/usePasteTarget.ts` (paste of files with no field focused, and the paste-key highlight)
 - `web/src/components/ComposerPasteHint.tsx` (the outline and key tag shown while the paste key is held)
-- `web/src/lib/useComposerShape.ts` (measures the open tab and card for the outline)
+- `web/src/lib/useComposerShape.ts` (measures the composer box, and its open tab, for the outlines)
+- `web/src/lib/composerOutline.ts` (the outline of the composer, inset by a given amount; pure)
+- `web/src/components/ComposerLight.tsx` (the running light along the composer's edge)
 - `web/src/components/QueuedMessages.tsx` (`SendingMessages` row list)
 - `web/src/components/SessionView.tsx` (mounts `SendingMessages` under the queued rows)
 - `shared/types.ts` (`PromptAttachment`, `QueuedPrompt`)
@@ -34,6 +36,7 @@ Make picking and sending an image from the composer feel immediate, especially o
 
 - `isFileDrag`, `nextDragDepth`, `shouldTakeDrop` (`fileDrag.ts`)
 - `useWindowFileDrop` (`useWindowFileDrop.ts`)
+- `composerOutline`, `COMPOSER_EDGE` (`composerOutline.ts`), `ComposerLight` (`ComposerLight.tsx`)
 - `prepareAttachment`, `downscaleImage`, `loadImage`, `blobToBase64` (`imageDownscale.ts`)
 - `shouldDownscale`, `targetSize`, `withExtension`, `isDownscalableType` (`imageDownscalePolicy.ts`)
 - `fileToAttachment` (`Composer.tsx`, kept as a wrapper because `QueuedMessages.tsx` imports it)
@@ -54,6 +57,7 @@ Make picking and sending an image from the composer feel immediate, especially o
 ## Tests
 
 - `server/src/fileDrag.test.ts` — which drags count as files, the nested enter/leave depth, drop acceptance, and the drag zone.
+- `server/src/composerOutline.test.ts` — the composer outline with and without the open tab, and inset in and out.
 - `server/src/imageDownscale.test.ts` — the resize decision (skip, resize, GIF/SVG untouched), target-size maths, extension swap, and the sending-row lifecycle (start, progress, sent, cleared by a bridge answer, failed, late updates ignored).
 - The canvas path and the socket progress path have no automated test. They are verified by hand.
 

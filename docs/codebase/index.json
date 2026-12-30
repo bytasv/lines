@@ -6030,7 +6030,9 @@
         "web/src/components/FileDrop.tsx",
         "web/src/lib/usePasteTarget.ts",
         "web/src/components/ComposerPasteHint.tsx",
-        "web/src/lib/useComposerShape.ts"
+        "web/src/lib/useComposerShape.ts",
+        "web/src/lib/composerOutline.ts",
+        "web/src/components/ComposerLight.tsx"
       ],
       "symbols": [
         "prepareAttachment",
@@ -6054,11 +6056,14 @@
         "usePasteTarget",
         "ComposerPasteHint",
         "useComposerShape",
+        "composerOutline",
+        "ComposerLight",
         "shouldTakePaste"
       ],
       "tests": [
         "server/src/imageDownscale.test.ts",
-        "server/src/fileDrag.test.ts"
+        "server/src/fileDrag.test.ts",
+        "server/src/composerOutline.test.ts"
       ],
       "businessRules": [
         "only JPEG, PNG, WebP, HEIC and HEIF are re-encoded; GIF, SVG and non-images are sent as they are",
