@@ -2,9 +2,9 @@
 #
 # Lines — local dev orchestration.
 #
-# No containers, no Docker, no Kubernetes: every process is a `local_resource`.
-# Postgres is hosted Supabase, configured via the repo-root .env — Tilt never
-# runs a database.
+# Every process is a `local_resource`; Tilt itself runs no containers.
+# Postgres is whatever the repo-root .env names, normally the local container
+# that `npm run db:dev` starts — Tilt never runs a database.
 #
 # `npm run dev` at the repo root remains a working fallback (same npm scripts,
 # same ports). Tilt is the default because it adds: readiness probes, per-process
@@ -18,7 +18,7 @@
 version_settings(constraint='>=0.33.0')
 update_settings(max_parallel_updates=8)
 
-config.define_bool('no-storage', usage='Skip storage + Prisma (offline / no Supabase).')
+config.define_bool('no-storage', usage='Skip storage + Prisma (offline / no database).')
 config.define_bool('with-studio', usage='Start Prisma Studio on :5555 at tilt up.')
 config.define_bool(
     'with-relay',
@@ -174,7 +174,8 @@ if not os.path.exists(ENV_FILE):
         '(storage/src/index.ts:12) and vite (web/vite.config.ts envDir) all read',
         'this one file.',
         '',
-        'Fix:  cp .env.example .env    then fill in Clerk + Supabase values.',
+        'Fix:  cp .env.example .env    then fill in the Clerk keys,',
+        '      and run  npm run db:dev  for a local database (needs Docker).',
     ])
 elif MISSING:
     preflight_cmd = fail_cmd([
@@ -184,8 +185,8 @@ elif MISSING:
         'storage/src/index.ts:14-21 -- a clean exit that looks like success.',
         'Failing here so the cause is visible.',
         '',
-        'Supabase dashboard -> Settings -> Database (DATABASE_URL = pooled,',
-        'DIRECT_URL = direct); Clerk dashboard -> API keys (CLERK_SECRET_KEY).',
+        'Database: run  npm run db:dev  (needs Docker), then copy DATABASE_URL and',
+        'DIRECT_URL from .env.example. Clerk dashboard -> API keys (CLERK_SECRET_KEY).',
         '',
         'Or run without storage:  tilt up -- --no-storage',
     ])
@@ -578,8 +579,8 @@ local_resource('desktop-package', cmd='npm run package -w desktop',
 
 if WITH_STORAGE:
     # storage/package.json:12 already wraps this in `dotenv -e ../.env`, which
-    # supplies DIRECT_URL to the migrate engine. Never automatic: writes to
-    # hosted Supabase.
+    # supplies DIRECT_URL to the migrate engine. Never automatic: it changes
+    # whatever database .env names.
     local_resource('prisma-migrate', cmd='npm run migrate -w storage',
                    deps=['storage/prisma/migrations'],
                    auto_init=False, trigger_mode=TRIGGER_MODE_MANUAL,

@@ -28,6 +28,7 @@
     "test": "npm run test -w server && npm run test:scripts",
     "test:scripts": "node --test scripts/changelog/*.test.mjs",
     "docs:validate": "node scripts/validate-docs-index.mjs",
+    "db:dev": "docker compose -f compose.dev.yml up -d --wait && DATABASE_URL=postgresql://lines:lines@127.0.0.1:5433/lines DIRECT_URL=postgresql://lines:lines@127.0.0.1:5433/lines npm run migrate -w storage",
     "dev:storage": "npm run dev -w storage",
     "dev:backend": "node server/scripts/dev-runtime.mjs"
   },

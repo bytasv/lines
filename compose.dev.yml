@@ -1,0 +1,32 @@
+# Local development database, started by `npm run db:dev`. Not a deployment file:
+# production is deploy/docker/compose.yml.
+#
+# The password is fixed and public on purpose. The port is published on the
+# loopback only, so nothing off this machine can reach it. 5433 rather than
+# 5432, which another local Postgres often holds.
+
+name: lines-dev
+
+services:
+  postgres:
+    # Same major as production (deploy/docker/compose.yml).
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: lines
+      POSTGRES_USER: lines
+      POSTGRES_PASSWORD: lines
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: while the image initialises a new volume it runs a temporary
+      # server on the unix socket only, which must not count as ready.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U lines -d lines"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  postgres:
