@@ -87,6 +87,7 @@ Lines.
 | Your name and email | They open your Kubi account, or make one, so that you do not sign up there. Somebody you give full access gets one too, by their email, to open the same document. |
 | Your designs | What the agent or you draw, as layers, with a small picture of the page. The document has the session's name, or the project folder's. |
 | Your components | Their names, file paths, properties and the values they are shown with. Their code is not uploaded: your machine builds and serves it, on an address of its own, and Kubi's page in your browser loads it from there. It does run in that page. |
+| How your components look | A finished copy of each one placed in a design: its elements, text, pictures and styles, with the example data it was shown with, and none of its code. Kubi draws it where the component cannot run: on another computer, or while yours is off. It is saved while the design is open on your machine. When you or a guest open it somewhere else, the desktop app opens it on your machine too, out of sight, to save it again. Everyone who can open the document sees it, and so does anyone with its link once you turn on link sharing in Kubi. |
 | The repo and the machine | The repo's path, its remotes (without credentials), the branch and the latest commit, and the machine's name, system and agent versions. `kubi-connect` sends these when it starts and every ten minutes while it runs. |
 
 Your chats are not sent. Neither are notes you pin to a design: they stay in your

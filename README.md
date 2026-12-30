@@ -105,7 +105,8 @@ live there and are never stored on Lines servers. Prompts, and the code the agen
 Anthropic or OpenAI under your own account. Live traffic between your machine and your own
 devices, or the guests you invite, is end-to-end encrypted. The session list, workflows and
 agent memory sync to Lines storage in plaintext so every device sees them. Once you design,
-Kubi gets your designs, your name and email, and details of the repo.
+Kubi gets your designs, how the components in them look, your name and email, and details of
+the repo.
 
 [PRIVACY.md](PRIVACY.md) lists all of it, and you can
 [host the server side yourself](deploy/README.md#self-hosting).

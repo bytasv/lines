@@ -89,6 +89,10 @@ surfaces most worth your attention:
   design, and not findings: `kubi-connect` is fetched from npm and runs the
   repo's own `.kubi/` definitions in Node, as any build of that repo would, and
   an agent's design calls change the open document without a permission card.
+  Kubi keeps how placed components look, example data included, and shows it to
+  whoever may open the document; any member can write such a look. One that runs
+  code, loads something from an address or reaches outside its own box is in
+  scope, and so is a look given to somebody who may not open the document.
 - **Words from a link** — the landing page is on the relay's host, which the app
   does not trust, and hands the app what was typed there in a URL fragment.
   Anybody can write such a link. The app puts the words into Lines' field, whole

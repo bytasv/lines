@@ -311,7 +311,7 @@ export const DATA = {
       sealed: true,
     },
     { to: 'Lines storage', what: 'The session list, workflows and memory, in plaintext, so every device has them. You can host it yourself.' },
-    { to: 'Kubi, once you design', what: 'Your designs, your name and email, component names, and repo details like its path and branch.' },
+    { to: 'Kubi, once you design', what: 'Your designs, your name and email, component names and how they look, and repo details like its path and branch.' },
   ],
   links: [
     ['Read PRIVACY.md', PRIVACY],
