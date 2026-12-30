@@ -2394,8 +2394,9 @@ export function KubiFrame({
             src={design.src}
             title="Kubi design"
             onLoad={design.onFrameLoad}
-            // No allow-top-navigation: Kubi can never navigate Lines.
-            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"
+            // No allow-top-navigation: Kubi can never navigate Lines. The pointer lock is for dragging its
+            // canvas on past the edge of the screen; Esc gives the pointer back.
+            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-pointer-lock"
             allow="clipboard-read; clipboard-write; local-network-access"
             referrerPolicy="strict-origin-when-cross-origin"
           />

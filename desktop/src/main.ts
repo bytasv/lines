@@ -1613,11 +1613,14 @@ function appOrigin(): string {
 
 /**
  * What the app's own pages may be granted besides the microphone: page alerts,
- * copy buttons, a full-screen view, and handing a link to the OS. Anything not
- * named here — geolocation, MIDI, screen capture, the file system, pointer lock
+ * copy buttons, a full-screen view, handing a link to the OS, and the pointer
+ * lock, with which Kubi's canvas in the Design pane is dragged on past the edge
+ * of the screen. That one is always asked for in the name of the window's own
+ * page, whichever frame wants it: which frame may is up to its `sandbox`.
+ * Anything not named here — geolocation, MIDI, screen capture, the file system
  * — the app never asks for, so a request for it is not ours to grant.
  */
-const APP_PERMISSIONS = new Set(['notifications', 'clipboard-sanitized-write', 'fullscreen', 'openExternal']);
+const APP_PERMISSIONS = new Set(['notifications', 'clipboard-sanitized-write', 'fullscreen', 'openExternal', 'pointerLock']);
 
 /**
  * Voice input records through `getUserMedia`, which reaches this handler as a
