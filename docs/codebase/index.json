@@ -2182,29 +2182,36 @@
       ],
       "files": [
         "server/src/store.ts",
-        "server/src/index.ts"
+        "server/src/index.ts",
+        "server/src/transcriptSlim.ts"
       ],
       "symbols": [
         "APP_ROOT",
         "userStoreRoot",
         "createStore",
         "loadTranscriptRaw",
-        "loadTranscript"
+        "loadTranscript",
+        "slimTranscript",
+        "slimEvent",
+        "startSlimming"
       ],
       "tests": [
         "server/src/store.test.ts",
+        "server/src/transcriptSlim.test.ts",
         "server/src/sessions.persist.test.ts"
       ],
       "businessRules": [
         "app data root is ~/.lines-app",
         "'local' user uses the flat root; real user ids live under ~/.lines-app/users/{id}",
-        "no machine-wide asset lives under the root any more; ~/.lines-app/plugins/ is a legacy directory an older build git-cloned into, left in place on upgrade rather than deleted, and nothing reads or writes it"
+        "no machine-wide asset lives under the root any more; ~/.lines-app/plugins/ is a legacy directory an older build git-cloned into, left in place on upgrade rather than deleted, and nothing reads or writes it",
+        "transcripts of archived sessions are slimmed 7 days after archiving; agent images are removed 30 days after archiving; user attachments are kept; transcripts never sync; nothing is deleted automatically"
       ],
       "architecturalRules": [
         "all persistent paths derive from APP_ROOT / userStoreRoot; never hardcode the home-directory path elsewhere",
         "createStore keeps an in-memory, per-user transcript cache (raw lines + lazily-parsed events) revalidated by statSync mtime/size and bounded by count and byte size; it assumes this process is the sole writer of transcripts/*.jsonl",
         "sessions.json writes are compact (not pretty-printed) and debounced via SessionManager.persist/flushPersist, coalescing a burst of status transitions into one write without delaying the broadcast",
-        "the sole-writer assumption is enforced, not just assumed: ~/.lines-app/bridge.lock is claimed by every bridge unconditionally (relaying or not), so a second bridge process refuses to start rather than becoming that second writer — see hosted-machine-access.md"
+        "the sole-writer assumption is enforced, not just assumed: ~/.lines-app/bridge.lock is claimed by every bridge unconditionally (relaying or not), so a second bridge process refuses to start rather than becoming that second writer — see hosted-machine-access.md",
+        "a slimmed transcript replaces the original only if the file is complete and the session is still archived, idle and unchanged; every kept event keeps seq, ts and uuid; any reader of a transcript field must be checked against slimEvent"
       ],
       "relatedDecisions": [
         "hosted-machine-access"

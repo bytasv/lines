@@ -26,6 +26,7 @@ import { ownSigningKey } from './syncSignature.ts';
 import { MemorySyncer } from './memory.ts';
 import type { WorkerClient } from './workerClient.ts';
 import { watchSharedTranscripts } from './transcriptWatch.ts';
+import { startSlimming } from './transcriptSlim.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sessionForClient } from './sessionWire.ts';
@@ -1011,5 +1012,6 @@ export function buildUserContext(
   openaiUsage.start();
   // Runs that ended while this machine was off reach their sessions now.
   genAi.start();
+  startSlimming(store, sessions);
   return ctx;
 }

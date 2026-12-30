@@ -136,6 +136,7 @@ import { runnableDigest } from './syncSignature.ts';
 import type { Store } from './store.ts';
 import type { SpendHistory } from './spendHistory.ts';
 import { EditLedger } from './editLedger.ts';
+import { isEphemeralSystem } from './transcriptSlim.ts';
 import { dirtyFiles, lastCommitAt, repoRoot } from './git.ts';
 import { overlapHint, sessionLink } from './parallelSessions.ts';
 import { COMPRESS_RESPONSES_PROMPT } from './caveman.ts';
@@ -720,18 +721,6 @@ const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 /** How long persist() waits to coalesce a burst of session writes. Short enough
  *  that a crash can only ever lose the tail of one turn's transitions. */
 const PERSIST_DEBOUNCE_MS = 250;
-
-/** system subtypes nothing renders and nothing derives state from. Still broadcast
- *  (they keep the client's `lastEventAt` clock honest) but never written to disk:
- *  they are ~half of every transcript's lines and cost a reload for nothing. */
-const EPHEMERAL_SYSTEM_SUBTYPES = new Set([
-  'thinking_tokens',
-  'status',
-  'hook_started',
-  'hook_response',
-  'task_progress',
-  'task_updated',
-]);
 
 /**
  * True only for an event the main agent emits while it is mid-turn: its own
@@ -8424,14 +8413,7 @@ export class SessionManager {
     // Stream deltas are broadcast live but not written to disk;
     // the complete assistant message that follows is the durable record.
     // Same for the ephemeral system subtypes: nothing reads them back.
-    const persist =
-      msg.type !== 'stream_event' &&
-      !(
-        msg.type === 'system' &&
-        EPHEMERAL_SYSTEM_SUBTYPES.has(String((msg as { subtype?: string }).subtype)) &&
-        // A `status` carrying a compact verdict is the authoritative compaction outcome.
-        (msg as { compact_result?: unknown }).compact_result === undefined
-      );
+    const persist = msg.type !== 'stream_event' && !isEphemeralSystem(msg);
     const resultSeq = this.emitEvent(
       sessionId,
       'sdk',

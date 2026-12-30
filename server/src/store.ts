@@ -1,9 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { setImmediate as nextTick } from 'node:timers/promises';
 import { APP_ROOT } from './workerProtocol.ts';
 import { WORKTREE_ROOT } from './worktrees.ts';
 import type { GenJobsFile } from './genAi.ts';
+import { lineSlimmer, withoutResultCopy, type SlimmedTranscripts } from './transcriptSlim.ts';
 import type {
   GuardAllowEntry,
   McpConnection,
@@ -127,10 +129,14 @@ interface TranscriptEntry {
   size: number;
 }
 
-/** Cache bounds. The largest transcripts seen in practice are a few MB, so the
- *  byte cap is what actually binds; the count cap keeps the map small. */
+/** Cache bounds. Most transcripts are a few MB, so the byte cap is what actually
+ *  binds; the count cap keeps the map small. One over the byte cap (hundreds of
+ *  MB have been seen) is still cached, alone. */
 const MAX_CACHED_TRANSCRIPTS = 12;
 const MAX_CACHED_TRANSCRIPT_BYTES = 32 * 1024 * 1024;
+
+/** How much of a transcript is slimmed before other work gets a turn. */
+const SLIM_CHUNK_BYTES = 4 * 1024 * 1024;
 
 /** Cap for sync-log.jsonl; over it, the older half is dropped on the next append. */
 const MAX_SYNC_LOG_BYTES = 256 * 1024;
@@ -369,6 +375,8 @@ export function createStore(root: string, options: { sharedRoot?: string } = {})
   // is a bare map an older build reads directly.
   const MEMORY_SYNC_FILE = path.join(root, 'memory-sync.json');
   const WATERMARKS_FILE = path.join(root, 'sync-watermarks.json');
+  // Which transcripts were slimmed (transcriptSlim.ts). About this disk's files, so never synced.
+  const SLIMMED_FILE = path.join(root, 'slimmed-transcripts.json');
   const SYNC_LOG_FILE = path.join(root, 'sync-log.jsonl');
   const SYNC_OUTBOX_FILE = path.join(root, 'sync-outbox.json');
   /** Gen AI jobs this machine follows, each with the key that reads it: 0600. */
@@ -388,6 +396,9 @@ export function createStore(root: string, options: { sharedRoot?: string } = {})
     if (!isValidStoreId(sessionId)) throw new Error('invalid session id');
     return path.join(TRANSCRIPTS, `${sessionId}.jsonl`);
   };
+
+  /** A slimmed transcript being written. Not `.jsonl`, so no reader takes it for one. */
+  const slimmingFile = (sessionId: string) => `${transcriptFile(sessionId)}.slimming`;
 
   /** Insertion order is the LRU order: re-insert on hit, evict from the front. */
   function touchEntry(sessionId: string, entry: TranscriptEntry) {
@@ -581,7 +592,8 @@ export function createStore(root: string, options: { sharedRoot?: string } = {})
       writeJson(PROJECT_KEYS_FILE, keys);
     },
 
-    appendTranscript(sessionId: string, event: TranscriptEvent) {
+    appendTranscript(sessionId: string, full: TranscriptEvent) {
+      const event = withoutResultCopy(full);
       const line = JSON.stringify(event);
       const file = transcriptFile(sessionId);
       // A dev and a prod bridge can share this folder. If the file grew under us,
@@ -699,12 +711,85 @@ export function createStore(root: string, options: { sharedRoot?: string } = {})
       return dropped.length;
     },
 
+    /** Bytes of this store's own copy of a transcript; 0 when it has none. */
+    transcriptSize(sessionId: string): number {
+      if (!isValidStoreId(sessionId)) return 0;
+      return fs.statSync(transcriptFile(sessionId), { throwIfNoEntry: false })?.size ?? 0;
+    },
+
+    /**
+     * Rewrite this store's own copy of a transcript as `lineSlimmer` keeps it,
+     * returning its new size. Null when it was left alone: it was written to
+     * meanwhile, or `stillWanted` says no. The new file is complete on disk before
+     * it takes the old one's place, and nothing can run between the last look at
+     * the old one and that.
+     */
+    async slimTranscript(
+      sessionId: string,
+      opts: { images: boolean },
+      stillWanted: () => boolean,
+    ): Promise<number | null> {
+      const file = transcriptFile(sessionId);
+      const next = slimmingFile(sessionId);
+      const old = await fs.promises.readFile(file);
+      const slimmer = lineSlimmer(opts);
+      let size = 0;
+      try {
+        const out = await fs.promises.open(next, 'w', 0o600);
+        try {
+          let kept: string[] = [];
+          const flush = async () => {
+            if (!kept.length) return;
+            const bytes = Buffer.from(kept.join('\n') + '\n');
+            kept = [];
+            size += bytes.length;
+            await out.writeFile(bytes);
+          };
+          let flushedAt = 0;
+          for (let start = 0; start < old.length; ) {
+            const newline = old.indexOf(0x0a, start);
+            const end = newline < 0 ? old.length : newline;
+            const line = end > start ? slimmer.next(old.toString('utf8', start, end)) : null;
+            if (line !== null) kept.push(line);
+            start = end + 1;
+            if (start - flushedAt < SLIM_CHUNK_BYTES) continue;
+            flushedAt = start;
+            await flush();
+            await nextTick();
+          }
+          const last = slimmer.end();
+          if (last !== null) kept.push(last);
+          await flush();
+          await out.sync();
+        } finally {
+          await out.close();
+        }
+        if (fs.statSync(next).size !== size) throw new Error('the slimmed file is not complete');
+        if (!stillWanted() || store.transcriptSize(sessionId) !== old.length) return null;
+        if (size >= old.length) return old.length;
+        fs.renameSync(next, file);
+        transcriptCache.delete(sessionId);
+        return size;
+      } finally {
+        fs.rmSync(next, { force: true });
+      }
+    },
+
+    loadSlimmed(): SlimmedTranscripts {
+      return readJson<SlimmedTranscripts>(SLIMMED_FILE, {});
+    },
+
+    saveSlimmed(slimmed: SlimmedTranscripts) {
+      writeJson(SLIMMED_FILE, slimmed);
+    },
+
     deleteTranscript(sessionId: string) {
       transcriptCache.delete(sessionId);
       // Nothing was ever written under a malformed id, and the joins below must
       // not delete whatever such an id would name.
       if (!isValidStoreId(sessionId)) return;
       fs.rmSync(transcriptFile(sessionId), { force: true });
+      fs.rmSync(slimmingFile(sessionId), { force: true });
       fs.rmSync(path.join(ATTACHMENTS, sessionId), { recursive: true, force: true });
       // Rewind sidecars hold prompts and replies of this same session, so a delete
       // that left them behind would not be a delete.
