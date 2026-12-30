@@ -65,10 +65,12 @@ import {
   type KubiSceneRequest,
   type SessionMeta,
   isSessionInterruptible,
+  providerForModel,
   KUBI_PREVIEW_HEIGHT_MAX,
   KUBI_PREVIEW_VIEW,
   KUBI_PREVIEW_WIDTH_MAX,
   KUBI_STILL_CONNECTING,
+  ANNOTATIONS_MAX,
 } from '@lines/shared';
 import { readAppTokens } from '../lib/appTokens';
 import { readCapture } from '../lib/captureBytes';
@@ -76,12 +78,17 @@ import { mintKubiToken } from '../lib/clerk';
 import { useDevices } from '../lib/devices';
 import { sitsElsewhere } from '../lib/e2ee';
 import { isPreviewing } from '../lib/fullPreview';
+import { library, useGenEnabled } from '../lib/gen';
+import { useCanUpload } from '../lib/genApi';
+import { prepareAttachment } from '../lib/imageDownscale';
 import { settlePlanDesign, useDesignSettles } from '../lib/planActions';
 import { overlayOpen } from '../lib/platform';
+import { renderRequest } from '../lib/renderView';
 import {
   isFromKubi,
   isKubiChromeShortcut,
   kubiEmbedSrc,
+  kubiAnnotations,
   kubiFrame,
   kubiNewDocumentSrc,
   kubiOrigin,
@@ -117,13 +124,26 @@ import { KUBI_WORKER, KUBI_WORKER_CLAIM_DELAY_MS } from '../lib/kubiWorker';
 import {
   dismissKubiSelection,
   kubiSelectionMention,
-  focusKubiLayers,
   setKubiLayerFocus,
   setKubiSelection,
   useKubiSelection,
   type KubiSelection,
 } from '../lib/kubiSelection';
-import { kubiNoteLabel, removeKubiNote, useKubiNotes } from '../lib/kubiNotes';
+import {
+  addAnnotation,
+  annotationsOf,
+  annotationsView,
+  editAnnotation,
+  moveAnnotation,
+  pickAnnotation,
+  pictureAnnotation,
+  removeAnnotation,
+  setAnnotatedCanvas,
+  setDrawing,
+  setLostAnnotations,
+  undoAnnotation,
+  useAnnotations,
+} from '../lib/annotations';
 import { isKubiConfigured, useKubiRunner } from '../lib/kubiRunner';
 import {
   attachKubiSlot,
@@ -134,7 +154,7 @@ import {
   useKubiHostDesign,
   useKubiHostIds,
 } from '../lib/kubiHosts';
-import { kubiDesignedAt, kubiPrep, markKubiDesigned, NOT_PREPARING, type KubiPrep } from '../lib/kubiPrep';
+import { kubiDesignedAt, kubiHelpers, kubiPrep, markKubiDesigned, NOT_PREPARING, prepStart, type KubiPrep } from '../lib/kubiPrep';
 import { kubiCover } from '../lib/kubiCover';
 import { pageToReopen, readKubiPage, writeKubiPage } from '../lib/kubiPage';
 import { useFrameFocused } from '../lib/pageFocus';
@@ -156,7 +176,8 @@ import { CAPTURE_MODE } from '../lib/captureMode';
 import { captureLinesPage } from '../lib/linesCapture';
 import { connectRetryDelay } from '../lib/kubiConnectRetry';
 import { openRetryDelay } from '../lib/kubiOpenRetry';
-import { useIsGuestOnSession, useSessionMachine } from '../lib/can';
+import { useCanOnSession, useIsGuestOnSession, useSessionMachine } from '../lib/can';
+import { setComposerTab } from '../lib/gen';
 import { listShares, SHARES_CHANGED_EVENT, SHARING_ENABLED } from '../lib/shares';
 import { fullGuestEmails, membersAfter, membersDiff, readSentMembers, writeSentMembers } from '../lib/kubiMembers';
 import composer from './Composer.module.css';
@@ -455,7 +476,7 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     const t = setTimeout(() => setPageSwitches(0), PAGE_SETTLE_MS);
     return () => clearTimeout(t);
   }, [pageSwitches]);
-  /** The page Kubi last reported, and a canvas note's layers waiting for theirs to open. */
+  /** The page Kubi last reported, and an annotation's layers waiting for theirs to open. */
   const pageIdRef = useRef<string | null>(null);
   const pendingFocus = useRef<{ pageId: string; nodeIds: string[] } | null>(null);
   const [connectError, setConnectError] = useState<string | null>(null);
@@ -482,6 +503,24 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
   const wantsLooks = ready && hasWorker && (isGuest || elsewhere) && features.includes('looks');
   const wantsLooksRef = useRef(wantsLooks);
   wantsLooksRef.current = wantsLooks;
+  /**
+   * Kubi may offer Render on a 3D view: the agent here can propose a generation, and this user run it.
+   * Not while a workflow waits for its first prompt, which the view would be taken for.
+   */
+  const bridge = useStore((s) => s.machines[deviceId]?.bridge);
+  const genEnabled = useGenEnabled();
+  const canUpload = useCanUpload();
+  const offersRender =
+    genEnabled &&
+    canUpload &&
+    !!bridge?.genAi &&
+    !isGuest &&
+    !session.readOnly &&
+    !(session.workflow && !session.workflow.started) &&
+    (providerForModel(session.model) !== 'openai' || !!bridge.genCodex);
+  const offersRenderRef = useRef(offersRender);
+  offersRenderRef.current = offersRender;
+  const sendingView = useRef(false);
   const [openProjectId, setOpenProjectId] = useState<string | null>(null);
   /** A `members` sent and not yet answered: what it asked, and what was recorded before it. */
   const membersPending = useRef<{ projectId: string; diff: { add: string[]; remove: string[] }; sent: string[]; at: number } | null>(null);
@@ -549,14 +588,43 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     [origin],
   );
 
-  // A canvas note's chip selects its layers again (lib/kubiSelection.ts › focusKubiLayers): page
+  // What the user draws on the canvas (lib/annotations.ts): Kubi draws the list as it stands here, and says what
+  // was done on the canvas. Offered only where the messages can take it, and never in the hidden Design worker.
+  const annotations = useAnnotations(sessionId);
+  const canPrompt = useCanOnSession(sessionId, 'prompt');
+  const takesAnnotations = useStore((s) => !!s.machines[deviceId]?.bridge?.annotations) && canPrompt && !KUBI_WORKER;
+  const annotates = ready && takesAnnotations && features.includes('annotate') && openProjectId !== null;
+  const annotatesRef = useRef(annotates);
+  annotatesRef.current = annotates;
+  useEffect(() => {
+    if (annotates) post({ type: 'annotations', ...kubiAnnotations(annotations, openProjectId!) });
+  }, [annotates, annotations, openProjectId, post]);
+  useEffect(() => {
+    if (!annotates) return;
+    setAnnotatedCanvas(sessionId, {
+      focus: () => {
+        // Only from what stands beside it: a hidden canvas would swallow the keys.
+        if (!visibleRef.current) return;
+        frameRef.current?.focus({ preventScroll: true });
+        frameRef.current?.contentWindow?.focus();
+      },
+      stop: () => post({ type: 'annotate', on: false }),
+    });
+    return () => {
+      setAnnotatedCanvas(sessionId, null);
+      setDrawing(sessionId, false);
+      setLostAnnotations(sessionId, []);
+    };
+  }, [annotates, sessionId, post]);
+
+  // An annotation's row selects its layers again (lib/kubiSelection.ts › focusKubiLayers): page
   // first, the layers once Kubi says that page is open.
   useEffect(() => {
     setKubiLayerFocus(sessionId, (selection) => {
       const nodeIds = selection.items.map((i) => i.id);
       if (pageIdRef.current === selection.pageId) {
         pendingFocus.current = null;
-        post({ type: 'selectLayers', nodeIds });
+        if (nodeIds.length) post({ type: 'selectLayers', nodeIds });
         return;
       }
       pendingFocus.current = { pageId: selection.pageId, nodeIds };
@@ -664,6 +732,28 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     post({ type: 'theme', scheme: tokens.colorScheme, tokens: themeTokensFrom(tokens.vars) });
   }, [post]);
 
+  const sendOffer = useCallback(() => post({ type: 'offerRender', offered: offersRenderRef.current }), [post]);
+
+  /** The view Kubi's Render button was pressed on, into the chat. One at a time. */
+  const takeView = useCallback(
+    async (view: DesignView) => {
+      // Not whether this pane is on screen: the user may have switched session right after the press.
+      if (!offersRenderRef.current || sendingView.current) return;
+      sendingView.current = true;
+      useStore.getState().setChatHidden(sessionId, false);
+      if (!cardIsOpen(sessionId)) setActivity(SENDING_VIEW);
+      try {
+        await sendView(sessionId, view);
+      } catch (err) {
+        useStore.getState().setActionError(`Could not send this view: ${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        sendingView.current = false;
+        setActivity((now) => (now === SENDING_VIEW ? null : now));
+      }
+    },
+    [sessionId],
+  );
+
   // Persist the link once Kubi names the document. The bridge ignores an
   // unchanged link, so a reload of the same document writes nothing.
   // A guest's pane only opens the owner's link, never writes it.
@@ -727,6 +817,12 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     const remember = (id: string, page: string) => {
       if (!KUBI_WORKER) writeKubiPage(id, page);
     };
+    /** The comment is written in the message box, on the Chat tab. */
+    const showChat = () => {
+      const { chatHidden, setChatHidden } = useStore.getState();
+      if (chatHidden[sessionId]) setChatHidden(sessionId, false);
+      setComposerTab(sessionId, 'chat');
+    };
     const onMessage = (event: MessageEvent) => {
       if (!isFromKubi(event, origin, frameRef.current?.contentWindow ?? null)) return;
       const msg = parseKubiMessage(event.data);
@@ -755,6 +851,8 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
           setOpenProjectId(msg.projectId);
           persist(msg.projectId, msg.projectName);
           sendTheme();
+          // Here too, not only as it changes: a frame that reloaded itself has forgotten it.
+          sendOffer();
           if (reopen) {
             // Kubi opened the first page. The splash stays up and the agent's calls wait until the switch is done;
             // unconfirmed, the pane goes on with the page there is and keeps the remembered one for next time.
@@ -814,11 +912,48 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
           );
           break;
         }
+        case 'annotating':
+          if (annotatesRef.current) setDrawing(sessionId, msg.on);
+          break;
+        case 'annotation': {
+          const document = frameState.current.loadedProjectId;
+          if (!annotatesRef.current || !document) break;
+          if (msg.op === 'change') moveAnnotation(sessionId, msg.item);
+          else if (!addAnnotation(sessionId, { ...msg.item, comment: '', projectId: document }, true)) {
+            useStore.getState().setActionError(`${ANNOTATIONS_MAX} annotations at most in one message: send these first.`);
+            // Drawn there already: the list as it is takes it off again.
+            post({ type: 'annotations', ...kubiAnnotations(annotationsView(sessionId), document) });
+          } else showChat();
+          break;
+        }
+        case 'annotationRemove':
+          if (annotatesRef.current) removeAnnotation(sessionId, msg.id);
+          break;
+        case 'annotationPick':
+          if (!annotatesRef.current) break;
+          if (!msg.edit) pickAnnotation(sessionId, msg.id);
+          else if (annotationsOf(sessionId).some((a) => a.id === msg.id)) {
+            showChat();
+            editAnnotation(sessionId, msg.id);
+          }
+          break;
+        case 'annotationUndo':
+          if (annotatesRef.current) undoAnnotation(sessionId);
+          break;
+        case 'annotationPicture':
+          if (annotatesRef.current) pictureAnnotation(sessionId, msg.id, msg.picture);
+          break;
+        case 'annotationsGone':
+          if (annotatesRef.current) setLostAnnotations(sessionId, msg.ids);
+          break;
         case 'seen':
           if (!guestRef.current) send({ type: 'designsSeen', sessionId, nodeIds: msg.nodeIds });
           break;
         case 'looksWanted':
           if (wantsLooksRef.current) send({ type: 'kubiLooks', sessionId, pageId: msg.pageId });
+          break;
+        case 'renderView':
+          void takeView(msg);
           break;
         case 'reply':
           replies.current.get(msg.requestId)?.({ ok: msg.ok, data: msg.data, error: msg.error });
@@ -831,9 +966,9 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
           else if (!reopening.current && frameState.current.loadedProjectId) {
             remember(frameState.current.loadedProjectId, msg.pageId);
           }
-          // A canvas note's layers, waiting for their page to open.
+          // An annotation's layers, waiting for their page to open.
           if (pendingFocus.current?.pageId === msg.pageId) {
-            post({ type: 'selectLayers', nodeIds: pendingFocus.current.nodeIds });
+            if (pendingFocus.current.nodeIds.length) post({ type: 'selectLayers', nodeIds: pendingFocus.current.nodeIds });
             pendingFocus.current = null;
           }
           break;
@@ -884,12 +1019,15 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [origin, persist, sendTheme, notify, sessionId, post]);
+  }, [origin, persist, sendTheme, sendOffer, takeView, notify, sessionId, post]);
 
   // Follow Lines' theme live.
   useEffect(() => {
     if (ready) sendTheme();
   }, [scheme, ready, sendTheme]);
+  useEffect(() => {
+    if (ready) sendOffer();
+  }, [offersRender, ready, sendOffer]);
 
   const flush = useCallback((): Promise<boolean> => {
     if (!ready) return Promise.resolve(true);
@@ -2107,20 +2245,19 @@ function GuestPane({ design }: { design: KubiDesign }) {
 /** After this long without Kubi saying it is ready, the splash offers a reload and a look behind it. */
 const SPLASH_SLOW_MS = 25_000;
 
-/** The agent's Kubi preparation in this session's current turn (lib/kubiPrep.ts). */
+/** The agent's Kubi preparation, in this session's current turn or by its background helper (lib/kubiPrep.ts). */
 function useKubiPrep(sessionId: string): KubiPrep {
   const events = useStore((s) => s.transcripts[sessionId]);
   const status = useStore((s) => s.sessions[sessionId]?.status);
+  const tasks = useStore((s) => s.sessions[sessionId]?.backgroundTasks);
   const live = !!status && isSessionInterruptible(status);
   return useMemo(() => {
-    if (!live || !events?.length) return NOT_PREPARING;
-    let start = events.length - 1;
-    while (start > 0 && events[start].kind !== 'user') start--;
-    const { items } = buildTranscript(events.slice(start));
-    let from = items.length - 1;
-    while (from > 0 && items[from].kind !== 'user') from--;
-    return kubiPrep(items.slice(Math.max(from, 0)), live);
-  }, [events, live]);
+    if ((!live && !tasks?.length) || !events?.length) return NOT_PREPARING;
+    const helpers = kubiHelpers(events, tasks);
+    if (!live && !helpers.ids.size) return NOT_PREPARING;
+    const { items } = buildTranscript(events.slice(prepStart(events, helpers)));
+    return kubiPrep(items.slice(Math.max(items.findIndex((i) => i.kind === 'user'), 0)), live, helpers.ids);
+  }, [events, live, tasks]);
 }
 
 /** The splash's stages, in order: Kubi booting, then the agent getting the design ready. */
@@ -2891,7 +3028,7 @@ export function KubiSelectionChip({
   onAddNote,
 }: {
   sessionId: string;
-  /** Pin the typed text as a note on this selection (lib/kubiNotes.ts); shown when set. */
+  /** Make the typed text an annotation on this selection (lib/annotations.ts); shown when set. */
   onAddNote?: () => void;
 }) {
   const view = useKubiSelection(sessionId);
@@ -2929,48 +3066,12 @@ export function KubiSelectionChip({
         </Badge>
       </Tooltip>
       {onAddNote && (
-        <Tooltip label={`Pin what you typed as a note on this selection; Send sends every note as one message (${IS_MAC ? '⌘↵' : 'Ctrl+Enter'})`}>
+        <Tooltip label={`Make what you typed an annotation on this selection; Send sends all of them as one message (${IS_MAC ? '⌘↵' : 'Ctrl+Enter'})`}>
           <Button size="compact-xs" variant="subtle" color="violet" leftSection={<IconPlus size={11} />} onClick={onAddNote}>
             Add note
           </Button>
         </Tooltip>
       )}
-    </Group>
-  );
-}
-
-/**
- * The canvas notes waiting for Send (lib/kubiNotes.ts): numbered, truncated,
- * each with an ×. A click selects the note's layers in the pane again.
- */
-export function KubiNoteChips({ sessionId }: { sessionId: string }) {
-  const notes = useKubiNotes(sessionId);
-  if (!notes.length) return null;
-  return (
-    <Group gap={6} px={10} pt={8} data-testid="kubi-note-chips">
-      {notes.map((n, i) => (
-        <Tooltip key={i} label={`${kubiNoteLabel(n.selection)}: ${n.note}`} multiline maw={360} withArrow>
-          <Badge
-            variant="light"
-            color="violet"
-            leftSection={<span>{i + 1}</span>}
-            rightSection={
-              <CloseButton
-                size="xs"
-                aria-label={`Remove note ${i + 1}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  removeKubiNote(sessionId, i);
-                }}
-              />
-            }
-            style={{ textTransform: 'none', cursor: 'pointer', maxWidth: 240 }}
-            onClick={() => focusKubiLayers(sessionId, n.selection)}
-          >
-            {kubiNoteLabel(n.selection)}: {n.note}
-          </Badge>
-        </Tooltip>
-      ))}
     </Group>
   );
 }
@@ -2986,13 +3087,39 @@ export function KubiNoteChips({ sessionId }: { sessionId: string }) {
 function syncToCode(sessionId: string, selection: KubiSelection): void {
   const mention = kubiSelectionMention(selection);
   const text =
-    'Sync the selected Kubi design to code: read it with its generated code, implement it in the components it came from the way this codebase builds UI, wait for the islands to rebuild, then redraw it from the island in the same story and props.';
+    'Sync the selected Kubi design to code: read it with its generated code, implement it in the components it came from the way this codebase builds UI, wait for the islands to rebuild, then redraw it from the island in the same story and props. If your instructions have a background agent do the work in Kubi, give it this as a sync, with the ids of the selected layers.';
   send({
     type: 'prompt',
     sessionId,
     text: buildExpandedPrompt(text, [mention]),
     mentions: [{ kind: mention.kind, id: mention.id, label: mention.label, detail: mention.detail }],
   });
+}
+
+type DesignView = Pick<Extract<KubiToLines, { type: 'renderView' }>, 'name' | 'picture' | 'things'>;
+
+const SENDING_VIEW = 'Sending this view to the chat…';
+
+const cardIsOpen = (sessionId: string): boolean => useStore.getState().sessions[sessionId]?.status === 'waiting-permission';
+
+/**
+ * Render, in a drawing's 3D view: the view goes into the library, for a generation to work from, and
+ * to the session's agent as an ordinary message. The agent proposes, and its card is what runs it.
+ */
+async function sendView(sessionId: string, { name, picture, things }: DesignView): Promise<void> {
+  // A message would answer the open card: turn a plan down, or dismiss a generation.
+  const refused = () => {
+    const open = cardIsOpen(sessionId);
+    if (open) useStore.getState().setActionError('Answer the card in the chat first, then press Render again.');
+    return open;
+  };
+  if (refused()) return;
+  const file = new File([picture], `${name}-view.jpg`, { type: 'image/jpeg' });
+  const [asset] = await library.upload([file], null);
+  // One may have come up meanwhile.
+  if (!asset || refused()) return;
+  const attachment = { ...(await prepareAttachment(file)), asset: asset.id };
+  send({ type: 'prompt', sessionId, text: renderRequest(name, things), attachments: [attachment] });
 }
 
 /**

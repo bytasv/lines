@@ -1038,6 +1038,8 @@ export function assessToolCall(
   input: Record<string, unknown>,
   roots: string[],
   allowlist: GuardAllowEntry[],
+  /** Folders outside them that the session may read: its own attachments. */
+  readable: string[] = [],
 ): GuardVerdict {
   // Monitor runs a shell command too, so it meets the same rules.
   if (toolName === 'Bash' || toolName === 'Monitor') {
@@ -1101,7 +1103,7 @@ export function assessToolCall(
       // Plan mode's deliverable lives outside cwd by design; reading or
       // authoring it shouldn't prompt.
       if (!sensitive && isPlanPath(filePath, roots)) return { dangerous: false };
-      if (!sensitive && toolName === 'Read' && isRealInside([AGENT_PICTURES, AGENT_ASSETS], filePath)) return { dangerous: false };
+      if (!sensitive && toolName === 'Read' && isRealInside([AGENT_PICTURES, AGENT_ASSETS, ...readable], filePath)) return { dangerous: false };
       return sensitive
         ? { dangerous: true, reason: 'Touches credential/secret files outside the project', hard: true }
         : { dangerous: true, reason: 'File access outside the working directory' };

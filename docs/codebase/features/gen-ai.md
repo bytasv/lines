@@ -7,6 +7,7 @@ Generate pictures, clips, sounds and 3D from inside a session, through the agent
 ## Entry points
 
 - `web/src/components/gen/GenComposer.tsx` — the Gen AI tab of the composer
+- `web/src/lib/renderView.ts` — the message a drawing's view is sent with, and the list of what it shows
 - `web/src/components/assets/RailAssets.tsx` — the rail's Assets button: hover opens the mini library
   beside it (`MiniLibrary.tsx`), and a drag from the chat can be let go on it or in it
 - `web/src/components/assets/AssetBrowser.tsx` — the library in the side panel, and `OfflineAssets.tsx` while the machine is off
@@ -32,6 +33,12 @@ Generate pictures, clips, sounds and 3D from inside a session, through the agent
 - `web/src/components/assets/PhoneAssetViewer.tsx` — an asset full screen on a phone: a picture is zoomed by pinch or double tap (`web/src/lib/usePictureZoom.ts`)
 - `web/src/components/assets/SidebarTags.tsx`, `ManageTags.tsx`, `ResultsBar.tsx`, `TagPicker.tsx` — tags in the library
 
+## Pictures with annotations
+
+- A picture attached to a generation can be annotated in the Gen AI tab: the marks go to the model as a marked
+  copy, a markup sheet, or in words, depending on the model (see `annotations.md`). The price shown includes the
+  extra picture a model is sent.
+
 ## Drops into the library
 
 - A picture, clip, sound or 3D dragged out of the chat (or a file named in a reply) can be let go on
@@ -40,6 +47,11 @@ Generate pictures, clips, sounds and 3D from inside a session, through the agent
 - Letting go in the library's places stars or moves what is not already there; Undo puts each back
   as it was, and removes a file again only if the library did not have it before.
 - A star pressed in the library or in a tile sends its dust to Starred, or to the Assets button.
+
+- A drawing's 3D view goes into the chat as a picture from the Design pane's camera button, with a list
+  of what it shows; the agent proposes a picture from it, and the usual card runs it. Sessions on GPT
+  propose through the same card, which the bridge raises for them (see
+  [openai-codex-sessions](openai-codex-sessions.md)). Details: [kubi-design-pane](kubi-design-pane.md).
 
 ## Symbols
 

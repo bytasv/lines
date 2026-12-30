@@ -27,6 +27,7 @@
 import type { ThreadItem } from './codexProtocol/v2/ThreadItem.ts';
 import type { TokenUsageBreakdown } from './codexProtocol/v2/TokenUsageBreakdown.ts';
 import { splitCommands, unwrapShell } from './shellCommand.ts';
+import { KUBI_AGENT_NAME } from './kubiDesign.ts';
 import type { ContextUsage } from './types.ts';
 
 export type { ThreadItem, TokenUsageBreakdown };
@@ -98,6 +99,34 @@ export interface CodexNotificationEnvelope {
   type: typeof CODEX_NOTIFICATION;
   method: string;
   params: Record<string, unknown>;
+  /**
+   * Set when it comes from the thread of a sub-agent rather than the session's own:
+   * the background task it is, and the `Task` card its work belongs under.
+   */
+  child?: CodexChild;
+}
+
+export interface CodexChild {
+  /** The sub-agent's thread id, which is also its background task's id. */
+  taskId: string;
+  toolUseId: string;
+}
+
+/** Task names of the sub-agent a GPT session hands its Kubi work to: this, then a few words on the job. */
+export const CODEX_KUBI_TASK = 'kubi_designer';
+
+/**
+ * How a codex sub-agent is named and described, from its path (`/root/kubi_designer_pine_row`):
+ * codex gives neither a type nor a readable description, and encrypts the brief.
+ */
+export function codexAgentName(path: string): { type: string; description: string } {
+  const name = path.split('/').filter(Boolean).at(-1) ?? path;
+  const kubi = name === CODEX_KUBI_TASK || name.startsWith(`${CODEX_KUBI_TASK}_`);
+  const words = (kubi ? name.slice(CODEX_KUBI_TASK.length) : name).split('_').filter(Boolean).join(' ');
+  return {
+    type: kubi ? KUBI_AGENT_NAME : name,
+    description: words ? words[0].toUpperCase() + words.slice(1) : 'Work in Kubi',
+  };
 }
 
 /** Narrows a worker event to a codex notification before the bridge normalizes it. */
@@ -165,8 +194,10 @@ function toolInputFor(item: ThreadItem): Record<string, unknown> {
       return { arguments: item.arguments };
     case 'functionCallOutput':
       return { ...(item.namespace ? { namespace: item.namespace } : {}) };
-    case 'subAgentActivity':
-      return { subagent_type: item.agentPath, agentThreadId: item.agentThreadId };
+    case 'subAgentActivity': {
+      const { type, description } = codexAgentName(item.agentPath);
+      return { subagent_type: type, description, agentThreadId: item.agentThreadId };
+    }
     case 'imageView':
       return { file_path: item.path };
     default:
@@ -196,6 +227,13 @@ function foundNothing(command: string, output: string): boolean {
   if (commands[at].separator === '&&' || commands[at].separator === '||') return false;
   return !commands.some((c) => ENDING_COMMANDS.has(c.words[0])) && !SHELL_ERROR.test(output);
 }
+
+/**
+ * News about a sub-agent that already has its card: it is done (which its background task
+ * says), or a message went to it, or from it to the main agent.
+ */
+const subAgentNews = (item: ThreadItem): boolean =>
+  item.type === 'subAgentActivity' && (item.kind === 'completed' || item.kind === 'interacted');
 
 /** Text the tool card shows as the call's output, and whether it failed. */
 function toolResultFor(item: ThreadItem): { text: string; isError: boolean } {
@@ -305,9 +343,10 @@ function startingBlock(item: ThreadItem): Record<string, unknown> | null {
     case 'webSearch':
     case 'dynamicToolCall':
     case 'functionCallOutput':
-    case 'subAgentActivity':
     case 'imageView':
       return { type: 'tool_use', name: toolNameFor(item) };
+    case 'subAgentActivity':
+      return subAgentNews(item) ? null : { type: 'tool_use', name: toolNameFor(item) };
     default:
       return null;
   }
@@ -356,6 +395,7 @@ function completedItem(item: ThreadItem, deps: CodexNormalizeDeps): SdkShapedMes
     case 'functionCallOutput':
     case 'subAgentActivity':
     case 'imageView': {
+      if (subAgentNews(item)) return [];
       const toolUseId = codexToolUseId(item.id);
       return [
         assistantMessage(

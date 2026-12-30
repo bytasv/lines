@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { kubiPrep } from '../../web/src/lib/kubiPrep.ts';
-import type { ToolBlock, TranscriptItem } from '../../web/src/lib/transcript.ts';
+import type { TranscriptEvent } from '@lines/shared';
+import { kubiHelpers, kubiPrep, NO_HELPERS, prepStart } from '../../web/src/lib/kubiPrep.ts';
+import { buildTranscript, type ToolBlock, type TranscriptItem } from '../../web/src/lib/transcript.ts';
 
 /**
  * Whether the agent is still getting a Kubi design ready (web/src/lib/kubiPrep.ts),
@@ -133,5 +134,77 @@ describe('kubiPrep', () => {
       group(tool('w1', 'Write', { file_path: '/repo/.kubi/components/Form.kubi.tsx' })),
     ];
     assert.equal(kubiPrep(items, true).doing, 'Defining form islands');
+  });
+});
+
+describe('kubiPrep with the background helper', () => {
+  const running = new Set(['bg1']);
+  const job = (children: TranscriptItem[], extra: Partial<ToolBlock> = {}) =>
+    group(
+      tool('a1', 'Agent', { subagent_type: 'kubi-designer', description: 'Draw two directions' }, {
+        result: 'Async agent launched successfully',
+        background: { taskId: 'bg1', status: 'running' },
+        children,
+        ...extra,
+      }),
+    );
+
+  test("a subagent's calls count, in the foreground too", () => {
+    const items = [user, group(tool('a0', 'Agent', { subagent_type: 'general-purpose' }, { result: undefined, children: [group(list('l1')), group(islands)] }))];
+    const prep = kubiPrep(items, true);
+    assert.equal(prep.preparing, true);
+    assert.equal(prep.drawn, true);
+  });
+
+  test('it holds after the main turn ended, and says what the helper does', () => {
+    const items = [user, job([group(list('l1')), say('c1', 'Drawing the two directions now.'), group({ ...islands, result: undefined })]), say('m1', 'Drawing it in the background.')];
+    const prep = kubiPrep(items, false, running);
+    assert.equal(prep.preparing, true);
+    assert.equal(prep.stage, 'render');
+    assert.match(prep.doing ?? '', /two directions/);
+    assert.equal(kubiPrep(items, false).preparing, false, 'and not once the helper is gone');
+  });
+
+  test('a new prompt, and a question in it, do not end it', () => {
+    const next = { ...user, key: 'u2', ts: 9 } as TranscriptItem;
+    const items = [user, job([group(list('l1'))]), next, group(tool('q1', 'AskUserQuestion', {}, { result: undefined }))];
+    const prep = kubiPrep(items, true, running);
+    assert.equal(prep.preparing, true);
+    assert.equal(prep.startedAt, 1, 'still the preparation of the first prompt');
+    assert.equal(prep.doing !== null, true);
+  });
+
+  test('the helper finishing hands the design over, before the main agent has replied', () => {
+    const items = [user, job([group(list('l1')), group(islands)], { background: { taskId: 'bg1', status: 'completed' } }), say('m1', 'Two directions are up.')];
+    const prep = kubiPrep(items, true);
+    assert.equal(prep.preparing, false);
+    assert.equal(prep.drawn, true);
+  });
+
+  test('a helper that only builds in 3D prepares no design', () => {
+    assert.equal(kubiPrep([user, job([group(tool('s1', 'mcp__lines__edit_3d', { name: 'Bench' }))])], false, running).preparing, false);
+  });
+
+  test('its turn is found in the events, through later prompts', () => {
+    let seq = 0;
+    const ev = (kind: string, data: unknown) => ({ seq: ++seq, ts: 1000 * seq, kind, data }) as TranscriptEvent;
+    const call = (id: string, name: string, input: object, parent: string | null = null) =>
+      ev('sdk', { type: 'assistant', parent_tool_use_id: parent, message: { content: [{ type: 'tool_use', id, name, input }] } });
+    const events = [
+      ev('user', { text: 'Hello' }),
+      ev('user', { text: 'Draw it' }),
+      call('t1', 'Agent', { subagent_type: 'kubi-designer', description: 'Draw', prompt: 'x' }),
+      ev('sdk', { type: 'system', subtype: 'task_started', task_id: 'bg1', task_type: 'local_agent', tool_use_id: 't1' }),
+      ev('user', { text: 'Meanwhile' }),
+      call('t2', 'mcp__lines__list_components', {}, 't1'),
+    ];
+    const helpers = kubiHelpers(events, [{ id: 'bg1', type: 'local_agent' }]);
+    assert.deepEqual(helpers, { ids: running, since: 3 });
+    assert.equal(prepStart(events, helpers), 1);
+    assert.equal(prepStart(events, NO_HELPERS), 4, 'without one, the last prompt');
+    const { items } = buildTranscript(events.slice(1));
+    assert.equal(kubiPrep(items, false, helpers.ids).preparing, true);
+    // Any other background task is not the helper.
+    assert.equal(kubiHelpers(events.map((e) => (e.seq === 3 ? call('t1', 'Agent', { subagent_type: 'Explore' }) : e)), [{ id: 'bg1', type: 'local_agent' }]).ids.size, 0);
   });
 });

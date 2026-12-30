@@ -23,7 +23,7 @@ for (const envFile of [
   if (fs.existsSync(envFile)) dotenv.config({ path: envFile });
 }
 import { WebSocketServer, WebSocket } from 'ws';
-import type { Actor, ClientMessage, KubiCaptureInput, KubiSceneInput, ServerMessage, SocketAccess, UserUiSettings } from '@lines/shared';
+import type { Actor, ClientMessage, PromptAttachment, KubiCaptureInput, KubiSceneInput, ServerMessage, SocketAccess, UserUiSettings } from '@lines/shared';
 import { smartRoutingIssues } from './turnRouting.ts';
 import { AGENT_ASSETS } from './autoGuard.ts';
 import {
@@ -48,6 +48,8 @@ import {
   isLinesSession,
   GEN_PROPOSE_TOOL,
   readGenProposal,
+  readAnnotations,
+  readMarks,
 } from '@lines/shared';
 import { verifyToken } from '@clerk/backend';
 import { WORKER_LOST_MS, WorkerClient, type WorkerRpc } from './workerClient.ts';
@@ -223,6 +225,16 @@ if (!AUTH_ENABLED) {
   console.warn(
     `[auth] bridge auth disabled (${CLERK_SECRET_KEY ? 'BRIDGE_AUTH_DISABLED=1' : 'no CLERK_SECRET_KEY'}) — all sockets bind to user "local"`,
   );
+}
+
+/** What a client drew on its pictures, checked in place: guests send attachments too. */
+function checkAttachments(attachments: PromptAttachment[] | undefined): void {
+  for (const att of Array.isArray(attachments) ? attachments : []) {
+    const marks = readMarks(att.marks);
+    if (marks.length) att.marks = marks;
+    else delete att.marks;
+    if (!marks.length || typeof att.marked !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(att.marked)) delete att.marked;
+  }
 }
 
 /** Verify a Clerk session token; returns the user id or null. */
@@ -946,7 +958,7 @@ async function handleLinesMcp(req: http.IncomingMessage, res: http.ServerRespons
     if (size > 8_000_000) return deny(413, 'payload too large');
     chunks.push(chunk as Buffer);
   }
-  let body: { op?: string; userId?: string; tool?: string; args?: Record<string, unknown>; threadId?: unknown; coordinator?: unknown };
+  let body: { op?: string; userId?: string; tool?: string; args?: Record<string, unknown>; threadId?: unknown; parentThreadId?: unknown; coordinator?: unknown };
   try {
     body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as typeof body;
   } catch {
@@ -961,12 +973,13 @@ async function handleLinesMcp(req: http.IncomingMessage, res: http.ServerRespons
   const ctx = registry.peek(body.userId ?? LOCAL_USER);
   if (!ctx) return deny(404, 'no such user');
 
-  // Reads, the card-free Kubi tools and `start_session` only, in the manifest and
-  // in the dispatcher both. This is a plain HTTP call from codex's child, so no
+  // Reads, the card-free tools and the few that get their card from here only, in the
+  // manifest and in the dispatcher both. This is a plain HTTP call from codex's child, so no
   // approval card came before it, and any other write here would land with nobody
   // having said yes: a prompt-injected turn could rewrite a workflow or add an MCP
-  // server that runs in every session. `start_session` is let through because the
-  // dispatcher raises its card itself (`approve` below) and refuses without one.
+  // server that runs in every session. `start_session`, `gen_propose` and
+  // `asset_delete` are let through because the dispatcher raises their card itself
+  // (`approve` below) and refuses without one.
   if (body.op === 'manifest') {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify(codexToolManifest({ kubi: kubiDesignEnabled(), coordinator: body.coordinator === true, assets: ctx.genAi.assets, genAi: ctx.genAi.enabled })));
@@ -975,10 +988,17 @@ async function handleLinesMcp(req: http.IncomingMessage, res: http.ServerRespons
   if (body.op !== 'call' || !body.tool) return deny(400, 'unknown op');
 
   // Codex names one MCP server for the whole CODEX_HOME, so the calling session is
-  // read off the thread id each call carries. A thread no single session owns (a
-  // codex sub-agent's, say) gets no session, never a guess: the reads still
-  // answer and the Kubi tools decline — see McpToolSession.
-  const sessionId = ctx.sessions.sessionIdForCodexThread(body.threadId);
+  // read off the thread id each call carries: its own, or that of a sub-agent working
+  // for it. A thread no single session owns gets no session, never a guess: the reads
+  // still answer and the Kubi tools decline — see McpToolSession.
+  const sessionId =
+    ctx.sessions.sessionIdForCodexThread(body.threadId) ?? ctx.sessions.sessionIdForCodexThread(body.parentThreadId);
+  const inline = sessionId ? ctx.sessions.refuseInlineKubi(sessionId, body.threadId, body.tool) : null;
+  if (inline) {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ content: [{ type: 'text', text: inline }], isError: true }));
+    return;
+  }
   // A stopped turn closes the request; stop waiting on the browser with it.
   const abort = new AbortController();
   res.on('close', () => {
@@ -1309,8 +1329,11 @@ function buildHello(
         appProtocol: APP_PROTOCOL_VERSION,
         designLooks: kubiDesignEnabled() && hasDesktopShell(),
         planApproval: true,
+      annotations: true,
+      genMarks: true,
         genAi: true,
         genUpload: true,
+        genCodex: true,
       },
       sessions,
       // Only the library entries this guest can launch or needs for visible runs.
@@ -1381,8 +1404,11 @@ function buildHello(
       designPreviews: kubiDesignEnabled() && hasDesktopShell(),
       designLooks: kubiDesignEnabled() && hasDesktopShell(),
       planApproval: true,
+      annotations: true,
+      genMarks: true,
       genAi: true,
       genUpload: true,
+      genCodex: true,
     },
     // Owner-only, like everything else below it: whoever this bridge stamps its
     // own writes as. The client prefers it over its Clerk id so a step it
@@ -2098,6 +2124,9 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
       break;
     case 'prompt': {
       const target = sessions.get(msg.sessionId);
+      // Guests send prompts too: checked here, and a picture only when it is one, never an address.
+      const annotations = readAnnotations(msg.annotations);
+      checkAttachments(msg.attachments);
       if (target && isLinesSession(target)) {
         promptLines(ctx, target, msg.text, { ...msg, actor, voice: msg.voice === true });
         break;
@@ -2106,15 +2135,16 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
       // Both take the actor: they intercept the prompt before userPrompt sees it,
       // so without it every prompt in a workflow-driven session — which is most of
       // them — would be recorded with no author at all.
-      if (workflows.startIfPending(msg.sessionId, msg.text, msg.attachments, actor)) break;
+      if (workflows.startIfPending(msg.sessionId, msg.text, msg.attachments, actor, undefined, annotations)) break;
       // A prompt sent while a step is parked iterates on that same step.
-      if (workflows.iterateIfWaiting(msg.sessionId, msg.text, msg.attachments, actor, msg.voice === true)) break;
+      if (workflows.iterateIfWaiting(msg.sessionId, msg.text, msg.attachments, actor, msg.voice === true, annotations)) break;
       sessions.userPrompt(msg.sessionId, msg.text, msg.attachments, msg.mentions, {
         needsApproval: access.caps.promptNeedsApproval,
         actor,
         draft: msg.draft,
         queue: msg.queue,
         voice: msg.voice === true,
+        annotations,
         ...(access.scope === 'owner' && Array.isArray(msg.genCards)
           ? { genCards: (await Promise.all(msg.genCards.slice(0, 20).map((c) => genCardLeft(ctx, c ?? {})))).flatMap((c) => c ?? []) }
           : {}),
@@ -2166,6 +2196,7 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
     case 'editQueued': {
       // The cap gate already ran; this can still refuse on the item (not yours to
       // rewrite, already flushed, nothing left after the edit).
+      checkAttachments(msg.addAttachments);
       const edit = sessions.editQueued(msg.sessionId, msg.queuedId, msg, {
         actor,
         isOwner: access.scope === 'owner',

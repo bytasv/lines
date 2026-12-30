@@ -7,6 +7,7 @@ import type { ServerMessage, SessionMeta, UserUiSettings, WorkflowDef } from '@l
 import { GuardAllowlist } from './autoGuard.ts';
 import { COMPRESS_RESPONSES_PROMPT } from './caveman.ts';
 import { refreshCodexCli } from './codexCli.ts';
+import { kubiHandoverNote } from './kubiAgent.ts';
 import { McpConnections } from './mcpConnections.ts';
 import type { OpenaiAuthManager } from './openaiAuth.ts';
 import { CODEX_PLAN_DESIGN_PROMPT, PLAN_DESIGN_PROMPT, promptTextOf, SessionManager, VOICE_PROMPT } from './sessions.ts';
@@ -193,6 +194,13 @@ test('Design mode’s note rides on both, each in its own engine’s wording', a
   });
   assert.equal(textOf(both.claude), `redesign it\n\n${PLAN_DESIGN_PROMPT}`);
   assert.equal(textOf(both.gpt), `redesign it\n\n${CODEX_PLAN_DESIGN_PROMPT}`);
+});
+
+test('a session with a design is told on both, with each message, that Kubi work goes to the background', async () => {
+  const session = { design: { projectId: '3f0c8a52-9d1e-4b6a-8f3c-2a7d5e1b9c04', name: 'Garden' } };
+  const both = await onBoth((h) => h.sessions.prompt('s1', 'add a tree'), { session });
+  assert.equal(textOf(both.claude), `add a tree\n\n${kubiHandoverNote('claude')}`);
+  assert.equal(textOf(both.gpt), `add a tree\n\n${kubiHandoverNote('gpt')}`);
 });
 
 test('the project’s other folders ride the push', async () => {

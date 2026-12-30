@@ -1,6 +1,26 @@
 {
   "web": [
     {
+      "version": "0.1.127",
+      "date": "2026-12-30",
+      "items": [
+        {
+          "text": "The agent’s work in Kubi, in 2D and 3D, now runs in the background with both Claude and GPT: keep chatting while it draws, and follow it or stop it above the message box (needs the newest desktop app).",
+          "image": "web-0.1.127-kubi-in-background.png"
+        }
+      ]
+    },
+    {
+      "version": "0.1.126",
+      "date": "2026-12-30",
+      "items": [
+        {
+          "text": "You can now annotate web pages, 2D and 3D drawings in Design, and pictures you attach in the chat: draw a line, a circle or freehand, or drop a number, and write a comment on each. The agent gets them all with your message (needs the newest desktop app).",
+          "image": "web-0.1.126-annotate.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.125",
       "date": "2026-12-30",
       "items": [
@@ -29,8 +49,8 @@
       "date": "2026-12-30",
       "items": [
         {
-          "text": "Short versions in Quick view now say more: ask which things there are and you get them by name, and anything the agent offers to do is in there too, so you know what the suggested replies answer (needs the newest desktop app).",
-          "image": "web-0.1.123-short-version-answers.png"
+          "text": "Design now comes back on the page you were on after a reload, not on an empty first page that made it look as if your work was gone. An empty page now shows buttons to the design’s other pages.",
+          "image": "web-0.1.123-design-reopens-page.png"
         }
       ]
     },
@@ -39,8 +59,8 @@
       "date": "2026-12-30",
       "items": [
         {
-          "text": "Attach a floor or garden plan (PDF, DXF or DWG) and ask your agent to build it in Design: walls, doors and rooms at their real sizes, in 2D and 3D, for you to furnish and measure (needs desktop app 0.2.124 or newer).",
-          "image": "web-0.1.122-plan-drawings.png"
+          "text": "Short versions in Quick view now say more: ask which things there are and you get them by name, and anything the agent offers to do is in there too, so you know what the suggested replies answer (needs the newest desktop app).",
+          "image": "web-0.1.122-short-version-answers.png"
         }
       ]
     },
@@ -1430,5 +1450,10 @@
       ]
     }
   ],
-  "desktopPending": []
+  "desktopPending": [
+    {
+      "text": "Archived sessions now take up less disk space: after a week Lines clears data it never shows, and after 30 days the images the agent looked at. Your chats, search and the files you attached stay.",
+      "image": "desktop-next-smaller-archived-sessions.png"
+    }
+  ]
 }

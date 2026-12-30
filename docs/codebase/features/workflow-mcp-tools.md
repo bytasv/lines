@@ -11,7 +11,8 @@ permission-gated through the existing card, reads are not.
 The server is hosted **two different ways**, one per engine, because the engines
 offer different hooks — see "Two front doors" below. The tool specs and every
 handler are shared; only the hosting differs — and what is served: the codex door
-has no approval card in front of it, so it gets the reads only.
+has no approval card in front of it, so it gets the reads, the card-free Kubi tools, and the three writes
+whose card the bridge raises itself (`start_session`, `gen_propose`, `asset_delete`).
 
 ## Entry points
 
@@ -302,8 +303,10 @@ context, and a store directory, for any string handed to it.
 before it runs (`handlePreToolUse`/`handleCanUseTool`). Nothing on the codex door
 can raise one — the call is a plain HTTP request from codex's child — so it serves
 the reads (read-only, so they need no card because they change nothing) and the Kubi tools marked
-`noCard`, which change only the session's own design document. The dispatcher refuses every other
-write even when one is called unlisted, answering that Lines tools are read-only here and the user
+`noCard`, which change only the session's own design document. Three writes are the exception:
+`start_session`, `gen_propose` and `asset_delete`. The dispatcher asks the session for their card
+(`askLinesTool`) and runs the action only on the user's yes; with no session to ask, it refuses.
+The dispatcher refuses every other write even when one is called unlisted, answering that Lines tools are read-only here and the user
 can make the change in Lines. Changing a workflow, a step or a connection from a codex session means
 asking the user to do it.
 

@@ -237,6 +237,17 @@ test('items with a real Claude-shaped home use it rather than being dropped', ()
     toolName({ type: 'subAgentActivity', id: 'i', kind: 'started', agentThreadId: 't', agentPath: 'explore' }),
     'Task',
   );
+  const card = (agentPath: string) =>
+    blocks(run('item/completed', { item: { type: 'subAgentActivity', id: 'i', kind: 'started', agentThreadId: 't', agentPath } }).messages[0])[0]
+      .input as { subagent_type: string; description: string };
+  assert.deepEqual(card('/root/api_research'), { subagent_type: 'api_research', description: 'Api research', agentThreadId: 't' });
+  // The Kubi helper goes by one name on every engine, however the job is called.
+  assert.deepEqual(card('/root/kubi_designer_pine_row'), { subagent_type: 'kubi-designer', description: 'Pine row', agentThreadId: 't' });
+  assert.equal(card('/root/kubi_designer').subagent_type, 'kubi-designer');
+  // Its end, or a message to it, is news about that card, not a second one.
+  for (const kind of ['completed', 'interacted']) {
+    assert.deepEqual(run('item/completed', { item: { type: 'subAgentActivity', id: 'i2', kind, agentThreadId: 't', agentPath: '/root/x' } }).messages, []);
+  }
   assert.equal(toolName({ type: 'functionCallOutput', id: 'i', name: 'lookup', output: 'ok' }), 'lookup');
   assert.equal(toolName({ type: 'imageView', id: 'i', path: '/tmp/a.png' }), 'ViewImage');
 });

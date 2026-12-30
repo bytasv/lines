@@ -14,8 +14,9 @@ plan mode (codex's own collaboration mode, with its clarifying questions routed 
 user's MCP connections all work on a codex session and go through the *same* bridge machinery a Claude
 session does — including Lines' own workflow tools, served to codex by a real stdio MCP server
 (see [workflow-mcp-tools](workflow-mcp-tools.md)) since codex cannot host one in-process. Those
-tools are the one deliberate gap: codex gets their reads and the Kubi design tools, but no write that
-needs the approval card, because nothing on that path can raise one. Workflow steps stay Claude-only. `cost`
+tools are the one deliberate gap: codex gets their reads and the Kubi design tools, and three writes whose
+approval card the bridge raises itself (`start_session`, `gen_propose`, `asset_delete`). Any other write
+that needs a card is refused, because nothing on that path can raise one. Workflow steps stay Claude-only. `cost`
 is the only capability still false, and permanently: codex reports tokens and never a price. That
 no longer means a codex session shows no dollar figure — one is computed from a static per-model
 price table and shown marked with a `~`, since `cost: false` is exactly the signal that decides
@@ -88,6 +89,16 @@ the transport was.
 
 ## Business rules
 
+- A GPT session hands Kubi work to a codex sub-agent named `kubi_designer_<words>`, which the main agent starts
+  (`spawn_agent`) and leaves. Lines reports the sub-agent as a background task of its session, under the card
+  that started it, and its spend counts toward the session. The main agent's own Kubi drawing calls are refused,
+  on each turn, with the words that send it to the sub-agent. Codex encrypts the brief, so only the job's name
+  shows. Codex older than 0.177.4 does not run sub-agents this way and keeps drawing inline.
+- Codex does not wake the main agent when a sub-agent ends. The worker keeps the sub-agent's threads and their
+  end; the session starts the turn that carries the report itself (`wakeForReports`). A sub-agent's permission
+  request reaches the same card as the main thread's.
+- Each turn carries the current Kubi rule as `additionalContext`, because a thread keeps the developer
+  instructions it began with. Older threads were told "never from a sub-agent" and kept drawing inline.
 - `$CODEX_HOME/auth.json` is the only store of OpenAI secrets. Lines writes it exactly once at
   login and never again — OpenAI rotates the refresh token on every refresh, so a second writer
   would clobber tokens fresher than its own. Logout deletes it.
@@ -195,7 +206,9 @@ Intentional differences, not gaps: reported cost, the plan side chat, and Lines 
 
 - `server/src/openaiAuth.test.ts` — the device-code flow, including the exact poll body, the
   403-means-pending rule, and the form-encoded PKCE exchange.
-- `server/src/codexEvents.test.ts` — the normalizer, including the streaming envelope.
+- `server/src/codexEvents.test.ts` — the normalizer, including the streaming envelope and sub-agent cards.
+- `server/src/workerCodex.turn.test.ts` — sub-agents as background tasks, their stop, and the per-turn rule.
+- `server/scripts/spike-codex-background.ts` — the whole sub-agent path against the real `codex` with scripted replies (no login).
 - `server/src/codexCli.test.ts` — discovery order and refusal copy.
 - `server/src/sessions.codex.test.ts` — routing, the permission-mode mapping, settle and
   interjection (Send now, and a composer send steered into the running turn via `turn/steer`).

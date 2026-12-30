@@ -10,8 +10,9 @@ import {
   nearestRatio,
   paramsFor,
   pixelsFor,
-  promptFor,
   settingOf,
+  filesSent,
+  wholePrompt,
   type GenConcept,
   type GenDraft,
   type GenFrames,
@@ -83,6 +84,8 @@ export interface CuratedModel {
   refLabel?: string;
   /** How its prompts name an image, a clip and a sound, with `{n}` for the number. Left out, in plain words: "image 1". */
   tags?: [image: string, clip?: string, sound?: string];
+  /** It takes one picture, and was seen to follow what is drawn on that (filesSent). */
+  markedAlone?: true;
   /** Its references together, where wiro's fields only say how many of each: files, and seconds of clips and of sounds. */
   limits?: { files?: number; clips?: number; sounds?: number; notSoundAlone?: true };
   /** The fields of its first and last frame, where their names do not say. */
@@ -453,6 +456,7 @@ function toReferences(items: WiroItem[], c: CuratedModel, frames: GenFrames | un
   const takes = Object.fromEntries(
     kinds.map((k): [GenKind, GenTake] => [k, { max: roomOf(files[k]!), field: files[k]!.id, tag: tags[k] ?? PLAIN_TAGS[k] }]),
   );
+  const markup = c.kind === 'image' ? items.find((i) => isFile(i) && /markup/i.test(i.id)) : undefined;
   const seconds = { ...(c.limits?.clips ? { video: c.limits.clips } : {}), ...(c.limits?.sounds ? { audio: c.limits.sounds } : {}) };
   return {
     takes,
@@ -460,6 +464,8 @@ function toReferences(items: WiroItem[], c: CuratedModel, frames: GenFrames | un
     ...(c.limits?.files ? { max: c.limits.files } : {}),
     ...(Object.keys(seconds).length ? { seconds } : {}),
     ...(c.limits?.notSoundAlone ? { notSoundAlone: true } : {}),
+    ...(markup ? { markup: markup.id } : {}),
+    ...(c.markedAlone ? { markedAlone: true } : {}),
     ...(half ? { half } : {}),
   };
 }
@@ -512,16 +518,16 @@ export function genTaskCounts(m: GenModel, draft: GenDraft): number[] {
 }
 
 /**
- * A run of a draft as wiro takes it. `files` are addresses it can read, one for each of
- * what the draft's model is given (`givenTo`), in that order. A setting left on Auto is
+ * A run of a draft as wiro takes it. `files` are addresses it can read, one for each file
+ * the run sends (`filesSent`), in that order. A setting left on Auto is
  * sent as the model's own auto, left out, or — on a model with no such value — as the
  * ratio nearest the image's.
  */
 export function wiroInput(m: GenModel, draft: GenDraft, run: { files: string[]; count: number; seed: number }): Record<string, unknown> {
   const given = givenTo(m, draft);
   const half = halfOf(m, given.way);
-  const out: Record<string, unknown> = { ...half.fixed, prompt: promptFor(draft.prompt, given) };
-  given.refs.forEach((r, i) => ((out[r.field] ??= []) as string[]).push(run.files[i]));
+  const out: Record<string, unknown> = { ...half.fixed, prompt: wholePrompt(m, draft.prompt, given) };
+  filesSent(m, given).forEach((f, i) => ((out[f.field] ??= []) as string[]).push(run.files[i]));
   if (half.countField) out[half.countField] = run.count;
   for (const p of paramsFor(m, given)) {
     const value = settingOf(p, draft.values);

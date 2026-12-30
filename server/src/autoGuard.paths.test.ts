@@ -344,3 +344,18 @@ test('they are caught where a link lands, and as written', () => {
   const zshrc = link('home/.zshrc', path.join(project, 'dotfiles', 'zshrc'));
   assert.match(persistentFileReason(zshrc) ?? '', /shell startup/);
 });
+
+test('a session reads its own attachments without asking, and only reads', () => {
+  const attachments = path.join(tmp, 'attachments');
+  const [own, other] = ['s1', 's2'].map((id) => path.join(attachments, id));
+  for (const dir of [own, other]) fs.mkdirSync(dir, { recursive: true });
+  const at = (tool: string, file: string) => assessToolCall(tool, { file_path: file }, roots, [], [own]).dangerous;
+  fs.writeFileSync(path.join(own, 'a.webp'), '');
+  fs.symlinkSync(path.join(outside, 'secret.txt'), path.join(own, 'link'));
+  assert.equal(at('Read', path.join(own, 'a.webp')), false);
+  assert.equal(at('Read', path.join(other, 'a.webp')), true);
+  assert.equal(at('Read', path.join(own, 'link')), true);
+  assert.equal(at('Read', path.join(own, '..', 's2', 'a.webp')), true);
+  assert.equal(at('Write', path.join(own, 'a.webp')), true);
+  assert.equal(at('Read', path.join(own, '.env')), true);
+});

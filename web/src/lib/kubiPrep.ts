@@ -1,10 +1,11 @@
 /**
  * Whether the session's agent is getting a Kubi design ready, read off its
  * current turn — and how far along it is. Preparing means: the turn is running,
- * the agent has started working toward a design in Kubi (lists the islands,
+ * or the background helper it handed the work to (KUBI_AGENT_NAME), which goes on
+ * after the turn and through the next ones; the agent has started working toward a design in Kubi (lists the islands,
  * writes Kubi's setup under `.kubi/`, draws), and has not handed the design to
- * the user yet — asked them something (a question, a plan, a pick) or ended the
- * turn. A first frame with islands does not end it: the agent usually goes on
+ * the user yet — asked them something (a question, a plan, a pick), ended the
+ * turn, or had its helper finish. A first frame with islands does not end it: the agent usually goes on
  * building and drawing, and the canvas is not ready until it stops.
  *
  * The Design pane keeps its splash over the canvas meanwhile, with these stages
@@ -12,7 +13,8 @@
  * canvas. DOM-free, for its test; the per-document memory below is the one
  * browser touch.
  */
-import type { ToolBlock, TranscriptItem } from './transcript.ts';
+import { KUBI_AGENT_NAME, type TranscriptEvent } from '@lines/shared';
+import { backgroundTaskOrigins, toolsIn, type ToolBlock, type TranscriptItem } from './transcript.ts';
 import { turnSteps, type TurnStep } from './turnSteps.ts';
 
 /** Where a preparation is: Kubi's setup being written, waiting on the islands, or drawing. */
@@ -76,15 +78,42 @@ function drawsIslands(t: ToolBlock): boolean {
   }
 }
 
-function toolsOf(items: TranscriptItem[]): ToolBlock[] {
-  return items.flatMap((i) => (i.kind === 'tool-group' ? i.tools : []));
+/** The Kubi helpers among a session's live background tasks, and the seq of the call that launched the first of them. */
+export interface KubiHelpers {
+  ids: ReadonlySet<string>;
+  /** Null when no launch is among the loaded events. */
+  since: number | null;
+}
+
+export const NO_HELPERS: KubiHelpers = { ids: new Set(), since: null };
+
+export function kubiHelpers(events: TranscriptEvent[], tasks: readonly { id: string; type: string }[] | undefined): KubiHelpers {
+  if (!tasks?.length) return NO_HELPERS;
+  const running = [...backgroundTaskOrigins(events, [...tasks])].filter(([, o]) => o.subagentType === KUBI_AGENT_NAME);
+  if (!running.length) return NO_HELPERS;
+  const launches = running.flatMap(([, o]) => (o.seq === undefined ? [] : [o.seq]));
+  return { ids: new Set(running.map(([id]) => id)), since: launches.length ? Math.min(...launches) : null };
+}
+
+/** Where the preparation's turn starts: the last prompt, or with a helper running the one it was launched for. */
+export function prepStart(events: TranscriptEvent[], helpers: KubiHelpers): number {
+  const { since } = helpers;
+  let i = events.length - 1;
+  while (i > 0 && (events[i].kind !== 'user' || (since !== null && events[i].seq > since))) i--;
+  return Math.max(i, 0);
+}
+
+/** The background task a call launched, when it is a Kubi helper's. */
+function helperTask(t: ToolBlock): string | null {
+  return t.input.subagent_type === KUBI_AGENT_NAME && t.background ? t.background.taskId : null;
 }
 
 /**
- * The preparation in `items`, the current turn's (from its `user` row on).
- * `live`: the turn is still running — a finished turn prepares nothing.
+ * The preparation in `items`, from the `user` row of its turn on (see prepStart).
+ * `live`: the session's turn is still running. `running`: the ids of the Kubi helpers
+ * at work. With neither, nothing is being prepared.
  */
-export function kubiPrep(items: TranscriptItem[], live: boolean): KubiPrep {
+export function kubiPrep(items: TranscriptItem[], live: boolean, running: ReadonlySet<string> = NO_HELPERS.ids): KubiPrep {
   const first = items[0];
   const startedAt = first?.kind === 'user' ? first.ts : null;
   let engaged = false;
@@ -92,7 +121,15 @@ export function kubiPrep(items: TranscriptItem[], live: boolean): KubiPrep {
   let listed = false;
   let drawn = false;
   let handedOver = false;
-  for (const t of toolsOf(items)) {
+  let helper: ToolBlock | null = null;
+  for (const t of items.flatMap(toolsIn)) {
+    const task = helperTask(t);
+    if (task !== null) {
+      // Its own calls came just before it. Done, the design is there to look at.
+      if (running.has(task)) helper = t;
+      else if (engaged) handedOver = true;
+      continue;
+    }
     if (engaged && HANDOVER_TOOLS.has(t.name)) {
       handedOver = true;
       continue;
@@ -109,9 +146,16 @@ export function kubiPrep(items: TranscriptItem[], live: boolean): KubiPrep {
     if (tool === 'list_components') listed = true;
     if ((tool === 'render_design' && drawsIslands(t)) || DESIGN_TOOLS.has(tool)) drawn = true;
   }
-  if (!live || !engaged || handedOver) return { ...NOT_PREPARING, drawn, startedAt };
+  // What the main agent asks meanwhile is about something else: the helper still draws.
+  if (!engaged || (!helper && (!live || handedOver))) return { ...NOT_PREPARING, drawn, startedAt };
   const stage: KubiPrepStage = drawn || listed ? 'render' : wroteSetup ? 'build' : 'setup';
-  return { preparing: true, stage, wroteSetup, drawn, doing: currentStep(items), startedAt };
+  return { preparing: true, stage, wroteSetup, drawn, doing: helper ? helperStep(helper) : currentStep(items), startedAt };
+}
+
+/** What the helper is doing, or the job it was given while it has not said. */
+function helperStep(helper: ToolBlock): string | null {
+  const { description } = helper.input;
+  return currentStep(helper.children ?? []) ?? (typeof description === 'string' && description ? description : null);
 }
 
 /** The agent's running task (its activeForm), else the label of the step it is on. */

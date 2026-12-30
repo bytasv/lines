@@ -99,6 +99,7 @@ delete: unlinking a document in Lines leaves it there.
 | Data | Notes |
 |---|---|
 | Recipe screenshots and workflow covers you upload | Kept in a **public-read** bucket. Anyone with an image's URL can load it, whether or not the recipe or workflow is published. |
+| Your assets | The pictures, clips, sounds and 3D models in Assets: what you upload, what you or an agent adds from your machine (by the button, a drop or the agent's own tool), and what you generate where that is switched on. A 3D scene an agent builds in Kubi is kept there by itself. In a **private** bucket: only links that expire open them, and Lines hands those to you. Their names, folders, tags, prompts, the session they came from and, for a file from your machine, its path are in the database above. An asset you delete is gone from Assets, but its file and its row stay for now. |
 | Desktop app releases | The DMG and the update feed are served from a separate public bucket. Cloudflare sees the IP address of each download and of each update check the desktop app makes, and a random id of the installation with each check. |
 
 ## Third-party services

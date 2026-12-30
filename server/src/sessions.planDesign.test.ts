@@ -109,6 +109,20 @@ test('the SDK runs in default while designing, at spawn and on a live switch', (
   assert.deepEqual(h.modePushes, ['default', 'plan']);
 });
 
+test('the background Kubi helper is started without a card while designing, and cannot write app code', async () => {
+  const h = harness({ planDesign: true, status: 'done' });
+  const byHelper = (id: string, toolName: string, input: Record<string, unknown>): WorkerRpc => {
+    const rpc = hook(id, toolName, input);
+    return { ...rpc, payload: { ...rpc.payload, agent_id: 'a1', agent_type: 'kubi-designer' } };
+  };
+  await h.sessions.handleWorkerRpc(hook('h1', 'Agent', { subagent_type: 'kubi-designer', description: 'Draw two cards', prompt: 'x' }));
+  await h.sessions.handleWorkerRpc(byHelper('h2', 'mcp__lines__render_design', { name: 'Card', html: '<div/>' }));
+  await h.sessions.handleWorkerRpc(byHelper('h3', 'Write', { file_path: path.join(h.repo, 'src/Card.tsx'), content: 'x' }));
+  await settle();
+  assert.deepEqual(h.answered.map(decision), ['allow', 'allow', 'deny']);
+  assert.equal(reason(h.answered[2]), PLAN_DESIGN_WRITE_DENY);
+});
+
 test('Design mode only turns on in plan mode, on either engine', () => {
   const h = harness({ mode: 'default' });
   h.sessions.setPlanDesign('s1', true);

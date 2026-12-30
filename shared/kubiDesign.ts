@@ -61,6 +61,12 @@ export const KUBI_SKIP_LABEL = 'Skip, implement';
 export const KUBI_FEW_LABEL = 'A few directions';
 export const KUBI_ONE_LABEL = 'One design';
 
+/**
+ * The background subagent a Claude session hands its Kubi work to (server/src/kubiAgent.ts).
+ * The web knows a running one by this name.
+ */
+export const KUBI_AGENT_NAME = 'kubi-designer';
+
 /** Whether an option's label, or an answer, means "design it in Kubi first". Loose: agents reword it. */
 export function picksKubiDesign(text: string): boolean {
   return /design (it )?in kubi/i.test(text);

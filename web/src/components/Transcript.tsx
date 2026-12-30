@@ -60,7 +60,7 @@ import type {
   TranscriptEvent,
   WorkflowMarkerData,
 } from '@lines/shared';
-import { buildMatcher, copyBlock, hasEstimatedSpend, isLinesSession, rewindBlock } from '@lines/shared';
+import { annotationsAsList, buildMatcher, copyBlock, hasEstimatedSpend, isLinesSession, rewindBlock, saidOf } from '@lines/shared';
 import { agentLabel, sessionCaps } from '../lib/capabilities';
 import { useStore } from '../store';
 import { useIsCoarse, useIsPhone } from '../lib/layout';
@@ -78,6 +78,8 @@ import {
   type TranscriptItem,
 } from '../lib/transcript';
 import { REVEAL_STEP_EVENT } from '../lib/workflowReveal';
+import { DesignAnnotationsLine } from './annotate/AnnotationsLine';
+import { AttachedAnnotationsLine } from './annotate/MarkedPicture';
 import { StepPromptHeader } from './StepPromptHeader';
 import { modelLabel } from './workflow/StepSettings';
 import { requestRest } from '../lib/transcriptBackfill';
@@ -360,7 +362,7 @@ export function AttachmentTile({
 }) {
   // att.url is the legacy `/attachments/<sessionId>/<file>` shape; the request
   // takes the part below the user's attachments root.
-  const rel = decodeURIComponent(att.url.replace(/^\/attachments\//, ''));
+  const rel = decodeURIComponent((att.marked ?? att.url).replace(/^\/attachments\//, ''));
   const isImage = att.mediaType.startsWith('image/');
   // A clip or a sound of the library: there is no file with the message.
   const asset = useAsset(isImage ? null : att.asset);
@@ -593,7 +595,8 @@ function UserBubble({
   // A workflow step's opening prompt shows only what the user typed; the step's
   // instructions fold into the header. Older events carry no `step` and render as before.
   const step = item.step;
-  const shownText = step ? step.userText : item.text;
+  // As typed: what it points at is in the text for the agent, and shown below as pills and annotations.
+  const shownText = saidOf((step ? step.userText : item.text) ?? '');
   /** Approve or auto-advance with nothing typed: outlined, so it reads as automated. */
   const stepOnly = !!step && !step.userText;
 
@@ -736,6 +739,8 @@ function UserBubble({
               })}
             </Group>
           )}
+          <DesignAnnotationsLine sessionId={sessionId} items={item.annotations} />
+          <AttachedAnnotationsLine attachments={item.attachments} />
           {item.attachments && item.attachments.length > 0 && (
             <Group gap="xs" mt={shownText ? 6 : 0}>
               {item.attachments.map((att) => (
@@ -769,7 +774,7 @@ function UserBubble({
             color="gray"
             aria-label="Copy message"
             // Never gated: reading your own text back is not a session action.
-            onClick={() => clipboard.copy(shownText ?? item.text)}
+            onClick={() => clipboard.copy(shownText || annotationsAsList(item.annotations ?? []) || item.text)}
           >
             {clipboard.copied ? <IconCheck size={14} /> : <IconCopy size={14} />}
           </ActionIcon>
@@ -826,14 +831,18 @@ function UserBubble({
  */
 function InterjectionRow({
   item,
+  sessionId,
   onImage,
 }: {
   item: Extract<TranscriptItem, { kind: 'interject' }>;
+  sessionId: string;
   onImage: (src: string) => void;
 }) {
   const { hovered, ref } = useHover<HTMLDivElement>();
   const { coarse, show, onClick } = useMessageActions(item.key, hovered);
   const clipboard = useClipboard({ timeout: 1500 });
+  const shownText = saidOf(item.text ?? '');
+  const copied = shownText || annotationsAsList(item.annotations ?? []);
   return (
     <Stack ref={ref} gap={2} align="flex-end">
       {/* Same width: 100% trick as UserBubble — the outer align="flex-end" would
@@ -864,9 +873,9 @@ function InterjectionRow({
           onClick={onClick}
           style={{ maxWidth: '80%', minWidth: 0, overflowWrap: 'anywhere' }}
         >
-          {item.text && <UserText text={item.text} />}
+          {shownText && <UserText text={shownText} />}
           {item.mentions && item.mentions.length > 0 && (
-            <Group gap={6} mt={item.text ? 6 : 0}>
+            <Group gap={6} mt={shownText ? 6 : 0}>
               {item.mentions.map((m) => {
                 const meta = mentionKindMeta[m.kind];
                 const Icon = meta?.icon;
@@ -884,8 +893,10 @@ function InterjectionRow({
               })}
             </Group>
           )}
+          <DesignAnnotationsLine sessionId={sessionId} items={item.annotations} />
+          <AttachedAnnotationsLine attachments={item.attachments} />
           {item.attachments && item.attachments.length > 0 && (
-            <Group gap="xs" mt={item.text ? 6 : 0}>
+            <Group gap="xs" mt={shownText ? 6 : 0}>
               {item.attachments.map((att) => (
                 <AttachmentTile key={att.url} att={att} onImage={onImage} />
               ))}
@@ -896,7 +907,7 @@ function InterjectionRow({
       </Box>
       {/* Under the bubble and right-aligned, and shown and hidden as UserBubble's
           actions are. Images alone have nothing to copy. */}
-      {item.text && (
+      {copied && (
         <Group
           gap={4}
           h={24}
@@ -915,7 +926,7 @@ function InterjectionRow({
               variant="subtle"
               color="gray"
               aria-label="Copy message"
-              onClick={() => clipboard.copy(item.text)}
+              onClick={() => clipboard.copy(copied)}
             >
               {clipboard.copied ? <IconCheck size={14} /> : <IconCopy size={14} />}
             </ActionIcon>
@@ -1002,7 +1013,7 @@ const Item = memo(function Item({
   switch (item.kind) {
     case 'user':
       if (item.watch) return <WatchRow sessionIds={item.watch} />;
-      if (item.via) return <ViaMessage via={item.via} text={item.step?.userText ?? item.text} step={item.step} full={item.text} />;
+      if (item.via) return <ViaMessage via={item.via} text={saidOf(item.step?.userText ?? item.text)} step={item.step} full={item.text} />;
       // The only bubble in the transcript: a bubble means "a human said this".
       // Right-aligned even for a peer's prompt, deliberately: agent output is
       // flush-left by established convention, so a left-aligned peer bubble
@@ -1011,7 +1022,7 @@ const Item = memo(function Item({
       return <UserBubble item={item} sessionId={sessionId} onImage={onImage} />;
     case 'interject':
       if (item.via) return <ViaMessage via={item.via} text={item.text} />;
-      return <InterjectionRow item={item} onImage={onImage} />;
+      return <InterjectionRow item={item} sessionId={sessionId} onImage={onImage} />;
     case 'assistant':
       // Agent output is unwrapped and flush-left — no bubble, no icon gutter.
       reply = item.blocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n\n');
@@ -1873,7 +1884,11 @@ export function Transcript({
   }, [items]);
   const designTurn = useMemo(() => (designs ? latestDesignTurn(items) : null), [designs, items]);
   // Still at it, it may draw more: its pictures wait until it ends, or waits for the user.
-  const drawing = status === 'running' && designTurn?.under === items.at(-1)?.key;
+  // So may the background helper that drew it, through whatever turns come meanwhile.
+  const liveTasks = useStore((s) => s.sessions[sessionId]?.backgroundTasks);
+  const drawing =
+    (status === 'running' && designTurn?.under === items.at(-1)?.key) ||
+    !!designTurn?.tasks?.some((id) => liveTasks?.some((t) => t.id === id));
   useEffect(() => {
     if (designs && !drawing) noteDesignTurn(sessionId, designTurn);
   }, [designs, drawing, sessionId, designTurn]);

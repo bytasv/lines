@@ -173,54 +173,66 @@ const lookingOnly = (t: McpToolSpec): McpToolSpec => {
   return { ...t, description: t.description.replace(/ With `saveTo`.*$/, ''), inputSchema: { ...t.inputSchema, properties } };
 };
 
-/** For a codex session, whose calls come with no card: nothing here saves, and the one that deletes has its card raised for it. */
-export const GEN_CODEX_TOOLS: McpToolSpec[] = [...GEN_READ_TOOLS.map(lookingOnly), ADD_SPEC, ORGANIZE_SPEC, DELETE_SPEC];
+const PROPOSE_SPEC: McpToolSpec = {
+  name: GEN_PROPOSE,
+  parallel: true,
+  description:
+    'Propose a generation: a picture, a clip or a sound. The user gets a card filled in with your model, prompt and settings, changes what they like, ' +
+    'sees the price and runs it or not, so call this instead of asking whether to. Say in your message before it, in a sentence or two, why this model and these settings. ' +
+    'It returns the job id and what will really run, which may differ from what you proposed; then call gen_job_status with wait: true. ' +
+    'For several, make all the calls in one message: the user gets all the cards at once and runs the ones they want. ' +
+    'To change a picture, propose the model that made it (asset_get says which) with that picture in `referenceAssetIds`; to animate one, a video model with it. ' +
+    'For the same people, places or products across clips, or the move of one clip and the voice of a sound, use a video model that takes references, and say in the prompt what each is for.',
+  inputSchema: {
+    type: 'object',
+    required: ['modelSlug', 'prompt'],
+    properties: {
+      modelSlug: { type: 'string', description: 'A `slug` from gen_list_models.' },
+      prompt: {
+        type: 'string',
+        description:
+          'The complete prompt. For speech, the words to say. Empty only for a model that needs none. ' +
+          'Name what is in `referenceAssetIds` as @Image 1, @Image 2, @Video 1, @Audio 1, each type counted by itself in the order given, on every model: Lines puts it the way the model reads it.',
+      },
+      settings: {
+        description:
+          'An object of setting id to value, as gen_get_model lists them, e.g. {"aspect": "16:9", "count": "2"}. ' +
+          '`count` is how many to make (1, 2 or 4), on every model. ' +
+          '`refsAs` says what the pictures are to a video model that takes either: `frames` (the first, and the last) or `references`; left out, one picture is the first frame unless the prompt names it. ' +
+          'Leave out what you have no reason to change.',
+      },
+      referenceAssetIds: { type: 'array', items: { type: 'string' }, description: 'What to change or work from, by asset id: pictures, and clips and sounds where the model takes them (gen_list_models says what), or the start frame of a clip.' },
+      annotations: {
+        type: 'array',
+        description:
+          'What the user drew on a picture that you attach here: the numbers of their annotations that this generation is to follow. Lines knows where each one is and shows the model, so do not describe the places in the prompt. Leave out ones already dealt with.',
+        items: {
+          type: 'object',
+          required: ['assetId', 'number'],
+          properties: {
+            assetId: { type: 'string', description: 'The picture, one of `referenceAssetIds`.' },
+            attachment: { type: 'string', description: 'The file name they drew on, when that was an attachment and no asset of the library.' },
+            number: { type: 'integer', description: 'The number of the annotation on that picture.' },
+            comment: { type: 'string', description: "What to change there, when the user's own comment does not say it well enough." },
+          },
+        },
+      },
+      folderId: { type: 'string', description: "A folder for the results, from asset_list, when the user wants them in one. Left out, they go to this session's own, in Generations." },
+      tags: { type: 'array', items: { type: 'string' }, description: 'Two to five tags for the results, one or two plain words each: who or what is in it, the place, the style. Take ones from `tagsInUse` (asset_list) where they fit.' },
+      alternatives: { type: 'array', items: { type: 'string' }, description: 'Up to two other models worth trying for this, by slug. The user can switch to one on the card.' },
+      jobId: { type: 'string', description: 'Set by Lines once the user has run it. Leave it out.' },
+    },
+  },
+};
+
+/** For a codex session, whose calls come with no card: nothing here saves, and the two that need one, to run a generation and to delete, have it raised for them (createMcpDispatcher). */
+export const GEN_CODEX_TOOLS: McpToolSpec[] = [...GEN_READ_TOOLS.map(lookingOnly), ADD_SPEC, ORGANIZE_SPEC, DELETE_SPEC, PROPOSE_SPEC];
 
 /** What Lines, the coordinator, has of these: the library to look through and to tidy. What is new is made in a session. */
 export const LIBRARY_TOOLS: McpToolSpec[] = GEN_CODEX_TOOLS.filter((t) => t.name.startsWith('asset_') && t !== ADD_SPEC);
 export const isLibraryTool = (name: string): boolean => LIBRARY_TOOLS.some((t) => t.name === name);
 
-export const GEN_WRITE_TOOLS: McpToolSpec[] = [
-  ADD_SPEC,
-  ORGANIZE_SPEC,
-  DELETE_SPEC,
-  {
-    name: GEN_PROPOSE,
-    parallel: true,
-    description:
-      'Propose a generation: a picture, a clip or a sound. The user gets a card filled in with your model, prompt and settings, changes what they like, ' +
-      'sees the price and runs it or not, so call this instead of asking whether to. Say in your message before it, in a sentence or two, why this model and these settings. ' +
-      'It returns the job id and what will really run, which may differ from what you proposed; then call gen_job_status with wait: true. ' +
-      'For several, make all the calls in one message: the user gets all the cards at once and runs the ones they want. ' +
-      'To change a picture, propose the model that made it (asset_get says which) with that picture in `referenceAssetIds`; to animate one, a video model with it. ' +
-      'For the same people, places or products across clips, or the move of one clip and the voice of a sound, use a video model that takes references, and say in the prompt what each is for.',
-    inputSchema: {
-      type: 'object',
-      required: ['modelSlug', 'prompt'],
-      properties: {
-        modelSlug: { type: 'string', description: 'A `slug` from gen_list_models.' },
-        prompt: {
-          type: 'string',
-          description:
-            'The complete prompt. For speech, the words to say. Empty only for a model that needs none. ' +
-            'Name what is in `referenceAssetIds` as @Image 1, @Image 2, @Video 1, @Audio 1, each type counted by itself in the order given, on every model: Lines puts it the way the model reads it.',
-        },
-        settings: {
-          description:
-            'An object of setting id to value, as gen_get_model lists them, e.g. {"aspect": "16:9", "count": "2"}. ' +
-            '`count` is how many to make (1, 2 or 4), on every model. ' +
-            '`refsAs` says what the pictures are to a video model that takes either: `frames` (the first, and the last) or `references`; left out, one picture is the first frame unless the prompt names it. ' +
-            'Leave out what you have no reason to change.',
-        },
-        referenceAssetIds: { type: 'array', items: { type: 'string' }, description: 'What to change or work from, by asset id: pictures, and clips and sounds where the model takes them (gen_list_models says what), or the start frame of a clip.' },
-        folderId: { type: 'string', description: "A folder for the results, from asset_list, when the user wants them in one. Left out, they go to this session's own, in Generations." },
-        tags: { type: 'array', items: { type: 'string' }, description: 'Two to five tags for the results, one or two plain words each: who or what is in it, the place, the style. Take ones from `tagsInUse` (asset_list) where they fit.' },
-        alternatives: { type: 'array', items: { type: 'string' }, description: 'Up to two other models worth trying for this, by slug. The user can switch to one on the card.' },
-        jobId: { type: 'string', description: 'Set by Lines once the user has run it. Leave it out.' },
-      },
-    },
-  },
-];
+export const GEN_WRITE_TOOLS: McpToolSpec[] = [ADD_SPEC, ORGANIZE_SPEC, DELETE_SPEC, PROPOSE_SPEC];
 
 /** What works on the library alone, and makes nothing. */
 const isAssetTool = (t: { name: string }): boolean => t.name.startsWith('asset_');

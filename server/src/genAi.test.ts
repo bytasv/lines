@@ -17,7 +17,7 @@ import {
 } from '@lines/shared';
 import { GuardAllowlist } from './autoGuard.ts';
 import { GenAi } from './genAi.ts';
-import { FLUX, KLING, MODELS, NANO, VEO } from './genFixtures.ts';
+import { FLUX, KLING, MODELS, NANO, VEO, VOICE } from './genFixtures.ts';
 import { runGenTool, saveTarget } from './genTools.ts';
 import { SessionManager } from './sessions.ts';
 import { SpendHistory } from './spendHistory.ts';
@@ -432,6 +432,32 @@ describe('gen_propose', () => {
       alternatives: [FLUX.slug],
     });
     assert.deepEqual(readGenSummary(got.input), { title: 'Two pictures from desk.jpg', estimateUsd: 0.134, model: 'Nano Banana 2' });
+  });
+
+  test('follows what the user drew, by its numbers', async () => {
+    const h = harness();
+    await h.gen.checkAccess();
+    h.storage.assets = [{ id: 'a1', name: 'desk.jpg', kind: 'image' }, { id: 'a2', name: 'chair.jpg', kind: 'image' }];
+    const marks = [
+      { id: 'm1', kind: 'number' as const, pts: [[0.1, 0.2]], comment: 'Away' },
+      { id: 'm2', kind: 'line' as const, pts: [[0, 0], [1, 1]], comment: '' },
+    ];
+    const drawnOn = [{ asset: 'a1', name: 'desk.jpg', marks }, { name: 'photo.png', marks: [marks[0]] }];
+    const propose = (annotations: unknown, over = {}) => h.gen.propose({ ...ask, prompt: '', referenceAssetIds: ['a1', 'a2'], annotations, ...over }, drawnOn);
+    const got = await propose([{ assetId: 'a1', number: 2, comment: 'Wider' }, { assetId: 'a2', attachment: 'photo.png', number: 1 }]);
+    assert.ok(got.ok);
+    assert.deepEqual(readGenProposal(got.input)!.refs.map((r) => r.marks), [[{ ...marks[1], comment: 'Wider' }], [marks[0]]]);
+    for (const [annotations, message, over] of [
+      [[{ assetId: 'a1', number: 3 }], /no annotation 3 on desk\.jpg: it has 2/],
+      [[{ assetId: 'a2', number: 1 }], /drew nothing on chair\.jpg/],
+      [[{ assetId: 'zz', number: 1 }], /not in `referenceAssetIds`/],
+      ['all', /must be a list/],
+      [[{ assetId: 'a1', number: 1 }], /cannot follow annotations/, { modelSlug: VOICE.slug, settings: {} }],
+    ] as const) {
+      const no = await propose(annotations, over);
+      assert.ok(!no.ok);
+      assert.match(no.message, message);
+    }
   });
 
   test('that cannot run goes back to the agent with what to put right', async () => {

@@ -18,7 +18,7 @@ import {
   type KubiPictures,
   type KubiPreviewProblem,
 } from '@lines/shared';
-import type { ToolBlock, TranscriptItem } from './transcript.ts';
+import { toolsIn, type ToolBlock, type TranscriptItem } from './transcript.ts';
 
 // ── What a turn drew ─────────────────────────────────────────────────────────
 
@@ -38,6 +38,8 @@ export interface DesignTurn {
   layers: DrawnLayer[];
   /** The key of its last row, which its pictures stand under. */
   under: string;
+  /** The background tasks that drew it, if any did: while one is live, it may draw more. */
+  tasks?: string[];
 }
 
 /**
@@ -85,19 +87,13 @@ function drawnBy(tool: ToolBlock): DrawnLayer[] {
   });
 }
 
-/** Every call in a row, a sub-agent's own included: it may be the one that draws. */
-function toolsIn(item: TranscriptItem): ToolBlock[] {
-  if (item.kind === 'agent-turn' || item.kind === 'quick-turn') return item.items.flatMap(toolsIn);
-  if (item.kind !== 'tool-group') return [];
-  return item.tools.flatMap((t) => [...(t.children ?? []).flatMap(toolsIn), t]);
-}
-
 /** The last turn in the transcript that drew designs, or null. A turn runs from one prompt to the next. */
 export function latestDesignTurn(items: TranscriptItem[]): DesignTurn | null {
   let end = items.length;
   for (let start = items.length - 1; start >= -1; start--) {
     if (start >= 0 && items[start].kind !== 'user') continue;
     const layers = new Map<string, DrawnLayer>();
+    const tasks: string[] = [];
     let drawn = '';
     for (const tool of items.slice(start + 1, end).flatMap(toolsIn)) {
       for (const layer of drawnBy(tool)) {
@@ -105,8 +101,16 @@ export function latestDesignTurn(items: TranscriptItem[]): DesignTurn | null {
         layers.set(layer.id, layer.about ? layer : { ...layers.get(layer.id), id: layer.id });
         drawn = tool.id;
       }
+      if (tool.background && tool.children?.flatMap(toolsIn).some((t) => DRAWING.has(t.name))) tasks.push(tool.background.taskId);
     }
-    if (drawn) return { drawn, layers: [...layers.values()].slice(-KUBI_PREVIEW_LAYERS_MAX), under: items[end - 1].key };
+    if (drawn) {
+      return {
+        drawn,
+        layers: [...layers.values()].slice(-KUBI_PREVIEW_LAYERS_MAX),
+        under: items[end - 1].key,
+        ...(tasks.length ? { tasks } : {}),
+      };
+    }
     end = Math.max(start, 0);
   }
   return null;

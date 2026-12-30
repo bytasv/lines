@@ -7,6 +7,7 @@
  * `./genWiro.ts` and the storage server reads them. See docs/codebase/features/gen-ai.md.
  */
 import { estimateUsd, type GenEstimate } from './genEstimate.ts';
+import { markPlace, readMarks, type PictureMark } from './annotations.ts';
 import type { KubiScene } from './kubiDesign.ts';
 import type { PermissionRequestData, TranscriptEvent } from './types.ts';
 
@@ -125,6 +126,10 @@ export interface GenReferences {
   seconds?: Partial<Record<GenKind, number>>;
   /** A sound alone is not enough: a picture or a clip has to come with it. */
   notSoundAlone?: true;
+  /** The field for a transparent sheet with what the user drew on the one picture it changes. */
+  markup?: string;
+  /** Room for one picture only, and it follows what is drawn on that itself. */
+  markedAlone?: true;
   /** Where these runs go, for a model the provider runs as two. */
   half?: GenHalf;
 }
@@ -166,6 +171,8 @@ export interface GenRef {
   ratio?: number;
   /** How long a clip or a sound is, when known. */
   seconds?: number;
+  /** What the user drew on the picture, each with its comment. Kept with it from model to model; `annotates` says who takes it. */
+  marks?: PictureMark[];
 }
 
 /** Everything one run needs: what an agent proposes, what a composer holds, what a finished run loads back. */
@@ -328,6 +335,90 @@ export function givenTo(m: GenModel, draft: Pick<GenDraft, 'refs'> & Partial<Pic
   const alone = draft.refs.length === 1 && references[0]?.kind === 'image' && !(draft.prompt ?? '').match(TAG);
   const asFrames = !references.length || (frames.length > 0 && (said ? said === 'frames' : alone));
   return asFrames ? { way: 'frames', refs: frames } : { way: 'references', refs: references };
+}
+
+// ---------------------------------------------------------------------------
+// What is drawn on the pictures
+
+/** Whether a model can be told of what is drawn on its pictures: one without a prompt cannot. */
+export const annotates = (m: GenModel): boolean => m.kind !== 'audio' && !m.promptOptional && (!!m.frames || !!m.references);
+
+const marksOf = (m: GenModel, r: GivenRef): PictureMark[] => (r.kind === 'image' && annotates(m) ? (r.ref.marks ?? []) : []);
+
+/** What there is to do by the annotations, when nothing is typed. */
+const hasComment = (m: GenModel, given: GenGiven): boolean => given.refs.some((r) => marksOf(m, r).some((k) => k.comment.trim()));
+
+/**
+ * What a file is to the model: the picture as it is, a copy with the annotations drawn on it,
+ * or the annotations alone on a transparent sheet.
+ */
+export type GenFileAs = 'clean' | 'marked' | 'overlay';
+
+export interface GenFile {
+  given: GivenRef;
+  /** Where the asset is among the ones given. */
+  at: number;
+  as: GenFileAs;
+  field: string;
+  /** What the prompt calls it. A sheet has no name: there is one, for the one picture. */
+  tag: string;
+}
+
+/**
+ * Every file a run sends, in order, and so what it costs and what its prompt may say. How the
+ * annotations of a picture go: on the model's own markup sheet, else on a copy beside the picture
+ * where there is room for one more, else on the picture itself for a model known to follow that
+ * (`markedAlone`), else only in words. A clip gets words: a marked picture would be in it.
+ */
+export function filesSent(m: GenModel, given: GenGiven): GenFile[] {
+  const files = given.refs.map((r, at): GenFile => ({ given: r, at, as: 'clean', field: r.field, tag: r.tag }));
+  const take = m.references?.takes.image;
+  if (m.kind !== 'image' || given.way !== 'references' || !take) return files;
+  const drawn = files.filter((f) => marksOf(m, f.given).length);
+  if (!drawn.length) return files;
+  const { markup, markedAlone, max = Infinity } = m.references!;
+  if (markup && files.length === 1) return [...files, { ...files[0], as: 'overlay', field: markup, tag: '' }];
+  let images = files.filter((f) => f.given.kind === 'image').length;
+  const out = [...files];
+  for (const f of drawn) {
+    if (images < take.max && out.length < max) {
+      images++;
+      out.push({ ...f, as: 'marked', field: take.field, tag: take.tag.replace('{n}', String(images)) });
+    } else if (markedAlone && files.length === 1) out[0] = { ...f, as: 'marked' };
+  }
+  return out;
+}
+
+const NEVER_DRAW = 'Never draw the annotations: no numbers, lines or circles in the result.';
+const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** What a model is told of the annotations, picture by picture; empty when there are none. */
+function marksInWords(m: GenModel, given: GenGiven, alone: boolean): string {
+  const files = filesSent(m, given);
+  const parts = given.refs.flatMap((r, at) => {
+    const marks = marksOf(m, r);
+    if (!marks.length) return [];
+    const own = files.find((f) => f.at === at && f.as !== 'clean');
+    const it = r.tag.trimEnd();
+    const list = (line: (k: PictureMark) => string) => marks.map((k, i) => `${i + 1}. ${line(k)}`).join('\n');
+    const comment = (k: PictureMark) => k.comment.trim().replace(/\s*\n\s*/g, ' / ') || 'As the prompt says';
+    const lead = alone && m.kind === 'image' ? `Edit ${it}. ` : '';
+    const rest = alone && m.kind === 'image' ? `\nKeep everything else exactly as it is in ${it}.` : '';
+    if (own?.as === 'overlay') return [`${lead}The markup image has numbered annotations that only show where each change goes in ${it}:\n${list(comment)}${rest}\n${NEVER_DRAW}`];
+    if (own && own.tag === r.tag)
+      return [`${lead}The numbered annotations drawn on ${it} only show where each change goes:\n${list(comment)}${alone ? '\nKeep everything else exactly as it is.' : ''}\nRemove the annotations: no numbers, lines or circles in the result.`];
+    if (own) return [`${lead}${upper(own.tag.trimEnd())} is the same picture as ${it} with numbered annotations drawn on it, only to show where each change goes:\n${list(comment)}${rest}\n${NEVER_DRAW}`];
+    const about = m.kind === 'image' ? `Make these changes in ${it}` : `About ${it}`;
+    return [`${about}, positions given from the left and top edge of the picture:\n${list((k) => `${markPlace(k)}: ${comment(k)}`)}${rest}`];
+  });
+  return parts.join('\n\n');
+}
+
+/** The whole prompt as the provider reads it: the words, then what is drawn on the pictures. */
+export function wholePrompt(m: GenModel, prompt: string, given: GenGiven): string {
+  const words = promptFor(prompt, given);
+  const marks = marksInWords(m, given, !prompt.trim());
+  return words.trim() && marks ? `${words}\n\n${marks}` : marks || words;
 }
 
 const named = (given: GenGiven, kind: string, n: string): GivenRef | undefined =>
@@ -544,7 +635,7 @@ export function draftBlock(m: GenModel, draft: GenDraft): string | null {
   if (m.retiredAt && m.retiredAt <= Date.now()) return `${m.name} is no longer offered. Pick another model`;
   const given = givenTo(m, draft);
   if (m.needsRef && !given.refs.length) return `Add the ${needsWhat(m)} first`;
-  if (!draft.prompt.trim() && !m.promptOptional) return 'Write a prompt first';
+  if (!draft.prompt.trim() && !m.promptOptional && !hasComment(m, given)) return 'Write a prompt first';
   const lost = [...draft.prompt.matchAll(TAG)].find((t) => !named(given, t[2], t[3]));
   if (lost) {
     const kind = lost[2].toLowerCase() as GenKind;
@@ -590,7 +681,7 @@ export function normalizeGenAnswer(m: GenModel, raw: unknown): GenDraft | null {
   const { model, values, prompt, refs, folder } = raw as Record<string, unknown>;
   if (model !== m.slug) return null;
   const attached = (Array.isArray(refs) ? refs.slice(0, REFS_MAX) : []).flatMap((r): GenRef[] => {
-    const { id, name, kind, ratio, seconds } = (r ?? {}) as Record<string, unknown>;
+    const { id, name, kind, ratio, seconds, marks } = (r ?? {}) as Record<string, unknown>;
     if (typeof id !== 'string' || !id || id.length > 100) return [];
     const some = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0;
     return [
@@ -600,6 +691,7 @@ export function normalizeGenAnswer(m: GenModel, raw: unknown): GenDraft | null {
         ...(kind === 'video' || kind === 'audio' ? { kind } : {}),
         ...(some(ratio) ? { ratio } : {}),
         ...(some(seconds) ? { seconds } : {}),
+        ...(readMarks(marks).length ? { marks: readMarks(marks) } : {}),
       },
     ];
   });
@@ -687,13 +779,14 @@ function estimated(m: GenModel, values: GenValues, given: GenGiven): number | nu
   }
   if (m.sized) Object.assign(fields, pixelsFor(values.aspect ?? '1:1', values.resolution));
   const files: Record<string, number> = {};
-  for (const r of given.refs) files[r.field] = (files[r.field] ?? 0) + 1;
+  for (const f of filesSent(m, given)) files[f.field] = (files[f.field] ?? 0) + 1;
   return estimateUsd(half.estimate, { fields, files, seconds: { video: secondsOf(given, 'video'), audio: secondsOf(given, 'audio') } });
 }
 
 /** What a run would cost with these settings, and how that adds up. */
 export function priceOf(m: GenModel, values: GenValues, chars: number, given: GenGiven = NOTHING_GIVEN): GenCost {
-  const images = given.refs.filter((r) => r.kind === 'image').length;
+  // Every picture sent is paid for, the marked copies and sheets too.
+  const images = filesSent(m, given).filter((f) => f.given.kind === 'image').length;
   const count = Math.max(1, Number(values.count ?? 1) || 1);
   const own = estimated(m, values, given);
   const { line, exact }: { line?: GenPrice; exact: boolean } =
@@ -1027,6 +1120,8 @@ export interface GenAccess {
   /** This calendar month, what is running included. */
   spentUsd: number;
   capUsd: number;
+  /** Storage draws and sends what a `GenRef` has as `marks`. Absent from one older than them, which drops them. */
+  marks?: boolean;
 }
 
 export const hasAssets = (access: Partial<GenAccess> | null | undefined): boolean => access?.assets ?? access?.enabled === true;

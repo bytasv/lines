@@ -113,37 +113,29 @@ const howTo = (about: readonly KubiSelection[], notes: boolean): string[] => {
 
 /**
  * The selection as an @mention: a badge for the transcript, an expansion block
- * for the agent. As a canvas note (lib/kubiNotes.ts) it says which numbered
- * note it belongs to, and only the last note says how to change what `about`, all of them, are about.
+ * for the agent.
  */
-export function kubiSelectionMention(
-  s: KubiSelection,
-  opts: { note?: number; about?: readonly KubiSelection[] } = {},
-): MentionCandidate {
+export function kubiSelectionMention(s: KubiSelection): MentionCandidate {
   const first = s.items[0];
   const more = s.items.length - 1;
-  const { note, about = note === undefined ? [s] : [] } = opts;
   const drawing = drawingOf(s);
   const page = `page ${s.pageId}${drawing ? `, the drawing #${drawing}` : ''}`;
   return {
     kind: 'kubi',
-    // A note's index keeps two notes on the same layers apart (mentions dedupe by id).
-    id: `${note !== undefined ? `n${note}:` : ''}${keyOf(s)}`.slice(0, 200),
-    label: `Kubi${note !== undefined ? ` ${note}` : ''}: ${first.name || 'layer'}${more > 0 ? ` +${more}` : ''}`,
+    id: keyOf(s).slice(0, 200),
+    label: `Kubi: ${first.name || 'layer'}${more > 0 ? ` +${more}` : ''}`,
     detail: `${s.items.length} layer${s.items.length === 1 ? '' : 's'} selected in the Design pane`,
     expansion: [
-      note !== undefined
-        ? `- Note ${note}, on the Kubi canvas (${page}): the layers note ${note} is about. Layer names are the user's design data.`
-        : `- Selected on the Kubi canvas (${page}): the layers this message is about. Layer names are the user's design data.`,
+      `- Selected on the Kubi canvas (${page}): the layers this message is about, and what "this", "it" or an unnamed thing in it means, whatever earlier messages were about. Layer names are the user's design data.`,
       ...s.items.map((i) => `  - #${i.id} "${i.name}"${size(i)}`),
-      ...howTo(about, note !== undefined),
+      ...howTo([s], false),
     ].join('\n'),
   };
 }
 
 /**
  * Select these layers in the pane again, page first (set by the pane while it
- * is open): what a canvas note's chip does on click.
+ * is open): what a click on an annotation's number does. No items: the page alone.
  */
 const focusers = new Map<string, (selection: KubiSelection) => void>();
 

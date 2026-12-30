@@ -12,7 +12,7 @@ import type {
   ServerMessage,
   SharePreset,
 } from '@lines/shared';
-import { APP_PROTOCOL_VERSION, enrollProof, startHandshake, transcribeBudgetMs } from '@lines/shared';
+import { annotationsWord, APP_PROTOCOL_VERSION, enrollProof, saidOf, startHandshake, transcribeBudgetMs } from '@lines/shared';
 import { useStore } from './store';
 import { refreshDevices } from './lib/devices';
 import { cryptoUnavailable, deviceIdentity, guestGrantTokens, pinKey, pinnedKey } from './lib/e2ee';
@@ -983,7 +983,7 @@ function flushQueue() {
   let dropped = false;
   for (const p of queued) {
     if (useStore.getState().sessions[p.sessionId]) {
-      send({ type: 'prompt', sessionId: p.sessionId, text: p.text, attachments: p.attachments, mentions: p.mentions });
+      send({ type: 'prompt', sessionId: p.sessionId, text: p.text, attachments: p.attachments, mentions: p.mentions, annotations: p.annotations });
     } else {
       console.warn('dropped queued prompt, session gone', p.sessionId);
       dropped = true;
@@ -1844,7 +1844,8 @@ function trackPromptSend(
   const id = crypto.randomUUID();
   const { sessionId } = msg;
   const store = useStore.getState();
-  store.startSendingPrompt(sessionId, { id, text: msg.text, attachmentCount: msg.attachments?.length ?? 0, bytes });
+  const drawn = (msg.annotations?.length ?? 0) + (msg.attachments ?? []).reduce((n, a) => n + (a.marks?.length ?? 0), 0);
+  store.startSendingPrompt(sessionId, { id, text: saidOf(msg.text).trim() || (drawn ? annotationsWord(drawn) : ''), attachmentCount: msg.attachments?.length ?? 0, bytes });
   let settled = false;
   return {
     id,
@@ -1933,6 +1934,7 @@ export function send(message: ClientMessage): boolean {
       text: msg.text,
       attachments: msg.attachments,
       mentions: msg.mentions,
+      annotations: msg.annotations,
       queuedAt: Date.now(),
     });
     return true;

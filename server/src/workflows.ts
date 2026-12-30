@@ -49,6 +49,7 @@ import type {
   WorkflowStepOverride,
   TurnSource,
   ViaFields,
+  Annotation,
   GoalMarkerData,
   GoalOnMet,
   GoalState,
@@ -1859,6 +1860,8 @@ export class WorkflowEngine {
     actor?: Actor,
     /** The coordinator wrote the task. */
     via?: ViaFields,
+    /** Drawn on a design with the task, checked by the caller. */
+    annotations?: Annotation[],
   ): boolean {
     const meta = this.sessions.get(sessionId);
     if (!meta?.workflow || meta.workflow.started) return false;
@@ -1893,8 +1896,8 @@ export class WorkflowEngine {
     meta.workflow.task = userText;
     meta.workflow.taskVia = via?.via ? via : undefined;
     this.preAttach.delete(sessionId);
-    this.sessions.maybeAutoName(sessionId, userText);
-    this.runStepSafely(sessionId, undefined, true, attachments, actor);
+    this.sessions.maybeAutoName(sessionId, userText, annotations);
+    this.runStepSafely(sessionId, undefined, true, attachments, actor, annotations);
     return true;
   }
 
@@ -1933,6 +1936,8 @@ export class WorkflowEngine {
      * than crediting whoever happened to start the workflow hours earlier.
      */
     actor?: Actor,
+    /** Drawn on a design with the words that run it. */
+    annotations?: Annotation[],
   ) {
     const meta = this.sessions.get(sessionId);
     const wf = meta?.workflow && this.resolveFor(meta.workflow);
@@ -2189,7 +2194,7 @@ export class WorkflowEngine {
     if (feedback !== undefined) this.sessions.markRetry(sessionId);
     // The bubble of the first step shows the task: as whose words it is.
     const via = entry && i === 0 && !feedback ? meta.workflow.taskVia : undefined;
-    this.sessions.prompt(sessionId, prompt, 'workflow', attachments, [], actor, stepInfo, undefined, via);
+    this.sessions.prompt(sessionId, prompt, 'workflow', attachments, [], actor, stepInfo, undefined, { ...via, annotations });
   }
 
   /**
@@ -2316,8 +2321,9 @@ export class WorkflowEngine {
     entry = false,
     attachments?: PromptAttachment[],
     actor?: Actor,
+    annotations?: Annotation[],
   ) {
-    void this.runStep(sessionId, feedback, entry, attachments, actor).catch((err) => {
+    void this.runStep(sessionId, feedback, entry, attachments, actor, annotations).catch((err) => {
       console.error(`[workflow ${sessionId}] step failed to start:`, err);
       const meta = this.sessions.get(sessionId);
       if (meta?.workflow) {
@@ -2435,7 +2441,7 @@ export class WorkflowEngine {
         !isSessionInterruptible(meta.status)
       ) {
         const held = this.sessions.takeQueuedText(sessionId);
-        if (held) this.iterateStep(sessionId, held.text, held.attachments, undefined, 'workflow', viaOf(held));
+        if (held) this.iterateStep(sessionId, held.text, held.attachments, undefined, 'workflow', viaOf(held), undefined, held.annotations);
       }
       return;
     }
@@ -2566,7 +2572,7 @@ export class WorkflowEngine {
     // park: re-run the same step with it instead of stranding it in the queue.
     const queued = this.sessions.takeQueuedText(sessionId);
     if (queued) {
-      this.iterateStep(sessionId, queued.text, queued.attachments, undefined, 'workflow', viaOf(queued));
+      this.iterateStep(sessionId, queued.text, queued.attachments, undefined, 'workflow', viaOf(queued), undefined, queued.annotations);
       return;
     }
 
@@ -2639,7 +2645,7 @@ export class WorkflowEngine {
     const queued = this.sessions.takeQueuedText(sessionId);
     if (queued) {
       this.updateStepGoal(sessionId, goal, { status: 'active', ...(lastVerdict ? { lastVerdict } : {}) });
-      this.iterateStep(sessionId, queued.text, queued.attachments, undefined, 'workflow', viaOf(queued));
+      this.iterateStep(sessionId, queued.text, queued.attachments, undefined, 'workflow', viaOf(queued), undefined, queued.annotations);
       return;
     }
     if (!verdict) {
@@ -2702,7 +2708,7 @@ export class WorkflowEngine {
     }
     const last = this.sessions.lastPromptForRetry(sessionId);
     if (!last) return false;
-    this.iterateStep(sessionId, last.text, last.attachments, undefined, 'retry', viaOf(last), last.voice);
+    this.iterateStep(sessionId, last.text, last.attachments, undefined, 'retry', viaOf(last), last.voice, last.annotations);
     return true;
   }
 
@@ -2721,6 +2727,8 @@ export class WorkflowEngine {
     actor?: Actor,
     /** Spoken in conversation mode. */
     voice?: boolean,
+    /** Drawn on a design with it, checked by the caller. */
+    annotations?: Annotation[],
   ): boolean {
     const meta = this.sessions.get(sessionId);
     if (!meta?.workflow) return false;
@@ -2732,7 +2740,7 @@ export class WorkflowEngine {
     if (isSessionInterruptible(meta.status)) return false;
     const i = meta.workflow.stepIndex;
     if (meta.workflow.stepStatuses[i] !== 'waiting-approval') return false;
-    this.iterateStep(sessionId, text, attachments, actor, 'workflow', undefined, voice);
+    this.iterateStep(sessionId, text, attachments, actor, 'workflow', undefined, voice, annotations);
     return true;
   }
 
@@ -2745,6 +2753,7 @@ export class WorkflowEngine {
     source: 'workflow' | 'goal' | 'retry' = 'workflow',
     via?: ViaFields,
     voice?: boolean,
+    annotations?: Annotation[],
   ) {
     const meta = this.sessions.get(sessionId);
     const wf = meta?.workflow && this.resolveFor(meta.workflow);
@@ -2753,7 +2762,7 @@ export class WorkflowEngine {
     const content = this.stepContent(wf.steps[i]);
     if (this.packageJobs.has(sessionId)) return;
     if (content?.packageTool?.mode === 'run') {
-      this.runStepSafely(sessionId, text, false, attachments, actor);
+      this.runStepSafely(sessionId, text, false, attachments, actor, annotations);
       return;
     }
     // Retry a failed render without paying for a new scene or changing the pitch.
@@ -2833,7 +2842,7 @@ export class WorkflowEngine {
     });
     if (savedScene && content) void this.executePackage(sessionId, meta, wf, content, savedScene);
     else if (source === 'goal') this.sessions.prompt(sessionId, text, 'goal', attachments, [], actor);
-    else this.sessions.prompt(sessionId, text, 'workflow', attachments, [], actor, stepInfo, voice, via);
+    else this.sessions.prompt(sessionId, text, 'workflow', attachments, [], actor, stepInfo, voice, { ...via, annotations });
   }
 
   approve(sessionId: string, stepIndex: number) {

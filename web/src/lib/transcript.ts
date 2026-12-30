@@ -30,6 +30,7 @@ import {
   storedQuick,
   subagentParentId,
   takeQuick,
+  type Annotation,
 } from '@lines/shared';
 import type { ResultSpendPayload } from '@lines/shared';
 import { START_SESSION_TOOL } from './startSession.ts';
@@ -136,6 +137,8 @@ export type TranscriptItem =
       source: TurnSource;
       attachments?: Attachment[];
       mentions?: PromptMention[];
+      /** What was drawn on a design with it. */
+      annotations?: Annotation[];
       /** Who sent it. Absent on every row written before sharing existed, and on
        *  the owner's own prompts — both read as the session's host. */
       actor?: Actor;
@@ -159,6 +162,7 @@ export type TranscriptItem =
       text: string;
       attachments?: Attachment[];
       mentions?: PromptMention[];
+      annotations?: Annotation[];
       actor?: Actor;
       /** Spoken in conversation mode. */
       voice?: boolean;
@@ -491,6 +495,7 @@ export function buildTranscript(
           source?: TurnSource;
           attachments?: Attachment[];
           mentions?: PromptMention[];
+          annotations?: Annotation[];
           actor?: Actor;
           step?: StepPromptInfo;
           voice?: boolean;
@@ -504,6 +509,7 @@ export function buildTranscript(
           source: data.source ?? 'user',
           attachments: data.attachments,
           mentions: data.mentions,
+          annotations: data.annotations ?? data.step?.annotations,
           actor: data.actor,
           ...(data.watch ? { watch: data.watch } : {}),
           ...(data.step ? { step: data.step } : {}),
@@ -527,6 +533,7 @@ export function buildTranscript(
           text: string;
           attachments?: Attachment[];
           mentions?: PromptMention[];
+          annotations?: Annotation[];
           actor?: Actor;
           voice?: boolean;
           via?: MessageVia;
@@ -545,6 +552,7 @@ export function buildTranscript(
           text: data.text,
           attachments: data.attachments,
           mentions: data.mentions,
+          annotations: data.annotations,
           actor: data.actor,
           ...(data.voice ? { voice: true } : {}),
           ...(data.via ? { via: data.via } : {}),
@@ -1138,6 +1146,7 @@ function reuseItem(old: TranscriptItem, next: TranscriptItem): TranscriptItem {
         o.ts === next.ts &&
         o.attachments === next.attachments &&
         o.mentions === next.mentions &&
+        o.annotations === next.annotations &&
         o.actor === next.actor &&
         o.via === next.via &&
         o.watch === next.watch
@@ -1150,6 +1159,7 @@ function reuseItem(old: TranscriptItem, next: TranscriptItem): TranscriptItem {
         o.ts === next.ts &&
         o.attachments === next.attachments &&
         o.mentions === next.mentions &&
+        o.annotations === next.annotations &&
         o.actor === next.actor &&
         o.via === next.via
         ? o
@@ -1409,6 +1419,13 @@ export function findItemIndexForSeq(items: TranscriptItem[], seq: number, toolUs
     return false;
   };
   return items.findIndex(contains);
+}
+
+/** Every call in a row, a subagent's own included, each before the call that spawned it. */
+export function toolsIn(item: TranscriptItem): ToolBlock[] {
+  if (item.kind === 'agent-turn' || item.kind === 'quick-turn') return item.items.flatMap(toolsIn);
+  if (item.kind !== 'tool-group') return [];
+  return item.tools.flatMap((t) => [...(t.children ?? []).flatMap(toolsIn), t]);
 }
 
 /** Where a live background task came from, as far as the loaded events say. */

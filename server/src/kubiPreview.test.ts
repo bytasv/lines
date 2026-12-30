@@ -532,6 +532,10 @@ describe('what a turn drew, read off its calls', () => {
     const agent = { type: 'tool', id: 'task', name: 'Agent', input: {}, result: 'ok', children: [group(three)] } as ToolBlock;
     assert.equal(latestDesignTurn([user('u1'), group(agent)])?.drawn, 't1');
 
+    const helper = { ...agent, background: { taskId: 'bg1', status: 'running' } } as ToolBlock;
+    assert.deepEqual(latestDesignTurn([user('u1'), group(helper), said('a1')])?.tasks, ['bg1'], 'the task that may draw more');
+    assert.equal(latestDesignTurn([user('u1'), group(agent)])?.tasks, undefined);
+
     const codex = tool(
       'c1',
       'render_design',

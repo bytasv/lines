@@ -14,6 +14,7 @@ import {
   kubiProjectUrl,
   parseKubiFrames,
   parseKubiMessage,
+  kubiAnnotations,
   parseKubiProjectUrl,
   parseShownFrame,
   showsDesignToggle,
@@ -511,5 +512,37 @@ describe('content', () => {
     assert.equal(parseKubiMessage(frame({ type: 'content', pageId: PAGE, layers: -1 })), null);
     assert.equal(parseKubiMessage(frame({ type: 'content', pageId: PAGE, layers: 1.5 })), null);
     assert.equal(parseKubiMessage(frame({ type: 'content', pageId: PAGE })), null);
+  });
+});
+
+describe('annotations', () => {
+  const frame = (over: object) => parseKubiMessage({ protocol: KUBI_EMBED_PROTOCOL, ...over });
+  const item = { id: 'a', kind: 'number', pageId: 'p1', anchor: { space: 'canvas' }, pts: [[1, 2]], layers: [] };
+
+  test('what Kubi says about them is checked field by field', () => {
+    assert.deepEqual(frame({ type: 'annotation', op: 'add', item }), { type: 'annotation', op: 'add', item });
+    assert.equal(frame({ type: 'annotation', op: 'delete', item }), null);
+    assert.equal(frame({ type: 'annotation', op: 'add', item: { ...item, pts: [] } }), null);
+    assert.deepEqual(frame({ type: 'annotating', on: true }), { type: 'annotating', on: true });
+    assert.equal(frame({ type: 'annotating' }), null);
+    assert.deepEqual(frame({ type: 'annotationPick', id: null }), { type: 'annotationPick', id: null });
+    assert.deepEqual(frame({ type: 'annotationPick', id: 'a', edit: true }), { type: 'annotationPick', id: 'a', edit: true });
+    assert.equal(frame({ type: 'annotationPick' }), null);
+    assert.deepEqual(frame({ type: 'annotationUndo' }), { type: 'annotationUndo' });
+    assert.equal(frame({ type: 'annotationPicture', id: 'a', picture: 'https://x.example/a.png' }), null);
+    assert.ok(frame({ type: 'annotationPicture', id: 'a', picture: 'data:image/webp;base64,AAAA' }));
+    assert.deepEqual(frame({ type: 'annotationsGone', ids: [] }), { type: 'annotationsGone', ids: [] });
+    assert.equal(frame({ type: 'annotationsGone', ids: [1] }), null);
+  });
+
+  test('it is given the open document’s, numbered as in the message, without pictures', () => {
+    const a = { ...item, comment: 'x', kind: 'number' as const, anchor: { space: 'canvas' as const } };
+    const items = [{ ...a, projectId: 'other' }, { ...a, id: 'b', projectId: 'doc', picture: 'data:image/webp;base64,AAAA' }, { ...a, id: 'c' }];
+    const waiting = kubiAnnotations({ items, picked: 'b', hot: null, peek: null }, 'doc');
+    assert.deepEqual(waiting.items.map((i) => [i.id, i.n]), [['b', 2], ['c', 3]]);
+    assert.ok(!JSON.stringify(waiting).includes('base64'));
+    assert.deepEqual([waiting.next, waiting.picked, waiting.peek], [4, 'b', false]);
+    const peek = kubiAnnotations({ items, picked: 'b', hot: null, peek: { items: [items[1]], hot: 'b' } }, 'doc');
+    assert.deepEqual([peek.items.map((i) => i.n), peek.next, peek.picked, peek.hot, peek.peek], [[1], 4, null, 'b', true]);
   });
 });

@@ -95,8 +95,8 @@ describe('prompt paths carry an actor', () => {
     // One line per interceptor, in the order handleMessage tries them. A new one
     // added without `actor` fails here rather than silently dropping authorship.
     const entryPoints = [
-      /workflows\.startIfPending\([^)]*actor\)/,
-      /workflows\.iterateIfWaiting\([^)]*actor\)/,
+      /workflows\.startIfPending\([^)]*\bactor\b[^)]*\)/,
+      /workflows\.iterateIfWaiting\([^)]*\bactor\b[^)]*\)/,
       /sessions\.userPrompt\([\s\S]{0,200}?actor,/,
     ];
     for (const re of entryPoints) {
@@ -107,6 +107,6 @@ describe('prompt paths carry an actor', () => {
   test('the workflow engine threads it down to the prompt call', () => {
     const WORKFLOWS = fs.readFileSync(path.resolve(import.meta.dirname, 'workflows.ts'), 'utf8');
     // iterateStep is the one that sends a person's literal text.
-    assert.match(WORKFLOWS, /this\.sessions\.prompt\(sessionId, text, 'workflow', attachments, \[\], actor, stepInfo, voice, via\)/);
+    assert.match(WORKFLOWS, /this\.sessions\.prompt\(sessionId, text, 'workflow', attachments, \[\], actor, stepInfo, voice, \{ \.\.\.via, annotations \}\)/);
   });
 });

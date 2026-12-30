@@ -99,3 +99,25 @@ test('adoptSynced keeps a valid remote link and drops a hostile one', () => {
   );
   assert.equal(h.sessions.get('s2')!.design, undefined);
 });
+
+test('a Claude session gets the Kubi helper where Kubi is offered; the coordinator and codex do not', () => {
+  type Build = (m: SessionMeta, t: string | null) => { agents?: Record<string, { background?: boolean }> };
+  const before = process.env.LINES_KUBI_DESIGN;
+  const h = harness();
+  const build = h.sessions as unknown as { buildQueryOptions: Build; buildCodexOptions: (m: SessionMeta) => object };
+  try {
+    process.env.LINES_KUBI_DESIGN = '1';
+    const { agents } = build.buildQueryOptions(meta('s1'), null);
+    assert.deepEqual(Object.keys(agents ?? {}), ['kubi-designer']);
+    assert.equal(agents?.['kubi-designer'].background, true);
+    // The options cross to the worker as JSON.
+    assert.deepEqual(JSON.parse(JSON.stringify(agents)), agents);
+    assert.equal('agents' in build.buildQueryOptions(meta('l1', { role: 'lines' }), null), false);
+    assert.equal('agents' in build.buildCodexOptions(meta('c1', { model: 'gpt-6.1-terra' })), false);
+    process.env.LINES_KUBI_DESIGN = '0';
+    assert.equal('agents' in build.buildQueryOptions(meta('s1'), null), false);
+  } finally {
+    if (before === undefined) delete process.env.LINES_KUBI_DESIGN;
+    else process.env.LINES_KUBI_DESIGN = before;
+  }
+});

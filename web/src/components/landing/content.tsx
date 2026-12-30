@@ -310,7 +310,7 @@ export const DATA = {
       what: 'Live, end-to-end encrypted. Our relay sees which device connects, when and how much.',
       sealed: true,
     },
-    { to: 'Lines storage', what: 'The session list, workflows and memory, in plaintext, so every device has them. You can host it yourself.' },
+    { to: 'Lines storage', what: 'The session list, workflows, memory and what is in Assets, in plaintext, so every device has them. You can host it yourself.' },
     { to: 'Kubi, once you design', what: 'Your designs, your name and email, component names and how they look, and repo details like its path and branch.' },
   ],
   links: [

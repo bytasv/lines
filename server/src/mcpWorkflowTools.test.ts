@@ -787,9 +787,9 @@ test('the Gen AI tools are offered only to a user who has it, and the coordinato
   assert.ok(!JSON.stringify(linesToolManifest({ kubi: false, genAi: true, role: 'lines' }).tools).includes('saveTo'), 'it has no project to save into');
   const asks = [...all, 'asset_add', ...tidying, 'gen_propose'].filter((name) => !isUngatedLinesTool(`mcp__lines__${name}`));
   assert.deepEqual(asks, ['asset_delete', 'gen_propose'], 'what can be put back asks nobody');
-  // Codex has no card to run one from, and none that can save.
+  // Codex can propose one, its card raised by the dispatcher, and has nothing that can save.
   const codex = codexToolManifest({ kubi: false, genAi: true });
-  assert.deepEqual(gen(codex), [...all, 'asset_add', ...tidying]);
+  assert.deepEqual(gen(codex), [...all, 'asset_add', ...tidying, 'gen_propose']);
   assert.ok(!JSON.stringify(codex.tools).includes('saveTo'));
 });
 
@@ -805,6 +805,41 @@ test('a Gen AI call is refused without the flag, from the coordinator, and where
   assert.match(text(await codex('gen_propose', { modelSlug: 'a', prompt: 'b' })), /cannot be proposed from this session/);
   assert.match(text(await codex('asset_get', { assetId: 'a', saveTo: 'x.png' })), /cannot be saved from this session/);
   assert.match(text(await codex('asset_delete', { assetIds: ['a'] })), /cannot be asked for here/);
+});
+
+test('a codex session proposes a generation on a card, and goes on with the job the user ran there', async () => {
+  const h = harness();
+  const started: unknown[] = [];
+  const genAi = {
+    enabled: true,
+    propose: async (input: Record<string, unknown>) =>
+      input.modelSlug === 'words-only' ? { ok: false, message: 'It takes no images.' } : { ok: true, input: { ...input, settings: { count: '1' }, title: 'One picture' } },
+    started: (...args: unknown[]) => (started.push(args), { draft: { model: 'm', prompt: 'a garden', values: {}, refs: [{ id: 'view', name: 'view' }] }, estimateUsd: 0.04 }),
+  };
+  const ctx = { ...h.ctx, genAi } as unknown as typeof h.ctx;
+  const asked: unknown[] = [];
+  let answer: McpApproval = { allow: false, message: 'Warmer light, please.' };
+  const session = (sessionId: string) => ({ sessionId, approve: async (...args: unknown[]) => (asked.push(args), answer) }) as never;
+  const codex = createMcpDispatcher(ctx, session('s'), { allowWrites: false, allowNoCard: true });
+  const proposal = { modelSlug: 'm', prompt: 'a garden', referenceAssetIds: ['view'] };
+
+  assert.equal(text(await codex('gen_propose', { ...proposal, modelSlug: 'words-only' })), 'It takes no images.');
+  assert.deepEqual(asked, [], 'nobody is asked about one its model cannot run');
+
+  const denied = await codex('gen_propose', proposal);
+  assert.deepEqual([denied.isError, text(denied)], [true, 'Warmer light, please.']);
+  assert.deepEqual(asked, [['mcp__lines__gen_propose', { ...proposal, settings: { count: '1' }, title: 'One picture' }]]);
+  assert.deepEqual(started, []);
+
+  answer = { allow: true, input: { ...proposal, jobId: 'job-1' } };
+  const ran = json(await codex('gen_propose', proposal));
+  assert.deepEqual([ran.jobId, ran.referenceAssetIds, started], ['job-1', ['view'], [['s', 'job-1']]]);
+
+  const lines = h.sessions.createSession({ name: 'Lines', cwd: '/tmp', model: 'gpt-6.1-terra', permissionMode: 'default' });
+  lines.role = 'lines';
+  const coordinator = createMcpDispatcher(ctx, session(lines.id), { allowWrites: false, allowNoCard: true });
+  assert.match(text(await coordinator('gen_propose', proposal)), /not for Lines, the coordinator/);
+  assert.equal(asked.length, 2, 'no card for the coordinator');
 });
 
 test('a codex session deletes assets once the user has said so on a card that names them', async () => {

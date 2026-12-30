@@ -9,7 +9,8 @@ import type { AuthManager } from './auth.ts';
 import { GuardAllowlist } from './autoGuard.ts';
 import { McpConnections } from './mcpConnections.ts';
 import type { OpenaiAuthManager } from './openaiAuth.ts';
-import { CODEX_KUBI_INSTRUCTION } from './mcpWorkflowTools.ts';
+import { CODEX_KUBI_CONTEXT } from './kubiAgent.ts';
+import { CODEX_KUBI_HANDOVER_INSTRUCTION, CODEX_KUBI_INSTRUCTION } from './mcpWorkflowTools.ts';
 import { CODEX_PLAN_DESIGN_PROMPT, SessionManager, VOICE_PROMPT } from './sessions.ts';
 import { createStore } from './store.ts';
 import type { WorkerClient } from './workerClient.ts';
@@ -1029,7 +1030,24 @@ test("Kubi's rules reach codex as developer instructions, only where Kubi is off
     await settle();
     return String(h.pushes[0]!.options.developerInstructions ?? '');
   };
+  assert.ok((await instructions()).endsWith(CODEX_KUBI_HANDOVER_INSTRUCTION));
+  // A thread keeps the instructions it began with, so an older one is told with the turn.
+  const rules = async () => {
+    const h = harness();
+    h.sessions.prompt('s1', 'go');
+    await settle();
+    return h.pushes[0]!.options.currentRules;
+  };
+  assert.deepEqual(await rules(), { lines_kubi: CODEX_KUBI_CONTEXT });
+  // One that cannot run a sub-agent the way Lines needs it draws by itself.
+  const old = path.join(TMP, 'codex-old');
+  fs.writeFileSync(old, '#!/bin/sh\necho "codex-cli 0.170.0"\n', { mode: 0o755 });
+  process.env.LINES_CODEX_PATH = old;
+  await refreshCodex();
   assert.ok((await instructions()).endsWith(CODEX_KUBI_INSTRUCTION));
+  assert.equal(await rules(), undefined);
+  process.env.LINES_CODEX_PATH = FAKE_CODEX;
+  await refreshCodex();
   process.env.LINES_KUBI_DESIGN = '0';
   try {
     assert.ok(!(await instructions()).includes('Kubi'));
@@ -1179,4 +1197,168 @@ test('a turn held by ask-mode routing keeps its image', async () => {
   h.sessions.routingChoice('s1', true);
   await settle();
   assert.deepEqual(imagesOf(h.pushes[0]!), ['png-bytes']);
+});
+
+// ── Sub-agents: background tasks of a GPT session ────────────────────────────
+
+const CHILD = { taskId: 'th_kid', toolUseId: 'codex_spawn' };
+const fromChild = (method: string, params: Record<string, unknown> = {}) => ({ ...notify(method, { threadId: 'th_kid', ...params }), child: CHILD });
+const liveSet = (...ids: string[]) => ({
+  type: 'system',
+  subtype: 'background_tasks_changed',
+  tasks: ids.map((id) => ({ task_id: id, task_type: 'local_agent', description: 'Pine row' })),
+});
+const childEnded = (status = 'completed', summary = 'Drew Pine (#n1).') => ({
+  type: 'system',
+  subtype: 'task_notification',
+  task_id: 'th_kid',
+  tool_use_id: 'codex_spawn',
+  status,
+  summary,
+  description: 'Pine row',
+});
+const usage = (total: number) => {
+  const breakdown = { totalTokens: total, inputTokens: total, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 0, reasoningOutputTokens: 0 };
+  return { tokenUsage: { last: { ...breakdown, totalTokens: 100, inputTokens: 100 }, total: breakdown } };
+};
+const pushed = (h: ReturnType<typeof harness>, i: number) => (h.pushes[i]!.message as { text: string }).text;
+
+/** A GPT session whose first turn handed work to a sub-agent and is still running. */
+async function handedOver() {
+  process.env.LINES_CODEX_PATH = FAKE_CODEX;
+  await refreshCodex();
+  const h = harness();
+  h.sessions.prompt('s1', 'draw a pine');
+  await settle();
+  const s1 = () => h.sessions.get('s1')!;
+  s1().codexThreadId = 'th_1';
+  const on = (m: { type: string }) => h.sessions.handleWorkerEvent('s1', m as never);
+  on(notify('turn/started', { threadId: 'th_1', turn: { id: 't1' } }));
+  on(liveSet('th_kid'));
+  /** As the worker sends it: the end of the turn, then of its stream. */
+  const endTurn = () => {
+    on(notify('turn/completed', { threadId: 'th_1', turn: { id: 't1', status: 'completed' } }));
+    h.sessions.handleWorkerEnded('s1');
+  };
+  return { ...h, s1, on, endTurn };
+}
+
+test('a sub-agent outlives the turn that started it, and its end starts the turn that answers for it', async () => {
+  const h = await handedOver();
+  h.endTurn();
+  assert.equal(h.s1().status, 'done');
+  assert.deepEqual(h.s1().backgroundTasks?.map((t) => t.description), ['Pine row'], 'the end of the turn is not the end of codex');
+  assert.equal(h.sessions.hasBackgroundTasks('s1'), true);
+
+  h.on(childEnded());
+  h.on(liveSet());
+  await settle();
+  assert.equal(h.pushes.length, 2);
+  assert.match(pushed(h, 1), /"Pine row" has finished\. Its last words:\nDrew Pine \(#n1\)\./);
+  assert.equal(h.s1().status, 'running');
+  assert.equal(h.store.loadTranscript('s1').filter((e) => e.kind === 'user').length, 1, 'no message of the user stands for it');
+  assert.equal(h.sessions.hasBackgroundTasks('s1'), false);
+  h.endTurn();
+  await settle();
+  assert.equal(h.pushes.length, 2, 'told once');
+  assert.equal(h.s1().status, 'done');
+});
+
+test('a sub-agent that ends during the main turn is told of after it, unless codex already did', async () => {
+  const heard = await handedOver();
+  heard.on(childEnded());
+  // The first request to end may have been sent before; the next one carried the answer.
+  heard.on(notify('thread/tokenUsage/updated', { threadId: 'th_1', ...usage(100) }));
+  heard.on(notify('thread/tokenUsage/updated', { threadId: 'th_1', ...usage(200) }));
+  heard.on(liveSet());
+  heard.endTurn();
+  await settle();
+  assert.equal(heard.pushes.length, 1);
+
+  const unheard = await handedOver();
+  unheard.on(childEnded());
+  unheard.on(liveSet());
+  assert.equal(unheard.sessions.hasBackgroundTasks('s1'), true, 'a workflow step waits for the answer too');
+  unheard.on(notify('thread/tokenUsage/updated', { threadId: 'th_1', ...usage(100) }));
+  unheard.endTurn();
+  await settle();
+  assert.equal(unheard.pushes.length, 2);
+  assert.equal(unheard.s1().status, 'running', 'the end of the old turn does not settle the new one');
+});
+
+test('a sub-agent the user stopped wakes nobody; their next message brings it along', async () => {
+  const h = await handedOver();
+  h.endTurn();
+  h.on(childEnded('stopped', ''));
+  h.on(liveSet());
+  await settle();
+  assert.equal(h.pushes.length, 1);
+  assert.equal(h.sessions.hasBackgroundTasks('s1'), false);
+  h.sessions.prompt('s1', 'try again');
+  await settle();
+  assert.match(pushed(h, 1), /"Pine row" was stopped by the user\.[\s\S]*try again/);
+});
+
+test('a queued message goes first and takes the report with it, in one turn', async () => {
+  const h = await handedOver();
+  h.on(childEnded());
+  h.on(liveSet());
+  h.sessions.userPrompt('s1', 'and make it green', [], []);
+  h.endTurn();
+  await settle();
+  // Sent into the running turn first, which ended without taking it in.
+  assert.equal(h.pushes.length, 3);
+  assert.match(pushed(h, 2), /Drew Pine[\s\S]*and make it green/);
+  assert.equal(h.s1().status, 'running');
+});
+
+test("a sub-agent's work goes under its card, costs the session, and leaves the main turn alone", async () => {
+  const h = await handedOver();
+  h.on(notify('thread/tokenUsage/updated', { threadId: 'th_1', ...usage(100) }));
+  h.endTurn();
+  assert.equal(h.s1().totalTokens, 100);
+  h.on(fromChild('item/completed', { item: { type: 'agentMessage', id: 'k1', text: 'Drawing.' } }));
+  h.on(fromChild('thread/tokenUsage/updated', usage(100)));
+  h.on(fromChild('thread/tokenUsage/updated', usage(200)));
+  assert.equal(h.s1().status, 'done');
+  const last = h.store.loadTranscript('s1').at(-1)!.data as { parent_tool_use_id?: string };
+  assert.equal(last.parent_tool_use_id, 'codex_spawn');
+  h.on(childEnded());
+  h.on(notify('thread/tokenUsage/updated', { threadId: 'th_1', ...usage(200) }));
+  h.endTurn();
+  assert.equal(h.s1().totalTokens, 400, 'both threads, each counted once');
+});
+
+test("a sub-agent's card, once answered, leaves a session with no turn at rest", async () => {
+  const h = await handedOver();
+  h.endTurn();
+  const s = h.sessions as unknown as { worker: { rpcResult: () => void } };
+  s.worker.rpcResult = () => {};
+  void h.sessions.handleWorkerRpc({ id: 'c1', sessionId: 's1', kind: 'canUseTool', resend: false, payload: { toolName: 'Bash', input: { command: 'make' } } });
+  await settle();
+  assert.equal(h.s1().status, 'waiting-permission');
+  h.sessions.resolvePermission('s1', 'c1', true);
+  await settle();
+  assert.equal(h.s1().status, 'idle');
+});
+
+test('a call from a sub-agent is its session\'s; a rewound conversation hears nothing of the old one', async () => {
+  const h = await handedOver();
+  assert.equal(h.sessions.sessionIdForCodexThread('th_kid'), 's1');
+  assert.equal(h.sessions.sessionIdForCodexThread('th_other'), undefined);
+  h.on(childEnded('stopped', ''));
+  h.s1().codexThreadId = 'th_2';
+  h.endTurn();
+  h.sessions.prompt('s1', 'hello');
+  await settle();
+  assert.equal(pushed(h, 1).includes('Pine row'), false);
+});
+
+test('the main agent cannot draw, however often it tries; its sub-agent can', async () => {
+  const h = await handedOver();
+  const refuse = (thread: string, tool = 'edit_3d') => h.sessions.refuseInlineKubi('s1', thread, tool);
+  assert.equal(refuse('th_1', 'read_design'), null, 'looking is its own to do');
+  assert.equal(refuse('th_kid'), null);
+  // Let through on a second try, it was simply tried twice (seen on 2026-12-30).
+  for (let i = 0; i < 3; i++) assert.match(refuse('th_1') ?? '', /calling this again will not draw it either[\s\S]*spawn_agent/);
 });

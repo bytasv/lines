@@ -1,5 +1,5 @@
 import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { canInterjectWith, isStudio } from '@lines/shared';
+import { annotationsAsList, annotationsInWords, pictureMarksInWords, canInterjectWith, isStudio, withReferences } from '@lines/shared';
 import {
   ActionIcon,
   Badge,
@@ -83,7 +83,7 @@ import {
 } from '../lib/permissionModes';
 import { withStarter } from '../lib/connectionStarters';
 import { attachedId, withAttachedWords } from '../lib/attachedMentions';
-import { buildExpandedPrompt, type MentionCandidate, type MentionValue, uniqueMentions } from '../lib/mentions';
+import { type MentionCandidate, type MentionValue, uniqueMentions } from '../lib/mentions';
 import { linkedMachineHealth } from '../lib/machineHealth';
 import { useCan, useIsGuestOnSession, useSessionMachine, useSessionMachineHealth } from '../lib/can';
 import { usePresence } from '../lib/presence';
@@ -119,11 +119,16 @@ import { isTextField, usePasteTarget } from '../lib/usePasteTarget';
 import { inDialog, useWindowFileDrop } from '../lib/useWindowFileDrop';
 import { FileDropPanel, FileDropScrim } from './FileDrop';
 import styles from './Composer.module.css';
-import { KubiNoteChips, KubiSelectionChip, useKubiOrigin } from './KubiPane';
+import { KubiSelectionChip, useKubiOrigin } from './KubiPane';
 import { attachedKubiSelection, dismissKubiSelection, kubiSelectionMention, useKubiSelection } from '../lib/kubiSelection';
 import { settlePlanDesign } from '../lib/planActions';
 import { planQuote, setPlanQuote, usePlanQuote, withPlanQuote } from '../lib/planQuote';
-import { addKubiNote, foldKubiNotes, kubiNotes, takeKubiNotes, useKubiNotes } from '../lib/kubiNotes';
+import { addAnnotation, annotatedCanvas, layerAnnotation, restoreAnnotations, takeAnnotations, useAnnotations } from '../lib/annotations';
+import { draftOf, joinDrafts } from '../lib/promptDraft';
+import { DesignAnnotationLines } from './annotate/DesignAnnotationLines';
+import { PictureAnnotator } from './annotate/PictureAnnotator';
+import { PictureMarkLines, TileMarks } from './annotate/MarkedPicture';
+import { readyMarked, usePictureMarks, withMarkedCopy } from '../lib/pictureMarks';
 
 /**
  * Read a File into a raw-base64 PromptAttachment, downscaling large photos
@@ -143,21 +148,26 @@ function sendPromptMessage(
   attachments: PromptAttachment[],
   opts?: { queue?: boolean },
 ): void {
+  // Each picture that was drawn on goes with a copy that shows it (lib/pictureMarks.ts).
+  attachments = attachments.map(withMarkedCopy);
   // The Kubi canvas selection rides along like a mention (lib/kubiSelection.ts):
   // read at send time, so a dictated Send carries what is selected then.
   const kubi = attachedKubiSelection(sessionId);
-  // Canvas notes (lib/kubiNotes.ts) fold into one numbered message; the
-  // attached selection with what was typed is the last note.
-  const folded = foldKubiNotes(kubiNotes(sessionId), value.text, kubi);
-  if (folded) takeKubiNotes(sessionId);
+  // What was drawn on the design (lib/annotations.ts) goes with it, all of it, and the drawing is over.
+  const annotations = takeAnnotations(sessionId);
+  annotatedCanvas(sessionId)?.stop();
   const own = withAttachedWords(value.ranges, attachments);
-  const mentions = folded ? [...own, ...folded.mentions] : kubi ? [...own, kubiSelectionMention(kubi)] : own;
+  const mentions = kubi ? [...own, kubiSelectionMention(kubi)] : own;
   // Bake the @mention expansions into the text (so workflow-first-prompt and
   // offline queueing see it too); `mentions` rides along display-only.
   // The passage of the plan it is about ("Ask" in the plan), read at send time too.
   const quote = planQuote(sessionId);
   if (quote) setPlanQuote(sessionId, null);
-  const expanded = withPlanQuote(quote, buildExpandedPrompt(folded ? folded.text : value.text.trim(), mentions));
+  // A bridge that knows no annotations would drop them: there they are a list in the message itself.
+  const { sessionMachine, primaryDeviceId, machines } = useStore.getState();
+  const takes = !!machines[sessionMachine[sessionId] ?? primaryDeviceId ?? '']?.bridge?.annotations;
+  const typed = takes ? value.text.trim() : [annotationsAsList(annotations), value.text.trim()].filter(Boolean).join('\n\n');
+  const expanded = withPlanQuote(quote, withReferences(typed, [...uniqueMentions(mentions).map((m) => m.expansion), ...attachments.flatMap((a, i) => (a.marks?.length ? [pictureMarksInWords(i + 1, a.name, a.marks, takes && !!a.marked)] : [])), annotationsInWords(annotations)]));
   const wireMentions = uniqueMentions(mentions).map(({ kind, id, label, detail }) => ({
     kind,
     id,
@@ -174,10 +184,11 @@ function sendPromptMessage(
     text: expanded,
     attachments,
     mentions: wireMentions.length ? wireMentions : undefined,
+    ...(takes && annotations.length ? { annotations } : {}),
     // Kept only if the server queues this prompt, so the queue row can be
     // re-opened in a composer with its pills instead of the expanded text.
-    // Not for folded notes or a quoted plan: the sent text is no longer what the composer held.
-    draft: value.ranges.length && !folded && !quote ? value : undefined,
+    // Not with a quoted plan, or annotations in the text: that is no longer what the composer held.
+    draft: value.ranges.length && !quote && typed === value.text.trim() ? value : undefined,
     // "Do this after": hold until the turn settles instead of steering into it.
     queue: opts?.queue || undefined,
   });
@@ -298,6 +309,7 @@ function AttachmentChip({
 }) {
   const isImage = att.mediaType.startsWith('image/');
   const asset = useAsset(isImage ? null : att.asset);
+  const [ratio, setRatio] = useState(1);
   return (
     <div className={styles.file}>
       {isImage || asset ? (
@@ -307,7 +319,8 @@ function AttachmentChip({
           onClick={asset ? () => viewAsset(asset.id) : onOpen}
           style={{ cursor: 'zoom-in' }}
         >
-          {asset ? <AssetFace asset={asset} /> : <img src={`data:${att.mediaType};base64,${att.data}`} alt={att.name} />}
+          {asset ? <AssetFace asset={asset} /> : <img src={`data:${att.mediaType};base64,${att.data}`} alt={att.name} onLoad={(e) => setRatio(e.currentTarget.naturalWidth / (e.currentTarget.naturalHeight || 1))} />}
+          <TileMarks marks={att.marks} ratio={ratio} />
         </UnstyledButton>
       ) : (
         <div className={styles.fileThumb} />
@@ -634,18 +647,45 @@ export function Composer({
 
   // While dictating, Send finishes the recording and sends with the transcript,
   // so there is always something on its way.
-  const notes = useKubiNotes(session.id);
+  const { items: annotations } = useAnnotations(session.id);
   const kubiSelected = useKubiSelection(session.id);
-  const nothingToSend = voice === 'idle' && !prompt.text.trim() && attachments.length === 0 && notes.length === 0;
-  // "Add note": pin the typed text on the attached Kubi selection, then clear
-  // both, so the next selection and text make the next note.
+  const nothingToSend = voice === 'idle' && !prompt.text.trim() && attachments.length === 0 && annotations.length === 0;
+  // "Add note": the typed text becomes an annotation on the attached Kubi selection, and
+  // both are cleared, so the next selection and text make the next one.
   const canAddNote = !!kubiSelected?.attached && !!prompt.text.trim() && canPrompt;
   const addNote = () => {
     if (!kubiSelected?.attached || !prompt.text.trim()) return;
-    addKubiNote(session.id, kubiSelected.selection, prompt.text);
+    if (!addAnnotation(session.id, layerAnnotation(kubiSelected.selection, prompt.text.trim(), session.design?.projectId))) {
+      useStore.getState().setActionError('That is as many annotations as one message takes: send these first.');
+      return;
+    }
     setPrompt({ text: '', ranges: [] });
     dismissKubiSelection(session.id);
   };
+  // Drawing on an attached picture: it opens over the chat, so that its comments are written right here.
+  const drawsPictures = useStore((s) => !!s.machines[s.sessionMachine[session.id] ?? s.primaryDeviceId ?? '']?.bridge?.annotations) && !isPhone && canPrompt;
+  const pictureMarks = usePictureMarks(
+    useMemo(() => attachments.flatMap((a, i) => (a.mediaType.startsWith('image/') && a.mediaType !== 'image/svg+xml' && a.data ? [{ id: String(i), label: a.name, marks: a.marks ?? [] }] : [])), [attachments]),
+    (id, marks) => setAttachments((all) => all.map((a, i) => (String(i) === id ? { ...a, marks: marks.length ? marks : undefined } : a))),
+  );
+  const [openedPicture, setOpenedPicture] = useState<string | null>(null);
+  const [drawing, setDrawing] = useState(false);
+  const opened = drawsPictures && openedPicture !== null ? attachments[Number(openedPicture)] : undefined;
+  const closePicture = () => {
+    setOpenedPicture(null);
+    setDrawing(false);
+    pictureMarks.pick(null);
+  };
+  const openAttachment = (i: number) => {
+    if (drawsPictures && pictureMarks.pictures.some((p) => p.id === String(i))) setOpenedPicture(String(i));
+    else setLightbox(`data:${attachments[i].mediaType};base64,${attachments[i].data}`);
+  };
+  const removeAttachment = (i: number) => {
+    // The ones after it are counted anew.
+    closePicture();
+    setAttachments((a) => a.filter((_, j) => j !== i));
+  };
+  useEffect(() => readyMarked(attachments), [attachments]);
   const preparing = pendingFiles.length > 0;
   const cannotSend = nothingToSend || preparing || machineBlock !== null || !canPrompt;
   const empty = nothingToSend && !preparing;
@@ -713,8 +753,7 @@ export function Composer({
   // Not while dictating: live dictation rewrites the prompt from its own
   // snapshot, so anything put in meanwhile would be lost.
   //
-  // `mentions` is not restored: the stored text is the expanded form, so there
-  // are no pill ranges left to paint over it.
+  // The stored text is the expanded form: draftOf takes it apart again.
   const prefill = useStore((s) => s.composerPrefill[session.id]);
   const takeComposerPrefill = useStore((s) => s.takeComposerPrefill);
   useEffect(() => {
@@ -724,7 +763,9 @@ export function Composer({
       setPrompt((current) => withStarter(current, prefill.text, prefill.starters));
     } else {
       // A rewind replaces the draft. A guide example only targets a newly created chat.
-      setPrompt({ text: prefill.text, ranges: [] });
+      const draft = draftOf(prefill);
+      setPrompt({ text: draft.text, ranges: draft.ranges });
+      restoreAnnotations(session.id, draft.annotations);
       setAttachments(prefill.attachments);
     }
     textareaRef.current?.focus();
@@ -735,10 +776,9 @@ export function Composer({
       const rejected = (event as CustomEvent<Extract<ClientMessage, { type: 'prompt' }>>).detail;
       if (rejected.sessionId !== session.id) return;
       event.preventDefault(); // This mounted composer owns attachment persistence.
-      setPrompt((current) => ({
-        text: [rejected.text, current.text].filter(Boolean).join('\n\n'),
-        ranges: [],
-      }));
+      const draft = draftOf(rejected);
+      setPrompt((current) => joinDrafts(draft, current));
+      restoreAnnotations(session.id, draft.annotations);
       setAttachments((current) => [...(rejected.attachments ?? []), ...current]);
     };
     window.addEventListener('lines:prompt-restored', restore);
@@ -793,6 +833,7 @@ export function Composer({
       if (!prev.pendingCreate || state.pendingCreate || prev.sessions[next]) return;
       writeDraft(next, draft);
       void writeDraftAttachments(next, draftAttachments);
+      restoreAnnotations(next, takeAnnotations(sourceId));
       writeDraft(sourceId, { text: '', ranges: [] });
       void writeDraftAttachments(sourceId, []);
     });
@@ -954,6 +995,7 @@ export function Composer({
   };
 
   const sendPrompt = (value: MentionValue, opts?: { queue?: boolean }) => {
+    closePicture();
     sendPromptMessage(session.id, value, attachments, opts);
     setPrompt({ text: '', ranges: [] });
     setAttachments([]);
@@ -1444,7 +1486,7 @@ export function Composer({
         />
       )}
       <PlanQuoteChip sessionId={session.id} />
-      <KubiNoteChips sessionId={session.id} />
+      <DesignAnnotationLines sessionId={session.id} />
       <KubiSelectionChip sessionId={session.id} onAddNote={canAddNote ? addNote : undefined} />
       {!isPhone && (attachments.length > 0 || pendingFiles.length > 0) && (
         <div className={styles.attachments}>
@@ -1452,8 +1494,8 @@ export function Composer({
             <AttachmentChip
               key={i}
               att={att}
-              onOpen={() => setLightbox(`data:${att.mediaType};base64,${att.data}`)}
-              onRemove={() => setAttachments((a) => a.filter((_, j) => j !== i))}
+              onOpen={() => openAttachment(i)}
+              onRemove={() => removeAttachment(i)}
             />
           ))}
           {pendingFiles.map((f) => (
@@ -1477,8 +1519,8 @@ export function Composer({
             <PreviewTile
               key={i}
               att={att}
-              onOpen={() => setLightbox(`data:${att.mediaType};base64,${att.data}`)}
-              onRemove={() => setAttachments((a) => a.filter((_, j) => j !== i))}
+              onOpen={() => openAttachment(i)}
+              onRemove={() => removeAttachment(i)}
             />
           ))}
           {pendingFiles.map((f) => (
@@ -1507,6 +1549,7 @@ export function Composer({
           )}
         </Group>
       )}
+      <PictureMarkLines held={pictureMarks} hint={drawing} onDone={() => rootRef.current?.querySelector<HTMLElement>('[data-picture-stage]')?.focus({ preventScroll: true })} onShow={(id) => openAttachment(Number(id))} />
       {suggestion && (
         // Ask-mode routing: the turn is held on the bridge until one of these.
         <Paper withBorder radius="md" p="xs" mx={6} mb={6}>
@@ -1966,6 +2009,19 @@ export function Composer({
         <ComposerLight exiting={light === 'exiting'} halo={!isPhone} dropping={drop.zone !== 'off'} open={genOffered ? tab : undefined} />
       )}
       <ComposerPasteHint active={pasteReady} what={onGen ? 'media' : undefined} open={genOffered ? tab : undefined} />
+      {opened && !onGen && (
+        <PictureAnnotator
+          key={openedPicture}
+          id={openedPicture!}
+          src={`data:${opened.mediaType};base64,${opened.data}`}
+          name=""
+          box={rootRef.current}
+          held={pictureMarks}
+          drawing={drawing}
+          onDrawing={setDrawing}
+          onClose={closePicture}
+        />
+      )}
       {assetDrop.cover}
       <FileDropScrim active={drop.zone !== 'off'} />
     </div>

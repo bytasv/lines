@@ -39,6 +39,8 @@ import {
   checkReadInput,
   checkRenderBatch,
   checkSceneInput,
+  CODEX_KUBI_TASK,
+  KUBI_AGENT_NAME,
   KUBI_FRAMES_MAX,
   narrowComponentsResult,
   KUBI_CONNECT_WAIT_MS,
@@ -74,6 +76,7 @@ import {
   validateWorkflow,
   type StepForValidation,
 } from '@lines/shared';
+import { KUBI_BRIEF, KUBI_HANDED_OVER, KUBI_HELPER_RULES, KUBI_MAY_LOOK, KUBI_WHILE_IT_RUNS, kubiDrawingRules } from './kubiAgent.ts';
 import type { KubiRelayOp, KubiRelayOutcome } from './kubiDesignRelay.ts';
 import type { CaptureOutcome } from './kubiCapture.ts';
 import { buildFromPlan, notAsAsked, sceneFromPlan, type SceneOutcome } from './kubiScene.ts';
@@ -769,20 +772,19 @@ const KUBI_TOOLS: McpToolSpec[] = [
  * the opening question and what its answer means come first, and the whole stays
  * under the limit; what a tool's own description says is not repeated here.
  *
- * One text for both engines, with the few sentences that name an engine's own
- * tools passed in.
+ * One text for both engines, with what differs passed in: the sentences that name an
+ * engine's own tools, and how the work is done. A codex session draws for itself, a
+ * Claude one hands it to a background agent (kubiAgent.ts).
  */
 interface KubiEngineWording {
   /** How the opening question is asked, up to the colon. */
   ask: string;
   /** The question tools not to use while designing. */
   noQuestions: string;
-  /** How a new definition is written without a card, up to the list of what it may not use. */
-  write: string;
-  /** Who draws. */
-  drawing: string;
-  /** Where the look comes from, ending in a space; empty for an engine that needs no telling. */
-  look: string;
+  /** What to do with the options, up to the reply about them. */
+  options: string;
+  /** How the work in Kubi is done: by itself, or by handing it over. */
+  how: string;
 }
 
 const kubiInstruction = (w: KubiEngineWording): string =>
@@ -801,33 +803,24 @@ const kubiInstruction = (w: KubiEngineWording): string =>
   'design; never write a plan that defers the design to a later step. ' +
   // How to talk while designing.
   `While designing, talk in the chat: no question cards (${w.noQuestions}), that opening question is the only ` +
-  'one. Draw the options as frames, say in a short reply what you drew and which you would pick, then end your turn. ' +
+  `one. ${w.options}, then end your turn. ` +
   'A plan-mode session is then in Design mode ' +
   '(app code read-only) until the user presses "Settle plan", which asks you for the plan. ' +
-  // How to draw.
-  w.look +
-  "How: (1) mcp__lines__list_components shows the islands, the repo's real components. (2) If one the task needs, its nested parts or " +
-  'its siblings have no definition, write .kubi/components/<Name>.kubi.tsx like the existing ones (read two or three first; one per component; touch only ' +
-  `.kubi/** while designing; ${w.write}: no require, Node modules, process, network or eval), ` +
-  'then list_components with wait: true. (3) mcp__lines__render_design: HTML around islands, one labelled frame per state or ' +
-  'alternative, each with `about`, in ONE call. Never redraw an existing part by hand, never capture a page unless the user explicitly asks. Keep frames ' +
-  `lean: the app around the part (transcript, composer, sidebar) goes in as islands, only what is new is hand-written. ${w.drawing} ` +
-  '(4) To change a design, never touch code: ' +
-  'mcp__lines__copy_island, then edit the copy with render_design; the island stays as the current look. Read a design the user may ' +
-  'have edited first. (5) Code changes only when the user asks to sync (build, implement): mcp__lines__read_design the chosen copy ' +
-  "(code: true), implement it in the components it came from the codebase's way (Kubi's code is a reference, not to paste), list_components with wait: true and afterHash, then redraw: replace " +
-  'the copy with the island in the same story/props. To clear: mcp__lines__delete_design. Lines connects components itself. Never ask ' +
-  'the user to press Connect or start anything; if list_components reports a failure, say what failed.';
+  w.how;
 
 const KUBI_INSTRUCTION = kubiInstruction({
   ask: 'with AskUserQuestion, alone in its call',
   noQuestions: 'no AskUserQuestion, no request_user_input',
-  write: 'no permission card while it is plain design code',
-  drawing:
-    'For several alternatives, a sub-agent on a faster model (Agent with model "sonnet") can draw from a short brief: islands, ' +
-    'stories, each direction, colours, spacing; planning and the talk stay here.',
-  // Claude's text is within 30 characters of the limit, and it keeps to the app's palette unasked.
-  look: '',
+  options:
+    'Have the options drawn as frames; once they are, say in a short reply what was drawn and which you would pick',
+  how:
+    `Who draws: the \`${KUBI_AGENT_NAME}\` agent, in the background, so the chat stays free. Give it every change in Kubi, ` +
+    `${KUBI_HANDED_OVER}; never make one yourself, nor through another agent. ${KUBI_MAY_LOOK}` +
+    `Call Agent with subagent_type "${KUBI_AGENT_NAME}". It sees only your brief, so put all of it in: ${KUBI_BRIEF}` +
+    'For several alternatives, model "sonnet" is faster. ' +
+    'Then say in one line what is being made and end your turn: no waiting, no polling. When it reports, reply as above. ' +
+    'One Kubi job at a time: a follow-up on running work goes to that agent (SendMessage) or waits for its report. ' +
+    KUBI_WHILE_IT_RUNS,
 });
 
 /**
@@ -835,15 +828,51 @@ const KUBI_INSTRUCTION = kubiInstruction({
  * (see `buildCodexOptions`), not the MCP server's: measured on codex 0.177.4, the
  * model sees under 1,000 characters of a server's `instructions`.
  */
-export const CODEX_KUBI_INSTRUCTION = kubiInstruction({
+const CODEX_ASK = {
   ask: 'with request_user_input, alone in its call (without that tool, ask it in a chat reply and end your turn)',
   noQuestions: 'no request_user_input',
-  write: 'add them with apply_patch, in a patch that touches nothing else; a new file needs no permission card while it is plain design code',
-  drawing: 'Draw from this main thread, never from a sub-agent: Lines cannot tell which session a sub-agent draws for.',
-  look:
-    "Look: before the first drawing, read the app's theme and page CSS and the repo's design rules, and look at a few existing " +
-    'screenshots if there are any. Take every colour, font and radius from them. Alternatives differ in layout, story and copy, never in ' +
-    'palette or typeface, unless the user asks for a new visual identity; "different angles" is not that. ',
+};
+const CODEX_LOOK =
+  "Look: before the first drawing, read the app's theme and page CSS and the repo's design rules, and look at a few existing " +
+  'screenshots if there are any. Take every colour, font and radius from them. Alternatives differ in layout, story and copy, never in ' +
+  'palette or typeface, unless the user asks for a new visual identity; "different angles" is not that. ';
+const CODEX_WRITE =
+  'add them with apply_patch, in a patch that touches nothing else; a new file needs no permission card while it is plain design code';
+
+/** For a codex too old to run the sub-agent below (see codexCliRunsSubAgents). */
+export const CODEX_KUBI_INSTRUCTION = kubiInstruction({
+  ...CODEX_ASK,
+  options: 'Draw the options as frames, say in a short reply what you drew and which you would pick',
+  how:
+    CODEX_LOOK +
+    kubiDrawingRules({
+      write: CODEX_WRITE,
+      drawing: ' Draw from this main thread, never from a sub-agent: Lines cannot tell which session a sub-agent draws for.',
+    }),
+});
+
+/**
+ * And for one that runs sub-agents. Codex tells a model not to start any unless the user
+ * asks, so this says that they do. The sub-agent reads the same text, whether it inherits
+ * the conversation or not, so its own part is in it.
+ */
+export const CODEX_KUBI_HANDOVER_INSTRUCTION = kubiInstruction({
+  ...CODEX_ASK,
+  options: 'Have the options drawn as frames; once they are, say in a short reply what was drawn and which you would pick',
+  how:
+    'Who draws: a sub-agent, in the background, so the chat stays free. The user has explicitly asked for this delegation.\n\n' +
+    `If you are the main agent (/root): give it every change in Kubi, ${KUBI_HANDED_OVER}; never make one yourself. ${KUBI_MAY_LOOK}` +
+    `Call spawn_agent with task_name "${CODEX_KUBI_TASK}_" and two or three words for the job, such as ${CODEX_KUBI_TASK}_pine_row; leave ` +
+    `fork_turns out, so that it knows this conversation. Put in the message: ${KUBI_BRIEF}` +
+    'Then say in one line what is being made and end your turn: no wait_agent, no polling. Lines tells you when it is done, with its report; ' +
+    'then reply as above. One Kubi job at a time: a follow-up on running work goes to that agent (send_message) or waits for its report. ' +
+    KUBI_WHILE_IT_RUNS +
+    '\n\n' +
+    `If you are a ${CODEX_KUBI_TASK} sub-agent: you do the work in Kubi, and what is said to the main agent is not for you. Start no agents, ` +
+    'and ask nobody: where the brief leaves something open, take the most sensible reading and say so in your report. Do what the brief asks ' +
+    'for and nothing beside it. ' +
+    CODEX_LOOK +
+    `${kubiDrawingRules({ write: CODEX_WRITE, drawing: '' })} ${KUBI_HELPER_RULES.join(' ')}`,
 });
 
 const START_SESSION_INSTRUCTION =
@@ -869,7 +898,8 @@ export const LINES_TOOL_MANIFEST: McpToolManifest = {
 /**
  * The manifest a Claude-path session gets: the static one, plus the Kubi design
  * tools and their instructions where this bridge offers them (kubiDesignEnabled),
- * and the Gen AI tools for a user who has Gen AI. The coordinator gets the asset
+ * the tools of the asset library for a user who has one (`assets`), and those that
+ * generate for one who may (`genAi`, which has the library too). The coordinator gets the asset
  * library of the last, and nothing that makes anything.
  */
 export function linesToolManifest(opts: { kubi: boolean; role?: SessionMeta['role']; assets?: boolean; genAi?: boolean }): McpToolManifest {
@@ -911,7 +941,7 @@ function forCoordinator(spec: McpToolSpec): McpToolSpec {
  * That caller is a codex session, reaching us through `/lines-mcp`. The approval
  * claim above is true of the Claude path only — there, every non-readOnly Lines
  * tool but the `noCard` ones raises a card the user answers. A codex call arrives
- * as a plain HTTP request with no card anywhere, so serving it the writes would let a
+ * as a plain HTTP request with no card before it, so serving it the writes would let a
  * prompt-injected turn rewrite workflows (which later run as prompts) or add an
  * MCP server (which runs on every session) without anyone saying yes.
  */
@@ -929,10 +959,11 @@ export const LINES_READ_ONLY_MANIFEST: McpToolManifest = {
 /**
  * The manifest a codex session gets: the reads, `start_session`, and the Kubi
  * design tools where this bridge offers them. The Kubi tools raise no card on the
- * Claude path either; `start_session` is the one write here, and the dispatcher
+ * Claude path either; `start_session` is the one other write here, and the dispatcher
  * raises its card itself (see `McpToolSession.approve`). The server's own
  * instructions only point at them; the full text is {@link CODEX_KUBI_INSTRUCTION}.
- * Of the Gen AI tools it gets all but the generation, which has no card here.
+ * Of the Gen AI tools it gets all but saving into the project: a generation and a
+ * delete have their card raised by the dispatcher too.
  */
 export function codexToolManifest(opts: { kubi: boolean; coordinator?: boolean; assets?: boolean; genAi?: boolean }): McpToolManifest {
   if (opts.assets || opts.genAi) {
@@ -1487,8 +1518,8 @@ export function canvasResultText(c: KubiCanvasResult): string {
  * where an approval card gates each write (the Claude path), and a caller that
  * forgot to think about it must not get the writes for free. `allowNoCard` lets a
  * caller without writes run the `noCard` tools, which raise no card anywhere.
- * `start_session` is the one write such a caller can reach, because its session
- * can raise the card from here (`McpToolSession.approve`).
+ * `start_session`, `gen_propose` and `asset_delete` are the writes such a caller can
+ * reach, because its session can raise their card from here (`McpToolSession.approve`).
  */
 export function createMcpDispatcher(
   ctx: UserContext,
@@ -1515,17 +1546,20 @@ export function createMcpDispatcher(
       const off = genToolOff(ctx.genAi, toolName);
       if (off) return fail(off);
       if (!isLibraryTool(toolName) && session && isLinesSession(ctx.sessions.get(session.sessionId))) return fail(`${toolName} is not for Lines, the coordinator. Start a session for it.`);
-      if (!opts.allowWrites && (toolName === GEN_PROPOSE || savesAsset(toolName, args))) {
-        return fail(
-          toolName === GEN_PROPOSE
-            ? 'A generation cannot be proposed from this session. Tell the user the model, the prompt and the settings, and they can run it in the Gen AI tab.'
-            : 'An asset cannot be saved from this session. Tell the user which one, and they can download it from Assets.',
-        );
+      if (!opts.allowWrites && savesAsset(toolName, args)) {
+        return fail('An asset cannot be saved from this session. Tell the user which one, and they can download it from Assets.');
       }
       // Claude's call passed its card on the way here.
-      if (toolName === ASSET_DELETE && !opts.allowWrites) {
-        if (!session?.approve) return fail('Deleting needs the user\'s approval, which cannot be asked for here. Tell them which ones, and they can delete them in Assets.');
-        const asked = await ctx.genAi.deletion(args);
+      if ((toolName === GEN_PROPOSE || toolName === ASSET_DELETE) && !opts.allowWrites) {
+        if (!session?.approve) {
+          return fail(
+            toolName === GEN_PROPOSE
+              ? 'A generation cannot be proposed from this session. Tell the user the model, the prompt and the settings, and they can run it in the Gen AI tab.'
+              : 'Deleting needs the user\'s approval, which cannot be asked for here. Tell them which ones, and they can delete them in Assets.',
+          );
+        }
+        // A generation run from its card comes back with its job in `input`.
+        const asked = await (toolName === GEN_PROPOSE ? ctx.genAi.propose(args) : ctx.genAi.deletion(args));
         if (!asked.ok) return fail(asked.message);
         const answer = await session.approve(TOOL_PREFIX + toolName, asked.input);
         if (!answer.allow) return fail(answer.message);

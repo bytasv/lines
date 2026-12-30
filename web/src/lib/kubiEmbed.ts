@@ -14,13 +14,19 @@
 import {
   DESIGN_NAME_MAX,
   KUBI_REQUEST_ID,
+  ANNOTATIONS_MAX,
   UNSEEN_DESIGNS_MAX,
   isDesignProjectId,
+  isInlinePicture,
   isKubiPageId,
+  readDrawn,
+  type Annotation,
+  type AnnotationDrawn,
   type KubiDesignTarget,
   type KubiSceneInput,
   type SessionMeta,
 } from '@lines/shared';
+import { parseViewThings, type KubiViewThing } from './renderView.ts';
 
 export const KUBI_EMBED_PROTOCOL = 'kubi-embed/1';
 /** The `embed` query value Kubi keys its embed mode on. */
@@ -34,8 +40,8 @@ export type KubiErrorCode = 'forbidden' | 'not-found' | 'load-failed';
 export type KubiErrorReason = 'timeout' | 'network' | `http-${number}`;
 const KUBI_ERROR_REASON = /^(?:timeout|network|http-[1-5]\d\d)$/;
 /** Protocol additions a Kubi announces in `ready.features`. */
-export type KubiFeature = 'members' | 'preview' | 'unseen' | 'scene3d' | 'looks' | 'drawing';
-const KUBI_FEATURES: readonly KubiFeature[] = ['members', 'preview', 'unseen', 'scene3d', 'looks', 'drawing'];
+export type KubiFeature = 'members' | 'preview' | 'unseen' | 'scene3d' | 'looks' | 'drawing' | 'annotate';
+const KUBI_FEATURES: readonly KubiFeature[] = ['members', 'preview', 'unseen', 'scene3d', 'looks', 'drawing', 'annotate'];
 
 /**
  * One email a `members` could not apply: `no-account` (no Kubi account with that verified email
@@ -128,10 +134,48 @@ export type KubiToLines =
   | { type: 'seen'; nodeIds: string[] }
   /** A live component on this page changed since it was last drawn where it runs, or never was. */
   | { type: 'looksWanted'; pageId: string }
+  /** The canvas is being drawn on, or no longer. This and the next ones where `ready.features` has `annotate`. */
+  | { type: 'annotating'; on: boolean }
+  /** One was drawn, or moved. Kubi keeps a new one on the canvas until an `annotations` has it. */
+  | { type: 'annotation'; op: 'add' | 'change'; item: AnnotationDrawn }
+  | { type: 'annotationRemove'; id: string }
+  /** One was picked, or none is; `edit`: to write its comment. */
+  | { type: 'annotationPick'; id: string | null; edit?: boolean }
+  /** Bring back the last one removed. */
+  | { type: 'annotationUndo' }
+  /** A close-up of what it is on. */
+  | { type: 'annotationPicture'; id: string; picture: string }
+  /** The ones of the open page whose frame or layer is not there any more: all of them, on every change. */
+  | { type: 'annotationsGone'; ids: string[] }
+  /** The user wants a photorealistic picture of this 3D view: the drawing's name, the view as a JPEG, and what is to be seen in it. Only after `offerRender`. */
+  | { type: 'renderView'; name: string; picture: ArrayBuffer; things: KubiViewThing[] }
   /** The answer to `members`: the emails that could not be added or removed, each with why. */
   | { type: 'membersResult'; ok: boolean; failed: KubiMemberFailure[] }
   /** The one answer to a `createProject`, `renderDesign` or `getCanvas`. `data` is checked by its reader. */
   | { type: 'reply'; requestId: string; ok: boolean; data?: unknown; error?: string };
+
+export interface KubiAnnotations {
+  items: (AnnotationDrawn & { n: number; comment: string })[];
+  next: number;
+  picked: string | null;
+  hot: string | null;
+  peek: boolean;
+}
+
+/** The waiting annotations, or a sent message's in their place, as Kubi draws them in this document. */
+export function kubiAnnotations(
+  view: { items: Annotation[]; picked: string | null; hot: string | null; peek: { items: Annotation[]; hot: string | null } | null },
+  projectId: string,
+): KubiAnnotations {
+  const shown = view.peek ?? view;
+  return {
+    items: shown.items.flatMap(({ picture: _picture, projectId: own, ...a }, i) => (own && own !== projectId ? [] : [{ ...a, n: i + 1 }])),
+    next: view.items.length + 1,
+    picked: view.peek ? null : view.picked,
+    hot: shown.hot,
+    peek: view.peek !== null,
+  };
+}
 
 /**
  * The few Lines colours and type settings Kubi's chrome takes on. Values are CSS
@@ -213,6 +257,16 @@ export type LinesToKubi =
    * `watching`: the canvas is on screen with nothing over it, which its frame cannot tell.
    */
   | { type: 'unseen'; nodeIds: string[]; watching: boolean }
+  /**
+   * What to draw over the canvas, all of it: the open document's annotations with their numbers.
+   * `next`: the number a new one gets. `peek`: a sent message's, only to be looked at. The first one
+   * makes Kubi offer Annotate, so it goes out after every `ready`, and only for who can send a prompt.
+   */
+  | ({ type: 'annotations' } & KubiAnnotations)
+  /** Start or end drawing on the canvas. */
+  | { type: 'annotate'; on: boolean }
+  /** Whether a `renderView` would be taken now: Kubi then shows its Render button on a drawing. */
+  | { type: 'offerRender'; offered: boolean }
   /** The live components catalogue (the repo's islands). */
   | { type: 'getComponents'; requestId: string; names?: string[] }
   /** Wait until these components built, or the islands rebuilt since `afterHash`. */
@@ -254,6 +308,7 @@ export type KubiFrame<T> = T & { protocol: typeof KUBI_EMBED_PROTOCOL };
 /** A canvas layer id: Kubi's own, with `~` inside component instances. No control characters. */
 // eslint-disable-next-line no-control-regex
 const LAYER_ID = /^[^\u0000-\u001f\u007f]{1,200}$/;
+const isLayerId = (v: unknown): v is string => typeof v === 'string' && LAYER_ID.test(v);
 /** Most layers one `selection` names (the chat composer's own cap). */
 export const MAX_SELECTION = 20;
 
@@ -269,6 +324,16 @@ function str(v: unknown, max: number): string | null {
   // eslint-disable-next-line no-control-regex
   const clean = v.replace(/[\u0000-\u001f\u007f]/g, '').trim();
   return clean.length <= max ? clean : clean.slice(0, max);
+}
+
+/** Largest picture of a view, bytes: one at Kubi's own limit of 2048 px is well under it. */
+export const MAX_VIEW_BYTES = 8 * 1024 * 1024;
+
+/** A JPEG by its first bytes. */
+function jpeg(v: unknown): ArrayBuffer | null {
+  if (!(v instanceof ArrayBuffer) || v.byteLength > MAX_VIEW_BYTES) return null;
+  const [a, b, c] = new Uint8Array(v);
+  return a === 0xff && b === 0xd8 && c === 0xff ? v : null;
 }
 
 function pageId(v: unknown): string | null {
@@ -328,6 +393,11 @@ export function parseKubiMessage(data: unknown): KubiToLines | null {
     case 'looksWanted': {
       const pid = pageId(m.pageId);
       return pid ? { type: 'looksWanted', pageId: pid } : null;
+    }
+    case 'renderView': {
+      const name = str(m.name, DESIGN_NAME_MAX);
+      const picture = jpeg(m.picture);
+      return name && picture ? { type: 'renderView', name, picture, things: parseViewThings(m.things) } : null;
     }
     case 'pages': {
       const ps = pages(m.pages);
@@ -406,6 +476,23 @@ export function parseKubiMessage(data: unknown): KubiToLines | null {
       if (!Array.isArray(ids) || ids.length > UNSEEN_DESIGNS_MAX) return null;
       return ids.every((id): id is string => typeof id === 'string' && LAYER_ID.test(id)) ? { type: 'seen', nodeIds: ids } : null;
     }
+    case 'annotating':
+      return typeof m.on === 'boolean' ? { type: 'annotating', on: m.on } : null;
+    case 'annotation': {
+      const item = readDrawn(m.item);
+      return item && (m.op === 'add' || m.op === 'change') ? { type: 'annotation', op: m.op, item } : null;
+    }
+    case 'annotationRemove':
+      return isLayerId(m.id) ? { type: 'annotationRemove', id: m.id } : null;
+    case 'annotationPick':
+      if (m.id === null) return { type: 'annotationPick', id: null };
+      return isLayerId(m.id) ? { type: 'annotationPick', id: m.id, ...(m.edit === true ? { edit: true } : {}) } : null;
+    case 'annotationUndo':
+      return { type: 'annotationUndo' };
+    case 'annotationPicture':
+      return isLayerId(m.id) && isInlinePicture(m.picture) ? { type: 'annotationPicture', id: m.id, picture: m.picture } : null;
+    case 'annotationsGone':
+      return Array.isArray(m.ids) && m.ids.length <= ANNOTATIONS_MAX && m.ids.every(isLayerId) ? { type: 'annotationsGone', ids: m.ids } : null;
     case 'reply': {
       if (typeof m.requestId !== 'string' || !KUBI_REQUEST_ID.test(m.requestId) || typeof m.ok !== 'boolean') return null;
       const error = m.ok ? undefined : (str(m.error, 2000) ?? undefined);

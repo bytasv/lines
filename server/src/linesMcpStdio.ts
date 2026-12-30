@@ -151,6 +151,17 @@ export function callingThreadId(meta: Record<string, unknown> | undefined): stri
 }
 
 /**
+ * The thread a sub-agent's call was made for, off the same metadata; undefined for the
+ * main thread's. The bridge knows a sub-agent by its own thread while it works, so this
+ * only counts when a call overtakes the news that it has started.
+ */
+export function parentThreadId(meta: Record<string, unknown> | undefined): string | undefined {
+  const turn = meta?.['x-codex-turn-metadata'] as { parent_thread_id?: unknown } | null | undefined;
+  const id = turn?.parent_thread_id;
+  return typeof id === 'string' && id ? id : undefined;
+}
+
+/**
  * The manifest's closed JSON-Schema subset, as the JSON Schema MCP wants.
  *
  * Almost an identity function — which is the point. `workerMcp.ts` has to
@@ -193,11 +204,12 @@ async function main() {
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const { name, arguments: args, _meta } = request.params;
     const threadId = callingThreadId(_meta);
+    const parent = parentThreadId(_meta);
     try {
       const result = (await callBridge(
         runFile,
         userId,
-        { op: 'call', tool: name, args: args ?? {}, ...(threadId ? { threadId } : {}) },
+        { op: 'call', tool: name, args: args ?? {}, ...(threadId ? { threadId } : {}), ...(parent ? { parentThreadId: parent } : {}) },
         extra.signal,
       )) as McpToolResult;
       // Same widening `workerMcp.ts` needs: the SDK's result type carries an
@@ -257,12 +269,12 @@ export function linesMcpServerConfig(userId: string, opts: { coordinator?: boole
     // behave as plain node; harmless everywhere else.
     env: { ELECTRON_RUN_AS_NODE: '1' },
     // Codex would otherwise ask, through an MCP elicitation Lines refuses, before
-    // every tool not marked read-only. Safe to waive: the one tool here that needs
-    // a card (`start_session`) gets it from the bridge, which refuses every other
-    // write if called anyway.
+    // every tool not marked read-only. Safe to waive: the tools here that need a
+    // card (`start_session`, `gen_propose`, `asset_delete`) get it from the bridge,
+    // which refuses every other write if called anyway.
     default_tools_approval_mode: 'approve',
     // Longer than any Kubi call takes (KUBI_CONNECT_WAIT_MS alone is 12 minutes),
-    // and than a `start_session` card waits (CODEX_CARD_TIMEOUT_MS, 25 minutes);
+    // and than such a card waits (CODEX_CARD_TIMEOUT_MS, 25 minutes);
     // the bridge ends its own waits well before this.
     tool_timeout_sec: 1800,
   };

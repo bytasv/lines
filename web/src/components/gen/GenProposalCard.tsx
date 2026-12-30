@@ -177,7 +177,7 @@ export function GenProposalLog({
       </div>
       {draft && (
         <Collapse expanded={open} transitionDuration={150}>
-          <GenSpec prompt={draft.prompt} settings={view?.settings ?? []} />
+          <GenSpec prompt={draft.prompt} settings={view?.settings ?? []} drawn={open ? draft.refs : undefined} />
         </Collapse>
       )}
       {runnable && draft && model && (

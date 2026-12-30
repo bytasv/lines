@@ -8,6 +8,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { forkSession } from '@anthropic-ai/claude-agent-sdk';
 import type {
   Actor,
+  Annotation,
   Attachment,
   AttachmentKind,
   BackgroundTaskInfo,
@@ -29,6 +30,7 @@ import type {
   ParallelOverlapData,
   ParallelSession,
   PermissionRequestData,
+  PictureMark,
   PermissionRisk,
   PlanApprovedData,
   PlanChatEventData,
@@ -66,6 +68,7 @@ import {
   addSpend,
   aiPermissionJudgeModel,
   codexUsageStep,
+  type CodexChild,
   contextCompactBlock,
   CostLineage,
   estimateClaudeCallUsd,
@@ -82,6 +85,7 @@ import {
   declinePlanReason,
   KEEP_PLANNING_MESSAGE,
   PLAN_TALK_RULE,
+  KUBI_AGENT_NAME,
   KUBI_DESIGN_LABEL,
   KUBI_SKIP_LABEL,
   keepPlanningReason,
@@ -105,6 +109,10 @@ import {
   sanitizeDesignLink,
   UNSEEN_DESIGNS_MAX,
   viaOf,
+  closeUpsInWords,
+  isInlinePicture,
+  saidIn,
+  saidOf,
   ASSET_DELETE_TOOL,
   GEN_PROPOSE_TOOL,
   proposedTogether,
@@ -119,6 +127,7 @@ import {
   takeQuick,
 } from '@lines/shared';
 import { LINES_MCP_SERVER } from './mcpWorkflowTools.ts';
+import { CODEX_KUBI_CONTEXT, KUBI_AGENT, KUBI_DRAWING_TOOLS, kubiHandoverNote, kubiRefusal } from './kubiAgent.ts';
 import { kubiDesignEnabled } from './kubiDesignRelay.ts';
 import { contentAfterPatch, contentAfterWrite, kubiWriteSafety } from './kubiWriteSafety.ts';
 
@@ -168,7 +177,7 @@ import {
   summarizeContextBreakdown,
 } from './contextBreakdown.ts';
 import { claudeCliRefusalMessage, claudeCliStatus, claudeCliSupportsCodeMode } from './claudeCli.ts';
-import { codexCliRefusalMessage, codexCliStatus } from './codexCli.ts';
+import { codexCliRefusalMessage, codexCliRunsSubAgents, codexCliStatus } from './codexCli.ts';
 import { OPENAI_CONNECT_MESSAGE, type OpenaiAuthManager } from './openaiAuth.ts';
 import { runHelperQuery } from './helperQuery.ts';
 import { planFormat } from './planFile.ts';
@@ -176,6 +185,7 @@ import { planChatAnchor, planChatPlanFile, runPlanChatTurn, type PlanChatRunner 
 import { classifyTurnFailure, turnFailureAdvice, turnFailureRetryHint } from './turnFailure.ts';
 import {
   ADD_MCP_CONNECTION_TOOL,
+  CODEX_KUBI_HANDOVER_INSTRUCTION,
   CODEX_KUBI_INSTRUCTION,
   isLinesMcpTool,
   isUngatedLinesTool,
@@ -757,6 +767,12 @@ function attachmentBlocks(attachments: PromptAttachment[]): unknown[] {
   const blocks: unknown[] = [];
   for (const att of attachments) {
     const kind = attachmentKind(att.mediaType);
+    // Drawn on: the copy that shows it, in place of the picture and at the cost of one.
+    if (kind === 'image' && att.marked) {
+      if (att.asset) blocks.push({ type: 'text', text: assetNote(att) });
+      blocks.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: att.marked } });
+      continue;
+    }
     if (att.asset) blocks.push({ type: 'text', text: assetNote(att) });
     if (att.asset && !att.data) continue;
     // A CAD file is no text and no picture: the agent gets its name, which is all read_plan takes.
@@ -785,11 +801,29 @@ function steerToQueued(steer: PendingSteer): QueuedPrompt {
     text: steer.text,
     ...(steer.attachments?.length ? { attachments: steer.attachments } : {}),
     ...(steer.mentions?.length ? { mentions: steer.mentions } : {}),
+    ...annotated(steer),
     ...(steer.actor ? { actor: steer.actor } : {}),
     ...(steer.voice ? { voice: true } : {}),
     ...viaOf(steer),
   };
 }
+
+/** Whether a message says on the canvas what it is about: with a selection, or with annotations. */
+const pointsAtDesign = (m: Pick<PendingSteer, 'mentions' | 'annotations'>): boolean =>
+  !!m.annotations?.length || !!m.mentions?.some((x) => x.kind === 'kubi');
+
+/**
+ * Rides with such a message when it is steered into a turn: read in the middle of the work on another
+ * one, "make 3 in a row" was taken for a change to that, and not for the layer selected with it.
+ */
+const OWN_REQUEST_NOTE =
+  '(The user sent this while you were working on an earlier message, and pointed on the canvas at what it is about. ' +
+  'Take it as a request of its own about that, unless its words change the earlier one. The earlier one still stands, with ' +
+  'its own selection and annotations: do both, and do not ask which of them is meant.)';
+
+/** What was drawn on a design with a message, to carry along to wherever it goes next. */
+const annotated = (from: { annotations?: Annotation[] } | undefined): { annotations?: Annotation[] } =>
+  from?.annotations?.length ? { annotations: from.annotations } : {};
 
 /** How a session came to rest, for whoever waits on it (see {@link SessionManager.restState}). */
 export type RestState = 'finished' | 'parked' | 'failed' | 'stopped' | 'gone';
@@ -839,6 +873,30 @@ interface PermissionAnswer {
   answers?: Record<string, string>;
 }
 
+/** What a codex sub-agent left behind for the main agent. */
+interface CodexReport {
+  /** The thread it is for: a rewind or a fresh start leaves that, and this with it. */
+  threadId?: string;
+  name: string;
+  status: 'completed' | 'failed' | 'stopped';
+  text: string;
+  /** Model requests of the main thread that ended since. Codex puts the sub-agent's
+   *  answer into the next one it sends; the first to end may have been sent before. */
+  requests: number;
+}
+
+/** The reports as the main agent reads them, ahead of whatever else it is told. */
+function reportsText(reports: readonly CodexReport[]): string {
+  const said = { completed: 'has finished', failed: 'failed', stopped: 'was stopped by the user' };
+  return [
+    '(Lines: news of your sub-agents. The user does not see this message.)',
+    ...reports.map((r) => `"${r.name}" ${said[r.status]}.${r.text.trim() ? ` Its last words:\n${r.text.trim()}` : ''}`),
+  ].join('\n\n');
+}
+
+const REPORT_REPLY =
+  'Tell the user now, in a short reply, what came of it, as your instructions say, unless you already have. Do not do the work again.';
+
 /** Cap on one answer to a question card. "Other…" is free text, so it is generous. */
 const MAX_QUESTION_ANSWER_CHARS = 10_000;
 
@@ -858,13 +916,20 @@ export function startSessionInput(
   return typeof workflowId === 'string' && workflowId ? { ...rest, workflow: workflowId } : undefined;
 }
 
+/** A picture the user drew on, and what: an attachment by its name, and by its asset where it is one. */
+export interface DrawnPicture {
+  asset?: string;
+  name: string;
+  marks: PictureMark[];
+}
+
 /** What a session asks of Gen AI (genAi.ts), wired by the user's context. */
 export interface SessionGenAi {
   readonly enabled: boolean;
   /** The user has the asset library, whether or not they may generate. */
   readonly assets: boolean;
   /** The agent's `gen_propose` call, completed for its card, or what the agent has to put right. */
-  propose(input: Record<string, unknown>): Promise<{ ok: true; input: Record<string, unknown> } | { ok: false; message: string }>;
+  propose(input: Record<string, unknown>, drawnOn?: DrawnPicture[]): Promise<{ ok: true; input: Record<string, unknown> } | { ok: false; message: string }>;
   /** The same for its `asset_delete`. */
   deletion(input: Record<string, unknown>): Promise<{ ok: true; input: Record<string, unknown> } | { ok: false; message: string }>;
   /** A message went into a running turn: a wait for a generation there ends, so the agent reads it now. */
@@ -911,10 +976,16 @@ export const GEN_REPLY_MESSAGE =
   'The user has not run this generation; they answered its card with a message. If it is a question, answer it and leave the proposal as it is: they can still run it from its card. ' +
   'Call gen_propose again only when they ask for a change, starting from the settings as they have them now.';
 
+/** What the user drew on a card's pictures, as `gen_propose` takes it. */
+const annotationsOf = ({ refs }: Pick<GenDraft, 'refs'>): { annotations?: { assetId: string; number: number; comment: string }[] } => {
+  const all = refs.flatMap((r) => (r.marks ?? []).map((m, i) => ({ assetId: r.id, number: i + 1, comment: m.comment })));
+  return all.length ? { annotations: all } : {};
+};
+
 export function genReplyReason(words: string, draft: Record<string, unknown> | undefined): string {
   const now = readGenProposal(draft);
   const settings = now
-    ? `The card as the user has it now: ${JSON.stringify({ modelSlug: now.model, prompt: now.prompt, settings: now.values, referenceAssetIds: now.refs.map((r) => r.id), folderId: now.folder })}`
+    ? `The card as the user has it now: ${JSON.stringify({ modelSlug: now.model, prompt: now.prompt, settings: now.values, referenceAssetIds: now.refs.map((r) => r.id), ...annotationsOf(now), folderId: now.folder })}`
     : '';
   return [GEN_REPLY_MESSAGE, settings, words ? `${PLAN_REPLY_MARKER}${words}` : ''].filter(Boolean).join('\n\n');
 }
@@ -1713,7 +1784,7 @@ export function lastHumanGesture(events: TranscriptEvent[]): string | null {
 /** {@link lastHumanGesture}, with who it came through: a message steered in by the coordinator is one too. */
 function lastGesture(
   events: TranscriptEvent[],
-): ({ text: string; attachments?: Attachment[]; voice?: boolean } & ViaFields) | null {
+): ({ text: string; attachments?: Attachment[]; annotations?: Annotation[]; voice?: boolean } & ViaFields) | null {
   // Resolutions store `toolName: ''`, so the tool has to come from the request.
   const tools = new Map<string, string>();
   for (const event of events) {
@@ -1740,6 +1811,7 @@ function lastGesture(
       return {
         text: text ? `${RETRY_GESTURE_PREAMBLE}\n\n${text}` : RETRY_GESTURE_PREAMBLE,
         ...(attachments?.length ? { attachments } : {}),
+        ...annotated(data),
         ...(data.voice ? { voice: true } : {}),
         ...viaOf(data),
       };
@@ -2049,10 +2121,16 @@ interface LiveState {
    * happens to follow it.
    */
   codexPlanText?: string;
+  /** Running usage totals of the codex sub-agents, by thread: as `codexTotal`, one count each. */
+  codexChildTotals?: Map<string, TokenUsageBreakdown>;
+  /** Codex sub-agents that ended and that the main agent has not heard of yet (see wakeForReports). */
+  codexReports?: CodexReport[];
+  /** The codex turn that settled last still owes its `ended` (see handleWorkerEnded). */
+  codexEndOwed?: boolean;
   /** The codex turn in flight was started as a Design-mode turn, so its closing
    *  text is a reply and not a plan, even if the user settles while it runs. */
   codexDesignTurn?: boolean;
-  /** Codex file changes in progress, by item id, with the changes each makes. A
+  /** Codex file changes in progress, by thread and item id, with the changes each makes. A
    *  codex approval names no files, so this is how one is matched to what it
    *  would write (see kubiPatchVerdict). */
   codexFileChanges?: Map<string, unknown[]>;
@@ -2094,6 +2172,8 @@ export type StepRoutingProvider = (
 
 /** What a prompt carries besides who typed it, because nobody did. */
 interface PromptExtra extends ViaFields {
+  /** Drawn on a design with it. Close-ups still inline are stored as the prompt goes out. */
+  annotations?: Annotation[];
   /** The sessions whose rest woke the coordinator. */
   watch?: string[];
 }
@@ -2738,6 +2818,10 @@ export class SessionManager {
     this.upsert(meta);
     // A settled status may release a queued prompt (e.g. workflow-done -> idle).
     if (!this.isBusy(meta)) this.maybeFlush(id);
+    // Nor the reports held back while something else had the session (a goal being judged,
+    // an advance). After whoever set the status is done with it, and not on an error,
+    // which a turn that cannot start would bring right back.
+    if (status === 'idle' || status === 'waiting-approval') queueMicrotask(() => this.wakeForReports(id));
   }
 
   /**
@@ -2839,7 +2923,25 @@ export class SessionManager {
   sessionIdForCodexThread(threadId: unknown): string | undefined {
     if (typeof threadId !== 'string' || !threadId) return undefined;
     const owners = [...this.sessions.values()].filter((m) => m.codexThreadId === threadId && isCodexSession(m));
-    return owners.length === 1 ? owners[0].id : undefined;
+    if (owners.length) return owners.length === 1 ? owners[0].id : undefined;
+    // A sub-agent at work: its thread is a background task of the session it works for.
+    const working = [...this.sessions.values()].filter(
+      (m) => isCodexSession(m) && this.live.get(m.id)?.backgroundTasks?.some((t) => t.id === threadId),
+    );
+    return working.length === 1 ? working[0].id : undefined;
+  }
+
+  /**
+   * A drawing call from the main agent of a GPT session, which has to hand it to its
+   * sub-agent: the words to refuse it with, or null to let it through. Every time: let
+   * through on a second try, it was simply tried twice. Each GPT model Lines offers has
+   * the tool to start one, on a codex new enough to get here. Claude's twin is in
+   * handlePreToolUse.
+   */
+  refuseInlineKubi(sessionId: string, threadId: unknown, tool: string): string | null {
+    const meta = this.sessions.get(sessionId);
+    if (!meta || meta.codexThreadId !== threadId || !isCodexSession(meta) || !KUBI_DRAWING_TOOLS.has(tool)) return null;
+    return codexCliRunsSubAgents(codexCliStatus()) ? kubiRefusal('gpt') : null;
   }
 
   /** The Lines tool manifest a Claude-path query gets: the Kubi tools only where this bridge offers them, the coordinator's own only for it. */
@@ -3320,6 +3422,9 @@ export class SessionManager {
         ...(appendParts.length > 0 ? { append: appendParts.join('\n\n') } : {}),
       },
       settingSources: ['user', 'project'],
+      // The background helper the session's Kubi instructions hand the work to. With
+      // the same sessions as those instructions (see linesManifest).
+      ...(kubiDesignEnabled() && !isLinesSession(meta) ? { agents: { [KUBI_AGENT_NAME]: KUBI_AGENT } } : {}),
       // App-managed login is the only credential path: pushTurn refuses the turn
       // unless it holds a token, so this is always set in the real app. Never
       // let a signed-in user inherit the ambient ~/.claude CLI login — that is a
@@ -3361,7 +3466,7 @@ export class SessionManager {
     // short (see CODEX_KUBI_INSTRUCTION). Bound when the thread starts or resumes.
     const instructions = [
       ...(compress ? [COMPRESS_RESPONSES_PROMPT] : []),
-      ...(isLinesSession(meta) ? [LINES_INSTRUCTIONS + (this.genAi?.assets ? LINES_ASSETS : '')] : kubiDesignEnabled() ? [CODEX_KUBI_INSTRUCTION] : []),
+      ...(isLinesSession(meta) ? [LINES_INSTRUCTIONS + (this.genAi?.assets ? LINES_ASSETS : '')] : kubiDesignEnabled() ? [codexCliRunsSubAgents(cli) ? CODEX_KUBI_HANDOVER_INSTRUCTION : CODEX_KUBI_INSTRUCTION] : []),
     ].join('\n\n');
     // Codex spawns MCP servers as child processes, so Lines' own tools reach it
     // as a real stdio server rather than the in-process one the Claude SDK hosts.
@@ -3384,6 +3489,8 @@ export class SessionManager {
       sandboxMode: codexSandboxMode(meta.permissionMode),
       approvalPolicy: codexApprovalPolicy(meta.permissionMode),
       ...(instructions ? { developerInstructions: instructions } : {}),
+      // For threads from before GPT sessions handed Kubi work over, which were told not to.
+      ...(kubiDesignEnabled() && !isLinesSession(meta) && codexCliRunsSubAgents(cli) ? { currentRules: { lines_kubi: CODEX_KUBI_CONTEXT } } : {}),
       // Plan mode on codex is a real collaboration mode, not a prompt: the tool
       // grant and the plan contract live inside codex's managed Plan
       // instructions, and only the real mode gets them. Sent on every turn so a
@@ -3457,7 +3564,10 @@ export class SessionManager {
    * persisted list cannot hold anything back (see WorkflowEngine.holdForBackground).
    */
   hasBackgroundTasks(sessionId: string): boolean {
-    return !!this.live.get(sessionId)?.backgroundTasks?.length;
+    const live = this.live.get(sessionId);
+    // A codex sub-agent whose end the main agent has yet to answer is not done with either.
+    const meta = this.sessions.get(sessionId);
+    return !!live?.backgroundTasks?.length || (!!meta && this.codexReportsFor(meta).some((r) => r.status !== 'stopped'));
   }
 
   /** Keep this session's query alive across an MCP OAuth handshake. */
@@ -3715,12 +3825,18 @@ export class SessionManager {
       this.failTurn(meta.id, OPENAI_CONNECT_MESSAGE);
       return;
     }
-    if (!intoLiveTurn) this.liveState(meta.id).codexDesignTurn = planDesignActive(meta);
     const text = [promptTextOf(message)];
+    if (!intoLiveTurn) {
+      const live = this.liveState(meta.id);
+      live.codexDesignTurn = planDesignActive(meta);
+      const reports = this.codexReportsFor(meta);
+      if (reports.length) text.unshift(reportsText(reports));
+      live.codexReports = undefined;
+    }
     const images: string[] = [];
     for (const att of attachments) {
       if (att.kind !== 'image' && att.kind !== 'document') continue;
-      const file = this.store.attachmentPath(meta.id, att.url.split('/').pop()!);
+      const file = this.store.attachmentPath(meta.id, (att.marked ?? att.url).split('/').pop()!);
       if (!file) continue;
       if (att.kind === 'image') images.push(file);
       else text.push(`Attached file "${att.name}" is saved at ${file}. Read it from there.`);
@@ -4248,7 +4364,7 @@ export class SessionManager {
       meta,
       {
         type: 'user',
-        message: { role: 'user', content: this.promptContent(last.text, last.attachments, this.quickNoteFor(meta, last.text, last.voice), this.planNoteFor(meta, last.text), this.overlapSent.get(sessionId), last) },
+        message: { role: 'user', content: this.promptContent(last.text, last.attachments, this.quickNoteFor(meta, last.text, last.voice), this.designNoteFor(meta, last.text), this.overlapSent.get(sessionId), last, this.closeUpNote(sessionId, last.annotations)) },
         parent_tool_use_id: null,
       },
       { attachments: last.stored },
@@ -4346,7 +4462,88 @@ export class SessionManager {
     return attachments.map((att) => {
       const kind = attachmentKind(att.mediaType);
       const file = this.store.saveAttachment(sessionId, att.name, att.data);
-      return { name: att.name, mediaType: att.mediaType, kind, url: `/attachments/${sessionId}/${file}`, ...(att.asset ? { asset: att.asset } : {}) };
+      const marked = att.marks?.length && att.marked ? this.store.saveAttachment(sessionId, 'annotated.jpg', att.marked) : null;
+      return {
+        name: att.name,
+        mediaType: att.mediaType,
+        kind,
+        url: `/attachments/${sessionId}/${file}`,
+        ...(att.asset ? { asset: att.asset } : {}),
+        ...(att.marks?.length ? { marks: att.marks } : {}),
+        ...(marked ? { marked: `/attachments/${sessionId}/${marked}` } : {}),
+      };
+    });
+  }
+
+  /** The same of a message's annotations: a close-up that is still inline goes to disk, one that is there already stays. */
+  private stageAnnotations(sessionId: string, items: Annotation[] | undefined): Annotation[] {
+    return (items ?? []).map((a) => {
+      if (!isInlinePicture(a.picture)) return a;
+      const [head, data] = a.picture.split(',');
+      const type = /^data:image\/(\w+)/.exec(head)?.[1];
+      const file = this.store.saveAttachment(sessionId, `annotation.${type === 'jpeg' ? 'jpg' : type}`, data);
+      return { ...a, picture: `/attachments/${sessionId}/${file}` };
+    });
+  }
+
+  /** Where this session's attachments are: the agent reads its own without asking. */
+  private attachmentsOf(sessionId: string): string {
+    return `${this.store.attachmentsRoot}/${sessionId}`;
+  }
+
+  /** The stored file behind an attachment ref of this session, or null. */
+  private storedFile(sessionId: string, url: string | undefined): string | null {
+    const file = url?.startsWith(`/attachments/${sessionId}/`) ? url.split('/').pop() : undefined;
+    return file ? this.store.attachmentPath(sessionId, file) : null;
+  }
+
+  /** Tells the agent where the annotations' close-ups are, or null. Never in the event, which guests read. */
+  private closeUpNote(sessionId: string, items: Annotation[] | undefined): string | null {
+    return closeUpsInWords(
+      (items ?? []).flatMap((a, i) => {
+        const file = this.storedFile(sessionId, a.picture);
+        return file ? [{ n: i + 1, file }] : [];
+      }),
+    );
+  }
+
+  /** The files of attachments that will not be sent, the annotated copies too. */
+  private dropFiles(sessionId: string, attachments: Attachment[]) {
+    for (const url of attachments.flatMap((a) => [a.url, ...(a.marked ? [a.marked] : [])])) {
+      const file = url.split('/').pop();
+      if (file) fs.rmSync(`${this.store.attachmentsRoot}/${sessionId}/${file}`, { force: true });
+    }
+  }
+
+  /**
+   * The pictures of this session that were drawn on, the newest first: attached to a message, or
+   * worked from in a generation. What a `gen_propose` with `annotations` takes their places from.
+   */
+  private drawnOn(sessionId: string): DrawnPicture[] {
+    return [...this.store.loadTranscript(sessionId)].reverse().flatMap((e): DrawnPicture[] => {
+      const data = e.data as { attachments?: Attachment[]; draft?: GenDraft; updatedInput?: { refs?: GenDraft['refs'] }; input?: { refs?: GenDraft['refs'] }; toolName?: string } | null;
+      const refs =
+        e.kind === 'gen' ? data?.draft?.refs : e.kind === 'permission' && data?.toolName === GEN_PROPOSE_TOOL ? (data.updatedInput ?? data.input)?.refs : undefined;
+      const pictures = e.kind === 'user' || e.kind === 'interject' ? (data?.attachments ?? []).map((a) => ({ asset: a.asset, name: a.name, marks: a.marks })) : Array.isArray(refs) ? refs.map((r) => ({ asset: r.id, name: r.name, marks: r.marks })) : [];
+      return pictures.flatMap(({ marks, ...p }) => (marks?.length ? [{ ...p, marks }] : []));
+    });
+  }
+
+  /** The close-ups of a message that will not be sent. */
+  private dropCloseUps(sessionId: string, items: Annotation[] | undefined) {
+    for (const a of items ?? []) {
+      const file = a.picture?.split('/').pop();
+      if (file && a.picture?.startsWith(`/attachments/${sessionId}/`)) fs.rmSync(`${this.store.attachmentsRoot}/${sessionId}/${file}`, { force: true });
+    }
+  }
+
+  /** Annotations as they were before they were sent: their close-ups inline. */
+  private reloadAnnotations(sessionId: string, items: Annotation[] | undefined): Annotation[] {
+    return (items ?? []).map(({ picture, ...a }) => {
+      const file = picture?.split('/').pop();
+      const data = file && this.storedFile(sessionId, picture) ? this.store.loadAttachmentBase64(sessionId, file) : null;
+      const inline = data && `data:image/${/\.(\w+)$/.exec(file!)?.[1].replace('jpg', 'jpeg')};base64,${data}`;
+      return isInlinePicture(inline) ? { ...a, picture: inline } : a;
     });
   }
 
@@ -4396,6 +4593,8 @@ export class SessionManager {
       voice?: boolean;
       /** Sent by the coordinator, not typed by a person (see messageFromLines). */
       via?: ViaFields;
+      /** Drawn on a design with it, checked by the caller. */
+      annotations?: Annotation[];
       /** The open generation cards as the user has them, checked by the caller: what their message is about. */
       genCards?: { requestId: string; card: GenCard }[];
     } = {},
@@ -4488,7 +4687,8 @@ export class SessionManager {
       this.canInterject(sessionId)
     ) {
       const stored = this.stageAttachments(sessionId, attachments);
-      this.deliverIntoLiveTurn(meta, { text, attachments: stored, mentions, actor: opts.actor, voice: opts.voice, via: opts.via }, attachments);
+      const annotations = this.stageAnnotations(sessionId, opts.annotations);
+      this.deliverIntoLiveTurn(meta, { text, attachments: stored, mentions, annotations, actor: opts.actor, voice: opts.voice, via: opts.via }, attachments);
       return;
     }
 
@@ -4504,6 +4704,7 @@ export class SessionManager {
         // and `text` already *is* the draft, so storing one would duplicate the
         // prompt body on the synced session blob for nothing.
         draft: opts.draft?.ranges.length ? opts.draft : undefined,
+        ...annotated({ annotations: this.stageAnnotations(sessionId, opts.annotations) }),
         ...(opts.voice ? { voice: true } : {}),
         ...viaOf(opts.via),
       });
@@ -4524,7 +4725,7 @@ export class SessionManager {
       return;
     }
 
-    this.prompt(sessionId, text, 'user', attachments, mentions, opts.actor, undefined, opts.voice, opts.via);
+    this.prompt(sessionId, text, 'user', attachments, mentions, opts.actor, undefined, opts.voice, { ...opts.via, ...annotated(opts) });
     if (!opts.via) this.askedLines(sessionId, text);
   }
 
@@ -4755,7 +4956,7 @@ export class SessionManager {
 
     // item.actor, not the releasing user: the owner clicking "send" on a guest's
     // queued prompt is not the author of it.
-    this.prompt(sessionId, item.text, 'user', attachments, item.mentions ?? [], item.actor, undefined, item.voice, viaOf(item));
+    this.prompt(sessionId, item.text, 'user', attachments, item.mentions ?? [], item.actor, undefined, item.voice, { ...viaOf(item), ...annotated(item) });
     if (!item.via) this.askedLines(sessionId, item.text);
   }
 
@@ -4764,12 +4965,12 @@ export class SessionManager {
    * engine can re-run the current step with it instead of stranding it at
    * waiting-approval. Returns undefined when nothing is queued or the queue is paused.
    */
-  takeQueuedText(sessionId: string): ({ text: string; attachments: PromptAttachment[] } & ViaFields) | undefined {
+  takeQueuedText(sessionId: string): ({ text: string; attachments: PromptAttachment[]; annotations?: Annotation[] } & ViaFields) | undefined {
     const meta = this.sessions.get(sessionId);
     if (!meta?.queued?.length || meta.queuePaused) return undefined;
     const item = meta.queued.shift()!;
     this.upsert(meta);
-    return { text: item.text, attachments: this.reloadAttachments(sessionId, item.attachments), ...viaOf(item) };
+    return { text: item.text, attachments: this.reloadAttachments(sessionId, item.attachments), ...annotated(item), ...viaOf(item) };
   }
 
   /**
@@ -4811,8 +5012,11 @@ export class SessionManager {
         item.text = '';
         item.mentions = undefined;
         item.draft = undefined;
+        this.dropCloseUps(meta.id, item.annotations);
+        item.annotations = undefined;
         break;
       }
+      this.dropCloseUps(meta.id, item.annotations);
       meta.queued.splice(at, 1);
       changed = true;
     }
@@ -4828,10 +5032,8 @@ export class SessionManager {
     const item = meta.queued.find((q) => q.id === queuedId);
     if (!item) return;
     meta.queued = meta.queued.filter((q) => q.id !== queuedId);
-    for (const a of item.attachments ?? []) {
-      const file = a.url.split('/').pop();
-      if (file) fs.rmSync(`${this.store.attachmentsRoot}/${sessionId}/${file}`, { force: true });
-    }
+    this.dropFiles(sessionId, item.attachments ?? []);
+    this.dropCloseUps(sessionId, item.annotations);
     if (meta.queued.length === 0) meta.queuePaused = undefined;
     this.upsert(meta);
   }
@@ -4928,7 +5130,7 @@ export class SessionManager {
     // here the steer owns the refs, then the transcript.
     this.deliverIntoLiveTurn(
       meta,
-      { text: item.text, attachments: item.attachments, mentions: item.mentions, actor: item.actor, voice: item.voice, via: viaOf(item) },
+      { text: item.text, attachments: item.attachments, mentions: item.mentions, annotations: item.annotations, actor: item.actor, voice: item.voice, via: viaOf(item) },
       this.reloadAttachments(sessionId, item.attachments),
     );
     return { ok: true };
@@ -4944,7 +5146,7 @@ export class SessionManager {
    */
   private deliverIntoLiveTurn(
     meta: SessionMeta,
-    msg: { text: string; attachments?: Attachment[]; mentions?: PromptMention[]; actor?: Actor; voice?: boolean; via?: ViaFields },
+    msg: { text: string; attachments?: Attachment[]; mentions?: PromptMention[]; annotations?: Annotation[]; actor?: Actor; voice?: boolean; via?: ViaFields },
     /** The files `msg.attachments` points at, read. */
     files: PromptAttachment[] = [],
   ) {
@@ -4954,6 +5156,7 @@ export class SessionManager {
       text: msg.text,
       ...(msg.attachments?.length ? { attachments: msg.attachments } : {}),
       ...(msg.mentions?.length ? { mentions: msg.mentions } : {}),
+      ...annotated(msg),
       ...(msg.actor ? { actor: msg.actor } : {}),
       ...(msg.voice ? { voice: true } : {}),
       ...viaOf(msg.via),
@@ -4985,7 +5188,7 @@ export class SessionManager {
         mentions: steer.mentions,
         actor: steer.actor,
         voice: steer.voice,
-        extra: viaOf(steer),
+        extra: { ...viaOf(steer), ...annotated(steer) },
       });
       if (!steer.via) this.askedLines(meta.id, steer.text);
       return;
@@ -4994,6 +5197,7 @@ export class SessionManager {
       text: steer.text,
       ...(steer.attachments?.length ? { attachments: steer.attachments } : {}),
       ...(steer.mentions?.length ? { mentions: steer.mentions } : {}),
+      ...annotated(steer),
       ...(steer.actor ? { actor: steer.actor } : {}),
       ...(steer.voice ? { voice: true } : {}),
       ...viaOf(steer),
@@ -5070,7 +5274,8 @@ export class SessionManager {
     steer?: PendingSteer,
     files: PromptAttachment[] = [],
   ) {
-    const planNote = this.planNoteFor(meta, text);
+    const planNote = this.designNoteFor(meta, text);
+    const closeUps = this.closeUpNote(meta.id, steer?.annotations);
     const overlap = this.takeHints(meta);
     this.pushTurnSafely(
       meta,
@@ -5082,6 +5287,8 @@ export class SessionManager {
             ...attachmentBlocks(files),
             // An empty text block is refused by the API; attachments can go alone.
             ...(text ? [{ type: 'text', text }] : []),
+            ...(closeUps ? [{ type: 'text', text: closeUps }] : []),
+            ...(steer && pointsAtDesign(steer) ? [{ type: 'text', text: OWN_REQUEST_NOTE }] : []),
             ...(steer?.via ? [{ type: 'text', text: viaNote(steer.via) }] : []),
             ...(steer?.voice ? [{ type: 'text', text: VOICE_PROMPT }] : []),
             ...(planNote ? [{ type: 'text', text: planNote }] : []),
@@ -5136,6 +5343,7 @@ export class SessionManager {
       draft?: MentionValue;
       addAttachments?: PromptAttachment[];
       removeAttachments?: string[];
+      dropAnnotations?: boolean;
     },
     // The full Actor, not just an id: an edit by somebody other than the author
     // is stamped on the item and has to render as a person.
@@ -5163,10 +5371,7 @@ export class SessionManager {
       return { ok: false, reason: 'An edited prompt needs text or an attachment.' };
     }
 
-    for (const a of dropped) {
-      const file = a.url.split('/').pop();
-      if (file) fs.rmSync(`${this.store.attachmentsRoot}/${sessionId}/${file}`, { force: true });
-    }
+    this.dropFiles(sessionId, dropped);
     const staged = patch.addAttachments?.length
       ? this.stageAttachments(sessionId, patch.addAttachments)
       : [];
@@ -5175,6 +5380,10 @@ export class SessionManager {
     item.text = text;
     item.attachments = attachments.length ? attachments : undefined;
     item.mentions = patch.mentions?.length ? patch.mentions : undefined;
+    if (patch.dropAnnotations === true) {
+      this.dropCloseUps(sessionId, item.annotations);
+      item.annotations = undefined;
+    }
     item.draft = patch.draft?.ranges.length ? patch.draft : undefined;
     // Recorded only when somebody else did it — an author fixing their own typo
     // is not something the queue needs to announce.
@@ -5199,7 +5408,7 @@ export class SessionManager {
     const last = this.lastPromptForRetry(sessionId);
     if (!last) return;
     this.markRetry(sessionId);
-    this.prompt(sessionId, last.text, last.source, last.attachments, [], undefined, undefined, last.voice, viaOf(last));
+    this.prompt(sessionId, last.text, last.source, last.attachments, [], undefined, undefined, last.voice, { ...viaOf(last), ...annotated(last) });
   }
 
   /** The user's newest input for the failed turn + attachments rehydrated from
@@ -5223,6 +5432,7 @@ export class SessionManager {
         attachments: PromptAttachment[];
         /** The same attachments as the refs already on disk, for a re-push that must not stage them again. */
         stored: Attachment[];
+        annotations?: Annotation[];
         /** It was spoken, so its answer is read aloud. */
         voice?: boolean;
       } & ViaFields)
@@ -5232,7 +5442,7 @@ export class SessionManager {
     const events = withoutCompactSpans(this.store.loadTranscript(sessionId));
     const last = events.filter((e) => e.kind === 'user').at(-1);
     const data = last?.data as
-      | ({ text?: string; source?: TurnSource; attachments?: Attachment[]; voice?: boolean } & ViaFields)
+      | ({ text?: string; source?: TurnSource; attachments?: Attachment[]; annotations?: Annotation[]; step?: StepPromptInfo; voice?: boolean } & ViaFields)
       | undefined;
 
     // For the failures where the phrasing is what failed, say so in the re-sent
@@ -5250,6 +5460,7 @@ export class SessionManager {
         source: data?.source ?? 'user',
         attachments: this.reloadAttachments(sessionId, found.attachments),
         stored: found.attachments ?? [],
+        ...annotated(found),
         ...(found.voice ? { voice: true } : {}),
         ...viaOf(found),
       };
@@ -5265,6 +5476,7 @@ export class SessionManager {
       source: data.source ?? 'user',
       attachments,
       stored: data.attachments ?? [],
+      ...annotated(data.annotations ? data : data.step),
       ...(data.voice ? { voice: true } : {}),
       ...viaOf(data),
     };
@@ -5293,8 +5505,10 @@ export class SessionManager {
       .map((a) => {
         const file = a.url.split('/').pop()!;
         const b64 = this.store.loadAttachmentBase64(sessionId, file);
-        if (a.asset) return { name: a.name, mediaType: a.mediaType, data: b64 ?? '', asset: a.asset };
-        return b64 ? { name: a.name, mediaType: a.mediaType, data: b64 } : null;
+        const marked = a.marked && this.store.loadAttachmentBase64(sessionId, a.marked.split('/').pop()!);
+        const drawn = { ...(a.marks?.length ? { marks: a.marks } : {}), ...(marked ? { marked } : {}) };
+        if (a.asset) return { name: a.name, mediaType: a.mediaType, data: b64 ?? '', asset: a.asset, ...drawn };
+        return b64 ? { name: a.name, mediaType: a.mediaType, data: b64, ...drawn } : null;
       })
       .filter((a): a is PromptAttachment => a !== null);
   }
@@ -5347,13 +5561,14 @@ export class SessionManager {
     if (!target || target.kind !== 'user') {
       return { ok: false, code: 'no-message', reason: 'That message can no longer be rewound to.' };
     }
-    const data = target.data as { text?: string; mentions?: PromptMention[]; attachments?: Attachment[] };
+    const data = target.data as { text?: string; mentions?: PromptMention[]; attachments?: Attachment[]; annotations?: Annotation[]; step?: StepPromptInfo };
     const prompt: RewindPrompt | null = opts.edit
       ? {
           // No turnFailureRetryHint here, unlike a retry: the user is about to edit
           // the text by hand, which is the very thing the hint exists to ask for.
           text: data.text ?? '',
           ...(data.mentions?.length ? { mentions: data.mentions } : {}),
+          ...annotated({ annotations: this.reloadAnnotations(sessionId, data.annotations ?? data.step?.annotations) }),
           attachments: this.reloadAttachments(sessionId, data.attachments),
         }
       : null;
@@ -5577,11 +5792,13 @@ export class SessionManager {
       source,
       ...(turn.attachments?.length ? { attachments: turn.attachments } : {}),
       ...(mentions.length ? { mentions } : {}),
+      // With a step they are on `step`, beside the words they came with.
+      ...(step ? {} : annotated(turn.extra)),
       // Persisted in the append-only JSONL, so attribution survives a restart.
       ...(actor ? { actor } : {}),
       // A workflow step's opening prompt: lets the transcript show only what the
       // user typed. Display-only; the model still gets the full `text`.
-      ...(step ? { step } : {}),
+      ...(step ? { step: { ...step, ...annotated(turn.extra) } } : {}),
       // Spoken in conversation mode: while the mode is on, the transcript shows
       // this turn's replies as they were read aloud. Display-only.
       ...(turn.voice ? { voice: true } : {}),
@@ -5597,7 +5814,7 @@ export class SessionManager {
 
     // First real user prompt names the session from its topic. Guard flips
     // immediately so a slow title query can't fire twice or clobber a manual rename.
-    if (source === 'user' && !turn.extra?.via) this.maybeAutoName(meta.id, text);
+    if (source === 'user' && !turn.extra?.via) this.maybeAutoName(meta.id, text, turn.extra?.annotations);
 
     // Persisted (not just in-memory) so a bridge restart mid-turn still
     // attributes the eventual result to the right initiator, and the activity
@@ -5654,13 +5871,15 @@ export class SessionManager {
     // and the SDK content blocks are built from the raw attachments at push time.
     const stored = this.stageAttachments(sessionId, attachments);
 
-    this.openTurn(meta, { text, source, attachments: stored, mentions, actor, step, voice, extra });
+    const annotations = this.stageAnnotations(sessionId, extra?.annotations);
+
+    this.openTurn(meta, { text, source, attachments: stored, mentions, actor, step, voice, extra: { ...extra, annotations } });
 
     // A slash command goes to the CLI alone; the note waits for the next prompt.
     const overlap = text.startsWith('/') ? null : this.takeHints(meta);
     if (overlap) this.overlapSent.set(sessionId, overlap);
     else this.overlapSent.delete(sessionId);
-    const content = this.promptContent(text, attachments, this.quickNoteFor(meta, text, voice), this.planNoteFor(meta, text), overlap, extra);
+    const content = this.promptContent(text, attachments, this.quickNoteFor(meta, text, voice), this.designNoteFor(meta, text), overlap, extra, this.closeUpNote(sessionId, annotations));
     this.pushTurnSafely(
       meta,
       { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null },
@@ -5679,7 +5898,21 @@ export class SessionManager {
     return answeredPlanOpen(meta, this.store.loadTranscript(sessionId));
   }
 
-  /** What rides a prompt pushed to this session about its design or its open plan, or null. */
+  /** What rides a prompt pushed to this session about its design, its open plan, and who draws, or null. */
+  private designNoteFor(meta: SessionMeta, text: string): string | null {
+    // A slash command goes to the CLI alone.
+    const kubi = text.startsWith('/') ? null : this.kubiNoteFor(meta);
+    return [this.planNoteFor(meta, text), kubi].filter(Boolean).join('\n') || null;
+  }
+
+  /** That Kubi work goes to the background, for a session with a design whose engine can do that. */
+  private kubiNoteFor(meta: SessionMeta): string | null {
+    if (!meta.design || !kubiDesignEnabled() || isLinesSession(meta)) return null;
+    if (!isCodexSession(meta)) return kubiHandoverNote('claude');
+    return codexCliRunsSubAgents(codexCliStatus()) ? kubiHandoverNote('gpt') : null;
+  }
+
+  /** The part of it about the design being made or the open plan. */
   private planNoteFor(meta: SessionMeta, text: string): string | null {
     const design = planDesignPromptFor(meta);
     if (design) return design;
@@ -5725,11 +5958,14 @@ export class SessionManager {
     overlap?: string | null,
     /** Sent by the coordinator: the agent is told that it was. */
     via?: ViaFields,
+    /** Where the annotations' close-ups are (see closeUpNote). */
+    closeUps?: string | null,
   ): unknown[] {
     const mcpHint = text ? mcpConnectionHint(text, this.mcp?.list() ?? []) : null;
     return [
       ...attachmentBlocks(attachments),
       ...(text ? [{ type: 'text', text }] : []),
+      ...(closeUps ? [{ type: 'text', text: closeUps }] : []),
       ...(via?.via ? [{ type: 'text', text: viaNote(via.via) }] : []),
       ...(mcpHint ? [{ type: 'text', text: mcpHint }] : []),
       ...(quickNote ? [{ type: 'text', text: quickNote }] : []),
@@ -6203,12 +6439,14 @@ export class SessionManager {
    * A session in `nameRetry` — its last attempt got nothing out of the helper —
    * is tried again on the next prompt, even though `nameAuto` is already spent.
    */
-  maybeAutoName(sessionId: string, text: string) {
+  maybeAutoName(sessionId: string, text: string, annotations?: Annotation[]) {
     const meta = this.sessions.get(sessionId);
     if (!meta) return;
     if (!meta.nameAuto && !this.nameRetry.has(sessionId)) return;
     meta.nameAuto = false;
-    void this.autoName(sessionId, text);
+    // What was typed; of a message of annotations alone, what they say.
+    const comments = (annotations ?? []).map((a) => a.comment.trim()).filter(Boolean);
+    void this.autoName(sessionId, [saidOf(text).trim(), ...comments].filter(Boolean).join('\n') || text);
   }
 
   /**
@@ -8336,7 +8574,8 @@ export class SessionManager {
     // the renderer — is keyed to SDK message shapes, and a codex-shaped event
     // would silently no-op all of it. See shared/codex.ts.
     if (isCodexNotification(msg)) {
-      this.handleCodexNotification(sessionId, msg.method, msg.params);
+      if (msg.child) this.handleCodexChild(sessionId, msg.method, msg.params, msg.child);
+      else this.handleCodexNotification(sessionId, msg.method, msg.params);
       return;
     }
     // The CLI echoing a stdin user message back (`--replay-user-messages`, see
@@ -8484,6 +8723,7 @@ export class SessionManager {
             live.filter((t) => t.id !== id),
           );
         }
+        if (meta && isCodexSession(meta)) this.noteCodexReport(meta, msg);
       }
     }
 
@@ -8662,6 +8902,74 @@ export class SessionManager {
   }
 
   /**
+   * Keep what a codex sub-agent left for the main agent, and tell it. Claude's CLI does
+   * this by itself, with a turn of its own; codex only shows it to a turn that is running.
+   */
+  private noteCodexReport(meta: SessionMeta, msg: Record<string, unknown>) {
+    const status = msg.status === 'failed' || msg.status === 'stopped' ? msg.status : 'completed';
+    this.dropCodexFileChanges(meta.id, msg.task_id);
+    (this.liveState(meta.id).codexReports ??= []).push({
+      threadId: meta.codexThreadId,
+      name: String(msg.description ?? 'Sub-agent'),
+      status,
+      text: String(msg.summary ?? ''),
+      requests: 0,
+    });
+    this.wakeForReports(meta.id);
+  }
+
+  private codexReportsFor(meta: SessionMeta): CodexReport[] {
+    return this.live.get(meta.id)?.codexReports?.filter((r) => r.threadId === meta.codexThreadId) ?? [];
+  }
+
+  /**
+   * Start the turn in which the main agent answers for its codex sub-agents, once the
+   * session is at rest. What the user stopped wakes nobody: it goes along with their
+   * next message. Like Claude's own notification turn it re-opens a parked step, and
+   * has no message of the user's in the transcript.
+   */
+  private wakeForReports(sessionId: string) {
+    const meta = this.sessions.get(sessionId);
+    const live = this.live.get(sessionId);
+    if (!meta || !live || !isCodexSession(meta) || !this.codexReportsFor(meta).some((r) => r.status !== 'stopped')) return;
+    // `turnSource` and not the status: a sub-agent's card, once answered, leaves a session
+    // with no turn at 'running'. Its other sub-agents' open cards keep it waiting.
+    if (meta.turnSource || live.pendingPermissions.size || this.heldTurns.has(sessionId)) return;
+    if (this.switchingProvider.has(sessionId) || meta.steering?.length) return;
+    if (meta.workflow?.advancing || meta.workflow?.stepGoal?.status === 'evaluating') return;
+    this.interrupting.delete(sessionId);
+    this.onTurnResumed?.(sessionId);
+    this.markTurnLive(meta);
+    this.upsert(meta);
+    this.pushCodexTurn(meta, { message: { role: 'user', content: REPORT_REPLY } });
+  }
+
+  /**
+   * One event of a codex sub-agent: its finished messages and calls, under the card that
+   * started it, its spend, which is the session's, and its open file changes, which an
+   * approval is matched to. Nothing of it touches the main agent's turn.
+   */
+  private handleCodexChild(sessionId: string, method: string, params: Record<string, unknown>, child: CodexChild) {
+    const meta = this.sessions.get(sessionId);
+    const live = this.liveState(sessionId);
+    this.trackCodexFileChanges(sessionId, method, params);
+    const { messages, usage, usageTotal } = normalizeCodexNotification(method, params, {
+      newId: () => randomUUID(),
+      model: meta ? resolveModelId(meta.model) : '',
+    });
+    if (usage || usageTotal) {
+      const totals = (live.codexChildTotals ??= new Map());
+      live.codexTurnUsage = addCodexUsage(live.codexTurnUsage, codexUsageStep(totals.get(child.taskId), usage, usageTotal));
+      if (usageTotal) totals.set(child.taskId, usageTotal);
+      this.scheduleTurnSpend(sessionId);
+    }
+    for (const message of messages) {
+      if (message.type !== 'assistant' && message.type !== 'user') continue;
+      this.handleWorkerEvent(sessionId, { ...message, parent_tool_use_id: child.toolUseId });
+    }
+  }
+
+  /**
    * One codex event: capture the thread id, then hand whatever it normalizes to
    * back through `handleWorkerEvent` as ordinary SDK messages.
    *
@@ -8713,18 +9021,25 @@ export class SessionManager {
   /** Follow the codex file changes in progress (see LiveSessionState.codexFileChanges). */
   private trackCodexFileChanges(sessionId: string, method: string, params: Record<string, unknown>) {
     const live = this.liveState(sessionId);
+    const key = (itemId: string) => `${String(params.threadId)}/${itemId}`;
     const item = params.item as { type?: unknown; id?: unknown; changes?: unknown } | undefined;
     if (method === 'item/started' && item?.type === 'fileChange' && typeof item.id === 'string') {
-      (live.codexFileChanges ??= new Map()).set(item.id, Array.isArray(item.changes) ? item.changes : []);
+      (live.codexFileChanges ??= new Map()).set(key(item.id), Array.isArray(item.changes) ? item.changes : []);
     } else if (method === 'item/fileChange/patchUpdated' && typeof params.itemId === 'string') {
-      if (live.codexFileChanges?.has(params.itemId)) {
-        live.codexFileChanges.set(params.itemId, Array.isArray(params.changes) ? params.changes : []);
+      if (live.codexFileChanges?.has(key(params.itemId))) {
+        live.codexFileChanges.set(key(params.itemId), Array.isArray(params.changes) ? params.changes : []);
       }
     } else if (method === 'item/completed' && item?.type === 'fileChange' && typeof item.id === 'string') {
-      live.codexFileChanges?.delete(item.id);
+      live.codexFileChanges?.delete(key(item.id));
     } else if (method === 'turn/started' || method === 'turn/completed') {
-      live.codexFileChanges = undefined;
+      this.dropCodexFileChanges(sessionId, params.threadId);
     }
+  }
+
+  /** The changes one codex thread left open: its turn is over, another thread's is not. */
+  private dropCodexFileChanges(sessionId: string, threadId: unknown) {
+    const open = this.live.get(sessionId)?.codexFileChanges;
+    for (const k of [...(open?.keys() ?? [])]) if (k.startsWith(`${String(threadId)}/`)) open?.delete(k);
   }
 
   private handleCodexNotification(
@@ -8750,6 +9065,12 @@ export class SessionManager {
     // model request, so the turn's spend is summed here and folded into the
     // `result` when that lands.
     if (usage || usageTotal) {
+      if (live.codexReports) {
+        for (const r of live.codexReports) r.requests++;
+        // Seen by the main agent in this very turn: nothing left to tell it.
+        const unheard = live.codexReports.filter((r) => r.requests < 2);
+        live.codexReports = unheard.length ? unheard : undefined;
+      }
       live.codexTurnUsage = addCodexUsage(
         live.codexTurnUsage,
         codexUsageStep(live.codexTotal, usage, usageTotal),
@@ -8767,6 +9088,7 @@ export class SessionManager {
       meta.codexThreadId = threadId;
       this.upsert(meta);
     }
+    if (method === 'turn/completed') live.codexEndOwed = true;
     if (failure !== undefined) {
       // Kept like any other turn end, before the failure settles it.
       this.flushAbandonedCodexMessage(sessionId);
@@ -8840,6 +9162,8 @@ export class SessionManager {
       if (meta?.permissionMode === 'plan' && !designing && plan?.trim() && !this.interrupting.has(sessionId)) {
         void this.reviewCodexPlan(sessionId, plan);
       }
+      // Last: a plan just put to the user comes first, and its answer carries the reports.
+      this.wakeForReports(sessionId);
     }
   }
 
@@ -9199,6 +9523,15 @@ export class SessionManager {
   }
 
   handleWorkerEnded(sessionId: string, error?: string) {
+    // The routine end of a codex turn, which settled on its `turn/completed` just before.
+    // Codex itself lives on, with the session's sub-agents and their cards, and the settle
+    // may have started the next turn already (a queued message, a sub-agent's report):
+    // nothing here is about that one.
+    const live = this.live.get(sessionId);
+    if (live?.codexEndOwed) {
+      live.codexEndOwed = undefined;
+      if (!error) return;
+    }
     // Cards stay open; answers recover via the resume path.
     this.flushPending(sessionId);
     // No more usage will arrive for this turn. A synthesized result below
@@ -9968,7 +10301,12 @@ export class SessionManager {
       };
     }
     if (isLinesMcpTool(toolName)) {
-      const noSaving = this.assetSaveRefusal(meta, toolName, toolInput);
+      // Drawing is the background helper's (kubiAgent.ts), whose calls carry its id.
+      const inline =
+        meta && !isLinesSession(meta) && !hookInput.agent_id && KUBI_DRAWING_TOOLS.has(toolName.replace(/^mcp__lines__/, ''))
+          ? kubiRefusal('claude')
+          : null;
+      const noSaving = inline ?? this.assetSaveRefusal(meta, toolName, toolInput);
       if (noSaving) {
         this.recordAutoDeny(sessionId, toolName, toolInput, resend, noSaving);
         return {
@@ -10060,7 +10398,7 @@ export class SessionManager {
 
     if (meta?.permissionMode === 'auto') {
       if (!ALWAYS_ASK_TOOLS.has(toolName)) {
-        const verdict = assessToolCall(toolName, toolInput, roots, this.guard.list());
+        const verdict = assessToolCall(toolName, toolInput, roots, this.guard.list(), [this.attachmentsOf(sessionId)]);
         if (verdict.dangerous) {
           // Route to a prompt (canUseTool) regardless of allowlists.
           return {
@@ -10321,7 +10659,7 @@ export class SessionManager {
         return { behavior: 'allow', updatedInput: input };
       }
       if (meta?.permissionMode === 'auto' && !ALWAYS_ASK_TOOLS.has(toolName)) {
-        const verdict = assessToolCall(toolName, input, roots, this.guard.list());
+        const verdict = assessToolCall(toolName, input, roots, this.guard.list(), [this.attachmentsOf(sessionId)]);
         if (!verdict.dangerous) {
           this.recordAutoAllow(sessionId, toolName, input, resend);
           return { behavior: 'allow', updatedInput: input };
@@ -10471,7 +10809,7 @@ export class SessionManager {
     if (toolName === GEN_PROPOSE_TOOL || toolName === ASSET_DELETE_TOOL) {
       if (skipEmit) card = this.findPermissionRequest(sessionId, requestId)!.input;
       else {
-        const proposed = (await (toolName === GEN_PROPOSE_TOOL ? this.genAi?.propose(input) : this.genAi?.deletion(input))) ?? { ok: false as const, message: 'Gen AI is not switched on for this account.' };
+        const proposed = (await (toolName === GEN_PROPOSE_TOOL ? this.genAi?.propose(input, input.annotations ? this.drawnOn(sessionId) : []) : this.genAi?.deletion(input))) ?? { ok: false as const, message: 'Gen AI is not switched on for this account.' };
         if (!proposed.ok) return { behavior: 'deny', message: proposed.message };
         card = proposed.input;
       }
@@ -10555,6 +10893,16 @@ export class SessionManager {
     return planModeRejectMessage('`asset_get` with `saveTo` saves a file into the project');
   }
 
+  /**
+   * What a session goes back to when the last open card was a codex sub-agent's and the
+   * main agent has no turn: codex reports none until the sub-agent is done, so 'running'
+   * would hold the user's next message for a turn that is not there. Null with a turn.
+   */
+  private restingUnder(meta: SessionMeta): SessionStatus | null {
+    if (!isCodexSession(meta) || meta.turnSource || !this.live.get(meta.id)?.backgroundTasks?.length) return null;
+    return meta.workflow?.stepStatuses[meta.workflow.stepIndex] === 'waiting-approval' ? 'waiting-approval' : 'idle';
+  }
+
   private askPermission(
     sessionId: string,
     requestId: string,
@@ -10624,7 +10972,7 @@ export class SessionManager {
           const left = [...state.pendingTools.values()].at(-1);
           if (left !== undefined) meta.pendingPermissionTool = left;
           markActive(meta);
-          this.setStatus(sessionId, left === undefined ? 'running' : 'waiting-permission');
+          this.setStatus(sessionId, left !== undefined ? 'waiting-permission' : this.restingUnder(meta) ?? 'running');
         }
         resolve(answer);
       });

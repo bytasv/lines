@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { closeCodex, pushCodex, shutdownCodex, turnInput } from './workerCodex.ts';
+import { closeCodex, codexLiveInfo, pushCodex, shutdownCodex, stopCodexTask, turnInput } from './workerCodex.ts';
 
 /**
  * What the worker really sends to `codex app-server`, read back from a fake
@@ -29,6 +29,21 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
   send({ id, result: { turn: { id: 'turn' } } });
   send({ method: 'turn/started', params: { threadId: params.threadId, turn: { id: 'turn' } } });
   if (JSON.stringify(params.input).includes('stay open')) return;
+  if (JSON.stringify(params.input).includes('spawn')) {
+    const kid = 'kid-' + params.threadId;
+    const activity = (kind) => ({ type: 'subAgentActivity', id: 'spawn', kind, agentThreadId: kid, agentPath: '/root/kubi_designer_pine_row' });
+    // Its turn may be announced ahead of its card, or only once the main turn is over.
+    const begin = () => send({ method: 'turn/started', params: { threadId: kid, turn: { id: 'kid-turn' } } });
+    const late = JSON.stringify(params.input).includes('late');
+    if (!late) begin();
+    send({ method: 'item/completed', params: { threadId: params.threadId, item: activity('started') } });
+    send({ method: 'turn/completed', params: { threadId: params.threadId, turn: { id: 'turn', status: 'completed' } } });
+    if (late) setTimeout(begin, 200);
+    send({ method: 'item/completed', params: { threadId: kid, item: { type: 'agentMessage', id: 'm', text: 'Drew it.' } } });
+    send({ id: 'ask', method: 'item/commandExecution/requestApproval', params: { threadId: kid, command: 'make' } });
+    if (JSON.stringify(params.input).includes('ends')) send({ method: 'turn/completed', params: { threadId: kid, turn: { id: 'kid-turn', status: 'completed' } } });
+    return;
+  }
   send({ method: 'turn/completed', params: { threadId: params.threadId, turn: { id: 'turn', status: 'completed' } } });
 });
 `,
@@ -122,6 +137,14 @@ test('leaving Bypass takes full access away from the thread already running', as
   assert.equal(normal.approvalPolicy, 'on-request');
 });
 
+test('rules that hold now go with the turn, where a thread keeps the instructions it began with', async () => {
+  const sent = await turn('rules', { text: 'a' }, { currentRules: { lines_kubi: 'Hand it over.' } });
+  assert.deepEqual(sent.additionalContext, { lines_kubi: { value: 'Hand it over.', kind: 'application' } });
+  const none = await turn('rules', { text: 'b' });
+  assert.equal('additionalContext' in none, false);
+  closeCodex('rules');
+});
+
 test('Accept edits may write in every project folder', async () => {
   const sent = await turn('roots', { text: 'a' }, { sandboxMode: 'workspace-write', additionalDirectories: ['/docs'] });
   assert.deepEqual(sent.sandboxPolicy, {
@@ -132,4 +155,77 @@ test('Accept edits may write in every project folder', async () => {
     excludeSlashTmp: false,
   });
   closeCodex('roots');
+});
+
+/** Run a turn that starts a sub-agent, and collect what the bridge is sent until `done`. */
+async function spawning(sessionId: string, text: string, done: (events: Record<string, unknown>[]) => boolean) {
+  const events: Record<string, unknown>[] = [];
+  const asked: string[] = [];
+  let ended = 0;
+  pushCodex(sessionId, OPTIONS, { text }, {
+    event: (_id: string, e: Record<string, unknown>) => void events.push(e),
+    ended: () => void ended++,
+    approve: async (_id: string, toolName: string) => {
+      asked.push(toolName);
+      return { behavior: 'allow' };
+    },
+  });
+  while (!done(events) || !asked.length) await new Promise((r) => setTimeout(r, 10));
+  return { events, asked, ended: () => ended };
+}
+const subtypes = (events: Record<string, unknown>[]) => events.map((e) => e.subtype).filter(Boolean);
+
+test('a sub-agent is reported as a background task of its session, which outlives the turn', async () => {
+  const run = await spawning('spawn', 'spawn one that ends', (e) => subtypes(e).includes('task_notification'));
+  assert.deepEqual(subtypes(run.events), ['background_tasks_changed', 'task_started', 'task_notification', 'background_tasks_changed']);
+  const of = (subtype: string) => run.events.find((e) => e.subtype === subtype)!;
+  assert.equal(of('task_started').tool_use_id, 'codex_spawn');
+  assert.equal(of('task_started').subagent_type, 'kubi-designer');
+  assert.equal(of('task_started').description, 'Pine row');
+  assert.equal(of('task_notification').status, 'completed');
+  assert.equal(of('task_notification').summary, 'Drew it.', 'its last message is its report');
+  assert.deepEqual(run.asked, ['Bash'], 'its approvals reach the user');
+  assert.equal(run.ended(), 1, 'only the main turn ends the turn');
+  const child = run.events.find((e) => e.child) as { child: { toolUseId: string } };
+  assert.equal(child.child.toolUseId, 'codex_spawn');
+  closeCodex('spawn');
+});
+
+test('a sub-agent at work is named to a new bridge, can be stopped, and goes with its session', async () => {
+  const isLive = (e: Record<string, unknown>[]) => subtypes(e).includes('task_started');
+  await spawning('stop', 'spawn', isLive);
+  const live = () => codexLiveInfo().find((s) => s.sessionId === 'stop')!;
+  assert.equal(live().busy, false);
+  const id = live().backgroundTasks[0].task_id;
+  const stops = () => requests('turn/interrupt').filter((r) => r.threadId === id);
+  stopCodexTask('another', id);
+  stopCodexTask('stop', id);
+  while (!stops().length) await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(stops(), [{ threadId: id, turnId: 'kid-turn' }]);
+  closeCodex('stop');
+  while (stops().length < 2) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(live(), undefined);
+});
+
+test('it counts from the moment it is started: the main turn can end before its own is announced', async () => {
+  let atEnd = -1;
+  await new Promise<void>((resolve) =>
+    pushCodex('late', OPTIONS, { text: 'spawn late' }, {
+      event: () => {},
+      ended: () => {
+        atEnd = codexLiveInfo().find((s) => s.sessionId === 'late')!.backgroundTasks.length;
+        resolve();
+      },
+      approve: async () => ({ behavior: 'allow' }),
+    }),
+  );
+  assert.equal(atEnd, 1);
+  // Stopped with no turn to stop yet: as soon as there is one.
+  const id = codexLiveInfo().find((s) => s.sessionId === 'late')!.backgroundTasks[0].task_id;
+  stopCodexTask('late', id);
+  const stops = () => requests('turn/interrupt').filter((r) => r.threadId === id);
+  assert.equal(stops().length, 0);
+  while (!stops().length) await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(stops(), [{ threadId: id, turnId: 'kid-turn' }]);
+  closeCodex('late');
 });

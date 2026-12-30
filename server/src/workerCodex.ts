@@ -11,6 +11,11 @@
  * normalization of notifications into SDK shapes are all bridge-side; this file
  * spawns, routes and aborts.
  *
+ * A session's sub-agents run on threads of their own, which go on after its turn.
+ * This file knows whose they are, and reports them the way the Claude CLI reports its
+ * background tasks (`background_tasks_changed` and the `task_*` messages): the live set
+ * has to outlive a bridge restart, as they do.
+ *
  * It forwards notifications **verbatim**, wrapped in `CodexNotificationEnvelope`.
  * That is deliberate: normalizing here would put the mapping inside the worker's
  * restart trigger, so changing how a codex tool call renders would kill every
@@ -25,7 +30,7 @@ import fs from 'node:fs';
 import { z } from 'zod';
 import { CodexAppServer } from './codexAppServer.ts';
 import { CODEX_PLAN_FALLBACK_EFFORT, type CodexCollaborationMode } from './codexPlanMode.ts';
-import { CODEX_NOTIFICATION } from '@lines/shared';
+import { CODEX_NOTIFICATION, codexAgentName, codexToolUseId } from '@lines/shared';
 
 /**
  * What a `push` carries when `engine: 'codex'`. Validated rather than trusted: a
@@ -41,6 +46,9 @@ const CodexPushOptions = z.object({
   /** Appended to the thread's instructions — how the global "compress responses"
    *  setting reaches a codex session. */
   developerInstructions: z.string().optional(),
+  /** Rules at the same rank that hold from this turn on, by name. The instructions above
+   *  bind when a thread begins and never change on it; codex adds these when they do. */
+  currentRules: z.record(z.string(), z.string()).optional(),
   /** Codex's own Plan/Default preset for this turn, built by the bridge. An
    *  experimental-API field, so it is absent from the generated protocol types;
    *  passed through as-is. */
@@ -97,6 +105,29 @@ const codexSessions = new Map<string, CodexSessionState>();
 /** threadId -> Lines sessionId, so an inbound notification can be routed. */
 const threadOwners = new Map<string, string>();
 
+/** A sub-agent of a session: a thread codex started itself, for one of the session's. */
+interface CodexChildThread {
+  sessionId: string;
+  /** The `Task` card of the call that started it. */
+  toolUseId: string;
+  type: string;
+  description: string;
+  /** At work, so a live background task: from the call that starts it, as the main turn
+   *  can be over before its own is announced. */
+  live: boolean;
+  /** Its turn in flight, which is what stops it. */
+  turnId?: string;
+  /** Stopped before it had a turn to stop. */
+  stopping?: boolean;
+  /** The last thing it said, which is its report once it is done. */
+  report: string;
+}
+
+/** Sub-agent threads by id. Kept after their turn: the main agent may give one more work. */
+const children = new Map<string, CodexChildThread>();
+/** Turns started on threads nobody has told us about yet: a sub-agent's may arrive before its card. */
+const strayTurns = new Map<string, string>();
+
 /** One app-server per `$CODEX_HOME`. Threads multiplex over it. */
 let server: CodexAppServer | null = null;
 let serverHome: string | null = null;
@@ -141,18 +172,137 @@ export function hasCodexSession(sessionId: string): boolean {
 }
 
 /** Live codex sessions for the `hello` snapshot. */
-export function codexLiveInfo(): { sessionId: string; codexThreadId?: string; busy: boolean }[] {
+export function codexLiveInfo(): {
+  sessionId: string;
+  codexThreadId?: string;
+  busy: boolean;
+  backgroundTasks: BackgroundTask[];
+}[] {
   return [...codexSessions].map(([sessionId, s]) => ({
     sessionId,
     codexThreadId: s.threadId,
     busy: s.busy,
+    backgroundTasks: liveChildren(sessionId),
   }));
+}
+
+type BackgroundTask = { task_id: string; task_type: string; description: string };
+
+/** The session's sub-agents at work, in the shape the CLI lists its background tasks in. */
+function liveChildren(sessionId: string): BackgroundTask[] {
+  return [...children]
+    .filter(([, c]) => c.sessionId === sessionId && c.live)
+    .map(([id, c]) => ({ task_id: id, task_type: 'local_agent', description: c.description }));
+}
+
+function tellChildren(sessionId: string) {
+  sink?.event(sessionId, { type: 'system', subtype: 'background_tasks_changed', tasks: liveChildren(sessionId) });
+}
+
+/** A sub-agent got to work: it is a background task from here on. */
+function childStarted(id: string, child: CodexChildThread) {
+  child.live = true;
+  child.report = '';
+  tellChildren(child.sessionId);
+  sink?.event(child.sessionId, {
+    type: 'system',
+    subtype: 'task_started',
+    task_id: id,
+    task_type: 'local_agent',
+    subagent_type: child.type,
+    description: child.description,
+    tool_use_id: child.toolUseId,
+  });
+}
+
+/** One notification from a sub-agent's thread. None of it settles the session's own turn. */
+function handleChild(id: string, child: CodexChildThread, method: string, params: Record<string, unknown>) {
+  if (method === 'turn/started') {
+    const turn = params.turn as { id?: unknown } | undefined;
+    if (typeof turn?.id !== 'string') return;
+    child.turnId = turn.id;
+    // Given more work by the main agent, after it was done.
+    if (!child.live) childStarted(id, child);
+    if (child.stopping) interruptChild(id, child);
+    return;
+  }
+  const item = params.item as { type?: unknown; text?: unknown } | undefined;
+  if (method === 'item/completed' && item?.type === 'agentMessage' && typeof item.text === 'string') child.report = item.text;
+  if (method !== 'turn/completed') {
+    sink?.event(child.sessionId, { type: CODEX_NOTIFICATION, method, params, child: { taskId: id, toolUseId: child.toolUseId } });
+    return;
+  }
+  if (!child.live) return;
+  child.live = false;
+  child.turnId = undefined;
+  child.stopping = undefined;
+  const turn = params.turn as { status?: unknown; error?: { message?: unknown } | null } | undefined;
+  const status = turn?.status === 'failed' ? 'failed' : turn?.status === 'interrupted' ? 'stopped' : 'completed';
+  sink?.event(child.sessionId, {
+    type: 'system',
+    subtype: 'task_notification',
+    task_id: id,
+    tool_use_id: child.toolUseId,
+    status,
+    summary: status === 'failed' ? String(turn?.error?.message ?? 'It failed.') : child.report,
+    description: child.description,
+  });
+  tellChildren(child.sessionId);
+}
+
+/** A thread of the session's started a sub-agent: its thread is the session's too. */
+function adoptChild(sessionId: string, params: Record<string, unknown>) {
+  const item = params.item as
+    | { type?: unknown; id?: unknown; kind?: unknown; agentThreadId?: unknown; agentPath?: unknown }
+    | undefined;
+  if (item?.type !== 'subAgentActivity' || item.kind !== 'started') return;
+  if (typeof item.agentThreadId !== 'string' || typeof item.id !== 'string' || children.has(item.agentThreadId)) return;
+  const child: CodexChildThread = {
+    sessionId,
+    toolUseId: codexToolUseId(item.id),
+    ...codexAgentName(String(item.agentPath ?? '')),
+    live: false,
+    turnId: strayTurns.get(item.agentThreadId),
+    report: '',
+  };
+  strayTurns.delete(item.agentThreadId);
+  children.set(item.agentThreadId, child);
+  childStarted(item.agentThreadId, child);
+}
+
+function interruptChild(id: string, child: CodexChildThread) {
+  if (!child.live || !server) return;
+  if (child.turnId === undefined) {
+    child.stopping = true;
+    return;
+  }
+  void server
+    .request('turn/interrupt', { threadId: id, turnId: child.turnId })
+    .catch((err) => console.warn('[worker] codex sub-agent interrupt', String(err)));
+}
+
+/** Stop one background task of a session; an id that is not a live one of its own does nothing. */
+export function stopCodexTask(sessionId: string, taskId: string): void {
+  const child = children.get(taskId);
+  if (child?.sessionId === sessionId) interruptChild(taskId, child);
+}
+
+/** Stop the session's sub-agents and forget them: the conversation they work for is going away. */
+function dropChildren(sessionId: string) {
+  const had = liveChildren(sessionId).length > 0;
+  for (const [id, child] of children) {
+    if (child.sessionId !== sessionId) continue;
+    interruptChild(id, child);
+    children.delete(id);
+  }
+  if (had) tellChildren(sessionId);
 }
 
 /** Which Lines session a notification belongs to, or null when we do not own it. */
 function ownerOf(params: Record<string, unknown>): string | null {
   const threadId = params.threadId ?? (params.thread as { id?: unknown } | undefined)?.id;
-  return typeof threadId === 'string' ? (threadOwners.get(threadId) ?? null) : null;
+  if (typeof threadId !== 'string') return null;
+  return threadOwners.get(threadId) ?? children.get(threadId)?.sessionId ?? null;
 }
 
 /**
@@ -259,7 +409,9 @@ function ensureServer(options: CodexPushOptions): CodexAppServer {
   // running for some *other* session dies with it. A changed account is worth
   // that (the old child holds the wrong credentials outright); a changed bearer
   // token is not, so it waits for the first push that finds the child idle.
-  const busy = [...codexSessions.values()].some((state) => state.busy);
+  // A sub-agent at work counts: it goes on after its session's turn.
+  const busy =
+    [...codexSessions.values()].some((state) => state.busy) || [...children.values()].some((c) => c.live);
   // An upgraded CLI waits for an idle push the same way: without it the child
   // spawned before the upgrade keeps serving the old version until the worker
   // restarts, and a user who updated codex for a fix sees nothing change.
@@ -335,8 +487,22 @@ async function applyMcpServers(app: CodexAppServer, options: CodexPushOptions): 
  * rather than here.
  */
 function handleNotification(method: string, params: Record<string, unknown>) {
+  const threadId = typeof params.threadId === 'string' ? params.threadId : '';
+  const child = children.get(threadId);
+  if (child) {
+    handleChild(threadId, child, method, params);
+    // One it started itself.
+    if (method === 'item/completed') adoptChild(child.sessionId, params);
+    return;
+  }
   const sessionId = ownerOf(params);
-  if (!sessionId) return; // a thread we do not own, or one already closed
+  if (!sessionId) {
+    // A thread we do not own, one already closed, or a sub-agent's ahead of its card.
+    const turn = params.turn as { id?: unknown } | undefined;
+    if (method === 'turn/started' && typeof turn?.id === 'string') strayTurns.set(threadId, turn.id);
+    else if (method === 'turn/completed') strayTurns.delete(threadId);
+    return;
+  }
   const state = codexSessions.get(sessionId);
   if (state) {
     if (method === 'turn/started') {
@@ -348,6 +514,8 @@ function handleNotification(method: string, params: Record<string, unknown>) {
     }
   }
   sink?.event(sessionId, { type: CODEX_NOTIFICATION, method, params });
+  // After the event, so the card its work goes under is there first.
+  if (method === 'item/completed') adoptChild(sessionId, params);
   // A settled turn ends the stream for this push, exactly as the exec transport's
   // child exit did — the bridge's settle pass keys off the normalized `result`.
   if (method === 'turn/completed') sink?.ended(sessionId);
@@ -506,8 +674,12 @@ function handleServerExit(reason: string) {
   // to be written again rather than assumed still applied.
   appliedMcpServers = null;
   const owned = [...codexSessions];
+  const orphaned = new Set([...children.values()].filter((c) => c.live).map((c) => c.sessionId));
   codexSessions.clear();
   threadOwners.clear();
+  children.clear();
+  strayTurns.clear();
+  for (const sessionId of orphaned) tellChildren(sessionId);
   for (const [sessionId, state] of owned) {
     // Only a session mid-turn has a turn to fail; an idle one simply loses its
     // thread binding and re-resumes on its next push.
@@ -587,7 +759,11 @@ export async function forkCodex(
     // Drop the routing entry for whichever thread this replaces — the live one
     // when there is a binding, otherwise the one we were handed.
     threadOwners.delete(state?.threadId ?? source);
-    if (state) state.threadId = id;
+    if (state) {
+      state.threadId = id;
+      // Started by a part of the conversation that is no longer there.
+      dropChildren(sessionId);
+    }
     threadOwners.set(id, sessionId);
     return id;
   } catch (err) {
@@ -608,6 +784,7 @@ export function closeCodex(sessionId: string): void {
   if (!state) return;
   codexSessions.delete(sessionId);
   if (state.threadId) threadOwners.delete(state.threadId);
+  dropChildren(sessionId);
 }
 
 /**
@@ -755,6 +932,13 @@ async function runTurn(
     await app.request('turn/start', {
       threadId: state.threadId,
       input: turnInput(input, images),
+      ...(options.currentRules
+        ? {
+            additionalContext: Object.fromEntries(
+              Object.entries(options.currentRules).map(([name, value]) => [name, { value, kind: 'application' }]),
+            ),
+          }
+        : {}),
       // Per turn, not per thread: the thread is bound once and outlives a mode
       // change, so without these a session that began in Bypass would keep full
       // access after the user left it.

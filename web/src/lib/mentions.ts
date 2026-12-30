@@ -6,7 +6,7 @@ import {
   IconPuzzle,
   type Icon,
 } from '@tabler/icons-react';
-import type { MentionCandidate, MentionRange, PromptMention } from '@lines/shared';
+import { withReferences, type MentionCandidate, type MentionRange, type PromptMention } from '@lines/shared';
 import { fetchTree, searchFiles } from './files';
 import { loadFeatures, type FeatureEntry } from './features';
 
@@ -156,13 +156,7 @@ export function uniqueMentions<T extends PromptMention>(mentions: T[]): T[] {
  * text. Returns `text` unchanged when there are no mentions.
  */
 export function buildExpandedPrompt(text: string, mentions: MentionCandidate[]): string {
-  if (mentions.length === 0) return text;
-  const body = uniqueMentions(mentions)
-    .map((m) => m.expansion)
-    .join('\n\n');
-  const header =
-    'Referenced by the user via @mentions (docs may be stale; source is authoritative):';
-  return `${text}\n\n---\n${header}\n\n${body}`;
+  return withReferences(text, uniqueMentions(mentions).map((m) => m.expansion));
 }
 
 // ---------------------------------------------------------------------------

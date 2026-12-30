@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, afterEach, describe, test } from 'node:test';
 import type { PrismaClient } from '@prisma/client';
+import sharp from 'sharp';
 import { draftFor, type GenDraft } from '../../../shared/genAi.ts';
 import { guestSeesSession } from './guests.ts';
 import { LOST_AFTER_MS, createJobs, jobEnd, monthSpend } from './jobs.ts';
@@ -456,5 +457,65 @@ describe('generations', { skip: skipDb }, () => {
     assert.equal(await guestSeesSession(prisma, owner, session, guest), false);
     await prisma.sessionShare.deleteMany({ where: share });
     await prisma.device.delete({ where: { id: deviceId } });
+  });
+
+  describe('annotated pictures', () => {
+    const marks = [{ id: 'm', kind: 'number' as const, pts: [[0.5, 0.5]], comment: 'Take this away' }];
+    /** A picture in the library, as an upload leaves it. */
+    async function withPicture(k: ReturnType<typeof kit>, name = 'desk') {
+      const id = `${k.user}-${name}`;
+      const r2Key = `assets/${id}.png`;
+      k.files.kept.set(r2Key, await sharp({ create: { width: 60, height: 40, channels: 3, background: '#888' } }).png().toBuffer());
+      await prisma.asset.create({ data: { id, userId: k.user, name, kind: 'image', mime: 'image/png', bytes: 1, width: 60, height: 40, r2Key } });
+      return { id, name };
+    }
+    const drawn = (k: ReturnType<typeof kit>) => [...k.files.kept.keys()].filter((key) => key.startsWith('runs/'));
+
+    test('go with a drawn copy beside them, kept until the run has ended', async () => {
+      const k = kit();
+      const ref = await withPicture(k);
+      k.wiro.tasks.set('1', WAITING);
+      const job = await k.press(NANO, { prompt: '', refs: [{ ...ref, marks }] });
+      assert.deepEqual(job.draft.refs[0].marks, marks, 'Edit settings and Run again have them');
+      assert.equal(drawn(k).length, 1, 'drawn before anything is sent');
+      await k.work(2);
+      const { inputImage, prompt } = k.wiro.sent[0].input as { inputImage: string[]; prompt: string };
+      assert.deepEqual(inputImage, [`https://files.test/assets/${ref.id}.png`, `https://files.test/${drawn(k)[0]}`]);
+      assert.match(prompt, /1\. Take this away/);
+      assert.match(prompt, /Never draw the annotations/);
+      k.wiro.tasks.delete('1');
+      await k.work();
+      assert.equal((await k.get(job.id)).job.state, 'succeeded');
+      assert.deepEqual(drawn(k), []);
+      assert.equal(await prisma.asset.count({ where: { userId: k.user } }), 2, 'the picture and the result: the copy is no asset');
+    });
+
+    test('go on the sheet of a model that has one', async () => {
+      const k = kit();
+      const job = await k.press(GPT, { refs: [{ ...(await withPicture(k)), marks }] });
+      await k.work(1);
+      const { inputImage, inputImageMarkup } = k.wiro.sent[0].input as Record<string, string[]>;
+      assert.equal(inputImage.length, 1);
+      assert.deepEqual(inputImageMarkup, [`https://files.test/runs/${encodeURIComponent(k.user)}/${job.id}/0-marks.png`]);
+    });
+
+    test('leave no copy behind when a run is refused or stopped', async () => {
+      const k = kit();
+      const ref = await withPicture(k);
+      await assert.rejects(k.press(NANO, { refs: [{ ...ref, marks }] }, 0.001), /limit/);
+      assert.deepEqual(drawn(k), []);
+      const job = await k.press(NANO, { refs: [{ ...ref, marks }] });
+      assert.equal(drawn(k).length, 1);
+      await k.jobs.cancel(k.user, job.id);
+      assert.deepEqual(drawn(k), []);
+    });
+
+    test('are not paid for when they cannot be drawn', async () => {
+      const k = kit();
+      const ref = await withPicture(k);
+      k.files.kept.set(`assets/${ref.id}.png`, Buffer.from('broken'));
+      await assert.rejects(k.press(NANO, { refs: [{ ...ref, marks }] }), /could not be drawn/);
+      assert.equal(await prisma.genJob.count({ where: { userId: k.user } }), 0);
+    });
   });
 });

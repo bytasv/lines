@@ -9,6 +9,13 @@ session's agent draws, reads and changes designs built from the repo's own compo
 work stays in Kubi; code changes only when the user asks to sync. The pane is live wherever
 the web build has `VITE_KUBI_URL`, production included.
 
+- **Who draws.** The main agent does the talking. Every change in Kubi (2D designs, islands, 3D scenes,
+  Sync to code) goes to one background helper, which the main agent starts and then leaves: on Claude
+  it is the `kubi-designer` subagent, on GPT a codex sub-agent. The helper appears as a background task
+  like any other (see [background-tasks](background-tasks.md)). The main agent's own drawing calls are
+  refused on both engines, so a design lands only from the helper. Looking (`read_design`, `read_plan`,
+  `list_components`) and generated pictures stay with the main agent. One Kubi job runs at a time per
+  session: a follow-up on running work waits for the helper or goes to it.
 - **Islands first.** The agent lists the repo's live components (`list_components`), writes
   missing definitions under `.kubi/` (its own setup, not the app's code), and places them as
   islands in frames. Islands are the real components, interactive in preview.
@@ -17,15 +24,18 @@ the web build has `VITE_KUBI_URL`, production included.
 - **Captures are explicit-only.** `capture_ui` runs only when the user asks for a capture.
 - **Preparing splash.** While the agent prepares a design, the pane shows a staged splash
   (Kubi, document, components, live, islands, frames) instead of an empty or half-built canvas.
-  It lifts when the agent hands the design over: a question, a plan, a pick, or the turn ending.
+  It lifts when the agent hands the design over: a question, a plan, a pick, or the turn ending. While a
+  helper is at work the splash holds through the end of the turn and through new prompts, and lifts when the
+  helper finishes. Phone pictures of a turn are taken only after its helper has finished.
 - **Empty documents.** A document Lines creates starts blank. Until the agent draws, the pane shows
   Lines' own empty state instead of Kubi's empty page. When the document has other pages, that state
   says "This page is empty" and offers buttons to them.
 - **Reopening the page.** The pane remembers which page of a document the user had open, per browser.
   After a reload or a long time off screen, Kubi opens the first page; the pane switches back to the
   remembered one before showing the canvas, so an empty first page does not flash up.
-- **Canvas notes.** Select a layer, type a note and pin it. Notes collect across layers and go out
-  as one message with Send.
+- **Annotations.** The Annotate button beside Kubi's tools marks the canvas: a number, a line, a circle
+  or a freehand stroke, each with a comment. The list waits above the message box and goes out with Send;
+  see `annotations.md`.
 - **3D scenes.** The agent's `edit_3d` call makes a 3D scene in the open document: a layer of boxes,
   shapes and `.glb` models, changed by naming its id. The pane draws it in Kubi; the agent gets a
   picture back and can open it. Kubi's own 3D view and its speed live in Kubi's docs. With `drawing` it makes a
@@ -72,16 +82,28 @@ the web build has `VITE_KUBI_URL`, production included.
   bar opens every design on the page. The pictures are taken on the Mac: the hidden Design worker plays each
   frame alone in Kubi and the desktop app photographs it. They are kept on the bridge for an hour and are the
   owner's alone.
+- **Render.** On a drawing page the bottom bar's camera button sends the drawing's view to the session:
+  in 3D it sends the view, in 2D it first switches to 3D. The view goes as one message with a list of
+  what it shows (names, counts, sizes, places); the agent proposes a picture, and nothing runs until the
+  user presses Generate (see [gen-ai](gen-ai.md)). Shown only where Gen AI is on, for a session the user
+  owns and may write to, not while a workflow waits for its first prompt, and for a GPT session only
+  where the bridge reports `genCodex`. A press while a card is open sends nothing. Kubi announces the
+  button with `offerRender`, and sends `renderView` with the picture and the list.
 - **Switching sessions keeps working.** Leaving a session (another session, a file tab) does not
   stop the pane: the agent's design calls keep running in it, and coming back shows the same canvas
   without a reload.
 
 ## Entry points
 
+- Render's message and its list: `web/src/lib/renderView.ts` (the request text and the parsed list).
 - Design toggle and pane: `web/src/components/SessionView.tsx`, `web/src/components/KubiPane.tsx` (`DesignPane`, `DesignToggle`), laid out by `web/src/components/PaneSplit.tsx`, which the Plan pane shares.
 - Agent tools: `render_design`, `read_design`, `capture_ui`, `delete_design`, `list_components`,
   `copy_island`, `set_island_props` (`server/src/mcpWorkflowTools.ts`, see
   [workflow-mcp-tools](workflow-mcp-tools.md)).
+- The background helper: `server/src/kubiAgent.ts` (the Claude `kubi-designer` definition, the drawing rules
+  both engines share, and the notes that send the main agent to the helper). GPT's helper is a codex sub-agent;
+  its live state and reports are kept in `server/src/workerCodex.ts` and `server/src/sessions.ts` (see
+  [openai-codex-sessions](openai-codex-sessions.md)).
 - Bridge relay: `server/src/kubiDesignRelay.ts`, enabled by `kubiDesignEnabled()`.
 - Saved looks: `server/src/kubiLooks.ts` (`KubiLooks.request`, one page at a time, joined while waiting);
   the `kubiLooks` message from the pane and `kubiLooksRequest` to the Design worker.
@@ -114,7 +136,7 @@ the web build has `VITE_KUBI_URL`, production included.
 - `web/src/lib/kubiPage.ts` — the page the user had open in a document, remembered per browser, and the
   rule for switching back to it.
 - `web/src/lib/kubiHeader.ts` — the header's readings: the row's one line, the no-file-changes check's wording, and the live components' hint, tone and alert.
-- `web/src/lib/kubiNotes.ts` — canvas notes per session: pinned, shown as chips, folded into one message on send.
+- `web/src/lib/annotations.ts` — the annotations waiting for Send per session, and what Kubi draws of them (`annotations.md`).
 - `web/src/lib/linesCapture.ts` — in-tab capture of Lines pages for `capture_ui`.
 - `shared/kubiDesign.ts` — relay request/result shapes, input and result narrowers, tool names, and the
   opening question's option labels and follow-up answers (`picksKubiDesign`).
@@ -173,7 +195,9 @@ Kubi's dev stack on the machine, it comes from the Kubi checkout and talks to th
 - `server/src/kubiDesignRelay.test.ts`, `kubiDesignTools.test.ts`, `kubiEmbed.test.ts`,
   `kubiGuard.test.ts`, `kubiCapture.test.ts`, `kubiRunner.test.ts`, `kubiSelection.test.ts`,
   `kubiPrep.test.ts`, `sessions.design.test.ts`, `sessions.kubiScaffold.test.ts`.
-- `server/src/kubiCover.test.ts`, `server/src/kubiPage.test.ts`, `server/src/kubiNotes.test.ts`, `server/src/kubiRootVariables.test.ts`.
+- The helper: `server/src/kubiAgent.test.ts`, `sessions.design.test.ts` (the Claude query gets it only with Kubi on),
+  `sessions.mcpGating.test.ts` (the main agent's refused drawing), `sessions.codex.test.ts` (GPT's notes and rules).
+- `server/src/kubiCover.test.ts`, `server/src/kubiPage.test.ts`, `server/src/annotations.test.ts`, `server/src/kubiRootVariables.test.ts`.
 - Header readings: `server/src/kubiHeader.test.ts`.
 - Designs not seen yet: `server/src/sessions.unseenDesigns.test.ts`, and the `unseenChange` cases in
   `kubiDesignTools.test.ts`; `designsSeen` is covered in `messageAuthz.test.ts` and `broadcastScope.test.ts`.
@@ -199,10 +223,20 @@ Kubi's dev stack on the machine, it comes from the Kubi checkout and talks to th
   nobody signs up first.
 - Agent design calls write into the user's open document without a permission card. The user's
   control is the document itself, and the no-file-changes check keeps `.kubi/**` out of "changed".
+- Only the background helper may change the document. A Claude helper's calls carry its own id (the
+  `agent_id` on the hook input); a call from the main agent is refused with the words that send it to
+  the helper. A GPT helper's calls carry its thread, which Lines maps to the session.
+- In a session with a design, every message carries a note: if the request is a change in Kubi, start the
+  helper first, before reading or building anything. Claude and GPT get the same wish in their own wording.
+- A GPT thread keeps the developer instructions it began with, so an older conversation is also told
+  the current rule with each turn (`currentRules` on the turn). Without it, a thread begun under "never
+  draw from a sub-agent" kept drawing inline.
+- Codex older than 0.177.4 cannot run the helper. Its GPT sessions keep the earlier behaviour: they draw
+  in the chat themselves, and their instructions say so.
 - Code changes only on an explicit sync. A design change edits a copy of an island, never the
   component's code.
 - Captures run only when the user explicitly asks for one.
-- Designing is a plain chat, plan mode included, on Claude and GPT sessions alike: the agent draws options as frames and asks in its reply, never
+- Designing is a plain chat, plan mode included, on Claude and GPT sessions alike: the agent has the options drawn as frames (by its helper) and asks in its reply, never
   with question cards, except one opening question: "Design it in Kubi first" / "Skip, implement", asked alone
   with exactly two options. Its card draws a picture with the two options under it as buttons and no question text. Picking
   Kubi joins its button to the picture as one outlined shape; Skip stays a full button.
@@ -234,8 +268,8 @@ Kubi's dev stack on the machine, it comes from the Kubi checkout and talks to th
   Kubi's handshake, sign-in).
 - `render_design` takes several designs in one call as `frames` (at most `KUBI_FRAMES_MAX`, 8), with
   the CSS they share written once; the bridge draws them one after another with no agent round trip
-  in between. The agent is told to keep frames lean (the app around the new part as islands) and to
-  hand bigger drawing passes to a faster sub-agent.
+  in between. The helper is told to keep frames lean (the app around the new part as islands); the main
+  agent may ask for a faster model for the helper when several alternatives are drawn.
 - `list_components` waits for the live components as long as kubi-connect needs to build them: the pane
   waits out its relay budget, answering `KUBI_STILL_CONNECTING` if they are not up yet, and the bridge
   asks again on its own for up to `KUBI_CONNECT_WAIT_MS` (12 minutes). A failed connect (kubi-connect
@@ -262,11 +296,10 @@ Kubi's dev stack on the machine, it comes from the Kubi checkout and talks to th
   that the document no longer has is ignored. The hidden Design worker neither reads nor writes it.
 - The empty state names the document's other pages (up to 5; the ⋮ menu lists them all) only when there
   are other pages. A one-page document keeps "Nothing designed yet".
-- Canvas notes: "Add note" (or ⌘/Ctrl+Enter) pins the typed text on the attached selection. Notes
-  stay above the composer as numbered chips, and a chip selects its layers again, changing page
-  first if needed. Send folds them into one numbered message: each note's layers go in as a Kubi
-  mention, and the change instruction is written once. Sending clears them. Until then they are
-  kept per session in this browser, and nothing goes out before Send.
+- Annotations: "Add note" (or ⌘/Ctrl+Enter) turns the typed text into an annotation on the attached selection.
+  Each annotation is a numbered row above the composer, with its comment; Send carries the whole list with the
+  message, and sending clears it. Until then it is kept per session in this browser. A row's number selects its
+  layers again, changing page first if needed.
 - A live component that the design stretches across its column fills that width when its new
   parent is an auto-layout frame, a slot or a static layout; otherwise it hugs its content.
 - `read_design` and the design outline in chat report the size a hugging or filling layer draws at;

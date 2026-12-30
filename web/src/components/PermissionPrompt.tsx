@@ -39,6 +39,7 @@ import {
   DECLINE_PLAN_MESSAGE,
   isKeepPlanningReason,
   PLAN_REPLY_MARKER,
+  saidOf,
   resolveModelId,
   ASSET_DELETE_TOOL,
   assetsToDelete,
@@ -563,7 +564,7 @@ function planReplyText(data: PermissionRequestData): string | undefined {
   const msg = data.denyMessage;
   if (!msg || !(isKeepPlanningReason(msg) || msg.startsWith(DECLINE_PLAN_MESSAGE))) return undefined;
   const at = msg.indexOf(PLAN_REPLY_MARKER);
-  return at === -1 ? undefined : msg.slice(at + PLAN_REPLY_MARKER.length).trim() || undefined;
+  return at === -1 ? undefined : saidOf(msg.slice(at + PLAN_REPLY_MARKER.length)).trim() || undefined;
 }
 
 /** The questions once asked about a plan in its side chat, under the plan's own record. */

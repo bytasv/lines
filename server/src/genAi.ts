@@ -12,6 +12,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  annotates,
   GEN_UPLOAD_MAX_BYTES,
   assetFileKind,
   cleanTags,
@@ -41,12 +42,13 @@ import {
   type GenRef,
   type GenResult,
   type KubiSceneResult,
+  type PictureMark,
   type SessionMeta,
   type TranscriptEvent,
 } from '@lines/shared';
 import { knownTags, suggestTags } from './genTags.ts';
 import { deletionFor } from './assetOrganize.ts';
-import type { GenCard, GenRun } from './sessions.ts';
+import type { DrawnPicture, GenCard, GenRun } from './sessions.ts';
 
 /** A job this machine has sent, or is about to: what `gen-jobs.json` keeps of it. */
 export interface OpenGenJob {
@@ -429,7 +431,7 @@ export class GenAi {
    * run, with the words and the price the inbox needs. What cannot run is the agent's to
    * fix, so it is told, and nobody is asked.
    */
-  async propose(input: Record<string, unknown>): Promise<{ ok: true; input: Record<string, unknown> } | { ok: false; message: string }> {
+  async propose(input: Record<string, unknown>, drawnOn: DrawnPicture[] = []): Promise<{ ok: true; input: Record<string, unknown> } | { ok: false; message: string }> {
     if (!this.enabled) return { ok: false, message: OFF };
     try {
       const slug = text(input.modelSlug) || text(input.model);
@@ -448,6 +450,12 @@ export class GenAi {
         const missing = refIds.find((id) => !library.assets.some((a) => a.id === id));
         if (missing) return { ok: false, message: `There is no asset "${missing}". Take an id from asset_list or gen_job_status.` };
         refs = refIds.map((id) => refOf(library.assets.find((a) => a.id === id)!));
+      }
+      if (input.annotations !== undefined) {
+        if (!annotates(m)) return { ok: false, message: `${m.name} cannot follow annotations. Pick another model, or say it in the prompt.` };
+        const drawn = withAnnotations(refs, input.annotations, drawnOn);
+        if (typeof drawn === 'string') return { ok: false, message: drawn };
+        refs = drawn;
       }
 
       const draft = normalizeGenAnswer(m, { model: m.slug, values: settings, prompt: text(input.prompt), refs, folder });
@@ -787,6 +795,23 @@ export class GenAi {
 }
 
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+
+/** An agent names the user's annotations by their numbers; where they are is taken from the picture they drew on. A string: what is wrong. */
+function withAnnotations(refs: GenRef[], raw: unknown, drawnOn: DrawnPicture[]): GenRef[] | string {
+  if (!Array.isArray(raw)) return '`annotations` must be a list of { assetId, number }.';
+  const marks = new Map<string, PictureMark[]>();
+  for (const one of raw as ({ assetId?: unknown; attachment?: unknown; number?: unknown; comment?: unknown } | null)[]) {
+    const ref = refs.find((r) => r.id === text(one?.assetId));
+    if (!ref) return `An annotation is on "${text(one?.assetId)}", which is not in \`referenceAssetIds\`.`;
+    const named = text(one?.attachment);
+    const picture = drawnOn.find((p) => (named ? p.name === named : p.asset === ref.id)) ?? drawnOn.find((p) => !named && !p.asset && p.name === ref.name);
+    if (!picture) return `The user drew nothing on ${named || ref.name}. For an attachment that is no asset, give its file name as \`attachment\`.`;
+    const mark = picture.marks[Number(one?.number) - 1];
+    if (!mark) return `There is no annotation ${String(one?.number)} on ${picture.name}: it has ${picture.marks.length}.`;
+    marks.set(ref.id, [...(marks.get(ref.id) ?? []), { ...mark, comment: text(one?.comment) || mark.comment }]);
+  }
+  return refs.map((r) => (marks.has(r.id) ? { ...r, marks: marks.get(r.id) } : r));
+}
 
 /** Settings as an agent writes them: an object, or one in a string. */
 function readSettings(raw: unknown): Record<string, unknown> | null {

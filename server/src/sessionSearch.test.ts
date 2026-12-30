@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TranscriptEvent } from '@lines/shared';
-import { buildMatcher, clipAround } from '@lines/shared';
+import { buildMatcher, clipAround, withReferences } from '@lines/shared';
 import { searchableTexts, searchSession } from './sessionSearch.ts';
 
 let seq = 0;
@@ -97,4 +97,12 @@ test('clipAround keeps short lines whole and centres long ones on the match', ()
   const tail = clipAround(line, line.length - 5, line.length, 50);
   assert.equal(tail.text.slice(tail.start, tail.end), 'bbbbb');
   assert.ok(!tail.text.endsWith('…'));
+});
+
+test('a prompt is found by what was typed and said on its annotations, not by the block for the agent', () => {
+  const text = withReferences('Two things', ['- File: shared/widget.ts']);
+  const annotations = [{ comment: 'make the bag taller' }];
+  const step = { userText: text, annotations };
+  const texts = searchableTexts([ev('user', { text, annotations }), ev('user', { text: `Task: ${text}. Then test.`, step })]).map((t) => t.text);
+  assert.deepEqual(texts, ['Two things\nmake the bag taller', 'Task: Two things. Then test.\nmake the bag taller']);
 });

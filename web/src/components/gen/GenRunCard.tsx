@@ -10,6 +10,7 @@ import {
   type Actor,
   type AssetInfo,
   type GenDraft,
+  type GenRef,
   type GenResult,
   type GenView,
   type GivenRef,
@@ -27,6 +28,7 @@ import { ShimmerText } from '../ShimmerText';
 import composer from '../Composer.module.css';
 import { assetDrag } from './AssetDrop';
 import { MakerMark } from './MakerMark';
+import { PictureAnnotationsLine } from '../annotate/MarkedPicture';
 import { RefTiles } from './RefTiles';
 import { AssetFace, AudioRow, genProgress, MakingFace, MakingSound, usePlayer, useTicking } from './media';
 import { spend } from './spend';
@@ -55,8 +57,15 @@ export function GenSetup({ view, slim }: { view: GenView; slim?: boolean }) {
 
 const NO_REFS: GivenRef[] = [];
 
+/** What was drawn on a run's pictures, folded to one line. The pictures are the owner's library's: others see the comments. */
+function DrawnLine({ refs }: { refs: GenRef[] }) {
+  const assets = useGenStore((s) => s.assets);
+  const pictures = refs.flatMap((r, i) => (r.marks?.length ? [{ id: r.id, label: `Image ${i + 1}: ${r.name}`, src: assets.find((a) => a.id === r.id)?.url, marks: r.marks }] : []));
+  return pictures.length ? <PictureAnnotationsLine pictures={pictures} /> : null;
+}
+
 /** What a card opens to: what it was made from, the prompt in full, then every setting by name. */
-export function GenSpec({ prompt, settings, facts = [], refs = NO_REFS }: { prompt: string; settings: [string, string][]; facts?: [string, string][]; refs?: GivenRef[] }) {
+export function GenSpec({ prompt, settings, facts = [], refs = NO_REFS, drawn }: { prompt: string; settings: [string, string][]; facts?: [string, string][]; refs?: GivenRef[]; /** The draft's, for what is drawn on them. */ drawn?: GenRef[] }) {
   return (
     <div className="lines-gen-spec">
       {refs.length > 0 && (
@@ -65,6 +74,7 @@ export function GenSpec({ prompt, settings, facts = [], refs = NO_REFS }: { prom
         </div>
       )}
       {prompt && <div>{prompt}</div>}
+      {drawn && <DrawnLine refs={drawn} />}
       <dl>
         {[...settings, ...facts].map(([name, value]) => (
           <div key={name}>
@@ -312,12 +322,19 @@ export function GenRunCard({ sessionId, run, actor }: { sessionId: string; run: 
             indicator={verdict.indicator}
             label={verdict.label}
             aside={verdict.aside}
-            description={!open && draft.prompt ? <span className="lines-gen-oneline">{draft.prompt}</span> : undefined}
+            description={
+              !open && (draft.prompt || draft.refs.some((r) => r.marks?.length)) ? (
+                <>
+                  {draft.prompt && <span className="lines-gen-oneline">{draft.prompt}</span>}
+                  <DrawnLine refs={draft.refs} />
+                </>
+              ) : undefined
+            }
           />
         </div>
         <Collapse expanded={open} transitionDuration={150}>
           {/* The files are the owner's library's: nobody else has them. */}
-          <GenSpec prompt={draft.prompt} settings={view.settings} facts={facts} refs={model && open && !guest ? givenTo(model, draft).refs : undefined} />
+          <GenSpec prompt={draft.prompt} settings={view.settings} facts={facts} drawn={open ? draft.refs : undefined} refs={model && open && !guest ? givenTo(model, draft).refs : undefined} />
         </Collapse>
 
         {(running || results.length > 0) && (

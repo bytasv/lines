@@ -21,8 +21,17 @@ already showed, and a card given an instant "launched successfully" tool result 
 while its subagent was still streaming into it. A standalone row survives only for a genuine orphan
 (no matching tool card).
 
+Two sources besides a Claude CLI's own Bash and subagent calls feed the same live set. The Kubi helper
+(`kubi-designer`, on Claude) is a subagent the main agent starts to do its Kubi work, so a design job
+shows as a task like any other. A GPT session's codex sub-agents are tracked by the worker's codex half
+(`workerCodex.ts`), which reports them in the Claude CLI's own shape, so the row, Stop, and the sidebar
+treat them the same way (see [openai-codex-sessions](openai-codex-sessions.md)).
+
 ## Entry points
 
+- The Kubi helper and GPT sub-agents: `server/src/kubiAgent.ts` (the Claude definition) and
+  `server/src/workerCodex.ts` (`liveChildren`, `handleChild`, `stopCodexTask`) for codex. The codex child's
+  end is reported as a `task_notification`, and the task's last message is its summary.
 - The SDK's `system/background_tasks_changed` message on a session's live query — level signal,
   REPLACE semantics, emitted whenever membership changes (task start, completion, kill, a
   foreground call being backgrounded)
@@ -240,6 +249,7 @@ transcript card.
 
 ## Tests
 
+- `server/src/workerCodex.turn.test.ts` and `server/src/codexEvents.test.ts` — GPT sub-agents as tasks; `server/src/kubiAgent.test.ts` — the Kubi helper's definition.
 - `server/src/sessions.backgroundTasks.test.ts` — `background_tasks_changed` replaces the set
   wholesale (including shrinking and emptying it); the record carries `type`/`description`, not
   just the id; `handleWorkerEnded`, `resetClaudeSession` and `closeQuery` each clear the set; a
@@ -269,6 +279,10 @@ transcript card.
 
 ## Business rules
 
+- A GPT sub-agent's live task outlives its turn, as a Claude subagent does. Its end wakes the session: the
+  main agent gets a turn that carries the sub-agent's last words, and no message of the user stands for it.
+  A sub-agent the user stopped wakes nobody; the words go along with the user's next message.
+- A Kubi helper's task holds a workflow step's implicit advance like any other background task.
 - A muted sidebar group (see session-and-project-ui) does not suppress a live task: the session keeps running its background work, and only the alert, Web Push and tab dot for it are skipped.
 - The set is live-only: never restored from a persisted `SessionMeta.backgroundTasks` on load — a
   background task belongs to a specific CLI process, and a value surviving a bridge/process

@@ -13,6 +13,7 @@ import {
   KUBI_STILL_CONNECTING,
 } from '@lines/shared';
 import {
+  CODEX_KUBI_HANDOVER_INSTRUCTION,
   CODEX_KUBI_INSTRUCTION,
   LINES_READ_ONLY_MANIFEST,
   LINES_TOOL_MANIFEST,
@@ -25,6 +26,7 @@ import {
   renderResultText,
   type McpToolSession,
 } from './mcpWorkflowTools.ts';
+import { KUBI_AGENT } from './kubiAgent.ts';
 import type { KubiRenderInput } from '@lines/shared';
 import { unseenChange, type KubiRelayOp, type KubiRelayOutcome } from './kubiDesignRelay.ts';
 import type { UserContext } from './userContext.ts';
@@ -302,12 +304,34 @@ describe('a codex session, where nothing raises a card', () => {
   });
 });
 
+describe('a GPT session hands Kubi work to a sub-agent', () => {
+  const text = CODEX_KUBI_HANDOVER_INSTRUCTION;
+  const [, main, helper] = text.split('\n\n');
+
+  test('it says that the user asked for it, without which codex starts none', () => {
+    assert.match(text, /The user has explicitly asked for this delegation/);
+    assert.match(text.slice(0, 2048), /ask once with request_user_input/);
+    assert.doesNotMatch(text, /AskUserQuestion|ExitPlanMode|sonnet|Claude|never from a sub-agent/);
+  });
+
+  test('the main agent and the sub-agent, who read the same text, each find their part', () => {
+    assert.match(main, /^If you are the main agent \(\/root\): give it every change in Kubi, 2D .* and 3D/);
+    assert.match(main, /task_name "kubi_designer_"/);
+    assert.match(main, /end your turn: no wait_agent, no polling/);
+    assert.match(main, /with all that goes into it from the start: .*building model files/);
+    assert.match(helper, /^If you are a kubi_designer sub-agent: you do the work/);
+    assert.match(helper, /Take every colour, font and radius from them/);
+    assert.match(helper, /mcp__lines__render_design/);
+    assert.match(helper, /by its name and id/);
+  });
+});
+
 describe('where the tools are offered', () => {
   test("Claude's instructions are unchanged by the codex wording", () => {
     // Shared text with codex: an edit meant for one engine must not move the other.
     // Changing Claude's text on purpose means updating this hash.
     const text = linesToolManifest({ kubi: true }).instructions ?? '';
-    assert.equal(createHash('sha256').update(text).digest('hex'), '9fb32acf79520b4dd16f94d688d25022a6b3b6477b44b04b02e7a4429c5d01b6');
+    assert.equal(createHash('sha256').update(text).digest('hex'), 'ea65f1b97acfa18fc87262d9128e18e6cc4d043c32576a5da378aba6f1079802');
   });
 
   test('only in the Kubi manifest, with the instruction that points at them', () => {
@@ -324,21 +348,37 @@ describe('where the tools are offered', () => {
 
   test('with Kubi, design work is pointed at Kubi, by full tool name', () => {
     const instructions = linesToolManifest({ kubi: true }).instructions ?? '';
-    assert.match(instructions, /mcp__lines__render_design/);
     assert.match(instructions, /mcp__lines__read_design/);
     assert.match(instructions, /Design it in Kubi first/);
+    // Drawing is the helper's.
+    assert.match(KUBI_AGENT.prompt, /mcp__lines__render_design/);
     // The workflow half is unchanged.
     assert.ok(instructions.startsWith((LINES_TOOL_MANIFEST.instructions ?? '').slice(0, 200)));
+  });
+
+  test('with Kubi, Claude hands the work to the background helper, briefed in full, and ends its turn', () => {
+    const instructions = linesToolManifest({ kubi: true }).instructions ?? '';
+    assert.match(instructions, /subagent_type "kubi-designer"/);
+    assert.match(instructions, /2D .* and 3D \(scenes\), with all that goes into it from the start: .*; never make one yourself/);
+    assert.match(instructions, /It sees only your brief/);
+    assert.match(instructions, /the ids of the layers the user selected or noted/);
+    assert.match(instructions, /end your turn: no waiting, no polling/);
+    assert.match(instructions, /One Kubi job at a time/);
+    assert.match(instructions, /Do not edit the files of a running sync/);
+    assert.doesNotMatch(instructions, /mcp__lines__render_design|mcp__lines__copy_island/, 'how to draw is in one place, the helper');
+    assert.doesNotMatch(LINES_TOOL_MANIFEST.instructions ?? '', /kubi-designer/);
+    assert.doesNotMatch(CODEX_KUBI_INSTRUCTION, /kubi-designer/);
   });
 
   test('with Kubi, design is built from live islands, and captures are only on request', () => {
     const m = linesToolManifest({ kubi: true });
     const names = m.tools.map((t) => t.name);
     for (const t of ['list_components', 'copy_island', 'set_island_props', 'capture_ui', 'delete_design']) assert.ok(names.includes(t), t);
-    const ins = m.instructions ?? '';
+    assert.match(m.instructions ?? '', /While designing, talk in the chat: no question cards/, 'design iterates in plain chat, plan mode included');
+    assert.match(m.instructions ?? '', /Never have a page captured unless the user explicitly asks/);
+    const ins = KUBI_AGENT.prompt;
     assert.match(ins, /mcp__lines__list_components/);
     assert.match(ins, /never capture a page unless the user explicitly asks/);
-    assert.match(ins, /While designing, talk in the chat: no question cards/, 'design iterates in plain chat, plan mode included');
     assert.match(ins, /mcp__lines__copy_island/);
     assert.match(ins, /never touch code/);
     assert.match(ins, /afterHash/);
@@ -434,9 +474,11 @@ describe('build in code', () => {
 
   test('the instructions say code changes only on a sync, then the islands are redrawn', () => {
     const instructions = linesToolManifest({ kubi: true }).instructions ?? '';
-    assert.match(instructions, /Code changes only when the user asks to sync/);
-    assert.match(instructions, /code: true/);
-    assert.match(instructions, /redraw: replace the copy with the island/);
+    for (const text of [instructions, KUBI_AGENT.prompt, CODEX_KUBI_INSTRUCTION]) assert.match(text, /Code changes only when the user asks to sync/);
+    for (const text of [KUBI_AGENT.prompt, CODEX_KUBI_INSTRUCTION]) {
+      assert.match(text, /code: true/);
+      assert.match(text, /redraw: replace the copy with the island/);
+    }
   });
 
   test('the instructions never send the user to connect anything', () => {
@@ -643,7 +685,7 @@ describe('render_design with frames', () => {
     assert.equal(props?.about?.type, 'string');
     assert.equal(props?.frames?.items?.properties?.about?.type, 'string');
     assert.deepEqual(props?.frames?.items?.required, ['name', 'html'], 'never required');
-    assert.match(m.instructions ?? '', /each with `about`/);
+    assert.match(KUBI_AGENT.prompt, /each with `about`/);
     assert.match(CODEX_KUBI_INSTRUCTION, /each with `about`/);
 
     // It is the phone's: Kubi draws the design without it.

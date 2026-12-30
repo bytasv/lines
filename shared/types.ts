@@ -61,6 +61,7 @@ import type { WorkflowPackage, PackageAction, PackageRun, PackageFiles } from '.
  */
 import type { HandshakeAccept, HandshakeConfirm, HandshakeOffer } from './e2ee.ts';
 import type { GenDraft } from './genAi.ts';
+import type { Annotation, PictureMark } from './annotations.ts';
 import { GEN_PROPOSE_TOOL } from './genAi.ts';
 import type { QuickReply } from './quickReply.ts';
 import type {
@@ -212,6 +213,16 @@ export interface BridgeInfo {
    */
   designLooks?: boolean;
   /**
+   * Whether this bridge takes `annotations` on a prompt (./annotations.ts). Guests are told too.
+   * Absent from a bridge older than this field, which would drop them: they then go out as plain text.
+   */
+  annotations?: boolean;
+  /**
+   * Whether this bridge passes on what is drawn on a generation's pictures (`GenRef.marks`). An
+   * older one drops it without a word, and the run would be paid for without its annotations.
+   */
+  genMarks?: boolean;
+  /**
    * Whether this bridge takes `approvePlan`: approving a plan after a message has
    * already answered its card. Absent from a bridge older than this field, which
    * cannot, so a client then offers Approve only while the card is pending.
@@ -224,6 +235,8 @@ export interface BridgeInfo {
   genAi?: boolean;
   /** Whether this bridge takes `genUpload`. Absent from one older than this field, which never answers it. */
   genUpload?: boolean;
+  /** Whether a GPT session on this bridge can propose a generation (`gen_propose`). Absent from one older than this field, where only Claude can. */
+  genCodex?: boolean;
 }
 
 /** The largest file `genUpload` carries: in base64 it has to fit one frame of the bridge's socket (64 MB). */
@@ -868,6 +881,10 @@ export interface PromptAttachment {
   data: string;
   /** The asset of the library it is. A clip or a sound comes with its id alone, and no `data`: the agent opens it by that. */
   asset?: string;
+  /** What the user drew on the picture. The words for the agent are in the message's text. */
+  marks?: PictureMark[];
+  /** A JPEG of the picture with those drawn on it, as raw base64: what the agent sees in its place. */
+  marked?: string;
 }
 
 /** A persisted attachment reference, stored in the user transcript event and served over HTTP. */
@@ -879,6 +896,10 @@ export interface Attachment {
   url: string;
   /** See {@link PromptAttachment.asset}. */
   asset?: string;
+  /** See {@link PromptAttachment.marks}. */
+  marks?: PictureMark[];
+  /** Where the copy with those drawn on it is, as `url`. */
+  marked?: string;
 }
 
 /**
@@ -934,6 +955,8 @@ export interface QueuedPrompt extends ViaFields {
   attachments?: Attachment[];
   /** Display-only @mention badges; the expansion is already baked into `text`. */
   mentions?: PromptMention[];
+  /** What the user drew on a design with it, for the chat; the words for the agent are in `text` already. */
+  annotations?: Annotation[];
   /**
    * Who wrote it. Load-bearing for a guest's `promptNeedsApproval` prompt: the
    * owner releases it, but the transcript must credit the person who typed it.
@@ -2032,6 +2055,8 @@ export interface PendingSteer extends ViaFields {
   /** Staged attachment refs, as on {@link QueuedPrompt.attachments}: never the files themselves. */
   attachments?: Attachment[];
   mentions?: PromptMention[];
+  /** What the user drew on a design with it, for the chat; the words for the agent are in `text` already. */
+  annotations?: Annotation[];
   actor?: Actor;
   /** Spoken in conversation mode (see {@link QueuedPrompt.voice}). */
   voice?: boolean;
@@ -2056,6 +2081,8 @@ export interface StepPromptInfo {
   model?: string;
   /** The words the user actually typed: the task on the entry step, or retry feedback. */
   userText?: string;
+  /** What the user drew on a design, for the chat; the words for the agent are in `text` already. */
+  annotations?: Annotation[];
   /** Char offset in `text` where the auto-prepended hand-off ends. */
   contextEnd?: number;
   /** Char offset in `text` where the goal suffix starts. */
@@ -2068,6 +2095,8 @@ export interface InterjectData extends ViaFields {
   attachments?: Attachment[];
   /** Display-only @mention badges; the expansion is already baked into `text`. */
   mentions?: PromptMention[];
+  /** What the user drew on a design with it, for the chat; the words for the agent are in `text` already. */
+  annotations?: Annotation[];
   /** The item's author, not whoever pressed Send now (see maybeFlush's rule). */
   actor?: Actor;
   /** Spoken in conversation mode (see the `'user'` event's `voice`). */
@@ -3441,6 +3470,8 @@ export type ClientMessage =
       text: string;
       attachments?: PromptAttachment[];
       mentions?: PromptMention[];
+      /** Their close-ups are inline pictures; the bridge stores them and keeps where. */
+      annotations?: Annotation[];
       /** Pre-expansion draft, kept only if the prompt is queued (see {@link QueuedPrompt.draft}). */
       draft?: MentionValue;
       /**
@@ -3482,6 +3513,8 @@ export type ClientMessage =
       addAttachments?: PromptAttachment[];
       /** `Attachment.url`s to drop — a delta, so an omitted field cannot wipe the set. */
       removeAttachments?: string[];
+      /** The annotations are taken out, all of them. `text` no longer has their words. */
+      dropAnnotations?: boolean;
     }
   /** "Send now": lift a queued item out of the queue and deliver it into the
    *  running turn. Names the item, never resends its text — same shape as
@@ -5922,13 +5955,14 @@ export function canCompactContext(
  * The prompt a rewind hands back for the composer to prefill. Attachments are
  * rehydrated from disk exactly as a retry rehydrates them.
  *
- * `mentions` is display metadata carried for completeness — `text` is already
- * the expanded form that was sent, so the composer restores text and
- * attachments only and cannot rebuild the inline pill ranges from it.
+ * `text` is the expanded form that was sent. The composer takes the block behind the
+ * typed words apart again, and with `mentions` finds the pills in them (web/src/lib/promptDraft.ts).
  */
 export interface RewindPrompt {
   text: string;
   mentions?: PromptMention[];
+  /** With their close-ups inline again. */
+  annotations?: Annotation[];
   attachments: PromptAttachment[];
 }
 
@@ -6136,6 +6170,12 @@ export * from './kubiDesign.ts';
 
 /** Gen AI: models, drafts, prices, jobs and assets. `./genAi.ts` imports nothing. */
 export * from './genAi.ts';
+
+/** What a user draws on a design or a picture to say what to change. `./annotations.ts` imports nothing. */
+export * from './annotations.ts';
+
+/** A sent prompt taken apart: what was typed, and the block behind it. `./promptText.ts` imports nothing. */
+export * from './promptText.ts';
 
 /**
  * The estimator that stands in for a provider-reported cost, re-exported beside

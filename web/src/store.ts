@@ -70,6 +70,7 @@ import {
   normalizePlanComments,
   resolveModelId,
   worktreePaths,
+  type Annotation,
 } from '@lines/shared';
 import { canConnectMachine, connectMachine, releaseMachine, send, sendToMachine, switchDevice } from './ws';
 import { inboxCount, inboxEntries, type InboxEntry } from './lib/inbox';
@@ -143,6 +144,8 @@ import {
   type SessionSort,
 } from './lib/format';
 import type { MentionValue } from './lib/mentions';
+import { annotatedSessionIds, pruneAnnotations, restoreAnnotations, setCloseUpStore } from './lib/annotations';
+import { draftOf, joinDrafts } from './lib/promptDraft';
 import {
   closeAlone,
   joinedTabs,
@@ -360,6 +363,7 @@ export interface QueuedPrompt {
   attachments?: PromptAttachment[];
   /** Display-only @mention badges; the expansion is already baked into `text`. */
   mentions?: PromptMention[];
+  annotations?: Annotation[];
   queuedAt: number;
 }
 
@@ -682,30 +686,42 @@ function openDraftAttachmentsDb(): Promise<IDBDatabase> {
   });
 }
 
-/** The staged attachments for a session, or none. */
-export async function readDraftAttachments(sessionId: string): Promise<PromptAttachment[]> {
+async function readStaged<T>(key: string): Promise<T | undefined> {
   try {
     const db = await openDraftAttachmentsDb();
     return await new Promise((resolve, reject) => {
       const tx = db.transaction(DRAFT_ATTACHMENTS_STORE, 'readonly');
-      const req = tx.objectStore(DRAFT_ATTACHMENTS_STORE).get(sessionId);
-      req.onsuccess = () => resolve((req.result as PromptAttachment[] | undefined) ?? []);
+      const req = tx.objectStore(DRAFT_ATTACHMENTS_STORE).get(key);
+      req.onsuccess = () => resolve(req.result as T | undefined);
       req.onerror = () => reject(req.error);
     });
   } catch {
-    return [];
+    return undefined;
   }
 }
 
+/** The staged attachments for a session, or none. */
+export const readDraftAttachments = async (sessionId: string): Promise<PromptAttachment[]> => (await readStaged<PromptAttachment[]>(sessionId)) ?? [];
+
 /** Persist staged attachments; an empty list deletes the entry rather than storing one. */
-export async function writeDraftAttachments(sessionId: string, attachments: PromptAttachment[]): Promise<void> {
+export const writeDraftAttachments = (sessionId: string, attachments: PromptAttachment[]): Promise<void> =>
+  writeStaged(sessionId, attachments.length ? attachments : null);
+
+/** The close-ups of a session's waiting annotations are beside them. */
+const closeUpsKey = (sessionId: string) => `annotations:${sessionId}`;
+setCloseUpStore({
+  read: async (sessionId) => (await readStaged<Record<string, string>>(closeUpsKey(sessionId))) ?? {},
+  write: (sessionId, pictures) => writeStaged(closeUpsKey(sessionId), Object.keys(pictures).length ? pictures : null),
+});
+
+async function writeStaged(key: string, value: unknown): Promise<void> {
   try {
     const db = await openDraftAttachmentsDb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(DRAFT_ATTACHMENTS_STORE, 'readwrite');
       const store = tx.objectStore(DRAFT_ATTACHMENTS_STORE);
-      if (attachments.length) store.put(attachments, sessionId);
-      else store.delete(sessionId);
+      if (value === null) store.delete(key);
+      else store.put(value, key);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
@@ -722,7 +738,7 @@ async function pruneDraftAttachments(doomedSessionIds: Set<string>): Promise<voi
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(DRAFT_ATTACHMENTS_STORE, 'readwrite');
       const store = tx.objectStore(DRAFT_ATTACHMENTS_STORE);
-      for (const id of doomedSessionIds) store.delete(id);
+      for (const id of doomedSessionIds) for (const key of [id, closeUpsKey(id)]) store.delete(key);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
@@ -2958,11 +2974,12 @@ export const useStore = create<UiState>((set, get) => {
     set((state) => ({ sendingPrompts: removeSending(state.sendingPrompts, sessionId, id) })),
   restorePrompt: (rejected) => {
     const current = readDraft(rejected.sessionId);
-    const text = [rejected.text, current.text].filter(Boolean).join('\n\n');
-    writeDraft(rejected.sessionId, { text, ranges: [] });
+    const draft = draftOf(rejected);
+    writeDraft(rejected.sessionId, joinDrafts(draft, current));
     const restored = new CustomEvent('lines:prompt-restored', { detail: rejected, cancelable: true });
     window.dispatchEvent(restored);
     if (!restored.defaultPrevented) {
+      restoreAnnotations(rejected.sessionId, draft.annotations);
       void readDraftAttachments(rejected.sessionId).then((existing) =>
         writeDraftAttachments(rejected.sessionId, [...(rejected.attachments ?? []), ...existing]));
     }
@@ -4108,7 +4125,7 @@ export const useStore = create<UiState>((set, get) => {
         // which nothing can recover. See prunableDraftIds for the exact rule.
         const live = new Set(Object.keys(incoming));
         const doomed = prunableDraftIds({
-          draftIds: [...new Set([...draftSessionIds(), ...paneSessionIds(), ...planQuoteSessionIds()])],
+          draftIds: [...new Set([...draftSessionIds(), ...paneSessionIds(), ...planQuoteSessionIds(), ...annotatedSessionIds()])],
           sessionMachine: get().sessionMachine,
           deviceId: from,
           live,
@@ -4116,6 +4133,7 @@ export const useStore = create<UiState>((set, get) => {
         pruneDrafts(new Set(doomed));
         prunePlanComments(new Set(doomed));
         prunePlanQuotes(new Set(doomed));
+        pruneAnnotations(new Set(doomed));
         prunePanes(doomed);
         void pruneDraftAttachments(new Set(doomed));
         // Owner connections only: a guest's hello carries no account-wide field,

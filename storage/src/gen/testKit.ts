@@ -33,6 +33,7 @@ export function memoryFiles(): AssetFiles & { kept: Map<string, Buffer> } {
       if (!body) throw new Error(`no ${key}`);
       return body;
     },
+    has: async (key) => kept.has(key),
     remove: async (keys) => keys.forEach((key) => kept.delete(key)),
     url: async (key, download) => `https://files.test/${key}${download ? `?as=${download}` : ''}`,
   };

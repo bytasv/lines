@@ -32,7 +32,7 @@ export const CURATED: CuratedModel[] = [
   },
   {
     slug: 'bytedance/seedream-5-5', name: 'Seedream 5.5', maker: 'ByteDance', kind: 'image', featured: true,
-    blurb: 'Cheap drafts, natural light', seconds: 15, hide: ['watermark'],
+    blurb: 'Cheap drafts, natural light', seconds: 15, hide: ['watermark'], markedAlone: true,
   },
   {
     slug: 'bytedance/seedream-5-5-uncensored', name: 'Seedream 5.5 Uncensored', maker: 'ByteDance', kind: 'image', restricted: true,

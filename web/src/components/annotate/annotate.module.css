@@ -1,0 +1,514 @@
+/* What the user draws on a design or a picture, in the message box and in the chat.
+   Pair with `.palette` of Composer.module.css, whose colours these are. */
+
+/* ── The number: a small square, sharp at the corner that stands on the spot it means ── */
+
+.tile {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: var(--tile);
+  height: var(--tile);
+  padding: 0 calc(var(--tile) * 0.14);
+  border-radius: calc(var(--tile) * 0.3) calc(var(--tile) * 0.3) calc(var(--tile) * 0.3) 1.5px;
+  background: linear-gradient(#303030, #0c0c0c);
+  box-shadow:
+    0 0 0 calc(var(--tile) * 0.07) #fff,
+    0 3px 8px rgba(0, 0, 0, 0.35);
+  color: #fff;
+  font-size: calc(var(--tile) * 0.56);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  transition: opacity 140ms ease;
+}
+
+/* In the chat, where it needs no white edge to be seen. */
+.tile[data-quiet] {
+  background: linear-gradient(#444, #2b2b2b);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  color: #f0f0f0;
+}
+
+.tile[data-picked] {
+  background: #fff;
+  color: #111;
+}
+
+.tile[data-picked][data-quiet] {
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+
+/* On a picture it stands out from what else is dark there. */
+.tile[data-picked]:not([data-quiet]) {
+  box-shadow:
+    0 0 0 calc(var(--tile) * 0.09) #111,
+    0 0 0 calc(var(--tile) * 0.18) #fff,
+    0 3px 10px rgba(0, 0, 0, 0.4);
+}
+
+.stroke {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: opacity 140ms ease;
+}
+
+.stroke path {
+  vector-effect: non-scaling-stroke;
+}
+
+.tile[data-off],
+.stroke[data-off] {
+  opacity: 0.28;
+}
+
+/* ── One line per annotation, over the prompt ── */
+
+.lines {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 6px 6px 4px;
+  padding-bottom: 6px;
+  /* Four and a half, so that more of them are seen to be there. */
+  max-height: 140px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  border-bottom: 1px solid var(--composer-border);
+  color: var(--composer-text);
+  font-size: 12.5px;
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: 7px;
+}
+
+.row:hover,
+.row[data-picked] {
+  background: var(--composer-quiet-hover);
+}
+
+.number {
+  display: flex;
+  margin-top: 1px;
+}
+
+.row textarea {
+  flex: 1;
+  min-width: 0;
+  max-height: 108px;
+  padding: 1px 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 18px;
+  resize: none;
+  field-sizing: content;
+}
+
+.row textarea::placeholder {
+  color: var(--composer-faint);
+}
+
+/* Before anything is drawn: where the comments will be. */
+.first {
+  color: var(--composer-faint);
+  line-height: 20px;
+}
+
+.first:hover {
+  background: none;
+}
+
+.gone {
+  flex-shrink: 0;
+  color: var(--composer-muted);
+  font-size: 11px;
+  line-height: 20px;
+}
+
+/* ── Folded to one line, in a message ── */
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 3px 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--composer-muted);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 20px;
+  text-align: left;
+  cursor: default;
+}
+
+.line svg {
+  flex-shrink: 0;
+}
+
+.line:hover,
+.line[aria-expanded='true'] {
+  color: var(--composer-text);
+}
+
+.strong {
+  flex-shrink: 0;
+  color: var(--composer-text);
+  font-weight: 600;
+}
+
+.words {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Open ── */
+
+.drop {
+  box-sizing: border-box;
+  padding: 6px;
+  border: 1px solid var(--composer-glass-border);
+  border-radius: 12px;
+  background: light-dark(var(--mantine-color-white), #262626);
+  box-shadow: 0 14px 34px var(--composer-shadow);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 340px;
+  max-width: calc(100vw - 40px);
+  max-height: min(460px, 60vh);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 4px;
+  border-radius: 7px;
+}
+
+.item:hover {
+  background: var(--composer-quiet-hover);
+}
+
+.item > .tile {
+  margin: 4px;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.comment {
+  color: var(--composer-text);
+  font-size: 12.5px;
+  line-height: 19px;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.none {
+  color: var(--composer-faint);
+}
+
+.on {
+  overflow: hidden;
+  color: var(--composer-muted);
+  font-size: 11px;
+  line-height: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A close-up: the design's own picture, or a part of the marked one. */
+.closeUp {
+  position: relative;
+  display: block;
+  flex-shrink: 0;
+  overflow: hidden;
+  width: 112px;
+  height: 72px;
+  border-radius: 6px;
+  background: #1a1a1a;
+}
+
+.closeUp > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.closeUp > .tile {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tile,
+  .stroke {
+    transition: none;
+  }
+}
+
+/* On a spot that is anywhere in it. */
+.closeUpNumber {
+  position: absolute;
+  display: flex;
+}
+
+/* ── A picture attached to a prompt or a generation ── */
+
+.onTile {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* Over the chat, and not over the message box, where the comments are written. */
+.opened {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 4px);
+  left: 0;
+  z-index: 6;
+  overflow: hidden;
+  border-radius: 10px;
+  background: light-dark(var(--mantine-color-gray-1), #171717);
+  box-shadow: 0 10px 30px var(--composer-shadow);
+}
+
+/* Drawing: a line round what can be drawn on. */
+.opened::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1.5px solid light-dark(#555, #d4d4d4);
+  border-radius: 10px;
+  opacity: 0;
+  transition: opacity 160ms ease;
+  pointer-events: none;
+}
+
+.opened[data-drawing]::after {
+  opacity: 0.75;
+}
+
+.stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  outline: 0;
+  touch-action: none;
+  user-select: none;
+}
+
+.opened[data-drawing] .stage {
+  cursor: crosshair;
+}
+
+.stage[data-pans] {
+  cursor: grab;
+}
+
+.opened .stage[data-over] {
+  cursor: pointer;
+}
+
+.picture {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.picture > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 4px;
+}
+
+.picture > svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.handle {
+  position: absolute;
+  display: flex;
+  cursor: pointer;
+  touch-action: none;
+  transform: translate(0, -100%);
+  transform-origin: 0 100%;
+}
+
+/* A wider place to press than the square itself. */
+.handle::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
+.handle[data-new] {
+  animation: drop 220ms cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+
+@keyframes drop {
+  from {
+    transform: translate(0, -100%) scale(0.4);
+    opacity: 0;
+  }
+}
+
+.said {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 264px;
+  padding: 5px 10px;
+  border: 1px solid #3a3a3a;
+  border-radius: 10px;
+  background: #242424;
+  color: #d4d4d4;
+  font-size: 12.5px;
+  line-height: 18px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+.file {
+  position: absolute;
+  bottom: 22px;
+  left: 16px;
+  max-width: calc(50% - 130px);
+  overflow: hidden;
+  color: var(--composer-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file span {
+  margin-left: 4px;
+  color: var(--composer-muted);
+  font-weight: 400;
+}
+
+.close {
+  position: absolute;
+  right: 12px;
+  bottom: 17px;
+}
+
+.dock {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  box-sizing: border-box;
+  height: 42px;
+  padding: 4px;
+  border: 1px solid var(--composer-border);
+  border-radius: 12px;
+  background: light-dark(var(--mantine-color-white), #262626);
+  color: var(--composer-muted);
+  transform: translateX(-50%);
+}
+
+.dock[data-drawing] {
+  border-color: var(--composer-faint);
+  box-shadow: 0 10px 28px var(--composer-shadow);
+}
+
+.enter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 11px 0 9px;
+  border-radius: 8px;
+  color: var(--composer-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tool {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+
+.enter:hover,
+.tool:hover {
+  background: var(--composer-quiet-hover);
+  color: var(--composer-text);
+}
+
+.tool[aria-pressed='true'] {
+  background: light-dark(rgba(0, 0, 0, 0.1), #3d3d3d);
+  color: var(--composer-text);
+}
+
+.done {
+  height: 32px;
+  margin-left: 6px;
+  padding: 0 13px;
+  border-radius: 8px;
+  background: var(--composer-text);
+  color: var(--composer-sunken);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.key {
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(127, 127, 127, 0.28);
+  font: inherit;
+  font-size: 10.5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .handle[data-new] {
+    animation: none;
+  }
+}

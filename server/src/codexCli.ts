@@ -49,6 +49,17 @@ export { CODEX_INSTALL_COMMAND, CODEX_INSTALL_URL };
  */
 export const MIN_CODEX_VERSION = '0.159.0';
 
+/**
+ * The first CLI known to run a sub-agent the way Lines needs one: on after the main
+ * turn, its calls naming its thread, its end reported (measured). Below it, or with a
+ * version we cannot read, a GPT session draws in Kubi by itself, as it always has.
+ */
+export const CODEX_SUB_AGENTS_MIN_VERSION = '0.177.4';
+
+export function codexCliRunsSubAgents(status: CodexCliStatus): boolean {
+  return status.state === 'ok' && !!status.version && compareVersions(status.version, CODEX_SUB_AGENTS_MIN_VERSION) >= 0;
+}
+
 /** Injection seams, so discovery order is testable without a real filesystem.
  *  Same shape as `claudeCli.ts`'s `DiscoveryDeps`, deliberately. */
 export interface CodexDiscoveryDeps {

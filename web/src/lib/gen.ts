@@ -38,6 +38,7 @@ import {
   type GenModel,
   type GenParam,
   type GenRef,
+  type PictureMark,
   type TagInfo,
   TAGS_MAX,
 } from '@lines/shared';
@@ -162,6 +163,12 @@ export const useGenEnabled = (): boolean => useGenStore((s) => s.access?.enabled
 /** Whether they have the asset library: everyone does, where the server keeps files. */
 export const useAssetsEnabled = (): boolean => useGenStore((s) => hasAssets(s.access));
 export const assetsEnabledNow = (): boolean => hasAssets(get().access);
+
+/** Whether pictures can be drawn on in a session's Gen AI: storage and the machine both have to pass it on. */
+export const useGenMarks = (sessionId: string): boolean => {
+  const storage = useGenStore((s) => s.access?.marks === true);
+  return useStore((s) => s.machines[s.sessionMachine[sessionId] ?? s.primaryDeviceId ?? '']?.bridge?.genMarks === true) && storage;
+};
 
 export const modelOf = (slug: string | undefined): GenModel | undefined => get().models.find((m) => m.slug === slug);
 export const useGenModel = (slug: string | undefined): GenModel | undefined => useGenStore((s) => s.models.find((m) => m.slug === slug));
@@ -704,6 +711,8 @@ export interface GenHandle {
   /** Whether there was a place for it. */
   addRef: (ref: GenRef) => boolean;
   removeRef: (id: string) => void;
+  /** What is drawn on an attached picture, in place of what was. */
+  setMarks: (id: string, marks: PictureMark[]) => void;
   /** A clip's pictures as its frames, or as references. */
   setWay: (way: 'frames' | 'references') => void;
 }
@@ -790,6 +799,11 @@ export function useGenDraft(key: string, start?: GenDraft): GenHandle | null {
       },
       addRef: (ref) => change((h, m) => withRef(h, m, ref)),
       removeRef: (id) => change((h, m) => withoutRef(h, m, id)),
+      setMarks: (id, marks) =>
+        change((h) => ({
+          ...h,
+          draft: { ...h.draft, refs: h.draft.refs.map((ref) => (ref.id === id ? { ...ref, marks: marks.length ? marks : undefined } : ref)) },
+        })),
       setWay: (way) => change((h) => ({ ...h, draft: { ...h.draft, values: { ...h.draft.values, [GEN_WAY_PARAM.id]: way } } })),
     };
   }, [key, models, stored, start]);

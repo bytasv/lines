@@ -3,7 +3,7 @@
  *
  * Pure on purpose, like `pointer.ts`: the server's node:test runner exercises it.
  */
-import type { TranscriptEvent } from '@lines/shared';
+import { saidIn, type TranscriptEvent } from '@lines/shared';
 
 /** As much as could ever fit on a line. */
 const MAX_CHARS = 200;
@@ -20,7 +20,7 @@ interface Said {
 
 function textOf({ kind, data }: TranscriptEvent): string | null {
   const said = data as Said;
-  if (kind === 'user' || kind === 'interject') return typeof said.text === 'string' ? said.text : null;
+  if (kind === 'user' || kind === 'interject') return saidIn(data as { text?: unknown }) || null;
   if (kind !== 'sdk' || said.parent_tool_use_id) return null;
   if (said.type === 'result') return said.is_error && typeof said.result === 'string' ? said.result : null;
   if (said.type !== 'assistant' || !Array.isArray(said.message?.content)) return null;

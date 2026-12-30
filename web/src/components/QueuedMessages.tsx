@@ -12,6 +12,7 @@ import {
   Avatar,
   Badge,
   Button,
+  CloseButton,
   Group,
   Loader,
   Modal,
@@ -45,9 +46,20 @@ import {
   compareVersions,
   providerForModel,
   rootsForCwd,
+  annotationsInWords,
+  referencesOf,
+  saidOf,
+  annotationsAsList,
+  isPictureMarks,
+  pictureMarksInWords,
+  type Annotation,
+  withReferences,
 } from '@lines/shared';
 import { agentLabel, sessionCaps } from '../lib/capabilities';
-import { buildExpandedPrompt, mentionKindMeta, uniqueMentions } from '../lib/mentions';
+import { mentionKindMeta, uniqueMentions } from '../lib/mentions';
+import { withAttachedWords } from '../lib/attachedMentions';
+import { DesignAnnotationsLine } from './annotate/AnnotationsLine';
+import { AttachedAnnotationsLine } from './annotate/MarkedPicture';
 import { useCan } from '../lib/can';
 import { useIdentityResolver } from '../lib/identity';
 import { viaLabel } from '../lib/lines';
@@ -257,16 +269,18 @@ function attachmentCount(attachments: NamedFile[] | undefined): string | null {
 }
 
 /** A message can be attachments alone; the row still needs something to click. */
-function rowText(item: { text: string; attachments?: NamedFile[] }): string {
-  return item.text || (item.attachments ?? []).map((a) => a.name).join(', ');
+function rowText(item: { text: string; attachments?: NamedFile[]; annotations?: Annotation[] }): string {
+  return saidOf(item.text).trim() || annotationsAsList(item.annotations ?? []) || (item.attachments ?? []).map((a) => a.name).join(', ');
 }
 
 /** What an open row shows under its text: the message's pills and its files. */
-function rowDetails(item: Pick<QueuedPrompt, 'mentions' | 'attachments'>, onImage: (src: string) => void) {
-  if (!item.mentions?.length && !item.attachments?.length) return null;
+function rowDetails(sessionId: string, item: Pick<QueuedPrompt, 'mentions' | 'attachments' | 'annotations'>, onImage: (src: string) => void) {
+  if (!item.mentions?.length && !item.attachments?.length && !item.annotations?.length) return null;
   return (
     <>
       <MentionBadges mentions={item.mentions} />
+      <DesignAnnotationsLine sessionId={sessionId} items={item.annotations} />
+      <AttachedAnnotationsLine attachments={item.attachments} />
       {!!item.attachments?.length && (
         <Group gap={6}>
           {item.attachments.map((att) => (
@@ -371,11 +385,10 @@ function MentionBadges({ mentions }: { mentions: QueuedPrompt['mentions'] }) {
  * A queued prompt reopened in a real composer — text with mention pills, plus
  * its attachments.
  *
- * Seeded from `item.draft` (the pre-expansion text the composer sent) and only
- * from `item.text` when there is none: an item queued by an older build, or one
- * with no mentions, where the two are the same string anyway. Saving re-runs the
- * exact expansion `Composer.submit` does, so the flushed prompt carries the
- * expansion block once, not twice.
+ * Seeded from `item.draft` (the pre-expansion text the composer sent), else from
+ * what was typed of `item.text`. Saving puts the pills' expansions behind it again,
+ * with whatever else the block had that is no pill: the canvas selection, the
+ * annotations. So the flushed prompt carries each once.
  */
 function QueuedEditor({
   session,
@@ -392,7 +405,8 @@ function QueuedEditor({
   const projects = useStore((s) => s.projects);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [value, setValue] = useState<MentionValue>(item.draft ?? { text: item.text, ranges: [] });
+  const [value, setValue] = useState<MentionValue>(item.draft ?? { text: saidOf(item.text), ranges: [] });
+  const [annotations, setAnnotations] = useState(item.annotations ?? []);
   const [kept, setKept] = useState<Attachment[]>(item.attachments ?? []);
   const [added, setAdded] = useState<PromptAttachment[]>([]);
 
@@ -404,14 +418,18 @@ function QueuedEditor({
   };
 
   const text = value.text.trim();
-  const cannotSave = gone || (!text && kept.length === 0 && added.length === 0);
+  const cannotSave = gone || (!text && kept.length === 0 && added.length === 0 && annotations.length === 0);
 
   const save = () => {
     if (cannotSave) return;
-    // The same four lines as Composer.submit: the expansion is baked into the
-    // text, `mentions` rides along display-only.
-    const expanded = buildExpandedPrompt(text, value.ranges);
-    const wireMentions = uniqueMentions(value.ranges).map(({ kind, id, label, detail }) => ({
+    // The pills it was sent with, by what they were spelled out as: the rest of the block is no pill's.
+    const had = withAttachedWords(item.draft?.ranges ?? [], item.attachments ?? []);
+    const words = annotationsInWords(item.annotations ?? []);
+    const others = referencesOf(item.text).filter((b) => b !== words && !isPictureMarks(b) && !had.some((r) => r.expansion === b));
+    const pills = uniqueMentions(withAttachedWords(value.ranges, [...kept, ...added]));
+    const rest = (item.mentions ?? []).filter((m) => ![...had, ...pills].some((r) => r.kind === m.kind && r.id === m.id));
+    const expanded = withReferences(text, [...pills.map((m) => m.expansion), ...others, ...[...kept, ...added].flatMap((a, i) => (a.marks?.length ? [pictureMarksInWords(i + 1, a.name, a.marks, !!a.marked)] : [])), annotationsInWords(annotations)]);
+    const wireMentions = [...pills, ...rest].map(({ kind, id, label, detail }) => ({
       kind,
       id,
       label,
@@ -431,6 +449,7 @@ function QueuedEditor({
       draft: value.ranges.length ? value : undefined,
       addAttachments: added.length ? added : undefined,
       removeAttachments: dropped.length ? dropped : undefined,
+      ...(item.annotations?.length && !annotations.length ? { dropAnnotations: true } : {}),
     });
     onClose();
   };
@@ -461,6 +480,12 @@ function QueuedEditor({
         textareaRef={textareaRef}
         onPasteFiles={(files) => void addFiles(files)}
       />
+      {annotations.length > 0 && (
+        <Group gap={6} wrap="nowrap">
+          <DesignAnnotationsLine sessionId={session.id} items={annotations} />
+          <CloseButton size="xs" aria-label="Remove the annotations" onClick={() => setAnnotations([])} />
+        </Group>
+      )}
       {(kept.length > 0 || added.length > 0) && (
         <Group gap={4}>
           {kept.map((att) => (
@@ -592,7 +617,7 @@ export function SteeringMessages({ session }: { session: SessionMeta }) {
             text={rowText(item)}
             open={rows.isOpen(item.id)}
             onToggle={() => rows.toggle(item.id)}
-            details={rowDetails(item, setLightbox)}
+            details={rowDetails(session.id, item, setLightbox)}
             count={attachmentCount(item.attachments)}
           />
         );
@@ -760,7 +785,7 @@ function SessionQueue({ session }: { session: SessionMeta }) {
               text={rowText(item)}
               open={openRow.isOpen(item.id)}
               onToggle={() => openRow.toggle(item.id)}
-              details={rowDetails(item, setLightbox)}
+              details={rowDetails(session.id, item, setLightbox)}
               badge={
                 item.editedAt && (
                   // Only stamped when somebody other than the author rewrote
@@ -898,9 +923,10 @@ export function OfflineQueuedMessages({ session }: { session: SessionMeta }) {
           open={openRow.isOpen(item.id)}
           onToggle={() => openRow.toggle(item.id)}
           details={
-            (!!item.mentions?.length || !!item.attachments?.length) && (
+            (!!item.mentions?.length || !!item.attachments?.length || !!item.annotations?.length) && (
               <>
                 <MentionBadges mentions={item.mentions} />
+                <DesignAnnotationsLine sessionId={session.id} items={item.annotations} />
                 {!!item.attachments?.length && (
                   <Group gap={4}>
                     {item.attachments.map((att, i) => (

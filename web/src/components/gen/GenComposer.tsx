@@ -1,7 +1,8 @@
 import { Text } from '@mantine/core';
 import type { SessionMeta } from '@lines/shared';
-import { asSent, composerKey, runGen, takeFiles, useGenDraft, useGenStore } from '../../lib/gen';
+import { asSent, composerKey, runGen, takeFiles, useGenDraft, useGenMarks, useGenStore } from '../../lib/gen';
 import { useCanUpload } from '../../lib/genApi';
+import { useIsPhone } from '../../lib/layout';
 import styles from '../Composer.module.css';
 import { GenCard } from './GenCard';
 
@@ -9,6 +10,9 @@ import { GenCard } from './GenCard';
 export function GenComposer({ session }: { session: SessionMeta }) {
   const gen = useGenDraft(composerKey(session.id));
   const canUpload = useCanUpload();
+  // Drawing takes a pointer and room: on a phone a picture opens large, as ever.
+  const phone = useIsPhone();
+  const passedOn = useGenMarks(session.id);
   const loaded = useGenStore((s) => s.models.length > 0);
   if (!gen)
     return (
@@ -22,6 +26,7 @@ export function GenComposer({ session }: { session: SessionMeta }) {
       <GenCard
         sessionId={session.id}
         gen={gen}
+        draws={passedOn && !phone}
         onGenerate={() => void runGen(session.id, asSent(gen.model, gen.draft))}
         onFiles={canUpload ? (files) => void takeFiles(session.id, files) : undefined}
       />

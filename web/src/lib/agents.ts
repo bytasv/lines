@@ -1,4 +1,6 @@
+import { KUBI_AGENT_NAME } from '@lines/shared';
 import {
+  IconBrush,
   IconClockPlay,
   IconCloud,
   IconFilePencil,
@@ -109,6 +111,7 @@ const AGENT_META: Record<string, AgentMeta> = {
   'general-purpose': { label: 'General purpose', color: AGENT_COLOR, icon: IconMessageChatbot },
   'statusline-setup': { label: 'Statusline', color: AGENT_COLOR, icon: IconSettings },
   'output-style-setup': { label: 'Output style', color: AGENT_COLOR, icon: IconSettings },
+  [KUBI_AGENT_NAME]: { label: 'Kubi', color: AGENT_COLOR, icon: IconBrush },
   fork: { label: 'Fork', color: AGENT_COLOR, icon: IconGitFork },
 };
 

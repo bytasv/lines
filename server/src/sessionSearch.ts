@@ -1,5 +1,5 @@
-import type { LineMatcher, SessionSearchHit, TranscriptEvent } from '@lines/shared';
-import { clipAround } from '@lines/shared';
+import type { Annotation, LineMatcher, StepPromptInfo, SessionSearchHit, TranscriptEvent } from '@lines/shared';
+import { clipAround, saidIn } from '@lines/shared';
 import { withoutCompactSpans } from './sessions.ts';
 
 /**
@@ -54,7 +54,10 @@ export function searchableTexts(events: TranscriptEvent[]): SearchableText[] {
       continue;
     }
     if (event.kind === 'user' || event.kind === 'interject') {
-      const text = (event.data as { text?: string }).text ?? '';
+      const data = event.data as { text?: string; annotations?: Annotation[]; step?: StepPromptInfo };
+      // As the bubble shows it: the words typed, and what is said on each annotation.
+      const comments = (data.annotations ?? data.step?.annotations ?? []).map((a) => a.comment);
+      const text = [saidIn(data), ...comments].filter(Boolean).join('\n');
       if (event.kind === 'user' && skipSeed) skipSeed = false;
       else if (text) out.push({ seq: event.seq, text });
       continue;

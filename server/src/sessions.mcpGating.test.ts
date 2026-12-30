@@ -139,7 +139,9 @@ test('a tool from another MCP server is untouched by this routing', async () => 
 test('render_design runs without a card in every mode: it draws in the session\'s own Kubi document', async () => {
   for (const mode of ['default', 'auto', 'plan'] as PermissionMode[]) {
     const h = harness(mode);
-    await h.sessions.handleWorkerRpc(preToolUse('mcp__lines__render_design'));
+    // The background helper's: the main agent does not draw (kubiAgent.ts).
+    const call = preToolUse('mcp__lines__render_design');
+    await h.sessions.handleWorkerRpc({ ...call, payload: { ...call.payload, agent_id: 'a1' } });
     const answer = h.answered[0] as HookAnswer;
     assert.equal(answer.hookSpecificOutput?.permissionDecision, 'allow', mode);
     assert.deepEqual(
@@ -148,6 +150,13 @@ test('render_design runs without a card in every mode: it draws in the session\'
       mode,
     );
   }
+  const main = harness('auto');
+  await main.sessions.handleWorkerRpc(preToolUse('mcp__lines__render_design'));
+  await main.sessions.handleWorkerRpc(preToolUse('mcp__lines__read_design'));
+  const [draw, look] = (main.answered as HookAnswer[]).map((a) => a.hookSpecificOutput);
+  assert.equal(draw?.permissionDecision, 'deny');
+  assert.match(String((draw as { permissionDecisionReason?: string }).permissionDecisionReason), /Agent with subagent_type "kubi-designer"/);
+  assert.equal(look?.permissionDecision, 'allow');
   const h = harness('default');
   await h.sessions.handleWorkerRpc(canUseTool('mcp__lines__render_design'));
   assert.deepEqual(h.answered, [{ behavior: 'allow', updatedInput: { workflow: 'w1' } }]);

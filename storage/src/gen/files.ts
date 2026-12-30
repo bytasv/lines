@@ -7,6 +7,7 @@ import type { S3Client } from '@aws-sdk/client-s3';
 export interface AssetFiles {
   put(key: string, body: Buffer, mime: string): Promise<void>;
   get(key: string): Promise<Buffer>;
+  has(key: string): Promise<boolean>;
   /** Of files nothing leads to any more. */
   remove(keys: string[]): Promise<void>;
   /** An address a browser or a model can read. `download`: saved under this name. */
@@ -54,6 +55,16 @@ export function createR2Files(env = process.env, now: () => number = Date.now): 
       const { GetObjectCommand } = await import('@aws-sdk/client-s3');
       const { Body } = await (await s3()).send(new GetObjectCommand({ Bucket, Key }));
       return Buffer.from(await Body!.transformToByteArray());
+    },
+    async has(Key) {
+      const { HeadObjectCommand } = await import('@aws-sdk/client-s3');
+      try {
+        await (await s3()).send(new HeadObjectCommand({ Bucket, Key }));
+        return true;
+      } catch (err) {
+        if ((err as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 404) return false;
+        throw err;
+      }
     },
     async remove(keys) {
       const { DeleteObjectCommand } = await import('@aws-sdk/client-s3');

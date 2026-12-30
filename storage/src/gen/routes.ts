@@ -70,7 +70,7 @@ export function genRoutes(deps: GenRouteDeps): Router {
       const userId = userIdOf(req);
       const grant = await access.of(userId);
       const body: GenAccess = grant.enabled
-        ? { enabled: true, assets: !!deps.library, capUsd: grant.capUsd, spentUsd: await monthSpend(prisma, userId, Date.now()) }
+        ? { enabled: true, marks: true, assets: !!deps.library, capUsd: grant.capUsd, spentUsd: await monthSpend(prisma, userId, Date.now()) }
         : { enabled: false, assets: !!deps.library, spentUsd: 0, capUsd: 0 };
       res.json(body);
     }),

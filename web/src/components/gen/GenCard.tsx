@@ -1,7 +1,9 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Loader, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { IconAdjustmentsHorizontal, IconCheck, IconPaperclip, IconPhotoPlus, IconSparkles, IconUpload } from '@tabler/icons-react';
 import {
+  annotates,
   attach,
   formatSeconds,
   GEN_KINDS,
@@ -23,10 +25,14 @@ import {
   type GenModel,
   type GenParam,
   type MentionCandidate,
+  type PictureMark,
 } from '@lines/shared';
 import { folderPath, isPicture } from '../../lib/assets';
 import { canUpload } from '../../lib/genApi';
-import { assetOf, canTake, library, pickUpload, useGenStore, type GenHandle } from '../../lib/gen';
+import { assetOf, canTake, library, pickUpload, useAsset, useGenStore, type GenHandle } from '../../lib/gen';
+import { usePictureMarks } from '../../lib/pictureMarks';
+import { PictureAnnotator } from '../annotate/PictureAnnotator';
+import { PictureMarkLines } from '../annotate/MarkedPicture';
 import { useIsPhone, useNarrow } from '../../lib/layout';
 import { appendTranscript, useVoiceDictation } from '../../lib/useVoiceDictation';
 import { DictateButton } from '../DictateButton';
@@ -249,6 +255,8 @@ function useNames(gen: GenHandle, pick: (ask: AssetAsk) => void): MentionSource 
   }, [gen, assets, pick]);
 }
 
+const NO_MARKS: PictureMark[] = [];
+
 const rowParamsOf = (params: GenParam[]) => GEN_ROW_ORDER.flatMap((c) => params.filter((p) => p.concept === c));
 
 /**
@@ -382,6 +390,7 @@ export function GenCard({
   header,
   suggested,
   onFiles,
+  draws,
 }: {
   /** Whose machine the mic transcribes on. */
   sessionId: string;
@@ -396,6 +405,8 @@ export function GenCard({
   suggested?: string[];
   /** Takes files pasted into the prompt, in place of the card's own way. */
   onFiles?: (files: File[]) => void;
+  /** Its pictures can be drawn on: a click opens one over the chat, and not large over everything. */
+  draws?: boolean;
 }) {
   const { model, params, given, draft, cost } = gen;
   const { refs } = given;
@@ -424,11 +435,32 @@ export function GenCard({
   const rowParams = rowParamsOf(params);
   const add = addWords(model);
   const takes = takesInWords(model);
+  // What is drawn on the pictures. A model that cannot be told of it leaves it be, for the next one.
+  const told = annotates(model);
+  const held = usePictureMarks(
+    useMemo(() => (told ? refs.filter((r) => r.kind === 'image').map((r) => ({ id: r.ref.id, label: r.label, marks: r.ref.marks ?? NO_MARKS })) : []), [refs, told]),
+    gen.setMarks,
+  );
+  const [opened, setOpened] = useState<string | null>(null);
+  const [drawing, setDrawing] = useState(false);
+  const shown = useAsset(draws && held.pictures.some((p) => p.id === opened) ? opened : null);
+  const openPicture = (id: string) => {
+    if (assetOf(id)?.kind !== 'image' || !draws || !held.pictures.some((p) => p.id === id)) return false;
+    setOpened(id);
+    return true;
+  };
+  const box = root.current?.closest<HTMLElement>('[data-testid="composer"]') ?? null;
+  const closePicture = () => {
+    setOpened(null);
+    setDrawing(false);
+    held.pick(null);
+  };
   const estimate = `${cost.approx ? '≈' : ''}${genUsd(cost.total)}`;
   const blocked = gen.blockReason ?? (dictation.voice !== 'idle' ? 'Finish dictating first' : null);
   const generate = () => {
     if (blocked || sending) return;
     setTipOff(true);
+    closePicture();
     spend(price.current, estimate, onGenerate);
   };
   return (
@@ -437,7 +469,7 @@ export function GenCard({
       {header}
       {(refs.length > 0 || model.needsRef) && (
         <div className="lines-gen-refs" style={header ? { marginTop: 5 } : undefined}>
-          <RefTiles refs={refs} onRemove={gen.removeRef} />
+          <RefTiles refs={refs} onRemove={gen.removeRef} onOpen={(asset) => openPicture(asset.id)} />
           {model.needsRef && refs.length === 0 && (
             <RefButton gen={gen} onBrowse={browse} phone={phone}>
               {() => (
@@ -451,6 +483,13 @@ export function GenCard({
           <WaySwitch gen={gen} />
         </div>
       )}
+      <PictureMarkLines held={held} hint={drawing} onDone={() => box?.querySelector<HTMLElement>('[data-picture-stage]')?.focus({ preventScroll: true })} onShow={openPicture} />
+      {shown &&
+        box &&
+        createPortal(
+          <PictureAnnotator key={shown.id} id={shown.id} src={shown.url} name={shown.name} box={box} held={held} drawing={drawing} onDrawing={setDrawing} onClose={closePicture} />,
+          box,
+        )}
       {dictation.voiceError && (
         <Text size="xs" c="red" px={6} onClick={() => dictation.setVoiceError(null)} style={{ cursor: 'pointer' }}>
           {dictation.voiceError}

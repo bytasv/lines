@@ -38,7 +38,8 @@
         "web/src/components/UsageIndicator.tsx",
         "server/src/mcpWorkflowTools.ts",
         "server/src/linesMcpStdio.ts",
-        "shared/shellCommand.ts"
+        "shared/shellCommand.ts",
+        "server/src/kubiAgent.ts"
       ],
       "symbols": [
         "OpenaiAuthManager",
@@ -74,7 +75,8 @@
         "server/src/mcpWorkflowTools.test.ts",
         "server/src/shellCommand.test.ts",
         "server/src/providerParity.test.ts",
-        "server/src/workerCodex.turn.test.ts"
+        "server/src/workerCodex.turn.test.ts",
+        "server/scripts/spike-codex-background.ts"
       ],
       "businessRules": [
         "$CODEX_HOME/auth.json is the only store of OpenAI secrets; Lines writes it exactly once at login and never again, because OpenAI rotates the refresh token on every refresh",
@@ -92,7 +94,9 @@
         "a changed codex binary on disk replaces the app-server child once no codex turn is running, and the bridge re-probes its version",
         "attachments reach codex as paths: images as localImage input items that codex reads itself, a PDF as a line in the prompt naming its staged file, text files and SVG inlined as text; the SDK-shaped message is unchanged, and the paths are resolved only on the codex branch",
         "sandbox and approval policy are sent on every turn/start, not only when a thread starts or resumes, so a mode change reaches a running thread; networkAccess stays off",
-        "extra project folders are writableRoots of the workspace-write sandbox alongside the working directory, so Accept edits can write to them without a card"
+        "extra project folders are writableRoots of the workspace-write sandbox alongside the working directory, so Accept edits can write to them without a card",
+        "A GPT session hands Kubi work to a codex sub-agent (kubi_designer_<words>); Lines reports it as a background task, and refuses the main agent's own drawing calls on every turn.",
+        "Each turn carries the current Kubi rule as additional context, because a thread keeps the instructions it began with."
       ],
       "architecturalRules": [
         "codex notifications are normalized into Claude SDK message shapes on the bridge, not given a transcript kind of their own — the settle pass and every turn scan are keyed to those shapes",
@@ -2514,7 +2518,7 @@
       "id": "workflow-mcp-tools",
       "name": "Conversational workflow/step editing (in-process MCP tools)",
       "doc": "features/workflow-mcp-tools.md",
-      "purpose": "Expose workflow/step list/read/create/update/delete as in-process MCP tools (mcp__lines__*) so a session can discuss and edit its own workflows in conversation instead of only via the WorkflowEditor modal; writes are permission-gated, reads are not, and the codex door (/lines-mcp), which has no approval card, serves the reads and the card-free Kubi design tools only. The coordinator has its own tools (list, read, show, watch, message, stop sessions) that no other session is offered.",
+      "purpose": "Expose workflow/step list/read/create/update/delete as in-process MCP tools (mcp__lines__*) so a session can discuss and edit its own workflows in conversation instead of only via the WorkflowEditor modal; writes are permission-gated, reads are not, and the codex door (/lines-mcp), which has no approval card, serves the reads, the card-free Kubi design tools, and the three writes whose card the bridge raises itself (start_session, gen_propose, asset_delete). The coordinator has its own tools (list, read, show, watch, message, stop sessions) that no other session is offered.",
       "entryPoints": [
         "web/src/components/NewSessionPicker.tsx",
         "web/src/components/workflow/WorkflowEditor.tsx",
@@ -4281,7 +4285,9 @@
         "web/src/components/BackgroundTasks.tsx",
         "web/src/components/Composer.tsx",
         "web/src/components/ConversationPanel.tsx",
-        "web/src/lib/format.ts"
+        "web/src/lib/format.ts",
+        "server/src/kubiAgent.ts",
+        "server/src/workerCodex.ts"
       ],
       "files": [
         "shared/types.ts",
@@ -4301,7 +4307,9 @@
         "web/src/lib/format.ts",
         "web/src/components/ToolCallCard.tsx",
         "web/src/components/TaskCall.tsx",
-        ".kubi/components/BackgroundTasks.kubi.tsx"
+        ".kubi/components/BackgroundTasks.kubi.tsx",
+        "server/src/kubiAgent.ts",
+        "server/src/workerCodex.ts"
       ],
       "symbols": [
         "BackgroundTaskInfo",
@@ -4324,7 +4332,10 @@
       ],
       "tests": [
         "server/src/sessions.backgroundTasks.test.ts",
-        "server/src/backgroundTaskOrigins.test.ts"
+        "server/src/backgroundTaskOrigins.test.ts",
+        "server/src/workerCodex.turn.test.ts",
+        "server/src/codexEvents.test.ts",
+        "server/src/kubiAgent.test.ts"
       ],
       "businessRules": [
         "the live set is never restored from a persisted SessionMeta.backgroundTasks on load — a background task belongs to a specific CLI process, and a value surviving a restart in sessions.json describes a process nothing here has a handle on any more",
@@ -4339,7 +4350,9 @@
         "the finish chime/notification is suppressed while backgroundTasks is non-empty; it fires normally for the eventual notification turn once the set has emptied",
         "a task that vanishes silently (no task_notification, no further background_tasks_changed naming it) is not self-healing under this invariant — the user still needs to click Stop; fully self-healing that needs per-task timestamps plus a timer, out of scope here",
         "an event proving a main-thread turn (assistant, stream_event, non-replay user, no subagent parent) on a settled session with no bridge-started turn does heal the status to running and re-opens a parked workflow step — unlike the background-task-only system events above",
-        "the composer row's per-task details (kind, start time, what it runs, the model's stated reason, the jump to the launching card) are derived client-side from loaded transcript events and degrade to the description when the task's start event isn't loaded; they are display-only — which rows exist always comes from SessionMeta.backgroundTasks, which stays {id, type, description}"
+        "the composer row's per-task details (kind, start time, what it runs, the model's stated reason, the jump to the launching card) are derived client-side from loaded transcript events and degrade to the description when the task's start event isn't loaded; they are display-only — which rows exist always comes from SessionMeta.backgroundTasks, which stays {id, type, description}",
+        "A GPT sub-agent's live task outlives its turn; its end starts a turn that carries its report, and a sub-agent the user stopped wakes nobody.",
+        "A Kubi helper's task holds a workflow step's implicit advance like any other background task."
       ],
       "architecturalRules": [
         "SessionStatus is deliberately not overloaded to represent background work — a separate SessionMeta field keeps the turn lifecycle (workflow advance, queue flush, turn-complete accounting) byte-identical",
@@ -6160,10 +6173,11 @@
       "doc": "features/kubi-design-pane.md",
       "covers": [
         "kubi-empty-canvas",
-        "kubi-canvas-notes"
+        "kubi-canvas-annotations"
       ],
-      "purpose": "A Design pane beside a session's chat, laid out with the Plan pane (two toggles, Settle plan footer), framing a Kubi document: the session's agent draws, reads and changes designs built from the repo's live components (islands), with a staged preparing splash, a ⋮ menu for panels, pages, Sync to code and live components, and the runner connected by the bridge. A phone gets pictures of the designs instead of the pane. Empty documents show Lines' own empty state; canvas notes collect comments on layers into one message. Designs the user has not seen yet mark the session (a violet dot on the Design button and in the lists). `edit_3d` makes and changes 3D scenes in the document, with `.glb` models from the session's folders and a picture for the agent.",
+      "purpose": "A Design pane beside a session's chat, laid out with the Plan pane (two toggles, Settle plan footer), framing a Kubi document: the session's agent draws, reads and changes designs built from the repo's live components (islands), with a staged preparing splash, a ⋮ menu for panels, pages, Sync to code and live components, and the runner connected by the bridge. A phone gets pictures of the designs instead of the pane. Empty documents show Lines' own empty state; annotations (numbers, lines, circles, strokes) collect comments on the canvas into one message. Designs the user has not seen yet mark the session (a violet dot on the Design button and in the lists). `edit_3d` makes and changes 3D scenes in the document, with `.glb` models from the session's folders and a picture for the agent.",
       "entryPoints": [
+        "web/src/lib/renderView.ts",
         "web/src/components/SessionView.tsx",
         "web/src/components/KubiPane.tsx",
         "server/src/mcpWorkflowTools.ts",
@@ -6202,7 +6216,7 @@
         "web/src/lib/kubiCover.ts",
         "web/src/lib/kubiPage.ts",
         "web/src/lib/kubiHeader.ts",
-        "web/src/lib/kubiNotes.ts",
+        "web/src/lib/annotations.ts",
         ".kubi/rootVariables.ts",
         "web/src/lib/kubiChoice.ts",
         "web/src/lib/tabOutline.ts",
@@ -6221,7 +6235,10 @@
         "web/src/lib/heldPictures.ts",
         "web/src/lib/captureBytes.ts",
         "web/src/lib/fullPreview.ts",
-        "web/src/components/UnseenMark.tsx"
+        "web/src/components/UnseenMark.tsx",
+        "web/src/components/annotate/AnnotationLines.tsx",
+        "web/src/components/annotate/AnnotationsLine.tsx",
+        "server/src/kubiAgent.ts"
       ],
       "symbols": [
         "KubiDesignRelay",
@@ -6255,7 +6272,6 @@
         "readKubiPage",
         "writeKubiPage",
         "pageToReopen",
-        "kubiNotes",
         "addKubiNote",
         "foldKubiNotes",
         "ROOT_VARIABLES",
@@ -6285,7 +6301,7 @@
         "server/src/sessions.kubiScaffold.test.ts",
         "server/src/kubiCover.test.ts",
         "server/src/kubiPage.test.ts",
-        "server/src/kubiNotes.test.ts",
+        "server/src/annotations.test.ts",
         "server/src/kubiRootVariables.test.ts",
         "server/src/kubiChoice.test.ts",
         "server/src/kubiPreview.test.ts",
@@ -6293,7 +6309,10 @@
         "server/src/pictureZoom.test.ts",
         "server/src/fullPreview.test.ts",
         "server/src/kubiHeader.test.ts",
-        "server/src/sessions.unseenDesigns.test.ts"
+        "server/src/sessions.unseenDesigns.test.ts",
+        "server/src/kubiAgent.test.ts",
+        "server/src/sessions.mcpGating.test.ts",
+        "server/src/sessions.codex.test.ts"
       ],
       "businessRules": [
         "the pane exists only when the bridge enables Kubi and the web app knows Kubi's address; hidden on phones and where the session cannot be managed; a guest sees it only with Full access and then opens the owner's linked document without creating, linking, unlinking or running the owner's agent calls or runner",
@@ -6312,7 +6331,7 @@
         "a document Lines creates starts with one empty page and no starter frame; the \"Your design is ready\" finish plays only over a canvas with content",
         "the page the user had open is remembered per document in this browser; a new frame that opens another page switches to the remembered one, holding the splash until Kubi confirms it for at most 5 seconds, then goes on with Kubi's page and keeps the remembered one; a remembered page the document no longer has is ignored; the hidden Design worker neither reads nor writes it",
         "the empty state names the document's other pages (up to 5, all in the ⋮ menu) only when there are other pages; a one-page document keeps \"Nothing designed yet\"",
-        "canvas notes: Add note (or ⌘/Ctrl+Enter) pins the typed text on the attached selection; notes show as numbered chips above the composer, and a chip re-selects its layers, changing page first if needed; Send folds them into one numbered message with each note's layers as a kubi mention and the change instruction written once; sending clears them; until then they are kept per session in this browser, and nothing is sent before Send",
+        "annotations: Add note (or ⌘/Ctrl+Enter) pins the typed text on the attached selection; notes show as numbered chips above the composer, and a chip re-selects its layers, changing page first if needed; Send folds them into one numbered message with each note's layers as a kubi mention and the change instruction written once; sending clears them; until then they are kept per session in this browser, and nothing is sent before Send",
         "a live component the design stretches across its column fills that width when its new parent is an auto-layout frame, a slot or a static layout; otherwise it hugs its content",
         "read_design and the design outline in chat report the size a hugging or filling layer draws at; a fixed layer reports its set size",
         "designing is a plain chat, plan mode included, on Claude and GPT sessions alike: the agent draws options as frames and asks in its reply, never with question cards; answering \"Design it in Kubi first\" switches the session into Design mode",
@@ -6324,7 +6343,9 @@
         "the Kubi frame sends a `shortcut` message (panels or projects; any other name is dropped) for Lines' ⌘\\ and ⌘B pressed in the canvas; the pane acts on it only while visible, and the chat can be hidden beside the pane without reloading the frame",
         "Preview covers the whole display and hides all Lines chrome, leaving only the design and a faint Exit preview control; leaving it (control, Esc, browser leaving full screen, alert click, session switch) restores the shell as it was, and no panel preference is touched; ⌘B and ⌘\\ do nothing while previewing; questions and permission cards are covered, alerts still fire",
         "the header row says only what needs the user (signed out, the agent drawing, a failed save) and nothing while all is well; the ⋮ menu holds the panels, Sync to code, pages, live components and the no-file-changes check, and an unknown or failed files check reads as can't check, never as no changes",
-        "a runner that failed, or a connect that cannot recover, puts an alert dot on ⋮ and unfolds the live components there; start, stop and retry for the runner are only in that menu"
+        "a runner that failed, or a connect that cannot recover, puts an alert dot on ⋮ and unfolds the live components there; start, stop and retry for the runner are only in that menu",
+        "All Kubi changes go to one background helper per session (kubi-designer on Claude, a codex sub-agent on GPT); the main agent's own drawing calls are refused on both engines.",
+        "The splash and phone pictures hold while the helper works."
       ],
       "architecturalRules": [
         "Kubi is a separate app inside an iframe; Lines talks to it only over postMessage with the exact Kubi origin, and the frame is sandboxed without top-level navigation",
@@ -6344,6 +6365,83 @@
         "file-routes-over-ws (kubiGuard, kubiCapture)",
         "permissions-and-plan-mode (.kubi/** consent)"
       ]
+    },
+    {
+      "id": "annotations",
+      "name": "Annotations on designs and pictures",
+      "doc": "features/annotations.md",
+      "purpose": "Point at what should change on a Kubi design, a 2D or 3D drawing, or a picture in Gen AI or Chat: a number, line, circle or stroke, each with a comment, sent with the message as a numbered list (words for the agent, close-ups for the spots the words do not settle).",
+      "covers": [
+        "canvas-annotations",
+        "picture-annotations",
+        "annotation-carry"
+      ],
+      "entryPoints": [
+        "web/src/components/annotate/AnnotationLines.tsx",
+        "web/src/components/annotate/AnnotationsLine.tsx",
+        "web/src/components/KubiPane.tsx",
+        "web/src/lib/annotations.ts",
+        "shared/annotations.ts"
+      ],
+      "files": [
+        "shared/annotations.ts",
+        "shared/promptText.ts",
+        "web/src/lib/annotations.ts",
+        "web/src/lib/promptDraft.ts",
+        "web/src/lib/pictureMarks.ts",
+        "web/src/components/annotate/AnnotationLines.tsx",
+        "web/src/components/annotate/AnnotationsLine.tsx",
+        "web/src/components/annotate/NumberTile.tsx",
+        "web/src/components/annotate/PictureAnnotator.tsx",
+        "web/src/components/annotate/MarkedPicture.tsx",
+        "server/src/sessions.ts",
+        "server/src/workflows.ts",
+        "server/src/index.ts",
+        "server/src/autoGuard.ts",
+        "storage/src/gen/marked.ts"
+      ],
+      "symbols": [
+        "Annotation",
+        "AnnotationKind",
+        "PictureMark",
+        "readAnnotations",
+        "readMarks",
+        "annotationsInWords",
+        "markPlace",
+        "withReferences",
+        "saidOf",
+        "tailOf",
+        "saidIn",
+        "addAnnotation",
+        "removeAnnotation",
+        "undoAnnotation",
+        "takeAnnotations",
+        "restoreAnnotations",
+        "filesSent",
+        "wholePrompt",
+        "annotates"
+      ],
+      "tests": [
+        "server/src/annotations.test.ts",
+        "server/src/promptText.test.ts",
+        "server/src/sessions.annotations.test.ts",
+        "server/src/sessions.pictureMarks.test.ts",
+        "server/src/kubiEmbed.test.ts",
+        "storage/src/gen/marked.test.ts"
+      ],
+      "businessRules": [
+        "a list holds at most 50 annotations, 4,000 characters a comment and about 64 KB together; over the limit is refused, not cut",
+        "an annotation is on what it was drawn on; where that is gone the row says so and nothing is drawn",
+        "the bridge takes annotations from guests too and accepts only inline close-up pictures, never an address",
+        "Annotate shows only when Kubi, the bridge and storage all support it; otherwise an unsent list goes out as numbered text",
+        "a clip never gets a marked picture"
+      ],
+      "architecturalRules": [
+        "Lines owns the list; Kubi never stores annotations in the design document",
+        "the words for the agent are in the message text so every copy path carries them; the structured annotations field is for display and re-editing",
+        "Delete and Backspace act on a picked annotation only, so a selected design layer is never removed by them"
+      ],
+      "relatedDecisions": []
     },
     {
       "id": "parallel-session-awareness",
@@ -6464,7 +6562,7 @@
         "lastTurn",
         "replyRequest",
         "parseReplies",
-    "parseAbout",
+        "parseAbout",
         "ReplySuggester",
         "currentSuggestions",
         "firstSaidAfter",
@@ -6594,6 +6692,7 @@
         "gen-model-catalog"
       ],
       "entryPoints": [
+        "web/src/lib/renderView.ts",
         "web/src/components/gen/GenComposer.tsx",
         "web/src/components/assets/RailAssets.tsx",
         "web/src/components/assets/AssetBrowser.tsx",
@@ -6625,7 +6724,8 @@
         "web/src/components/gen/AssetDrop.tsx",
         "web/src/components/gen/TileStar.tsx",
         "web/src/components/gen/drawStarDust.ts",
-        "web/src/lib/starDust.ts"
+        "web/src/lib/starDust.ts",
+        "storage/src/gen/marked.ts"
       ],
       "symbols": [
         "GenLibrary",

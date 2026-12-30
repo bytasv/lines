@@ -8,6 +8,7 @@ import {
   detach,
   draftBlock,
   draftFor,
+  filesSent,
   genTitle,
   givenTo,
   isChoice,
@@ -25,6 +26,7 @@ import {
   viewOf,
   type GenModel,
   type GenRef,
+  type PictureMark,
 } from '@lines/shared';
 import { genTaskCounts, wiroInput } from '../../shared/genWiro.ts';
 import { FLUX, GEMINI, GPT, KLING, MINIMAX, NANO, QWEN, SEEDANCE, UPSCALE, VEO, VOICE } from './genFixtures.ts';
@@ -390,5 +392,88 @@ describe('a run with references', () => {
     const alone = normalizeGenAnswer(GEMINI, { model: GEMINI.slug, prompt: 'x', refs: [picture('a'), SAID] })!;
     assert.deepEqual([alone.refs.length, alone.values.refsAs], [1, 'references']);
     assert.equal(normalizeGenAnswer(NANO, { model: NANO.slug, prompt: 'x', refs: [picture('a')] })!.values.refsAs, undefined);
+  });
+});
+
+describe('what is drawn on a picture', () => {
+  const mark = (over: Partial<PictureMark> = {}): PictureMark => ({ id: 'm1', kind: 'number', pts: [[0.25, 0.5]], comment: 'Take this mug away', ...over });
+  const drawn: GenRef = { ...REF, marks: [mark(), mark({ id: 'm2', kind: 'line', pts: [[0, 0], [1, 0.5]], comment: 'Start here' })] };
+  const other: GenRef = { ...REF, id: 'a2', name: 'chair.jpg' };
+  /** The files of a run and its prompt. */
+  const sent = (m: GenModel, over: Partial<Parameters<typeof draftFor>[1]> = {}) => {
+    const draft = draftFor(m, { prompt: '', refs: [drawn], ...over });
+    const files = filesSent(m, givenTo(m, draft)).map((f) => `${f.given.ref.id}:${f.as}`);
+    return { draft, files, input: wiroInput(m, draft, run(files)) as Record<string, string[]> & { prompt: string } };
+  };
+
+  test('goes on a copy beside the picture, which the prompt names', () => {
+    const { files, input } = sent(NANO);
+    assert.deepEqual(files, ['a1:clean', 'a1:marked']);
+    assert.deepEqual(input.inputImage, files);
+    assert.equal(
+      input.prompt,
+      'Edit image 1. Image 2 is the same picture as image 1 with numbered annotations drawn on it, only to show where each change goes:\n' +
+        '1. Take this mug away\n2. Start here\nKeep everything else exactly as it is in image 1.\nNever draw the annotations: no numbers, lines or circles in the result.',
+    );
+  });
+
+  test('comes after the user’s own words, which decide what stays', () => {
+    const { input } = sent(NANO, { prompt: 'At night, @Image 1' });
+    assert.ok(input.prompt.startsWith('At night, image 1\n\nImage 2 is the same picture as image 1'));
+    assert.ok(!input.prompt.includes('Keep everything'));
+  });
+
+  test('copies come after all the pictures, whose names stay', () => {
+    const { files, input } = sent(NANO, { refs: [drawn, other], prompt: 'Put @Image 2 in' });
+    assert.deepEqual(files, ['a1:clean', 'a2:clean', 'a1:marked']);
+    assert.match(input.prompt, /^Put image 2 in\n\nImage 3 is the same picture as image 1/);
+  });
+
+  test('goes on the model’s own sheet for a single picture, and on a copy with several', () => {
+    const one = sent(GPT);
+    assert.deepEqual([one.input.inputImage, one.input.inputImageMarkup], [['a1:clean'], ['a1:overlay']]);
+    assert.match(one.input.prompt, /^Edit image 1\. The markup image has numbered annotations/);
+    const two = sent(GPT, { refs: [drawn, other] });
+    assert.equal(two.input.inputImageMarkup, undefined);
+    assert.deepEqual(two.files, ['a1:clean', 'a2:clean', 'a1:marked']);
+  });
+
+  test('goes in words where there is no room, or on the one picture for a model that follows that', () => {
+    const words = sent(QWEN);
+    assert.deepEqual(words.files, ['a1:clean']);
+    assert.match(words.input.prompt, /1\. Spot at 25% from the left, 50% from the top: Take this mug away\n2\. Line from 0% from the left, 0% from the top to 100% from the left, 50% from the top: Start here/);
+    const alone = sent({ ...QWEN, references: { ...QWEN.references!, markedAlone: true } });
+    assert.deepEqual(alone.files, ['a1:marked']);
+    assert.match(alone.input.prompt, /The numbered annotations drawn on image 1 only show where each change goes[^]*Remove the annotations/);
+  });
+
+  test('a clip gets words, with its frame or its references', () => {
+    const frame = sent(VEO, { prompt: 'Slowly in' });
+    assert.deepEqual(frame.files, ['a1:clean']);
+    assert.match(frame.input.prompt, /^Slowly in\n\nAbout the first frame, positions given/);
+    const { files } = sent(SEEDANCE, { prompt: '@Image 1 walks', refs: [drawn] });
+    assert.deepEqual(files, ['a1:clean']);
+  });
+
+  test('the price counts the copy', () => {
+    const cost = (m: GenModel, refs: GenRef[]) => costOf(m, draftFor(m, { prompt: 'x', refs, values: { aspect: '1:1' } })).total;
+    assert.ok(Math.abs(cost(FLUX, [drawn]) - cost(FLUX, [REF, other])) < 1e-9, 'as two pictures');
+    assert.ok(cost(GPT, [drawn]) > cost(GPT, [REF]));
+    assert.equal(cost(NANO, [drawn]), cost(NANO, [REF]), 'where a picture costs nothing, nothing');
+  });
+
+  test('comments alone are enough to run on, and a model without a prompt is told nothing', () => {
+    assert.equal(draftBlock(NANO, draftFor(NANO, { prompt: '', refs: [drawn] })), null);
+    assert.equal(draftBlock(NANO, draftFor(NANO, { prompt: '', refs: [{ ...REF, marks: [mark({ comment: ' ' })] }] })), 'Write a prompt first');
+    assert.deepEqual(sent(UPSCALE).files, ['a1:clean']);
+    assert.equal(sent(UPSCALE).input.prompt, '');
+  });
+
+  test('stays with the picture from client to storage and from model to model, and only what is one', () => {
+    const read = normalizeGenAnswer(NANO, { model: NANO.slug, prompt: '', values: {}, refs: [{ ...drawn, marks: [...drawn.marks!, { id: 'x', kind: 'layer', pts: [] }, { id: 'y', kind: 'number', pts: [[7, -1]], comment: 5 }] }] })!;
+    assert.deepEqual(read.refs[0].marks!.slice(0, 2), drawn.marks);
+    assert.deepEqual(read.refs[0].marks!.slice(2), [{ id: 'y', kind: 'number', pts: [[1, 0]], comment: '' }]);
+    const next = switchModel(draftFor(UPSCALE, { refs: [drawn] }), UPSCALE, NANO, false);
+    assert.deepEqual(next.refs[0].marks, drawn.marks);
   });
 });

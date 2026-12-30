@@ -2,6 +2,7 @@ import { createHash, randomInt, randomUUID } from 'node:crypto';
 import type { Asset, GenJob, GenTask, Prisma, PrismaClient } from '@prisma/client';
 import {
   draftBlock,
+  filesSent,
   genEnded,
   givenTo,
   halfOf,
@@ -24,6 +25,7 @@ import { GenRefusal, assetInfo, draftOf, resultOf, storeMedia, takenNames } from
 import type { GenCatalog } from './catalog.ts';
 import type { AssetFiles } from './files.ts';
 import { createFolders } from './folders.ts';
+import { drawFile, drawnKey, drawnKeys } from './marked.ts';
 import { MediaError, download, readMedia } from './media.ts';
 import { nameFrom } from './names.ts';
 import { actualCost, estimateFor, jobCost, monthStart } from './pricing.ts';
@@ -165,6 +167,7 @@ export function createJobs(deps: JobDeps) {
           ...(row.kind === 'video' || row.kind === 'audio' ? { kind: row.kind } : {}),
           ...(row.width && row.height ? { ratio: row.width / row.height } : {}),
           ...(row.durationS ? { seconds: row.durationS } : {}),
+          ...(ref.marks?.length ? { marks: ref.marks } : {}),
         };
       }),
     };
@@ -175,6 +178,33 @@ export function createJobs(deps: JobDeps) {
       if (!fileOf(rowOf(ref), as)) throw new GenRefusal(400, `${ref.name} has no picture to work from`);
     }
     return live;
+  }
+
+  /**
+   * Draws what goes with the annotated pictures of a job (marked.ts): before anything is sent or
+   * paid for, so that no run starts without its annotations.
+   */
+  async function drawMarks(userId: string, jobId: string, model: GenModel, draft: GenDraft): Promise<void> {
+    const sent = filesSent(model, givenTo(model, draft));
+    const drawn = new Set(sent.flatMap((f) => (f.as === 'clean' ? [] : [f.at])));
+    if (!drawn.size) return;
+    const rows = await prisma.asset.findMany({ where: { userId, id: { in: draft.refs.map((r) => r.id) } } });
+    const pictures = new Map<number, Buffer>();
+    for (const f of sent) {
+      if (!drawn.has(f.at)) continue;
+      const row = rows.find((a) => a.id === f.given.ref.id);
+      const key = row && fileOf(row, f.given.kind);
+      if (!key) throw new GenRefusal(400, `${f.given.ref.name} has no picture to work from`);
+      if (!pictures.has(f.at)) pictures.set(f.at, await files.get(key));
+      const file = await drawFile(pictures.get(f.at)!, f.given.ref.marks ?? [], f.as);
+      if (file) await files.put(drawnKey(userId, jobId, f.at, f.as), file.body, file.mime);
+    }
+  }
+
+  /** The drawn files of a job that has ended, or never began. Nothing waits for them to go. */
+  async function dropDrawn(userId: string, jobId: string, refs: readonly GenRef[]): Promise<void> {
+    const keys = drawnKeys(userId, jobId, refs);
+    if (keys.length) await files.remove(keys).catch((err) => console.warn(`[storage] drawn files of gen job ${jobId} not removed:`, (err as Error).message));
   }
 
   async function submit(userId: string, capUsd: number, raw: SubmitRequest): Promise<GenJobInfo> {
@@ -200,7 +230,9 @@ export function createJobs(deps: JobDeps) {
     const counts = genTaskCounts(model, draft);
     const estimateUsd = estimateFor(model, draft);
     const at = new Date(now());
+    let kept = false;
     try {
+      await drawMarks(userId, id, model, draft);
       await prisma.$transaction(async (tx) => {
         // One at a time per user, so two presses at once cannot both fit under the cap.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`gen:${userId}`}, 0))`;
@@ -231,9 +263,13 @@ export function createJobs(deps: JobDeps) {
           },
         });
       });
+      kept = (await prisma.genJob.count({ where: { id } })) > 0;
     } catch (err) {
+      if (err instanceof MediaError) throw new GenRefusal(400, err.message);
       // Pressed twice at once: the other one made it.
       if ((err as { code?: string }).code !== 'P2002') throw err;
+    } finally {
+      if (!kept) await dropDrawn(userId, id, draft.refs);
     }
     wake();
     const job = await load({ userId, clientKey });
@@ -294,11 +330,16 @@ export function createJobs(deps: JobDeps) {
     const given = givenTo(model, draft);
     const rows = given.refs.length ? await prisma.asset.findMany({ where: { userId: job.userId, id: { in: given.refs.map((r) => r.ref.id) } } }) : [];
     const urls: string[] = [];
-    for (const { ref, kind } of given.refs) {
+    const sent = filesSent(model, given);
+    for (const f of sent) {
+      const { ref, kind } = f.given;
       const row = rows.find((a) => a.id === ref.id);
       const key = row && fileOf(row, kind);
       if (!key) return end(task, 'failed', { actualUsd: 0, error: { code: 'input', message: `${ref.name} is gone` } });
-      urls.push(await files.url(key));
+      // Beside a drawn one, the picture itself may have been drawn too: turned upright (marked.ts).
+      const drawn = drawnKey(job.userId, job.id, f.at, f.as);
+      const own = f.as !== 'clean' || (sent.some((o) => o.at === f.at && o.as !== 'clean') && (await files.has(drawn)));
+      urls.push(await files.url(own ? drawn : key));
     }
     const input = wiroInput(model, draft, { files: urls, count: task.count, seed: randomInt(1, 9_999_999) });
 
@@ -457,7 +498,7 @@ export function createJobs(deps: JobDeps) {
 
   /** Works out a job anew from its tasks. */
   async function refreshJob(jobId: string): Promise<void> {
-    await prisma.$transaction(async (tx) => {
+    const ended = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM gen_jobs WHERE id = ${jobId} FOR UPDATE`;
       const job = await tx.genJob.findUnique({ where: { id: jobId }, include: { tasks: { orderBy: { index: 'asc' } } } });
       if (!job || job.finishedAt) return;
@@ -467,11 +508,13 @@ export function createJobs(deps: JobDeps) {
           where: { id: jobId },
           data: { status: over.state, actualUsd: jobCost(job.tasks), finishedAt: new Date(now()), ...(over.error ? { error: json(over.error) } : {}) },
         });
+        return job;
       } else {
         const status = job.tasks.every((t) => t.status === 'queued') ? 'queued' : 'running';
         if (status !== job.status) await tx.genJob.update({ where: { id: jobId }, data: { status } });
       }
     });
+    if (ended) await dropDrawn(ended.userId, ended.id, draftOf(ended).refs);
   }
 
   async function step(task: GenTask): Promise<void> {

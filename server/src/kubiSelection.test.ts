@@ -44,15 +44,6 @@ test('things picked in a drawing come with what they are and measure, and are ch
   assert.doesNotMatch(expansion, /render_design/);
 });
 
-test('of several notes the last says how to change what they are about, on web pages and in drawings', () => {
-  const wall = { pageId: 'page-2', items: [{ id: 'w3', name: 'Wall 3', width: null, height: null, kind: 'wall', drawing: 'Scene3D-1' }] };
-  assert.doesNotMatch(kubiSelectionMention(wall, { note: 1 }).expansion, /mcp__lines__/);
-  const last = (about: ReturnType<typeof sel>[]) => kubiSelectionMention(about.at(-1)!, { note: about.length, about }).expansion;
-  assert.match(last([sel(['n1']), wall]), /Change the layers of each note with mcp__lines__render_design[^]*What is in a drawing is changed with mcp__lines__edit_3d/);
-  assert.match(last([wall, sel(['n1'])]), /mcp__lines__render_design[^]*What is in a drawing is changed/);
-  assert.doesNotMatch(last([sel(['n1']), sel(['n2'])]), /drawing/);
-});
-
 test('attached until dismissed; a new selection is attached again', () => {
   setKubiSelection('s1', sel(['n1']));
   assert.deepEqual(attachedKubiSelection('s1')?.items.map((i) => i.id), ['n1']);

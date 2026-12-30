@@ -48,6 +48,7 @@ import { buildMcpServer } from './workerMcp.ts';
 import {
   closeCodex,
   shutdownCodex,
+  stopCodexTask,
   codexLiveInfo,
   codexMcpStatus,
   forkCodex,
@@ -542,10 +543,12 @@ function handleBridgeMessage(msg: BridgeToWorker) {
       case 'close':
         closeCodex(msg.sessionId);
         return;
-      // stopTask / setModel / setPermissionMode have no codex equivalent: thread
-      // options bind at startThread, so the bridge applies them to the next turn
-      // rather than to this one. Dropped rather than forwarded.
       case 'stopTask':
+        stopCodexTask(msg.sessionId, msg.taskId);
+        return;
+      // setModel / setPermissionMode have no codex equivalent: thread options bind
+      // at startThread, so the bridge applies them to the next turn rather than to
+      // this one. Dropped rather than forwarded.
       case 'setModel':
       case 'setPermissionMode':
         return;
@@ -718,7 +721,7 @@ devRuntime.configure(() => ({
   ready: !!readinessPort,
   blockers: [
     ...[...sessions].filter(([, s]) => s.busy || s.backgroundTasks?.length).map(([id]) => `Claude ${id}`),
-    ...codexLiveInfo().filter((s) => s.busy).map((s) => `Codex ${s.sessionId}`),
+    ...codexLiveInfo().filter((s) => s.busy || s.backgroundTasks.length).map((s) => `Codex ${s.sessionId}`),
     ...(pendingRpcs.size ? ['pending RPCs'] : []),
     ...(outbox.length ? ['undelivered events'] : []),
   ],

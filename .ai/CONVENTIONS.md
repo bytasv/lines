@@ -19,6 +19,16 @@ Do not read the entire documentation directory or repository unless necessary.
 
 Clearly report assumptions, failed checks, and unresolved uncertainty.
 
+## Every provider
+
+A session runs on Claude or on GPT (through codex), and more engines may come. A change to what a session or its agent can do has to work on every one of them, or say where it does not.
+
+- While planning, name what the change does on each engine. Check it against the real CLI: a limit written down in a comment or a document may be out of date.
+- What each engine is told or given differs, so look at both halves: `buildQueryOptions` and `buildCodexOptions` (`server/src/sessions.ts`), `worker.ts` and `workerCodex.ts`, `linesToolManifest` and `codexToolManifest`, and the instructions written for one engine.
+- Keep what is shared in one place, and turn an engine's own events into the shape the rest of the app already reads (`shared/codex.ts`), so the web needs no second path.
+- Test it on each engine. For what a CLI does by itself, run it against scripted replies, which needs no login: `server/scripts/spike-kubi-background.ts` and `server/scripts/spike-codex-background.ts`.
+- If an engine is left out, say so at the top of the report, with the reason and what the user will see there instead. It is the user's decision, never a footnote.
+
 ## Visual design
 
 Lines is monochrome. These rules hold for app UI, the landing page and every design proposal or alternative, unless the user asks for a new visual identity.
