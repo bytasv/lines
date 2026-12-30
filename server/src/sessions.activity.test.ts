@@ -52,6 +52,7 @@ test('looking at a session, or changing what it is called and set to, is not act
   h.sessions.renameSession('s1', 'Another name');
   h.sessions.setSessionGroup('s1', 'g1');
   h.sessions.setModel('s1', 'claude-sonnet-5-5');
+  h.sessions.setInboxHidden('s1', true);
   h.sessions.persistMeta('s1');
   assert.ok(h.s1().updatedAt! > OLD, 'they were saved');
   assert.equal(h.s1().activeAt, OLD);
@@ -105,6 +106,16 @@ test('marked seen, a finished turn and a parked step are looked at too', () => {
   const step = harness(meta({ status: 'waiting-approval', workflow: parked }));
   step.sessions.markSeen('s1', OLD);
   assert.deepEqual([step.s1().status, step.s1().workflow!.parkSeen, step.s1().seenAt], ['waiting-approval', true, OLD]);
+});
+
+test('a session hidden from the inbox stays so whatever happens in it, until it is put back', () => {
+  const h = harness(meta());
+  h.sessions.setInboxHidden('s1', true);
+  h.sessions.setStatus('s1', 'running');
+  h.sessions.failTurn('s1', 'no');
+  assert.equal(h.s1().inboxHidden, true);
+  h.sessions.setInboxHidden('s1', false);
+  assert.equal(h.s1().inboxHidden, undefined);
 });
 
 test('what came after the user looked is not marked seen, nor is anything by a word that is no time', () => {

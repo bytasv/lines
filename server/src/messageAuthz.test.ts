@@ -187,6 +187,7 @@ describe('MESSAGE_AUTHZ', () => {
   test('a guest cannot quiet the owner’s inbox', () => {
     for (const preset of ['view', 'full'] as const) {
       assert.equal(authorizeMessage(msg('markSeen'), guest(preset)).ok, false, preset);
+      assert.equal(authorizeMessage(msg('setInboxHidden'), guest(preset)).ok, false, preset);
     }
   });
 

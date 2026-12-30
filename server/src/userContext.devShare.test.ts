@@ -121,3 +121,24 @@ test('the lock gate lets forkLockedSession through and still refuses a prompt', 
   assert.ok(READ_ONLY_MESSAGES.has('forkLockedSession'));
   assert.ok(!READ_ONLY_MESSAGES.has('prompt'));
 });
+
+test('a pulled session can be put aside in this inbox, and its row stays the installed app’s', () => {
+  const { ctx, root, pushed } = devContext();
+  pull(ctx, meta('p1'));
+  ctx.putAside('p1', { inboxHidden: true });
+  ctx.putAside('p1', { seenAt: 5 });
+  const shown = () => ctx.presentSession(ctx.sessions.get('p1')!);
+  assert.deepEqual([shown().inboxHidden, shown().seenAt, shown().readOnly], [true, 5, true]);
+  assert.equal(ctx.sessions.get('p1')!.inboxHidden, undefined);
+  assert.deepEqual(pushed, []);
+  // The installed app's next word on it changes nothing about that.
+  pull(ctx, { ...meta('p1'), updatedAt: 9 });
+  assert.equal(shown().inboxHidden, true);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, 'dev-inbox.json'), 'utf8')), { p1: { inboxHidden: true, seenAt: 5 } });
+  ctx.putAside('p1', { inboxHidden: undefined });
+  assert.equal(shown().inboxHidden, undefined);
+  // This bridge's own go by their row.
+  ctx.sessions.adoptSynced(meta('d9'));
+  ctx.putAside('d9', { inboxHidden: true });
+  assert.equal(ctx.presentSession(ctx.sessions.get('d9')!).inboxHidden, undefined);
+});

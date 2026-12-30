@@ -10,10 +10,11 @@ import {
   inboxRows,
   isQuiet,
   keepRows,
-  nextWaiting,
+  kindNow,
   openRequest,
   planEdited,
   type InboxEntry,
+  type InboxFilter,
 } from '../../web/src/lib/inbox.ts';
 
 /** The inbox's rules: which sessions are in it, as what, how many count, and which request a row may answer. */
@@ -85,6 +86,15 @@ describe('what is in it', () => {
     assert.deepEqual(Object.keys(kinds(list({ ...at, activeAt: NOW }))), ['ask', 'failed', 'done']);
     // From a bridge without the clock, the last save counts.
     assert.equal(isQuiet(asks('old', 'Bash', { seenAt: NOW - 1 })), false);
+  });
+
+  test('put aside, a session still stands on what it asks: its row answers it', () => {
+    const at = { seenAt: NOW };
+    assert.equal(kindNow(asks('ask', 'Bash', at), NOW), 'permission');
+    assert.equal(kindNow(asks('ask', 'ExitPlanMode', { inboxHidden: true }), NOW), 'plan');
+    assert.equal(kindNow(session('w', 'waiting-approval', flow(['waiting-approval', 'pending'], 0, { parkSeen: true })), NOW), 'parked');
+    assert.equal(kindNow(session('idle', 'idle'), NOW), null);
+    assert.equal(kindNow(session('busy', 'running'), NOW), null);
   });
 
   test('a finish leaves after a day; what needs the user never does', () => {
@@ -196,6 +206,22 @@ describe('what it lists', () => {
     assert.deepEqual(rows(list, [], over), []);
   });
 
+  test('a hidden one is listed only where the filter asks for it, and never counted', () => {
+    const hidden = { inboxHidden: true } as const;
+    const list = [
+      asks('tab', 'Bash', { ...hidden, ...ago(1) }),
+      asks('none', 'Bash', { ...hidden, ...ago(2) }),
+      session('rest', 'idle', { ...hidden, ...ago(3) }),
+      session('gone', 'idle', { ...hidden, archived: true }),
+      asks('shown', 'Bash', ago(4)),
+    ];
+    const by = (filter?: InboxFilter) =>
+      shown(inboxRows({ entries: entries(list), sessions: all(...list), tabs: [{ id: 'tab' }, { id: 'away' }], filter }));
+    assert.deepEqual(by(), ['open away -', 'not shown permission']);
+    assert.deepEqual(by('hidden'), ['open tab -', 'not none -', 'not rest -']);
+    assert.deepEqual(inboxCount(entries(list)), { waiting: 1, finished: false });
+  });
+
   test('marked seen, a tab stays and a session without one leaves', () => {
     const seen = { activeAt: NOW, seenAt: NOW };
     assert.deepEqual(shown(rows([asks('tab', 'Bash', seen), asks('none', 'Bash', seen)], ['tab'])), ['open tab -']);
@@ -250,13 +276,9 @@ describe('the rows of an open inbox', () => {
     assert.equal(row.kind, 'question');
   });
 
-  test('after an answer the next one that waits is next, wrapping round', () => {
-    const rows = [entry('a'), entry('b'), entry('c', false), entry('d')];
-    const waits = (...open: string[]) => (id: string) => open.includes(id);
-    assert.equal(nextWaiting(rows, waits('a', 'd'), 'b'), 'd');
-    assert.equal(nextWaiting(rows, waits('a'), 'd'), 'a');
-    assert.equal(nextWaiting(rows, waits('c'), 'a'), null, 'a finish is not waiting');
-    assert.equal(nextWaiting(rows, waits('a', 'b'), null), 'a');
+  test('one put back goes from the list of the hidden ones', () => {
+    const hidden: InboxEntry = { id: 'a', kind: null, needsYou: false, open: false };
+    assert.deepEqual(keepRows([hidden, idle('b')], [idle('b')]), [idle('b')]);
   });
 });
 

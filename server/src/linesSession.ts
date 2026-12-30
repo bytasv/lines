@@ -99,6 +99,7 @@ const REFUSED: ReadonlySet<ClientMessage['type']> = new Set<ClientMessage['type'
   'completeSession',
   'renameSession',
   'setSessionGroup',
+  'setInboxHidden',
   'setPermissionMode',
   'setPlanDesign',
   'settlePlanDesign',

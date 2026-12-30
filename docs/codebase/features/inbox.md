@@ -32,15 +32,18 @@ while the panel was shut. Its field answers a card in words, dictated or typed, 
 ## Files
 
 - `web/src/lib/inbox.ts` — pure: `inboxEntries`, `inboxRows`, `isQuiet`, `inboxCount`, `keepRows`,
-  `nextWaiting`, `openRequest`, `answerTo`, `planEdited`, `answerWords`
-- `web/src/lib/useInbox.ts` — `useInboxCount`, `useInbox`, `useInboxDraft`, `dictatingIn`, `verdictOf`
+  `kindNow`, `openRequest`, `answerTo`, `planEdited`, `answerWords`
+- `web/src/lib/useInbox.ts` — `useInboxCount`, `useInbox`, `useInboxDraft`, `useInboxFold`,
+  `useKeptScroll`, `dictatingIn`, `verdictOf`
 - `web/src/components/Inbox.module.css` — the popover, rows and reply field, on the composer's palette
 - `web/src/store.ts` — `inboxOpen`, `setInboxOpen`, `inboxOf`, `sessionOnScreen`, `showSession`
   (closes the inbox), `AckSession` in `App.tsx` (marks what is on screen as seen)
 - `server/src/sessions.ts` — `pendingTools` (what each open permission card asks about), the activity
   clock (`activeAt`, stamped by `setStatus` and the direct writes), `ackSession` (a parked step is
-  marked seen) and `markSeen` (puts a session aside, with `seenAt`)
-- `server/src/index.ts` — handles `markSeen`; owner only
+  marked seen) `markSeen` (puts a session aside, with `seenAt`) and `setInboxHidden`
+- `server/src/index.ts` — handles `markSeen` and `setInboxHidden`; owner only
+- `server/src/userContext.ts` — `putAside`: on a dev bridge, both are kept beside the installed app's
+  read-only sessions, whose rows stay as they are
 - `server/src/workflows.ts` — clears `parkSeen` when a step parks again (rewind, a clean park)
 
 ## What is listed
@@ -51,8 +54,9 @@ Source is the sidebar's own row reading (`sessionRowMeta`), so a row and its sid
   sessions on a machine this browser has no live link to (the machine on screen is always listed).
 - Needs the user (counted): a permission, a question, a plan, an interrupted turn, a failed turn.
   A sign-in failure has no words to give, so it is only opened.
-- Finished (not counted, shown under "Finished"): a finished turn, a clean workflow park, a
+- Finished (not counted): a finished turn, a clean workflow park, a
   completed workflow. Only for `RECENT_FINISH_MS` (24 hours), and only until it is seen.
+- Hidden sessions are listed under the Hidden filter only, whatever goes on in them, and never counted.
 - Order: sessions at work first, then the last to move, in each section.
 
 ## Sections
@@ -62,6 +66,23 @@ Source is the sidebar's own row reading (`sessionRowMeta`), so a row and its sid
 - **Not open**: sessions without a tab that are listed by the rules above, as before.
 - A row that changes section (its tab is opened or closed) moves to the end of the other one while the
   inbox is open. Rows do not reorder under the pointer otherwise.
+- A section folds by its title, remembered per device. Not open has Hide all; the Hidden filter has
+  Show all.
+- The filter over the list is Inbox or Hidden, and starts on Inbox each time.
+
+## Hidden
+
+Hiding takes a session out of the inbox and its count on every device (`SessionMeta.inboxHidden`) until
+it is shown again; activity does not bring it back, unlike Mark seen. Notifications are not affected.
+Lines and sessions on a machine shared with the user cannot be hidden.
+
+## Opening a row
+
+No row opens or takes the focus by itself. The one the user had open, and where the list was scrolled
+to, are kept until the page reloads. A click opens any row in place, idle, running, seen and hidden ones
+too: the last words, what the session stands on if it waits, and a reply. The arrow goes to the session.
+A tab whose machine cannot be reached has nothing to show and is gone to; a shared session shows its
+last words only.
 
 ## The count
 
@@ -85,10 +106,9 @@ The session on screen is counted as looked at only while the window has focus. O
 - Any row: a message sent from its line goes as the next message in the session.
 - Finished: Mark completed closes the tab and completes the session (the same as the session's own
   menu); Undo unarchives it and reopens the tab where it was.
-- Idle and running rows have nothing to mark: a click goes to the session.
 
-After an answer, the next row that waits on the user opens and takes the focus. A row that is being
-typed in, or dictated into, does not move; the next one waits until the words are sent or left.
+After an answer the row closes and no other opens. A row that is being typed in, or dictated into,
+stays open until the words are sent or left.
 Rows do not move while the inbox is open: a row dealt with keeps its place until it closes.
 
 ## Seen
@@ -124,8 +144,8 @@ Rows do not move while the inbox is open: a row dealt with keeps its place until
 - The inbox lies over the three layers, which keep their place (`phoneView` is not changed). Swipes
   are off while it is up. Opening it from a session shrinks the session into the picked row, and
   picking a row grows the session back.
-- Sections: Open, then Not open, as on the desktop. A tapped row that wants something opens in place
-  with Mark seen and Go to session, two 40px buttons. Open rows keep × to close and ✓ to complete when
+- Sections: Open, then Not open, as on the desktop. A tapped row opens in place and ends
+  in Mark seen, Hide and Go to session. Rows that want nothing also have the arrow in the corner. Open rows keep × to close and ✓ to complete when
   not running. Mark all seen is in the header; the ⋯ menu has Close other sessions.
 - Turning the phone, going to a session or a machine, or a URL change closes it in the same update.
 
@@ -143,7 +163,7 @@ Rows do not move while the inbox is open: a row dealt with keeps its place until
 ## Tests
 
 - `server/src/inbox.test.ts` — what is listed and as what, the open sections, the count, rows kept in
-  place, the row to go on to, which request a row may answer, answers in words
+  place, the hidden filter, which request a row may answer, answers in words
 - `server/src/sessions.activity.test.ts` — what moves the activity clock and what does not, Mark seen
   with an older or newer clock
 - `server/src/messageAuthz.test.ts` — a guest cannot mark the owner's sessions seen

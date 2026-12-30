@@ -2700,6 +2700,14 @@ export class SessionManager {
     this.upsert(meta);
   }
 
+  /** Take the session out of the user's inbox, or put it back. */
+  setInboxHidden(id: string, hidden: boolean) {
+    const meta = this.sessions.get(id);
+    if (!meta || !!meta.inboxHidden === hidden) return;
+    meta.inboxHidden = hidden || undefined;
+    this.upsert(meta);
+  }
+
   archiveSession(id: string) {
     const meta = this.sessions.get(id);
     if (!meta) return;

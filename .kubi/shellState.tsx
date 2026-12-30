@@ -96,6 +96,8 @@ const OPEN = [SESSION_RUNNING, SESSION_WAITING, PHONE_BUSY, SESSION_OTHER_PROJEC
 /** With the inbox up: one at rest too, and one that failed and was marked seen. The rest have no tab. */
 const OPEN_IN_INBOX = [SESSION_RUNNING, SESSION_WAITING, ASK_PENDING_SESSION, SESSION_OTHER_PROJECT, SESSION_IDLE, AT_REST, SESSION_FAILED].map((s) => s.id);
 const SEEN = new Set([SESSION_FAILED.id]);
+/** Taken out of the inbox. */
+const HIDDEN = new Set([SESSION_WORKFLOW.id]);
 
 const OPENING = { connecting: FIXTURE_DEVICES[2].id, offline: DEVICE_MINI };
 
@@ -123,6 +125,7 @@ function startAt({ phone, inbox, news, sessionId = SESSION_RUNNING.id }: ShellAr
       updatedAt: now - minutes * 60_000,
       activeAt: now - minutes * 60_000,
       ...(SEEN.has(session.id) ? { seenAt: now - minutes * 60_000 } : {}),
+      ...(HIDDEN.has(session.id) ? { inboxHidden: true as const } : {}),
       ...(session.status === 'running' ? { turnStartedAt: now - 42_000 } : {}),
     })),
     transcripts: byId(([session, , events]) => events ?? transcripts[session.id] ?? []),

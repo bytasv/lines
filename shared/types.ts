@@ -1699,6 +1699,8 @@ export interface SessionMeta {
   activeAt?: number;
   /** The `activeAt` the user has put aside (`markSeen`): the inbox leaves the session alone until it moves on. */
   seenAt?: number;
+  /** The user has taken the session out of their inbox (`setInboxHidden`): not listed and not counted, whatever happens in it. */
+  inboxHidden?: true;
   /** Prompts sent while busy, held for FIFO auto-send after each turn completes. */
   queued?: QueuedPrompt[];
   /** Interrupt/error/crash suspended auto-flush; the next user send resumes it. */
@@ -3175,6 +3177,7 @@ export const MESSAGE_AUTHZ: Record<ClientMessage['type'], MessageAuthz> = {
   ackSession: { needs: 'session', cap: null },
   // Quiets the owner's own inbox, on all their devices.
   markSeen: { needs: 'owner' },
+  setInboxHidden: { needs: 'owner' },
   contextBreakdown: { needs: 'session', cap: 'readFiles' },
 
   // --- workflow driving
@@ -3472,6 +3475,8 @@ export type ClientMessage =
   | { type: 'ackSession'; sessionId: string }
   /** Put aside what the session has for the user. `at`: the `activeAt` they saw, so that what came since stays news. */
   | { type: 'markSeen'; sessionId: string; at: number }
+  /** Take the session out of the inbox, on every device, until it is put back. */
+  | { type: 'setInboxHidden'; sessionId: string; hidden: boolean }
   | { type: 'archiveSession'; sessionId: string }
   /** The user's own title for the session; the bridge trims it and caps it at SESSION_NAME_MAX. */
   | { type: 'renameSession'; sessionId: string; name: string }

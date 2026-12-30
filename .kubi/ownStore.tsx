@@ -48,6 +48,8 @@ function madeOf(session: SessionMeta, msg: ClientMessage): Partial<SessionMeta> 
       return workflow ? { workflow: { ...workflow, parkSeen: true } } : null;
     case 'markSeen':
       return { seenAt: msg.at, ...(status === 'done' ? { status: 'idle' } : {}) };
+    case 'setInboxHidden':
+      return { inboxHidden: msg.hidden || undefined };
     case 'completeSession':
       return { archived: true, completed: true, archivedAt: Date.now() };
     case 'unarchiveSession':

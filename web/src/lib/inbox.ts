@@ -44,7 +44,17 @@ export function isQuiet(session: SessionMeta): boolean {
 
 /** What a session has for the user, or null for nothing. */
 function kindOf(session: SessionMeta, now: number): InboxKind | null {
-  if (isQuiet(session)) return null;
+  return session.inboxHidden || isQuiet(session) ? null : kindIn(session, now);
+}
+
+/** What an open row answers: what its session stands on, also where that is put aside, seen or muted. */
+export function kindNow(session: SessionMeta, now = Date.now()): InboxKind | null {
+  const { status, workflow } = session;
+  const parked = status === 'waiting-approval' && workflow?.stepStatuses[workflow.stepIndex] === 'waiting-approval';
+  return kindIn(session, now) ?? (parked && !session.backgroundTasks?.length ? 'parked' : null);
+}
+
+function kindIn(session: SessionMeta, now: number): InboxKind | null {
   const row = sessionRowMeta(session);
   if (!tracksSeen(row)) return null;
   const { status, workflow } = session;
@@ -98,26 +108,44 @@ export function inboxEntries({
   return found;
 }
 
+/** Which sessions the inbox shows: its own, or the ones hidden from it (`SessionMeta.inboxHidden`). */
+export type InboxFilter = 'visible' | 'hidden';
+
+export function fitsFilter(session: SessionMeta | undefined, filter: InboxFilter): boolean {
+  return !!session?.inboxHidden === (filter === 'hidden');
+}
+
+/** The hidden ones, whatever goes on in them: the way to get them back. */
+export function hiddenSessions(sessions: Record<string, SessionMeta>): SessionMeta[] {
+  return Object.values(sessions).filter((session) => session.inboxHidden && !session.archived);
+}
+
 /**
  * What the inbox lists: every session tab, those that want nothing too, then the
- * `entries` that have none. A tab whose session is not here (its machine is off) goes last.
+ * `entries` that have none; or, of the hidden ones, all there are. A tab
+ * whose session is not here (its machine is off) goes last.
  */
 export function inboxRows({
   entries,
   sessions,
   tabs,
+  filter = 'visible',
 }: {
   entries: readonly InboxEntry[];
   sessions: Record<string, SessionMeta>;
   tabs: readonly SessionTabRef[];
+  filter?: InboxFilter;
 }): InboxEntry[] {
   const wants = new Map(entries.map((e) => [e.id, e]));
-  const ids = openSessions(tabs).map((tab) => tab.id);
+  const ids = openSessions(tabs)
+    .map((tab) => tab.id)
+    .filter((id) => fitsFilter(sessions[id], filter));
   const [here, gone] = [ids.filter((id) => sessions[id]), ids.filter((id) => !sessions[id])];
   here.sort((a, b) => inOrder(sessions[a], sessions[b]));
-  const open = [...here, ...gone].map((id): InboxEntry => ({ ...(wants.get(id) ?? { id, kind: null, needsYou: false }), open: true }));
-  const have = new Set(ids);
-  return [...open, ...entries.filter((e) => !have.has(e.id))];
+  const entryOf = (id: string, open: boolean): InboxEntry => ({ ...(wants.get(id) ?? { id, kind: null, needsYou: false }), open });
+  const have = new Set(openSessions(tabs).map((tab) => tab.id));
+  const rest = (filter === 'hidden' ? hiddenSessions(sessions) : entries.map((e) => sessions[e.id])).filter(({ id }) => !have.has(id));
+  return [...[...here, ...gone].map((id) => entryOf(id, true)), ...rest.sort(inOrder).map(({ id }) => entryOf(id, false))];
 }
 
 export interface InboxCount {
@@ -157,20 +185,13 @@ export function keepRows(
   const kept = rows.flatMap((row): InboxEntry[] => {
     const next = live.get(row.id);
     if (pinned(row.id)) return [next?.open === row.open && next.kind ? next : row];
-    // A closed tab goes; one without a tab was dealt with.
-    if (!next) return row.open || quiet(row.id) ? [] : [row];
+    // A closed tab goes; one without a tab was dealt with, if it wanted something.
+    if (!next) return row.open || !row.kind || quiet(row.id) ? [] : [row];
     if (next.open !== row.open) return [];
     return [next.kind || !row.kind || quiet(row.id) ? next : row];
   });
   const have = new Set(kept.map((row) => row.id));
   return [...kept, ...now.filter((e) => !have.has(e.id))];
-}
-
-/** The row to go on to after `id`: the next one still waiting on the user, wrapping round; null when none is. */
-export function nextWaiting(rows: readonly InboxEntry[], waits: (id: string) => boolean, id: string | null): string | null {
-  const at = rows.findIndex((row) => row.id === id);
-  const order = [...rows.slice(at + 1), ...rows.slice(0, Math.max(0, at))];
-  return order.find((row) => row.needsYou && waits(row.id))?.id ?? null;
 }
 
 /** What a request asks about, as `pendingPermissionTool` words it (askPermission, server/src/sessions.ts). */

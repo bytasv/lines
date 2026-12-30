@@ -1,11 +1,23 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
 import { isLinesSession, type PermissionRequestData, type SessionMeta, type SessionTabRef } from '@lines/shared';
 import { inboxOf, linesOnScreen, sessionOnScreen, useStore } from '../store';
 import { send } from '../ws';
 import { isTyping } from './askKeys';
 import { sessionActivityAt } from './format';
-import { answerTo, answerWords, inboxCount, inboxRows, isQuiet, keepRows, nextWaiting, type InboxCount, type InboxEntry } from './inbox';
+import {
+  answerTo,
+  answerWords,
+  fitsFilter,
+  hiddenSessions,
+  inboxCount,
+  inboxRows,
+  isQuiet,
+  keepRows,
+  type InboxCount,
+  type InboxEntry,
+  type InboxFilter,
+} from './inbox';
 import { isPhoneNow, useIsPhone } from './layout';
 import { usePageFocused } from './pageFocus';
 
@@ -62,11 +74,39 @@ function writingIn(root: Element | null): boolean {
   return !!root?.contains(field) && isTyping(field) && !!field?.value?.trim();
 }
 
+// --- folded sections -----------------------------------------------------------
+
+export type InboxSection = 'open' | 'rest';
+const FOLDED_KEY = 'lines.inboxFolded';
+
+function loadFolded(): InboxSection[] {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(FOLDED_KEY) ?? '[]');
+    return Array.isArray(raw) ? raw.filter((s): s is InboxSection => s === 'open' || s === 'rest') : [];
+  } catch {
+    return [];
+  }
+}
+
+const useFolded = create<{ folded: InboxSection[] }>(() => ({ folded: loadFolded() }));
+
+/** Whether a section shows only its title. Remembered on this device. */
+export function useInboxFold(section: InboxSection): [boolean, () => void] {
+  const folded = useFolded((s) => s.folded.includes(section));
+  const toggle = useCallback(() => {
+    const { folded: now } = useFolded.getState();
+    const next = now.includes(section) ? now.filter((s) => s !== section) : [...now, section];
+    useFolded.setState({ folded: next });
+    localStorage.setItem(FOLDED_KEY, JSON.stringify(next));
+  }, [section]);
+  return [folded, toggle];
+}
+
 // --- an inbox while it is open -------------------------------------------------
 
-/** How long a row shows what came of it before the next one opens. */
+/** How long a row that was dealt with is still the one in hand: an agent's next request finds it open. */
 const PAUSE_MS = 700;
-/** How often a move that is held back is tried again. */
+/** How often letting go of it is tried again, while somebody writes in it. */
 const HELD_MS = 300;
 /** An answer the session has shown no sign of after this long did not arrive: its row asks again. */
 const SETTLE_MS = 4_000;
@@ -91,9 +131,8 @@ export interface OpenInbox {
   /** What was done here, when no answer in the transcript says it. */
   told: (id: string) => string | null;
   tell: (id: string, words?: string) => void;
-  /** The row that is open. `moved` counts the ones that opened by themselves: those take the focus. */
+  /** The row that is open: only ever one the user opened, now or the last time the inbox was up. */
   current: string | null;
-  moved: number;
   setCurrent: (id: string | null) => void;
   /** It was dealt with, but words for it are still on their way: it stays open until they are sent, or left. */
   held: boolean;
@@ -107,6 +146,36 @@ export interface OpenInbox {
   markSeen: (id: string) => void;
   /** All of them but Lines' own, whose conversation is a click away. Null when there is none. */
   markAllSeen: (() => void) | null;
+  /** Which sessions are listed. Back to the visible ones each time the inbox opens. */
+  filter: InboxFilter;
+  setFilter: (filter: InboxFilter) => void;
+  /** On a machine somebody shared with the user: theirs to answer and to keep in order. */
+  isTheirs: (id: string) => boolean;
+  /** How many are hidden from the inbox. */
+  hiddenCount: number;
+  isHidden: (id: string) => boolean;
+  /** Whether a row can be taken out of the inbox, or put back. */
+  canHide: (id: string) => boolean;
+  /** Takes the session out of the inbox and its count, on every device, until it is put back. */
+  hide: (id: string, hidden: boolean) => void;
+}
+
+/** Where the user left the inbox, for the next time it opens. */
+const left: { current: string | null; scroll: number } = { current: null, scroll: 0 };
+
+/** Keeps where a list of the inbox is scrolled to, from one opening to the next. `shown`: it is on screen, unfiltered. */
+export function useKeptScroll(list: React.RefObject<HTMLElement | null>, shown: boolean): void {
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el || !shown) return;
+    el.scrollTop = left.scroll;
+    const keep = () => {
+      // Out of sight it says 0, which is not where it was left.
+      if (el.clientHeight) left.scroll = el.scrollTop;
+    };
+    el.addEventListener('scroll', keep, { passive: true });
+    return () => el.removeEventListener('scroll', keep);
+  }, [list, shown]);
 }
 
 /** The section a row is in, and whether it waits on the user: a change of either is news about it. */
@@ -117,17 +186,15 @@ export function useInbox(root: React.RefObject<HTMLElement | null>): OpenInbox {
   const wanting = useInboxEntries();
   const sessions = useStore((s) => s.sessions);
   const tabs = useStore((s) => s.sessionTabs);
-  const all = useMemo(() => inboxRows({ entries: wanting, sessions, tabs }), [wanting, sessions, tabs]);
-  const [{ current, moved }, setHand] = useState<{ current: string | null; moved: number }>(() => ({
-    current: nextWaiting(all, () => true, null) ?? all.find((row) => row.kind)?.id ?? null,
-    moved: 0,
-  }));
+  const [filter, setFilter] = useState<InboxFilter>('visible');
+  const all = useMemo(() => inboxRows({ entries: wanting, sessions, tabs, filter }), [wanting, sessions, tabs, filter]);
+  const [current, setCurrent] = useState(() => (all.some((row) => row.id === left.current) ? left.current : null));
   const [toldAll, setToldAll] = useState<Record<string, Told>>({});
   /** Completed here, with the tab it had and where, to take it back. `sure` once the session says so too. */
   const [ended, setEnded] = useState<Record<string, { tab?: SessionTabRef; at: number; sure?: boolean }>>({});
 
   // Kept while rendering, not in an effect after it: a row must not go and come back.
-  const [kept, setKept] = useState(all);
+  const [{ rows: kept, by }, setKept] = useState({ rows: all, by: filter });
   // Nor may the one being written in go to the other section: that would mount it anew, without the recording.
   // Its own field only: the one for Lines stands in the same panel on a phone.
   const inHand = current === null ? null : (root.current?.querySelector(`[data-session="${CSS.escape(current)}"]`) ?? null);
@@ -138,11 +205,19 @@ export function useInbox(root: React.RefObject<HTMLElement | null>): OpenInbox {
   }, [all, busy, kept, current]);
   /** What wants something now. */
   const live = useMemo(() => new Set(entries.filter((e) => e.kind).map((e) => e.id)), [entries]);
-  const next = keepRows(kept, entries, {
-    quiet: (id) => !!sessions[id] && isQuiet(sessions[id]),
-    pinned: (id) => !!ended[id] || (busy && id === current),
-  });
-  if (next.length !== kept.length || next.some((row, i) => row !== kept[i])) setKept(next);
+  // Another filter is another list, in an order of its own.
+  const next =
+    by !== filter
+      ? all
+      : keepRows(
+          kept.filter((row) => fitsFilter(sessions[row.id], filter)),
+          entries,
+          {
+            quiet: (id) => !!sessions[id] && (!!sessions[id].inboxHidden || isQuiet(sessions[id])),
+            pinned: (id) => !!ended[id] || (busy && id === current),
+          },
+        );
+  if (by !== filter || next.length !== kept.length || next.some((row, i) => row !== kept[i])) setKept({ rows: next, by: filter });
   const rows = useMemo(
     () =>
       kept.flatMap((row): InboxEntry[] => {
@@ -183,28 +258,21 @@ export function useInbox(root: React.RefObject<HTMLElement | null>): OpenInbox {
   const dealt = (id: string) => !!ended[id] || (wants.has(id) && over(id));
 
   // --- the row in hand ---
-  const latest = useRef({ rows, dealt });
-  latest.current = { rows, dealt };
-  // Marked seen, it is over as well, and says nothing about it.
-  const done = current !== null && (dealt(current) || !wants.has(current));
+  const done = current !== null && (dealt(current) || !rows.some((row) => row.id === current));
+  useEffect(() => {
+    left.current = done ? null : current;
+  }, [done, current]);
+  // Let go of, so that it does not open again by itself. No other opens in its place.
   useEffect(() => {
     if (!done) return;
     const go = () => {
-      // Written anywhere in the panel, a word must not lose the keyboard to the next row.
-      const panel = root.current?.closest('[data-lines-panel]') ?? root.current;
-      if (dictatingIn(panel) || writingIn(panel) || document.activeElement?.closest('[data-lines-field]')) {
-        timer = setTimeout(go, HELD_MS);
-        return;
-      }
-      const { rows: now, dealt: isDealt } = latest.current;
-      setHand((hand) => {
-        const to = nextWaiting(now, (id) => !isDealt(id), hand.current);
-        return { current: to, moved: to ? hand.moved + 1 : hand.moved };
-      });
+      const row = current === null ? null : (root.current?.querySelector(`[data-session="${CSS.escape(current)}"]`) ?? null);
+      if (dictatingIn(row) || writingIn(row)) timer = setTimeout(go, HELD_MS);
+      else setCurrent(null);
     };
     let timer = setTimeout(go, PAUSE_MS);
     return () => clearTimeout(timer);
-  }, [done, root]);
+  }, [done, current, root]);
 
   // --- cleaning up ---
   useEffect(() => {
@@ -242,15 +310,33 @@ export function useInbox(root: React.RefObject<HTMLElement | null>): OpenInbox {
     },
     [ended],
   );
-  // One the installed app runs is that app's to change.
-  const canMarkSeen = (id: string) => wants.has(id) && !dealt(id) && !!sessions[id] && !sessions[id].readOnly;
+  /** Put aside, a row does not stay open. */
+  const fold = (id: string) => setCurrent((now) => (now === id ? null : now));
+  const canMarkSeen = (id: string) => wants.has(id) && !dealt(id) && !!sessions[id];
   const markSeen = (id: string) => {
     if (!canMarkSeen(id)) return;
-    if (send({ type: 'markSeen', sessionId: id, at: sessionActivityAt(sessions[id]) })) put(id, { words: null, seen: true });
+    if (!send({ type: 'markSeen', sessionId: id, at: sessionActivityAt(sessions[id]) })) return;
+    put(id, { words: null, seen: true });
+    fold(id);
+  };
+  const isTheirs = (id: string) => {
+    const { machines, sessionMachine, primaryDeviceId } = useStore.getState();
+    return !!machines[sessionMachine[id] ?? primaryDeviceId ?? '']?.view.access;
+  };
+  // Lines is no session to put away.
+  const canHide = (id: string) => {
+    const session = sessions[id];
+    return !!session && !isLinesSession(session) && !isTheirs(id);
+  };
+  const pick = (id: string | null) => {
+    // Dealt with, it said what came of it: opened again, it is what its session is now.
+    if (id && dealt(id)) {
+      setKept((now) => ({ ...now, rows: now.rows.map((row) => all.find((e) => e.id === row.id && row.id === id) ?? row) }));
+      setToldAll(({ [id]: _said, ...rest }) => rest);
+    }
+    setCurrent(id);
   };
   const markable = rows.filter((row) => canMarkSeen(row.id) && !isLinesSession(sessions[row.id]));
-
-  const setCurrent = useCallback((id: string | null) => setHand((hand) => ({ ...hand, current: id })), []);
 
   useTranscripts([...(current ? [current] : []), ...rows.filter((row) => row.kind).map((row) => row.id)]);
 
@@ -260,9 +346,17 @@ export function useInbox(root: React.RefObject<HTMLElement | null>): OpenInbox {
     told: (id) => toldAll[id]?.words ?? null,
     tell,
     current,
-    moved,
-    setCurrent,
+    setCurrent: pick,
     held: done && busy,
+    filter,
+    setFilter,
+    hiddenCount: useMemo(() => hiddenSessions(sessions).length, [sessions]),
+    isHidden: (id) => !!sessions[id]?.inboxHidden,
+    canHide,
+    isTheirs,
+    hide: (id, hidden) => {
+      if (send({ type: 'setInboxHidden', sessionId: id, hidden })) fold(id);
+    },
     complete,
     completed: (id) => !!ended[id],
     undo,

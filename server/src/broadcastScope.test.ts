@@ -206,7 +206,7 @@ describe('designs the owner has not seen', () => {
 
   test('nor what the owner has put aside in their inbox', () => {
     const { unseenDesigns: _unseen, ...plain } = session;
-    assert.deepEqual(guestSession({ ...plain, activeAt: 5, seenAt: 5 }), { ...plain, activeAt: 5 });
+    assert.deepEqual(guestSession({ ...plain, activeAt: 5, seenAt: 5, inboxHidden: true }), { ...plain, activeAt: 5 });
   });
 });
 

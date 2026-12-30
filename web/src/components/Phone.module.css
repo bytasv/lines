@@ -856,9 +856,13 @@
   gap: 6px;
 }
 
-/* Two things to do in its corner, or a word. */
-.jumpPick[data-wide] {
+/* Two things to do in its corner, or a word; or three. */
+.jumpPick[data-corner='2'] {
   padding-right: 80px;
+}
+
+.jumpPick[data-corner='3'] {
+  padding-right: 120px;
 }
 
 .jumpPick:disabled {
@@ -929,8 +933,9 @@
   gap: 8px;
 }
 
+/* As wide as their words ask, and what is left shared out. */
 .jumpMoves > button {
-  flex: 1;
+  flex: 1 1 auto;
   height: 40px;
   display: flex;
   align-items: center;
@@ -942,6 +947,24 @@
   font-weight: 500;
   line-height: 18px;
   color: var(--composer-text);
+}
+
+/* A title that folds its section: 40px to the thumb, the same place to the eye. */
+.fold.fold {
+  display: flex;
+  align-items: center;
+  padding: 0 0 0 8px;
+}
+
+.fold > button {
+  height: 40px;
+  font-size: 12px;
+}
+
+/* Which sessions are listed: over the list, and stays there. */
+.filter {
+  flex: none;
+  padding: 2px 14px 8px;
 }
 
 /* Takes what the title leaves, in the bar of the inbox. */

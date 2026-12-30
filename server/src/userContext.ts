@@ -55,6 +55,18 @@ export const READ_ONLY_MESSAGES: ReadonlySet<ClientMessage['type']> = new Set<Cl
   'forkLockedSession',
 ]);
 
+/** What the inbox knows of a read-only session here, by the fields it has on any other. */
+type PutAside = Pick<SessionMeta, 'inboxHidden' | 'seenAt'>;
+
+function loadPutAside(file: string): Record<string, PutAside> {
+  try {
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown;
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, PutAside>) : {};
+  } catch {
+    return {};
+  }
+}
+
 function loadIdSet(file: string): Set<string> {
   try {
     const ids = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown;
@@ -307,9 +319,9 @@ export class GuestGenFilter {
 export function guestSession(full: SessionMeta): SessionMeta {
   // It waits on something of the owner's; which tool is not said.
   const session = isGenAiTool(full.pendingPermissionTool ?? '') ? { ...full, pendingPermissionTool: undefined } : full;
-  const { unseenDesigns, seenAt, ...rest } = session;
+  const { unseenDesigns, seenAt, inboxHidden, ...rest } = session;
   const asked = [...(session.queued ?? []), ...(session.steering ?? [])].some((m) => m.viaAsk) || session.workflow?.taskVia;
-  if (!unseenDesigns && seenAt === undefined && !asked) return session;
+  if (!unseenDesigns && seenAt === undefined && !inboxHidden && !asked) return session;
   if (!asked) return rest;
   const { taskVia: _task, ...workflow } = session.workflow ?? {};
   return {
@@ -456,6 +468,11 @@ export interface UserContext {
   /** Why this session may not be driven from here, or null when it may. */
   lockReason: (sessionId: string) => string | null;
   /**
+   * Take a read-only session out of this bridge's inbox, or mark it seen there. The row is
+   * the installed app's, so it is kept beside it: that app's own inbox does not change.
+   */
+  putAside: (sessionId: string, how: PutAside) => void;
+  /**
    * Continue a locked session in a new one this bridge owns (see
    * SessionManager.forkFromShared). Rejects with a human-readable reason for a
    * session that is not locked, or while the installed app runs a turn in it.
@@ -483,6 +500,8 @@ export function buildUserContext(
   // the installed app through storage and is read only here.
   const devSessionsFile = path.join(storeRoot, 'dev-sessions.json');
   const devOwned = sharedRoot ? loadIdSet(devSessionsFile) : null;
+  const putAsideFile = path.join(storeRoot, 'dev-inbox.json');
+  const aside = sharedRoot ? loadPutAside(putAsideFile) : {};
   let linesWatcher: LinesWatcher | null = null;
   /** Ids seen so far; set once the SessionManager has loaded, so a new id is a new session. */
   let knownSessions: Set<string> | null = null;
@@ -543,8 +562,15 @@ export function buildUserContext(
     if (!lockReason(session.id)) return session;
     const startedAt = remoteTurns.get(session.id);
     return startedAt !== undefined && session.status === 'idle'
-      ? { ...session, readOnly: true, status: 'running', turnStartedAt: startedAt }
-      : { ...session, readOnly: true };
+      ? { ...session, ...aside[session.id], readOnly: true, status: 'running', turnStartedAt: startedAt }
+      : { ...session, ...aside[session.id], readOnly: true };
+  };
+  const putAside = (id: string, how: PutAside): void => {
+    const session = sessions.get(id);
+    if (!session || !lockReason(id)) return;
+    aside[id] = { ...aside[id], ...how };
+    fs.writeFileSync(putAsideFile, JSON.stringify(aside), { mode: 0o600 });
+    fanOut(withRemoteTurn({ type: 'sessionUpsert', session }));
   };
   const forkLockedSession = async (id: string): Promise<SessionMeta> => {
     if (!lockReason(id)) throw new Error('This session is not read-only here, so there is nothing to fork.');
@@ -965,6 +991,7 @@ export function buildUserContext(
     touchedAt: Date.now(),
     presentSession,
     lockReason,
+    putAside,
     forkLockedSession,
   };
   // Wired after ctx exists, since the command layer takes the whole context. A

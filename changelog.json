@@ -5,7 +5,7 @@
       "date": "2026-12-30",
       "items": [
         {
-          "text": "The inbox now lists all your open tabs, the most recently active first, with other sessions that need you below; mark one as seen to quiet it until something new happens there (needs desktop app 0.2.116 or newer).",
+          "text": "The inbox now lists all your open tabs, the most recently active first, with other sessions that need you below; mark one as seen to quiet it until something new happens there (needs desktop app 0.2.121 or newer).",
           "image": "web-0.1.119-inbox-mark-seen.png"
         }
       ]

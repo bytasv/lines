@@ -5,8 +5,8 @@ import { withSessionStore } from '../decorators';
 import { SHELL_ARG_TYPES, withShellState } from '../shellState';
 
 // What the logo opens on a desktop: the open sessions, the last to move first and those at work on
-// top, then the others that want something. The first that waits is open to answer where it is
-// listed; under the pointer a row shows what can be done with it. InboxButton puts it beside the logo; here it is
+// top, then the others that want something. A row opens at a click, to answer where it is listed;
+// under the pointer it shows what can be done with it. The filter gets back what was hidden. InboxButton puts it beside the logo; here it is
 // alone, on the popover's own surface.
 
 /** The popover, in a window 800px high. */

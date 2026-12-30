@@ -1839,7 +1839,10 @@ async function handleMessage(ctx: UserContext, ws: BrowserLink, msg: ClientMessa
   const locked = typeof target === 'string' ? ctx.lockReason(target) : null;
   if (locked && !READ_ONLY_MESSAGES.has(msg.type)) {
     // Opening a session marks it read; here that would rewrite the installed app's row.
-    if (msg.type === 'ackSession' || msg.type === 'markSeen' || msg.type === 'designsSeen') return;
+    if (msg.type === 'ackSession' || msg.type === 'designsSeen') return;
+    // Its place in this inbox is this bridge's own to keep.
+    if (msg.type === 'markSeen' && typeof msg.at === 'number') return ctx.putAside(msg.sessionId, { seenAt: msg.at });
+    if (msg.type === 'setInboxHidden') return ctx.putAside(msg.sessionId, { inboxHidden: msg.hidden === true || undefined });
     throw new Error(locked);
   }
   const refused = typeof target === 'string' ? linesRefusal(ctx.sessions.get(target), msg.type) : null;
@@ -2175,6 +2178,9 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
       break;
     case 'markSeen':
       sessions.markSeen(msg.sessionId, msg.at);
+      break;
+    case 'setInboxHidden':
+      sessions.setInboxHidden(msg.sessionId, msg.hidden === true);
       break;
     case 'archiveSession':
       sessions.archiveSession(msg.sessionId);

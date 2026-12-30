@@ -1,6 +1,6 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { UnstyledButton } from '@mantine/core';
-import { IconArrowRight, IconCheck, IconCircleCheck, IconEye, IconX, type Icon } from '@tabler/icons-react';
+import { IconArrowRight, IconCheck, IconChevronRight, IconCircleCheck, IconEye, IconInbox, IconInboxOff, IconX, type Icon } from '@tabler/icons-react';
 import {
   ASSET_DELETE_TOOL,
   assetsToDelete,
@@ -15,14 +15,14 @@ import {
 } from '@lines/shared';
 import { useCanOnSession } from '../lib/can';
 import { formatAgo, sessionActivityAt, sessionRowMeta, sessionStatusDetail } from '../lib/format';
-import { openRequest, planEdited, type InboxEntry } from '../lib/inbox';
+import { kindNow, openRequest, planEdited, type InboxEntry, type InboxFilter } from '../lib/inbox';
 import { lastSaid } from '../lib/lastSaid';
 import { useIsPhone } from '../lib/layout';
 import { sessionActions } from '../lib/sessionActions';
 import { START_SESSION_TOOL } from '../lib/startSession';
 import { genGist } from '../lib/genCard';
 import { toolSummary } from '../lib/toolFields';
-import { useInbox, verdictOf, type OpenInbox } from '../lib/useInbox';
+import { dictatingIn, useInbox, useInboxFold, useKeptScroll, verdictOf, type InboxSection, type OpenInbox } from '../lib/useInbox';
 import { useSessionTabLabels } from '../lib/useSessionTabLabels';
 import { useStepResolver } from '../lib/useStepResolver';
 import { headerView } from '../lib/workflowHeader';
@@ -34,6 +34,7 @@ import styles from './Inbox.module.css';
 import { InboxReply } from './InboxReply';
 import { PermissionPrompt } from './PermissionPrompt';
 import { OnlineDot, StatusMark } from './PhoneBar';
+import { PillSwitch } from './PillSwitch';
 import { PlanAsk, planParts } from './PlanAsk';
 import { PressTooltip } from './PressTooltip';
 
@@ -237,9 +238,11 @@ interface BodyProps {
 
 /** An open row: what the agent said, what it asks, and a line back. */
 export function InboxBody(props: BodyProps) {
-  const { entry, row, inbox } = props;
-  const { session, events } = row;
-  const { kind } = entry;
+  const { row, inbox } = props;
+  const { session, events, loaded } = row;
+  const theirs = inbox.isTheirs(session.id);
+  const kind = props.entry.kind ?? (theirs ? null : kindNow(session));
+  const entry = { ...props.entry, kind };
   // A plan the card cannot show as it is now is for its own session to show.
   const unread =
     kind === 'plan' &&
@@ -252,8 +255,9 @@ export function InboxBody(props: BodyProps) {
       kind === 'failed' ? events?.filter((e) => e.kind !== 'sdk' || (e.data as { type?: string }).type !== 'result') : events;
     return talk ? lastSaid(talk, { max: SAID_CHARS, lines: true }) : null;
   }, [kind, events]);
-  // Run by the installed app: shown here, and answered there.
-  if (session.readOnly) return <div className={styles.body}>{said && <p className={styles.said}>{said}</p>}</div>;
+  const talk = said ? <p className={styles.said}>{said}</p> : !loaded && !kind && <p className={styles.wait}>Loading…</p>;
+  // Run by the installed app, or on somebody else's machine: shown here, and answered there.
+  if (session.readOnly || theirs) return <div className={styles.body}>{talk}</div>;
   const asks = kind === 'permission' || kind === 'question' || kind === 'plan';
   // A question has a line of its own for that. A sign-in takes no words, and what is not
   // here to be answered cannot be answered with words either.
@@ -263,14 +267,18 @@ export function InboxBody(props: BodyProps) {
   const late = inbox.held && inbox.current === entry.id && kind !== 'question';
   return (
     <div className={styles.body}>
-      {said && <p className={styles.said}>{said}</p>}
-      {!late && <Ask {...props} row={{ ...row, ask }} />}
+      {talk}
+      {!late && <Ask {...props} entry={entry} row={{ ...row, ask }} />}
       {replies && (
         <InboxReply
           session={session}
           kind={late || !kind ? 'done' : kind}
           ask={late ? null : ask}
-          onSent={(words) => inbox.tell(session.id, `You: “${words}”`)}
+          onSent={(words) => {
+            inbox.tell(session.id, `You: “${words}”`);
+            // One that wanted nothing has no line to say so in: that it folds is the sign.
+            if (!props.entry.kind) inbox.setCurrent(null);
+          }}
         />
       )}
     </div>
@@ -293,6 +301,8 @@ export function InboxActs({
   completed,
   onComplete,
   onSeen,
+  hidden = false,
+  onHide,
   onUndo,
   onOpen,
   onClose,
@@ -303,6 +313,9 @@ export function InboxActs({
   onComplete?: () => void;
   /** Only for one that wants something. */
   onSeen?: () => void;
+  /** It is out of the inbox: `onHide` puts it back. */
+  hidden?: boolean;
+  onHide?: () => void;
   onUndo: () => void;
   onOpen?: () => void;
   onClose?: () => void;
@@ -320,10 +333,97 @@ export function InboxActs({
     <span className={styles.acts}>
       {onComplete && <Act icon={IconCircleCheck} tip="Mark completed" label={`Mark ${name} completed`} onClick={onComplete} />}
       {onSeen && <Act icon={IconEye} tip="Mark seen" label={`Mark ${name} seen`} onClick={onSeen} />}
+      {onHide &&
+        (hidden ? (
+          <Act icon={IconInbox} tip="Show in inbox" label={`Show ${name} in the inbox`} onClick={onHide} />
+        ) : (
+          <Act icon={IconInboxOff} tip="Hide from inbox" label={`Hide ${name} from the inbox`} onClick={onHide} />
+        ))}
       {onOpen && <Act icon={IconArrowRight} size={15} tip="Go to session" label={`Go to ${name}`} onClick={onOpen} />}
       {onClose && <Act icon={IconX} size={14} tip="Close tab" label={`Close ${name}`} onClick={onClose} />}
     </span>
   );
+}
+
+/** Which sessions are listed, over the list. */
+export function InboxFilterSwitch({ inbox, onPick, fullWidth }: { inbox: OpenInbox; onPick: () => void; fullWidth?: boolean }) {
+  const { filter, setFilter, hiddenCount } = inbox;
+  return (
+    <PillSwitch<InboxFilter>
+      aria-label="Which sessions to list"
+      fullWidth={fullWidth}
+      size={fullWidth ? 'lg' : 'md'}
+      value={filter}
+      onChange={(next) => {
+        onPick();
+        setFilter(next);
+      }}
+      items={[
+        { value: 'visible', label: 'Inbox' },
+        { value: 'hidden', label: hiddenCount ? `Hidden ${hiddenCount}` : 'Hidden' },
+      ]}
+    />
+  );
+}
+
+const SECTION_TITLES: Record<InboxSection, string> = { open: 'Open', rest: 'Not open' };
+
+/**
+ * A section under its title, which folds it away and says how many are in there then. Nothing
+ * without rows. Those that are not open can be hidden all at once, and hidden ones put back.
+ */
+export function InboxSectionList({
+  section,
+  rows,
+  inbox,
+  className,
+  children,
+}: {
+  section: InboxSection;
+  rows: readonly InboxEntry[];
+  inbox: OpenInbox;
+  className: string;
+  children: ReactNode;
+}) {
+  const [folded, toggle] = useInboxFold(section);
+  if (rows.length === 0) return null;
+  const { filter, canHide, isHidden, hide } = inbox;
+  const back = filter === 'hidden';
+  const movable = section === 'rest' || back ? rows.filter(({ id }) => canHide(id) && isHidden(id) === back) : [];
+  return (
+    <>
+      <div className={className}>
+        <UnstyledButton
+          className={styles.title}
+          aria-expanded={!folded}
+          // A recording in one of its rows would be lost with the row.
+          onClick={(e) => !dictatingIn(e.currentTarget.closest('[aria-label="Inbox"]')) && toggle()}
+        >
+          {SECTION_TITLES[section]}
+          {folded && <span>{rows.length}</span>}
+          <IconChevronRight size={12} stroke={2.2} />
+        </UnstyledButton>
+        {movable.length > 0 && (
+          <UnstyledButton
+            className={`${cs.ghostButton} ${styles.moveAll}`}
+            onClick={(e) => {
+              toList(e.currentTarget);
+              for (const { id } of movable) hide(id, !back);
+            }}
+          >
+            {back ? 'Show all' : 'Hide all'}
+          </UnstyledButton>
+        )}
+      </div>
+      {!folded && children}
+    </>
+  );
+}
+
+/** What an empty list says. */
+export function emptyWords({ filter, hiddenCount }: OpenInbox): string {
+  if (filter === 'hidden') return 'No hidden sessions';
+  return hiddenCount ? 'Everything here is hidden' : 'No open sessions';
 }
 
 /** Whether a session can be marked completed here, by the rules of its own menu, and is not at work. */
@@ -367,15 +467,7 @@ function Row({
   const elsewhere = useOtherMachine(entry.id);
   const ends = useCanComplete(entry.id) && entry.kind === 'done';
   const pick = useRef<HTMLButtonElement>(null);
-  const { current, moved } = inbox;
-  // The next one opened by itself: the keyboard goes along, unless its card has taken it. The
-  // first is only brought into sight, from under those at work.
-  useEffect(() => {
-    if (current !== entry.id || away) return;
-    if (moved) pick.current?.focus({ preventScroll: true });
-    pick.current?.parentElement?.scrollIntoView({ block: 'nearest' });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [moved]);
+  const { current } = inbox;
   if (!row && !tab) return null;
   const session = row?.session;
   const verdict = row?.verdict ?? null;
@@ -384,11 +476,11 @@ function Row({
   const wants = entry.kind !== null;
   // A tab that asks for nothing says first that its machine cannot be reached.
   const lost = !wants && tab ? awayOf(tab) : null;
-  // Out of sight, no card is up either: one takes the keyboard as it mounts.
-  const open = wants && current === entry.id && !away && (!verdict || inbox.held);
+  // What Lines wants, it says in its own conversation, a click away in this panel. Out of
+  // sight, no card is up either: one takes the keyboard as it mounts.
+  const unfolds = !!session && !lost && !isLinesSession(session);
+  const open = unfolds && current === entry.id && !away && (!verdict || inbox.held);
   const show = () => onOpen(entry.id);
-  // What Lines wants, it says in its own conversation, a click away in this panel.
-  const unfolds = wants && !verdict && !isLinesSession(session);
   const place = session
     ? [projectLabelOf(session), machineNameOf(elsewhere), formatAgo(sessionActivityAt(session))]
     : [tab?.project, machineNameOf(tab?.deviceId)];
@@ -443,6 +535,15 @@ function Row({
               }
             : undefined
         }
+        hidden={inbox.isHidden(entry.id)}
+        onHide={
+          inbox.canHide(entry.id)
+            ? () => {
+                toList(pick.current);
+                inbox.hide(entry.id, !inbox.isHidden(entry.id));
+              }
+            : undefined
+        }
         onUndo={() => inbox.undo(entry.id)}
         onOpen={show}
       />
@@ -470,41 +571,38 @@ export function Inbox({ away = false, onOpen }: { away?: boolean; onOpen: (id: s
   useLayoutEffect(() => {
     if (!away) root.current?.focus({ preventScroll: true });
   }, [away]);
+  useKeptScroll(root, !away && inbox.filter === 'visible');
   const { markAllSeen } = inbox;
-  const sections = [
-    { label: 'Open', rows: inbox.rows.filter((row) => row.open) },
-    { label: 'Not open', rows: inbox.rows.filter((row) => !row.open) },
-  ].filter(({ rows }) => rows.length > 0);
+  const section = (name: InboxSection, rows: InboxEntry[]) => (
+    <InboxSectionList section={name} rows={rows} inbox={inbox} className={styles.label}>
+      {rows.map((entry) => (
+        <Row key={entry.id} entry={entry} inbox={inbox} labels={labels} away={away} onOpen={onOpen} />
+      ))}
+    </InboxSectionList>
+  );
   return (
     <div ref={root} className={`${cs.palette} ${styles.list}`} tabIndex={-1} hidden={away} aria-label="Inbox" role="group" data-testid="inbox">
+      <div className={styles.head}>
+        <InboxFilterSwitch inbox={inbox} onPick={() => root.current?.scrollTo(0, 0)} />
+        <UnstyledButton
+          className={cs.ghostButton}
+          disabled={!markAllSeen}
+          onClick={() => {
+            toList(root.current);
+            markAllSeen?.();
+          }}
+        >
+          Mark all seen
+        </UnstyledButton>
+      </div>
       {error && error !== before && (
         <p className={styles.error} role="alert">
           {error}
         </p>
       )}
-      {sections.map(({ label, rows }, i) => (
-        <Fragment key={label}>
-          <div className={styles.label}>
-            {label}
-            {i === 0 && (
-              <UnstyledButton
-                className={cs.ghostButton}
-                disabled={!markAllSeen}
-                onClick={() => {
-                  toList(root.current);
-                  markAllSeen?.();
-                }}
-              >
-                Mark all seen
-              </UnstyledButton>
-            )}
-          </div>
-          {rows.map((entry) => (
-            <Row key={entry.id} entry={entry} inbox={inbox} labels={labels} away={away} onOpen={onOpen} />
-          ))}
-        </Fragment>
-      ))}
-      {sections.length === 0 && <p className={styles.empty}>No open sessions</p>}
+      {section('open', inbox.rows.filter((row) => row.open))}
+      {section('rest', inbox.rows.filter((row) => !row.open))}
+      {inbox.rows.length === 0 && <p className={styles.empty}>{emptyWords(inbox)}</p>}
     </div>
   );
 }

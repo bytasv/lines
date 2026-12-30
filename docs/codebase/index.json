@@ -5215,7 +5215,8 @@
         "inboxEntries",
         "inboxCount",
         "keepRows",
-        "nextWaiting",
+        "kindNow",
+        "setInboxHidden",
         "openRequest",
         "answerWords",
         "useInbox",
@@ -5252,6 +5253,8 @@
         "a finished turn or parked step is seen only while its session is on screen with focus",
         "open tabs are listed whatever they want, and only what wants something is counted",
         "Mark seen puts a session out of the count until its activity clock moves on; the request stays open",
+        "a hidden session is out of the list and the count until it is shown again, whatever happens in it",
+        "no row opens by itself; the one the user had open and the scroll position are kept until a reload",
         "the activity clock (activeAt) moves on turn start, asks, answers, settles, failures and stops, never on saves, renames, groups or looks"
       ],
       "architecturalRules": [

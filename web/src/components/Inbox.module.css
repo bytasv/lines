@@ -112,7 +112,53 @@
   color: var(--composer-faint);
 }
 
-.label:first-child {
+/* Folds its section, here and on a phone. */
+.title {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  flex: 1;
+  min-height: 22px;
+  font: inherit;
+}
+
+.title > span {
+  font-weight: 500;
+}
+
+.title > svg {
+  transition: transform 160ms ease;
+}
+
+.title[aria-expanded='true'] > svg {
+  transform: rotate(90deg);
+}
+
+.title:hover {
+  color: var(--composer-text);
+}
+
+.title:focus-visible {
+  outline: 2px solid var(--composer-border);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+
+/* Stays over the rows as they go under it: the list's own padding is part of it. */
+.head {
+  position: sticky;
+  z-index: 1;
+  top: -8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: -8px -8px 0;
+  padding: 8px 8px 6px;
+  background: var(--lines-chrome);
+}
+
+.head + .label {
   padding-top: 0;
 }
 
@@ -268,7 +314,11 @@
 
 /* The name stops short of three of them, whatever stood there. */
 .row:has(> .acts > :nth-child(3)):is(:hover, [data-open], :has(> .acts:focus-within)) .corner {
-  min-width: 76px;
+  min-width: 80px;
+}
+
+.row:has(> .acts > :nth-child(4)):is(:hover, [data-open], :has(> .acts:focus-within)) .corner {
+  min-width: 108px;
 }
 
 .acts {
@@ -296,7 +346,7 @@
 
   .row .corner {
     visibility: hidden;
-    min-width: 76px;
+    min-width: 108px;
   }
 }
 

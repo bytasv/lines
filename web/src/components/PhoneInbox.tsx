@@ -1,17 +1,17 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Menu, UnstyledButton } from '@mantine/core';
-import { IconArrowRight, IconCheck, IconDots, IconEye, IconX } from '@tabler/icons-react';
+import { IconArrowRight, IconCheck, IconDots, IconEye, IconInbox, IconInboxOff, IconX } from '@tabler/icons-react';
 import { isLinesSession } from '@lines/shared';
 import type { InboxEntry } from '../lib/inbox';
 import { primeKeyboard } from '../lib/keyboardPrimer';
 import { linesActivity } from '../lib/lines';
 import { openSessions } from '../lib/sessionTabs';
 import { useExitDelay } from '../lib/useExitDelay';
-import { useInbox, useInboxCount, type OpenInbox } from '../lib/useInbox';
+import { useInbox, useInboxCount, useKeptScroll, type InboxSection, type OpenInbox } from '../lib/useInbox';
 import { useSessionTabLabels } from '../lib/useSessionTabLabels';
 import { useStore } from '../store';
 import { BrandMark } from './BrandMark';
-import { Fold, InboxActs, InboxBody, useCanComplete, useOtherMachine, useRowState, useRowTab } from './Inbox';
+import { emptyWords, Fold, InboxActs, InboxBody, InboxFilterSwitch, InboxSectionList, useCanComplete, useOtherMachine, useRowState, useRowTab } from './Inbox';
 import { inboxName } from './InboxButton';
 import { LinesGlow } from './LinesMark';
 import { LinesFoot, LinesTalk, useLinesPanel } from './LinesTalk';
@@ -105,6 +105,7 @@ export function PhoneInbox() {
 function List({ root }: { root: React.RefObject<HTMLElement | null> }) {
   const inbox = useInbox(root);
   const { rows, dealt, markAllSeen } = inbox;
+  const scroll = useRef<HTMLDivElement>(null);
   const tabs = useStore((s) => s.sessionTabs);
   const current = useStore((s) => s.selectedSessionId);
   const closeOthers = useStore((s) => s.closeOtherSessionTabs);
@@ -113,19 +114,19 @@ function List({ root }: { root: React.RefObject<HTMLElement | null> }) {
   const { lines, talking } = useLinesPanel();
   const showSession = useStore((s) => s.showSession);
 
+  useKeptScroll(scroll, !talking && inbox.filter === 'visible');
+
   const open = openSessions(tabs).length;
   const left = rows.filter((row) => row.needsYou && !dealt(row.id)).length;
-  const section = (label: string, entries: InboxEntry[]) =>
-    entries.length > 0 && (
-      <>
-        <div className={styles.label}>{label}</div>
-        <div className={styles.jumps}>
-          {entries.map((entry) => (
-            <Row key={entry.id} entry={entry} current={entry.open && entry.id === current} inbox={inbox} labels={labels} away={talking} />
-          ))}
-        </div>
-      </>
-    );
+  const section = (name: InboxSection, entries: InboxEntry[]) => (
+    <InboxSectionList section={name} rows={entries} inbox={inbox} className={`${styles.label} ${styles.fold}`}>
+      <div className={styles.jumps}>
+        {entries.map((entry) => (
+          <Row key={entry.id} entry={entry} current={entry.open && entry.id === current} inbox={inbox} labels={labels} away={talking} />
+        ))}
+      </div>
+    </InboxSectionList>
+  );
   return (
     <>
       <PhoneBar
@@ -157,10 +158,15 @@ function List({ root }: { root: React.RefObject<HTMLElement | null> }) {
       </PhoneBar>
       <PhoneNotice />
       <PushNotice />
-      <div className={styles.scroll} hidden={talking}>
-        {section('Open', rows.filter((row) => row.open))}
-        {section('Not open', rows.filter((row) => !row.open))}
-        {rows.length === 0 && <p className={styles.none}>No open sessions</p>}
+      {!talking && (
+        <div className={styles.filter}>
+          <InboxFilterSwitch inbox={inbox} fullWidth onPick={() => scroll.current?.scrollTo(0, 0)} />
+        </div>
+      )}
+      <div ref={scroll} className={styles.scroll} hidden={talking}>
+        {section('open', rows.filter((row) => row.open))}
+        {section('rest', rows.filter((row) => !row.open))}
+        {rows.length === 0 && <p className={styles.none}>{emptyWords(inbox)}</p>}
       </div>
       {lines && talking && (
         <LinesTalk key={lines.id} session={lines} phone onFull={() => showSession(lines.id, { asSession: true })} />
@@ -170,7 +176,7 @@ function List({ root }: { root: React.RefObject<HTMLElement | null> }) {
   );
 }
 
-/** A session: the whole title and how it is going. One that wants something opens to be answered in place; a tap on any other goes there. */
+/** A session: the whole title and how it is going. A tap opens it in place, to read and to answer; one that cannot be reached is gone to. */
 function Row({
   entry,
   current,
@@ -195,30 +201,25 @@ function Row({
   // A tab that asks for nothing says first that its machine cannot be reached.
   const lost = !wants && tab ? labels.awayOf(tab) : null;
   const ends = useCanComplete(id, lost !== null) && (!wants || entry.kind === 'done');
-  const el = useRef<HTMLDivElement>(null);
-  const { moved } = inbox;
-  const inHand = inbox.current === id;
-  // Before the session shrinks into its row, which has to be where it stays (useMorph).
-  useLayoutEffect(() => {
-    if (inHand) el.current?.scrollIntoView({ block: 'nearest' });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [moved]);
   if (!row && !tab) return null;
   const session = row?.session;
   const verdict = row?.verdict ?? null;
   const completed = inbox.completed(id);
   const name = session?.name ?? tab?.name ?? 'Session';
-  const open = wants && inHand && !away && (!verdict || inbox.held);
+  const unfolds = !!session && !lost && !isLinesSession(session);
+  const open = unfolds && inbox.current === id && !away && (!verdict || inbox.held);
   const show = () => showSession(id);
-  const unfolds = wants && !verdict && !isLinesSession(session);
   // The machine only where it is another one: the bar behind this says which this is.
   const machine = !entry.open || labels.showMachine ? labels.machineNameOf(session ? elsewhere : tab?.deviceId) : null;
   const place = [session ? labels.projectLabelOf(session) : tab?.project, machine].filter(Boolean).join(' · ');
   const onComplete = ends && !verdict ? () => inbox.complete(id) : undefined;
+  const hidden = inbox.isHidden(id);
+  const onHide = !completed && inbox.canHide(id) ? () => inbox.hide(id, !hidden) : undefined;
+  // Between sessions that want nothing it is one tap, past the row that would open.
+  const onGo = !wants && !completed ? show : undefined;
   const onClose = tab && !completed ? () => closeSessionTab(id, { alone: true }) : undefined;
   return (
     <div
-      ref={el}
       className={styles.jump}
       data-session={id}
       data-current={current || undefined}
@@ -228,7 +229,7 @@ function Row({
     >
       <UnstyledButton
         className={styles.jumpPick}
-        data-wide={(!!onComplete && !!onClose) || completed || undefined}
+        data-corner={completed ? 2 : [onComplete, onGo, onClose].filter(Boolean).length}
         aria-current={current || undefined}
         aria-expanded={unfolds ? open : undefined}
         disabled={verdict !== null && (!entry.open || completed)}
@@ -246,7 +247,7 @@ function Row({
         </span>
       </UnstyledButton>
       <div className={styles.jumpActs}>
-        <InboxActs name={name} completed={completed} onComplete={onComplete} onUndo={() => inbox.undo(id)} onClose={onClose} />
+        <InboxActs name={name} completed={completed} onComplete={onComplete} onUndo={() => inbox.undo(id)} onOpen={onGo} onClose={onClose} />
       </div>
       {row && (
         <Fold open={open}>
@@ -257,6 +258,12 @@ function Row({
                 <UnstyledButton onClick={() => inbox.markSeen(id)}>
                   <IconEye size={16} />
                   Mark seen
+                </UnstyledButton>
+              )}
+              {onHide && (
+                <UnstyledButton onClick={onHide}>
+                  {hidden ? <IconInbox size={16} /> : <IconInboxOff size={16} />}
+                  {hidden ? 'Show' : 'Hide'}
                 </UnstyledButton>
               )}
               <UnstyledButton onClick={show}>
@@ -276,7 +283,7 @@ function Row({
  * picked one as that goes. The layer is moved and clipped, never scaled: the
  * transcript measures its rows to hold the reader's place, and a scaled measure
  * would move the text. Over a list there is no session to play with. A row further down
- * than the screen stays there: the inbox opens on its top, or on the row that waits.
+ * than the screen stays there: the inbox opens where it was left.
  */
 function useMorph(
   list: React.RefObject<HTMLElement | null>,
