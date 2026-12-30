@@ -763,7 +763,7 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
           break;
         }
         case 'selection': {
-          const ids = msg.items.map((i) => i.id);
+          const ids = [...new Set(msg.items.flatMap((i) => (i.drawing ? [i.drawing, i.id] : [i.id])))];
           setKubiSelection(
             sessionId,
             msg.items.length ? { pageId: msg.pageId, items: msg.items } : null,
@@ -1160,7 +1160,7 @@ export function useKubiDesign(session: SessionMeta, origin: string, visible = tr
       if (input.nodeId && !linked.current && !frameState.current.loadedProjectId) {
         throw new Error('No Kubi document is linked to this session yet, so there is no 3D scene to change. Leave out `nodeId` to make one.');
       }
-      setActivity(input.name ? `Building “${input.name}” in 3D…` : 'Changing the 3D scene…');
+      setActivity(input.drawing ? `Drawing “${input.name}” to scale…` : input.name ? `Building “${input.name}” in 3D…` : 'Changing the 3D scene…');
       const { projectId: id, created } = await ensureProject(input.document ?? defaultDocumentName(cwd, session.name));
       const message = await kubiSceneMessage(newRequestId(), input, frameState.current.features, readCapture);
       const reply = await ask(message, IMPORT_TIMEOUT_MS);

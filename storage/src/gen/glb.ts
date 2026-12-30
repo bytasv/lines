@@ -1,4 +1,4 @@
-import type { KubiScene, KubiSceneObject } from '../../../shared/kubiDesign.ts';
+import type { KubiScene } from '../../../shared/kubiDesign.ts';
 
 /**
  * `.glb` files, taken apart and put together by hand. A Kubi scene is data in a document,
@@ -206,8 +206,60 @@ function box(): Shape {
   return s;
 }
 
+/** Whether `p` lies in the triangle of the other three, its edges included. */
+const inTriangle = (p: number[], a: number[], b: number[], c: number[]): boolean => {
+  const side = (q: number[], r: number[]) => (r[0] - q[0]) * (p[1] - q[1]) - (r[1] - q[1]) * (p[0] - q[0]);
+  const [d, e, f] = [side(a, b), side(b, c), side(c, a)];
+  return !((d < 0 || e < 0 || f < 0) && (d > 0 || e > 0 || f > 0));
+};
+
+/** An outline on the ground, `[x, z]` a corner, as a block `height` high. */
+function prism(corners: number[][], height: number): Shape {
+  const s: Shape = { position: [], normal: [], index: [] };
+  // One said twice, as where an outline comes back to its start, has no side of its own.
+  const outline = corners.filter(([x, z], i) => Math.hypot(corners[(i + 1) % corners.length][0] - x, corners[(i + 1) % corners.length][1] - z) > 1e-6);
+  const turn = outline.reduce((sum, [x, z], i) => sum + x * outline[(i + 1) % outline.length][1] - outline[(i + 1) % outline.length][0] * z, 0);
+  // The way round that makes a face turned up be seen from above.
+  const points = turn > 0 ? [...outline].reverse() : outline;
+  const face = (points: number[][], normal: number[]) => {
+    const at = s.position.length / 3;
+    for (const p of points) {
+      s.position.push(...p);
+      s.normal.push(...normal);
+    }
+    return at;
+  };
+  points.forEach(([x, z], i) => {
+    const [x1, z1] = points[(i + 1) % points.length];
+    const long = Math.hypot(x1 - x, z1 - z) || 1;
+    const at = face([[x, 0, z], [x1, 0, z1], [x1, height, z1], [x, height, z]], [(z - z1) / long, 0, (x1 - x) / long]);
+    s.index.push(at, at + 1, at + 2, at, at + 2, at + 3);
+  });
+  // Corner by corner off the outline, each a triangle nothing else of it lies in.
+  const left = points.map((_, i) => i);
+  const triangles: number[][] = [];
+  while (left.length > 2) {
+    const ear = left.findIndex((b, i) => {
+      const [a, c] = [left[(i + left.length - 1) % left.length], left[(i + 1) % left.length]];
+      const [p, q, r] = [points[a], points[b], points[c]];
+      if ((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]) >= 0) return false;
+      return !left.some((o) => o !== a && o !== b && o !== c && inTriangle(points[o], p, q, r));
+    });
+    // An outline that crosses itself has none left at some point: what there is has to do.
+    if (ear < 0) break;
+    triangles.push([left[(ear + left.length - 1) % left.length], left[ear], left[(ear + 1) % left.length]]);
+    left.splice(ear, 1);
+  }
+  const top = face(points.map(([x, z]) => [x, height, z]), [0, 1, 0]);
+  const under = face(points.map(([x, z]) => [x, 0, z]), [0, -1, 0]);
+  for (const [a, b, c] of triangles) s.index.push(top + a, top + b, top + c, under + a, under + c, under + b);
+  return s;
+}
+
 const SLOPE = Math.hypot(1, 0.5);
-const SOLIDS: Record<Exclude<KubiSceneObject['kind'], 'model'>, () => Shape> = {
+/** Drawn as a shape stretched to its size. The rest is made of its own corners. */
+type Solid = 'box' | 'cylinder' | 'sphere' | 'cone';
+const SOLIDS: Record<Solid, () => Shape> = {
   box,
   cylinder: () =>
     turned([{ y: 0, r: 0, out: 0, up: -1 }, { y: 0, r: 0.5, out: 0, up: -1 }, { y: 0, r: 0.5, out: 1, up: 0 }, { y: 1, r: 0.5, out: 1, up: 0 }, { y: 1, r: 0.5, out: 0, up: 1 }, { y: 1, r: 0, out: 0, up: 1 }]),
@@ -281,28 +333,35 @@ function builder() {
     const bufferView = push(json.bufferViews, { buffer: 0, byteOffset: append(bytes), byteLength: bytes.length, target: floats ? 34962 : 34963 });
     return push(json.accessors, { bufferView, componentType: floats ? 5126 : 5123, count: values.length / (type === 'VEC3' ? 3 : 1), type, ...bounds });
   };
+  const stored = (s: Shape, bounds: Pick<Accessor, 'min' | 'max'>): Pick<Primitive, 'attributes' | 'indices'> => ({
+    attributes: { POSITION: accessor(new Float32Array(s.position), 'VEC3', bounds), NORMAL: accessor(new Float32Array(s.normal), 'VEC3') },
+    indices: accessor(new Uint16Array(s.index), 'SCALAR'),
+  });
   const shapes = new Map<string, Pick<Primitive, 'attributes' | 'indices'>>();
   const colours = new Map<string, number>();
+  const dyed = (colour: string): number => {
+    if (!colours.has(colour)) {
+      // With a trace of shine, as Kubi has them: more of it washes a strong colour out.
+      extensions.add('KHR_materials_specular');
+      colours.set(colour, push(json.materials, { name: colour, pbrMetallicRoughness: { baseColorFactor: [...rgb(colour), 1], metallicFactor: 0, roughnessFactor: 0.8 }, extensions: { KHR_materials_specular: { specularFactor: 0.2 } } }));
+    }
+    return colours.get(colour)!;
+  };
   const solids = new Map<string, number>();
   /** One mesh for all objects of a shape and a colour. */
-  const solid = (kind: keyof typeof SOLIDS, colour: string): number => {
+  const solid = (kind: Solid, colour: string): number => {
     const key = `${kind} ${colour}`;
     if (!solids.has(key)) {
-      if (!shapes.has(kind)) {
-        const s = SOLIDS[kind]();
-        shapes.set(kind, {
-          attributes: { POSITION: accessor(new Float32Array(s.position), 'VEC3', { min: [-0.5, 0, -0.5], max: [0.5, 1, 0.5] }), NORMAL: accessor(new Float32Array(s.normal), 'VEC3') },
-          indices: accessor(new Uint16Array(s.index), 'SCALAR'),
-        });
-      }
-      if (!colours.has(colour)) {
-        // With a trace of shine, as Kubi has them: more of it washes a strong colour out.
-        extensions.add('KHR_materials_specular');
-        colours.set(colour, push(json.materials, { name: colour, pbrMetallicRoughness: { baseColorFactor: [...rgb(colour), 1], metallicFactor: 0, roughnessFactor: 0.8 }, extensions: { KHR_materials_specular: { specularFactor: 0.2 } } }));
-      }
-      solids.set(key, push(json.meshes, { name: kind, primitives: [{ ...shapes.get(kind)!, material: colours.get(colour)! }] }));
+      if (!shapes.has(kind)) shapes.set(kind, stored(SOLIDS[kind](), { min: [-0.5, 0, -0.5], max: [0.5, 1, 0.5] }));
+      solids.set(key, push(json.meshes, { name: kind, primitives: [{ ...shapes.get(kind)!, material: dyed(colour) }] }));
     }
     return solids.get(key)!;
+  };
+  /** A mesh of its own, for an object nothing else is shaped like. */
+  const own = (name: string, shape: Shape, colour: string): number => {
+    const axis = (a: number) => shape.position.filter((_, i) => i % 3 === a);
+    const bounds = { min: [0, 1, 2].map((a) => Math.min(...axis(a))), max: [0, 1, 2].map((a) => Math.max(...axis(a))) };
+    return push(json.meshes, { name, primitives: [{ ...stored(shape, bounds), material: dyed(colour) }] });
   };
 
   /** Everything of another file but its nodes, which each copy of it has of its own. A tint is over its own colours. */
@@ -370,8 +429,11 @@ function builder() {
 
   return {
     solid,
+    own,
     model,
     copy,
+    /** A node that only another one names. */
+    part: (node: Node) => push(json.nodes, node),
     /** One more thing in the scene. */
     add: (node: Node) => void json.scenes[0].nodes.push(push(json.nodes, node)),
     done: (extras: unknown): Buffer => {
@@ -397,7 +459,21 @@ export interface SceneExtras {
 export function composeScene(scene: KubiScene, models: ReadonlyMap<string, Glb | null>): Buffer {
   const b = builder();
   const placed = new Map<string, Placed>();
-  for (const { name, kind, src = '', color, position, rotation, size } of scene.objects) {
+  for (const { name, kind, src = '', color, position, rotation, size, points, width } of scene.objects) {
+    // They hold nothing of their own to draw, and only a drawing has them, which is not kept here.
+    if (kind === 'group' || kind === 'opening') continue;
+    if (points) {
+      const colour = isHex(color) ? color.toUpperCase() : '#B8B8B8';
+      // Its corners are where they are in the scene, however it is turned.
+      if (width) {
+        const parts = points.slice(1).map(([x, z], i) => {
+          const [px, pz] = points[i];
+          return b.part({ translation: [(x + px) / 2, position[1], (z + pz) / 2], rotation: quatOf([0, (Math.atan2(pz - z, x - px) * 180) / Math.PI, 0]), scale: [Math.hypot(x - px, z - pz), size[1], width], mesh: b.solid('box', colour) });
+        });
+        b.add({ name, children: parts });
+      } else if (points.length > 2) b.add({ name, translation: [0, position[1], 0], mesh: b.own(name, prism(points, size[1]), colour) });
+      continue;
+    }
     const place = { name, translation: position, ...(rotation.some(Boolean) ? { rotation: quatOf(rotation) } : {}) };
     const tint = isHex(color) ? color.toUpperCase() : undefined;
     const glb = kind === 'model' ? models.get(src) : null;
@@ -408,7 +484,7 @@ export function composeScene(scene: KubiScene, models: ReadonlyMap<string, Glb |
       // A flat one has no thickness to stretch.
       const scale = size.map((side, axis) => side / Math.max(own.box.max[axis] - own.box.min[axis], 1e-6)) as Vec3;
       b.add({ ...place, scale, children: [b.copy(own)] });
-    } else b.add({ ...place, scale: size, mesh: b.solid(kind === 'model' ? 'box' : kind, tint ?? '#B8B8B8') });
+    } else b.add({ ...place, scale: size, mesh: b.solid(kind === 'cylinder' || kind === 'sphere' || kind === 'cone' ? kind : 'box', tint ?? '#B8B8B8') });
   }
   const { view, camera, background } = scene;
   return b.done({ view, ...(camera ? { camera } : {}), ...(background ? { background } : {}) } satisfies SceneExtras);

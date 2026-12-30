@@ -29,6 +29,7 @@ import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { buildPlanWorker } from './build-plan-worker.mjs';
 import { buildWhisper } from './build-whisper.mjs';
 
 const DESKTOP = path.resolve(import.meta.dirname, '..');
@@ -176,6 +177,7 @@ if (!shellOnly) {
   await buildServer('bridge', 'index.ts');
   await buildServer('worker', 'worker.ts');
   await buildServer('linesMcpStdio', 'linesMcpStdio.ts');
+  await buildPlanWorker(path.join(SERVER_OUT, 'planWorker.mjs'));
   for (const file of ['studio.mjs', 'studioWorker.cjs']) {
     fs.copyFileSync(path.join(REPO, 'server/src', file), path.join(SERVER_OUT, file));
   }

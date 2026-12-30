@@ -24,7 +24,8 @@ the web build has `VITE_KUBI_URL`, production included.
   as one message with Send.
 - **3D scenes.** The agent's `edit_3d` call makes a 3D scene in the open document: a layer of boxes,
   shapes and `.glb` models, changed by naming its id. The pane draws it in Kubi; the agent gets a
-  picture back and can open it. Kubi's own 3D view and its speed live in Kubi's docs.
+  picture back and can open it. Kubi's own 3D view and its speed live in Kubi's docs. With `drawing` it makes a
+  page to scale instead, also from the user's plan (see [plan-drawings](plan-drawings.md)).
 - **Layout.** The chat's title row is the same whether the pane is open or closed: the title, then
   presence and Share, and the Design switch last while the pane is closed. Open, the switch heads the
   pane's own row instead, which holds one short line only when something needs the user (the agent

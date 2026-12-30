@@ -170,6 +170,7 @@ import { claudeCliRefusalMessage, claudeCliStatus, claudeCliSupportsCodeMode } f
 import { codexCliRefusalMessage, codexCliStatus } from './codexCli.ts';
 import { OPENAI_CONNECT_MESSAGE, type OpenaiAuthManager } from './openaiAuth.ts';
 import { runHelperQuery } from './helperQuery.ts';
+import { planFormat } from './planFile.ts';
 import { planChatAnchor, planChatPlanFile, runPlanChatTurn, type PlanChatRunner } from './planSideChat.ts';
 import { classifyTurnFailure, turnFailureAdvice, turnFailureRetryHint } from './turnFailure.ts';
 import {
@@ -769,10 +770,16 @@ function attachmentBlocks(attachments: PromptAttachment[]): unknown[] {
     const kind = attachmentKind(att.mediaType);
     if (att.asset) blocks.push({ type: 'text', text: assetNote(att) });
     if (att.asset && !att.data) continue;
-    if (kind === 'image') {
+    // A CAD file is no text and no picture: the agent gets its name, which is all read_plan takes.
+    const plan = planFormat(att.name);
+    if (plan === 'dwg' || plan === 'dxf') {
+      const kb = Math.ceil((att.data.length * 0.75) / 1024);
+      blocks.push({ type: 'text', text: `Attached file "${att.name}": a CAD drawing (${plan.toUpperCase()}, ${kb} kB), which cannot be read as text. mcp__lines__read_plan with \`file\` "${att.name}" measures it.` });
+    } else if (kind === 'image') {
       blocks.push({ type: 'image', source: { type: 'base64', media_type: att.mediaType, data: att.data } });
     } else if (kind === 'document') {
-      blocks.push({ type: 'document', source: { type: 'base64', media_type: att.mediaType, data: att.data } });
+      // With its name: read_plan is told by it which plan to measure.
+      blocks.push({ type: 'document', source: { type: 'base64', media_type: att.mediaType, data: att.data }, title: att.name.slice(0, 500) || null });
     } else {
       const content = Buffer.from(att.data, 'base64').toString('utf8');
       blocks.push({ type: 'text', text: `Attached file "${att.name}":\n\`\`\`\n${content}\n\`\`\`` });
@@ -10680,6 +10687,8 @@ function attachmentKind(mediaType: string): AttachmentKind {
   // The API's image blocks accept only png/jpeg/gif/webp. SVG is XML text —
   // send it as text so the model reads the markup instead of erroring the turn.
   if (mediaType === 'image/svg+xml') return 'text';
+  // Some systems call a CAD file an image (`image/vnd.dwg`). No model can look at one.
+  if (/dwg|dxf|acad/i.test(mediaType)) return 'text';
   if (mediaType.startsWith('image/')) return 'image';
   if (mediaType === 'application/pdf') return 'document';
   return 'text';

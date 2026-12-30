@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.122",
+      "date": "2026-12-30",
+      "items": [
+        {
+          "text": "Attach a floor or garden plan (PDF, DXF or DWG) and ask your agent to build it in Design: walls, doors and rooms at their real sizes, in 2D and 3D, for you to furnish and measure (needs desktop app 0.2.124 or newer).",
+          "image": "web-0.1.122-plan-drawings.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.121",
       "date": "2026-12-30",
       "items": [

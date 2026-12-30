@@ -51,6 +51,8 @@ package's own directory under `node_modules` after installation. Notable ones:
   - `@clerk/*` — MIT
   - `@openai/codex-sdk` — Apache-2.0
   - `@aws-sdk/client-s3` — Apache-2.0
+  - `pdfjs-dist` — Apache-2.0
+  - `@node-projects/acad-ts` — MIT
   - `@modelcontextprotocol/sdk` — MIT
   - `@monaco-editor/react` — MIT
   - `@tabler/icons-react` — MIT

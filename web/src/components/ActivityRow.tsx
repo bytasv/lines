@@ -7,6 +7,7 @@ import {
   EDIT_3D_TOOL,
   LIST_COMPONENTS_TOOL,
   READ_DESIGN_TOOL,
+  READ_PLAN_TOOL,
   RENDER_DESIGN_TOOL,
   SET_ISLAND_PROPS_TOOL,
 } from '@lines/shared';
@@ -42,6 +43,7 @@ function label(live: LiveActivity | null): string {
       if (live.toolName === COPY_ISLAND_TOOL) return 'Copying an island to change it…';
       if (live.toolName === SET_ISLAND_PROPS_TOOL) return 'Switching an island’s state…';
       if (live.toolName === EDIT_3D_TOOL) return 'Building in 3D…';
+      if (live.toolName === READ_PLAN_TOOL) return 'Measuring the plan…';
       return `Preparing ${live.toolName ?? 'tool'}…`;
     }
     default:

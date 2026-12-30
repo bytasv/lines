@@ -321,10 +321,11 @@ are about stored data, not about the calling session.
 
 When the Kubi design feature is enabled, the session's manifest also offers the design tools
 (see [kubi-design-pane](kubi-design-pane.md)): `render_design`, `read_design`, `capture_ui`,
-`delete_design`, `list_components`, `copy_island`, `set_island_props` and `edit_3d`. They run in the user's
-open Design pane through the bridge's relay rather than on the server.
+`delete_design`, `list_components`, `copy_island`, `set_island_props`, `edit_3d` and `read_plan`. They run in the user's
+open Design pane through the bridge's relay rather than on the server; only `read_plan` runs on the bridge
+(see [plan-drawings](plan-drawings.md)).
 
-- `list_components`, `read_design` are read-only; the others are `noCard` writes into the open
+- `list_components`, `read_design`, `read_plan` are read-only; the others are `noCard` writes into the open
   document. Both doors offer them; on the codex door they reach the session found by thread id. Their control is the document itself: Kubi's own undo, and the pane's no-file-changes
   check, which keeps `.kubi/**` out of "changed".
 - The manifest's instructions set the order: list islands, write missing `.kubi/` definitions,

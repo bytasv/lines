@@ -62,6 +62,25 @@ describe('a scene as one file', () => {
     near(boxOf(built(scene(object({ size: [4, 1, 1], rotation: [0, 0, 90] })))).max.map((v, i) => v - boxOf(built(scene(object({ size: [4, 1, 1], rotation: [0, 0, 90] })))).min[i]), [1, 4, 1]);
   });
 
+  test('a floor, a wall and a path by their corners, which are where they are in the scene', () => {
+    // An L, two metres by three, with one corner taken out of it.
+    const floor = built(scene(object({ name: 'Floor', kind: 'area', position: [1, 0, 1.5], size: [2, 0.1, 3], points: [[0, 0], [2, 0], [2, 1], [1, 1], [1, 3], [0, 3]] })));
+    near([...boxOf(floor).min, ...boxOf(floor).max], [0, 0, 0, 2, 0.1, 3]);
+    // Six sides of two triangles, and a lid and an underside of four.
+    assert.equal(floor.json.accessors![floor.json.meshes![0].primitives[0].indices!].count, (6 * 2 + 2 * 4) * 3);
+    const wall = built(scene(object({ name: 'Wall', kind: 'wall', position: [0, 0, 2], rotation: [0, 90, 0], size: [4, 2.7, 0.25] })));
+    near([...boxOf(wall).min, ...boxOf(wall).max], [-0.125, 0, 0, 0.125, 2.7, 4]);
+    const again = built(scene(object({ name: 'Floor', kind: 'area', position: [1, 0, 1.5], size: [2, 0.1, 3], points: [[0, 0], [2, 0], [2, 1], [1, 1], [1, 3], [0, 3], [0, 0]] })));
+    assert.deepEqual(again.bin, floor.bin, 'its first corner said again at the end is the same floor');
+    const path = built(scene(object({ name: 'Path', kind: 'path', position: [2, 0, 1], size: [4, 0.02, 2], points: [[0, 0], [4, 0], [4, 2]], width: 1 })));
+    near([...boxOf(path).min, ...boxOf(path).max], [0, 0, -0.5, 4.5, 0.02, 2]);
+  });
+
+  test('what only a drawing has is left out', () => {
+    const glb = built(scene(object({ name: 'Seat' }), object({ id: 'g', name: 'Group', kind: 'group' }), object({ id: 'o', name: 'Door', kind: 'opening', parent: 'w' })));
+    assert.deepEqual(glb.json.nodes!.map((n) => n.name), ['Seat']);
+  });
+
   test('one mesh for all objects of a shape and a colour', () => {
     const glb = built(scene(...Array.from({ length: 30 }, (_, i) => object({ id: `s${i}`, position: [i, 0, 0], color: '#aa5500' })), object({ id: 'other', color: '#0055AA' })));
     assert.deepEqual([glb.json.meshes!.length, glb.json.materials!.length, glb.json.nodes!.length], [2, 2, 31]);

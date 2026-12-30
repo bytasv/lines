@@ -143,7 +143,7 @@ export function foldKubiNotes(
   return {
     text: free ? `${list}\n\n${free}` : list,
     mentions: all.map((n, i) =>
-      kubiSelectionMention(n.selection, { note: i + 1, instruction: i === all.length - 1 }),
+      kubiSelectionMention(n.selection, { note: i + 1, ...(i === all.length - 1 ? { about: all.map((each) => each.selection) } : {}) }),
     ),
   };
 }

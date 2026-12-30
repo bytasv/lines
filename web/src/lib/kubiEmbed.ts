@@ -34,8 +34,8 @@ export type KubiErrorCode = 'forbidden' | 'not-found' | 'load-failed';
 export type KubiErrorReason = 'timeout' | 'network' | `http-${number}`;
 const KUBI_ERROR_REASON = /^(?:timeout|network|http-[1-5]\d\d)$/;
 /** Protocol additions a Kubi announces in `ready.features`. */
-export type KubiFeature = 'members' | 'preview' | 'unseen' | 'scene3d' | 'looks';
-const KUBI_FEATURES: readonly KubiFeature[] = ['members', 'preview', 'unseen', 'scene3d', 'looks'];
+export type KubiFeature = 'members' | 'preview' | 'unseen' | 'scene3d' | 'looks' | 'drawing';
+const KUBI_FEATURES: readonly KubiFeature[] = ['members', 'preview', 'unseen', 'scene3d', 'looks', 'drawing'];
 
 /**
  * One email a `members` could not apply: `no-account` (no Kubi account with that verified email
@@ -60,6 +60,11 @@ export interface KubiSelectionItem {
   name: string;
   width: number | null;
   height: number | null;
+  /** A thing in a drawing: what it is (`wall`, `box`), and how large, as Kubi writes it: `228 × 95 × 88 cm`. */
+  kind?: string;
+  size?: string;
+  /** The drawing's own layer: things in other drawings may have the same ids. */
+  drawing?: string;
 }
 
 /** Kubi to Lines. */
@@ -190,13 +195,14 @@ export type LinesToKubi =
     }
   /**
    * Make a 3D scene, or change the objects named in one, in one undo step. Where `ready.features` has
-   * `scene3d`. An object's `file` is the `key` of one of `files`.
+   * `scene3d`. An object's `file` is the `key` of one of `files`. With `drawing` it is a page of its own,
+   * and a drawing's things and settings may be named, where `ready.features` has `drawing`.
    */
   | ({
       type: 'editScene';
       requestId: string;
       files?: { key: string; name: string; data: ArrayBuffer; detail?: number }[];
-    } & Omit<KubiSceneInput, 'document'>)
+    } & Omit<KubiSceneInput, 'document' | 'plan'>)
   /** Remove layers, in one undo step. */
   | { type: 'deleteLayers'; requestId: string; nodeIds: string[] }
   /** Select and centre these layers (the composer's selection chip). No reply. */
@@ -388,7 +394,10 @@ export function parseKubiMessage(data: unknown): KubiToLines | null {
         const id = it && typeof it.id === 'string' && LAYER_ID.test(it.id) ? it.id : null;
         const name = it ? str(it.name, DESIGN_NAME_MAX) : null;
         if (!id || name === null) return null;
-        items.push({ id, name, width: dim(it!.width), height: dim(it!.height) });
+        const kind = str(it!.kind, 40);
+        const size = str(it!.size, 60);
+        const drawing = typeof it!.drawing === 'string' && LAYER_ID.test(it!.drawing) ? it!.drawing : null;
+        items.push({ id, name, width: dim(it!.width), height: dim(it!.height), ...(kind ? { kind } : {}), ...(size ? { size } : {}), ...(drawing ? { drawing } : {}) });
       }
       return { type: 'selection', pageId: pid, items };
     }

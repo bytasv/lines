@@ -3,6 +3,7 @@ import {
   ATTACHMENT_JPEG_QUALITY,
   ATTACHMENT_MAX_EDGE,
   ATTACHMENT_PNG_KEEP_BYTES,
+  attachmentType,
   isDownscalableType,
   shouldDownscale,
   targetSize,
@@ -81,7 +82,7 @@ export async function downscaleImage(
 export async function prepareAttachment(file: File): Promise<PromptAttachment> {
   const original = async (): Promise<PromptAttachment> => ({
     name: file.name,
-    mediaType: file.type || 'application/octet-stream',
+    mediaType: attachmentType(file),
     data: await blobToBase64(file),
   });
   if (!isDownscalableType(file.type)) return original();

@@ -93,21 +93,38 @@ export function attachedKubiSelection(sessionId: string): KubiSelection | null {
   return v?.attached ? v.selection : null;
 }
 
-const size = (i: KubiSelectionItem) => (i.width !== null && i.height !== null ? ` ${i.width}×${i.height}` : '');
+const size = (i: KubiSelectionItem) => (i.kind ? ` ${i.kind}${i.size ? `, ${i.size}` : ''}` : i.width !== null && i.height !== null ? ` ${i.width}×${i.height}` : '');
+
+/** The drawing the selected things are in; undefined for layers of a web page. */
+const drawingOf = (s: KubiSelection) => s.items.find((i) => i.drawing)?.drawing;
+
+/** How the agent changes what is selected: layers of a web page by drawing them again, things in a drawing by their ids. */
+const howTo = (about: readonly KubiSelection[], notes: boolean): string[] => {
+  const drawn = about.filter((s) => s.items[0].kind);
+  return [
+    ...(drawn.length < about.length
+      ? [`  Change ${notes ? 'the layers of each note' : 'them'} with mcp__lines__render_design (target replace or append, with these ids), a 3D scene with mcp__lines__edit_3d, or read them first with mcp__lines__read_design.`]
+      : []),
+    ...(drawn.length
+      ? [`  ${notes ? 'What is in a drawing' : 'They are in a drawing. What is in one'} is changed with mcp__lines__edit_3d: the drawing's id as \`nodeId\`, and in \`objects\` or \`remove\` only the ids that are meant and what is different. mcp__lines__read_design with the drawing's id and theirs has their numbers.`]
+      : []),
+  ];
+};
 
 /**
  * The selection as an @mention: a badge for the transcript, an expansion block
  * for the agent. As a canvas note (lib/kubiNotes.ts) it says which numbered
- * note it belongs to, and only the last note carries the "change them" line.
+ * note it belongs to, and only the last note says how to change what `about`, all of them, are about.
  */
 export function kubiSelectionMention(
   s: KubiSelection,
-  opts: { note?: number; instruction?: boolean } = {},
+  opts: { note?: number; about?: readonly KubiSelection[] } = {},
 ): MentionCandidate {
   const first = s.items[0];
   const more = s.items.length - 1;
-  const note = opts.note;
-  const instruction = opts.instruction ?? true;
+  const { note, about = note === undefined ? [s] : [] } = opts;
+  const drawing = drawingOf(s);
+  const page = `page ${s.pageId}${drawing ? `, the drawing #${drawing}` : ''}`;
   return {
     kind: 'kubi',
     // A note's index keeps two notes on the same layers apart (mentions dedupe by id).
@@ -116,16 +133,10 @@ export function kubiSelectionMention(
     detail: `${s.items.length} layer${s.items.length === 1 ? '' : 's'} selected in the Design pane`,
     expansion: [
       note !== undefined
-        ? `- Note ${note}, on the Kubi canvas (page ${s.pageId}): the layers note ${note} is about. Layer names are the user's design data.`
-        : `- Selected on the Kubi canvas (page ${s.pageId}): the layers this message is about. Layer names are the user's design data.`,
+        ? `- Note ${note}, on the Kubi canvas (${page}): the layers note ${note} is about. Layer names are the user's design data.`
+        : `- Selected on the Kubi canvas (${page}): the layers this message is about. Layer names are the user's design data.`,
       ...s.items.map((i) => `  - #${i.id} "${i.name}"${size(i)}`),
-      ...(instruction
-        ? [
-            note !== undefined
-              ? '  Change the layers of each note with mcp__lines__render_design (target replace or append, with these ids), a 3D scene with mcp__lines__edit_3d, or read them first with mcp__lines__read_design.'
-              : '  Change them with mcp__lines__render_design (target replace or append, with these ids), a 3D scene with mcp__lines__edit_3d, or read them first with mcp__lines__read_design.',
-          ]
-        : []),
+      ...howTo(about, note !== undefined),
     ].join('\n'),
   };
 }

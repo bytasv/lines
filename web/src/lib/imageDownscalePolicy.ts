@@ -22,6 +22,11 @@ export function isDownscalableType(type: string): boolean {
   return DOWNSCALABLE_TYPES.has(type.toLowerCase());
 }
 
+/** What a picked file is sent as. Some systems call a CAD drawing an image (`image/vnd.dwg`), and no browser can show one. */
+export function attachmentType({ name, type }: { name: string; type: string }): string {
+  return (/\.(dwg|dxf)$/i.test(name) ? '' : type) || 'application/octet-stream';
+}
+
 /**
  * Whether a prompt attachment should be resized. Pure, so it is testable
  * without a canvas. A small image already within the edge limit stays

@@ -114,6 +114,19 @@ test('every kind of attachment reaches the model, none dropped', async () => {
   }
 });
 
+test('a CAD file is named and never pasted, whatever its type says, and a PDF says what it is called', async () => {
+  const files = [file('House plan.dwg', 'image/vnd.dwg', 'AC1032 bytes'), file('site.DXF', 'application/octet-stream', '0\nSECTION'), PDF];
+  const both = await onBoth((h) => h.sessions.prompt('s1', 'furnish it', 'user', files));
+  for (const [name, push] of Object.entries(both)) {
+    assert.deepEqual(filesOf(push), ['pdf-bytes'], name);
+    assert.match(textOf(push), /Attached file "House plan\.dwg": a CAD drawing \(DWG, 1 kB\), which cannot be read as text\. mcp__lines__read_plan with `file` "House plan\.dwg" measures it\./, name);
+    assert.match(textOf(push), /Attached file "site\.DXF": a CAD drawing \(DXF/, name);
+    assert.doesNotMatch(textOf(push), /AC1032|SECTION/, name);
+  }
+  const { content } = (both.claude.message as { message: { content: { type: string; title?: string }[] } }).message;
+  assert.equal(content.find((b) => b.type === 'document')?.title, 'spec.pdf');
+});
+
 test('an image survives the queue', async () => {
   const both = await onBoth(
     async (h) => {

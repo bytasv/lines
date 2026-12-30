@@ -3,6 +3,7 @@ import { describe, test } from 'node:test';
 import {
   ATTACHMENT_MAX_EDGE,
   ATTACHMENT_SKIP_BYTES,
+  attachmentType,
   isDownscalableType,
   shouldDownscale,
   targetSize,
@@ -54,6 +55,13 @@ describe('shouldDownscale', () => {
     assert.equal(isDownscalableType('image/HEIF'), true);
     assert.equal(isDownscalableType('image/webp'), true);
   });
+});
+
+test('a CAD file is never sent as an image, whatever the system calls it', () => {
+  assert.equal(attachmentType({ name: 'House.DWG', type: 'image/vnd.dwg' }), 'application/octet-stream');
+  assert.equal(attachmentType({ name: 'site.dxf', type: '' }), 'application/octet-stream');
+  assert.equal(attachmentType({ name: 'shot.png', type: 'image/png' }), 'image/png');
+  assert.equal(attachmentType({ name: 'notes', type: '' }), 'application/octet-stream');
 });
 
 describe('targetSize', () => {

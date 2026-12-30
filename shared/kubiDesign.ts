@@ -275,6 +275,10 @@ export interface KubiCanvasResult {
   matches?: { id: string; name: string; path: string; width: number | null; height: number | null; text?: string }[];
   /** The 3D scenes among the layers the read is about, whole: no outline or code shows what is in one. */
   scenes?: KubiSceneLayer[];
+  /** The page is a drawing: to scale, in 3D, no web page. */
+  pageKind?: 'drawing';
+  /** The document's pages, where there are several or this one is a drawing. `scene`: a drawing's root layer. */
+  pages?: { id: string; name: string; kind: 'web' | 'drawing'; scene?: string }[];
 }
 
 /** Most generated code one read passes to the agent, across all layers. */
@@ -386,9 +390,9 @@ export function narrowCanvasResult(data: unknown): KubiCanvasResult | null {
   };
 }
 
-/** The subtrees, matches and 3D scenes of a canvas read, capped; nothing when there are none. */
-function deepOf(d: Record<string, unknown>): Pick<KubiCanvasResult, 'subtrees' | 'matches' | 'scenes'> {
-  const out: Pick<KubiCanvasResult, 'subtrees' | 'matches' | 'scenes'> = {};
+/** The subtrees, matches, 3D scenes and pages of a canvas read, capped; nothing when there are none. */
+function deepOf(d: Record<string, unknown>): Pick<KubiCanvasResult, 'subtrees' | 'matches' | 'scenes' | 'pages' | 'pageKind'> {
+  const out: Pick<KubiCanvasResult, 'subtrees' | 'matches' | 'scenes' | 'pages' | 'pageKind'> = {};
   if (Array.isArray(d.subtrees)) {
     const subtrees = d.subtrees.slice(0, KUBI_READ_IDS_MAX).flatMap((raw) => {
       const t = raw as { id?: unknown; outline?: unknown } | null;
@@ -423,10 +427,25 @@ function deepOf(d: Record<string, unknown>): Pick<KubiCanvasResult, 'subtrees' |
       const id = layer ? layerId(layer.id) : null;
       const scene = id ? narrowScene(raw) : null;
       const more = layer ? count(layer.more) : null;
-      return id && scene ? [{ id, name: oneLine(layer!.name, DESIGN_NAME_MAX) || '3D scene', ...scene, ...(more ? { more } : {}) }] : [];
+      const others = layer ? count(layer.others) : null;
+      return id && scene
+        ? [{ id, name: oneLine(layer!.name, DESIGN_NAME_MAX) || '3D scene', ...scene, ...(more ? { more } : {}), ...(others ? { others } : {}) }]
+        : [];
     });
     if (scenes.length) out.scenes = scenes;
   }
+  if (Array.isArray(d.pages)) {
+    const pages = d.pages.slice(0, 100).flatMap((raw) => {
+      const p = raw as Record<string, unknown> | null;
+      const id = p ? layerId(p.id) : null;
+      if (!id) return [];
+      const kind = p!.kind === 'drawing' ? ('drawing' as const) : ('web' as const);
+      const scene = kind === 'drawing' ? layerId(p!.scene) : null;
+      return [{ id, name: oneLine(p!.name, DESIGN_NAME_MAX) || 'Page', kind, ...(scene ? { scene } : {}) }];
+    });
+    if (pages.length) out.pages = pages;
+  }
+  if (d.pageKind === 'drawing') out.pageKind = 'drawing';
   return out;
 }
 
@@ -726,7 +745,7 @@ export function narrowDeleteResult(data: unknown): KubiDeleteResult | null {
 }
 
 // ---------------------------------------------------------------------------
-// 3D scenes: `edit_3d`
+// 3D scenes and drawings: `edit_3d`
 // ---------------------------------------------------------------------------
 //
 // A scene is one layer of the document holding plain data: objects with a place,
@@ -734,16 +753,45 @@ export function narrowDeleteResult(data: unknown): KubiDeleteResult | null {
 // keeps the rest as they are, and answers with the whole scene and a picture. A
 // `.glb` the agent names is read by the bridge (server/src/kubiScene.ts) and handed
 // to the claiming tab by id, the way captures are.
+//
+// A drawing is a scene with a page to itself, where every object is a layer: a house
+// or a garden to scale, seen from above or from the side. Its objects go by the ids of
+// their layers, so what the user picks there is what the agent changes here. It also
+// has parts no picture needs: walls with openings in them, and things that belong
+// together.
 
-export const KUBI_SCENE_KINDS = ['model', 'box', 'cylinder', 'sphere', 'cone'] as const;
+export const KUBI_SCENE_KINDS = ['model', 'box', 'cylinder', 'sphere', 'cone', 'wall', 'opening', 'area', 'path', 'group'] as const;
 export type KubiSceneKind = (typeof KUBI_SCENE_KINDS)[number];
 export const KUBI_SCENE_VIEWS = ['corner', 'front', 'side', 'top', 'camera'] as const;
 export type KubiSceneView = (typeof KUBI_SCENE_VIEWS)[number];
+export const KUBI_OPENINGS = ['door', 'window', 'gate', 'gap'] as const;
+export type KubiOpening = (typeof KUBI_OPENINGS)[number];
 /** x, y, z: metres, or degrees for a rotation. */
 export type KubiVector = [number, number, number];
+/** A corner on the ground, [x, z], with the radius it is rounded by where it is. */
+export type KubiCorner = [number, number] | [number, number, number];
+
+/** What an object of a drawing may have besides its place, size and colour. */
+interface KubiPart {
+  /** The group it is part of, or the wall it is let into. `position` and `rotation` are from there. */
+  parent?: string;
+  /** The corners of a wall, an area or a path, in the space `position` is in. */
+  points?: KubiCorner[];
+  /** How thick a line of `points` is: a path, or a wall given by its middle. */
+  width?: number;
+  /** What an `opening` is. */
+  opening?: KubiOpening;
+  /** Of a door, seen from the wall's front: the end it hangs at, and the side it opens to. */
+  hinge?: 'left' | 'right';
+  opens?: 'front' | 'back';
+  /** Its height is a guess: the drawing it was read from does not say. */
+  guessed?: boolean;
+  /** It can be picked and changed by its numbers, and is not dragged by accident. */
+  locked?: boolean;
+}
 
 /** One object as the scene holds it. */
-export interface KubiSceneObject {
+export interface KubiSceneObject extends KubiPart {
   id: string;
   name: string;
   kind: KubiSceneKind;
@@ -753,21 +801,41 @@ export interface KubiSceneObject {
   rotation: KubiVector;
   size: KubiVector;
   color?: string;
+  hidden?: boolean;
+  /** What an area is filled with, and how far apart. The user's to change, in Kubi. */
+  plants?: { items: { name: string; count: number }[]; spacing: number };
 }
 
-export interface KubiScene {
+/** What only a drawing has. */
+interface KubiDrawingSettings {
+  /** What lengths are shown in. In the data they are metres. */
+  unit?: 'cm' | 'm';
+  /** Walls are cut at this height, so one sees inside, metres; null shows them whole. */
+  cut?: number | null;
+  /** Degrees clockwise from up. */
+  north?: number;
+  /** What was taken off the coordinates of the file it was read from: metres and degrees. */
+  origin?: { x: number; z: number; turn: number; level: number };
+}
+
+export interface KubiScene extends KubiDrawingSettings {
   objects: KubiSceneObject[];
   view: KubiSceneView;
   camera?: { position: KubiVector; target: KubiVector };
   background?: string;
   grid: boolean;
+  /** It is a page of its own, each object a layer. */
+  drawing?: true;
 }
 
-/** A scene in a canvas read. `more`: objects left out, past what one read carries. */
-export type KubiSceneLayer = KubiScene & { id: string; name: string; more?: number };
+/**
+ * A scene in a canvas read. `more`: objects left out, past what one read carries. `others`: objects
+ * of a drawing that were not asked for.
+ */
+export type KubiSceneLayer = KubiScene & { id: string; name: string; more?: number; others?: number };
 
 /** What one call says about one object: only what is given changes. */
-export interface KubiSceneObjectInput {
+export interface KubiSceneObjectInput extends Omit<KubiPart, 'parent'> {
   id: string;
   name?: string;
   kind?: KubiSceneKind;
@@ -776,21 +844,42 @@ export interface KubiSceneObjectInput {
   /** The share of the file's triangles to keep. */
   detail?: number;
   src?: string;
-  /** A model scaled to this height, metres. */
+  /** How high it is, metres. A model keeps its proportions. */
   height?: number;
   position?: KubiVector;
   rotation?: KubiVector;
   size?: KubiVector;
   /** Null takes it away. */
   color?: string | null;
+  /** Null takes it out of its group. */
+  parent?: string | null;
+}
+
+/** What a CAD file may be drawn in. */
+export const KUBI_PLAN_UNITS = ['mm', 'cm', 'm', 'in', 'ft'] as const;
+
+/** Which plan to read and how: what `read_plan` takes, and `edit_3d` as `plan`. */
+export interface KubiPlanSource {
+  /** A path in the session's folders, or the name of a file attached to the chat. Without one: the last plan attached. */
+  file?: string;
+  /** A PDF's page; of a CAD file with several plans in it, which one. */
+  page?: number;
+  /** `1:100`, or for a CAD file the unit it is drawn in: `mm`. */
+  scale?: string;
+  /** The CAD layers its walls are on, or the colours a PDF fills them with. */
+  walls?: string[];
 }
 
 /** One `edit_3d` call, checked. Whether a number makes sense in a scene is Kubi's to say. */
-export interface KubiSceneInput {
+export interface KubiSceneInput extends KubiDrawingSettings {
   /** The scene to change; without one, a new scene is made. */
   nodeId?: string;
   /** A 3D asset of the user's library a new scene is made from. The bridge puts its objects in its place. */
   asset?: string;
+  /** The new scene is a drawing. */
+  drawing?: true;
+  /** A plan the new drawing is built from. The bridge reads it and puts its objects in its place. */
+  plan?: KubiPlanSource;
   name?: string;
   objects: KubiSceneObjectInput[];
   remove?: string[];
@@ -807,16 +896,27 @@ export interface KubiSceneInput {
 }
 
 /** An `edit_3d` call as it is relayed: each file once, by the id the bridge holds its bytes under. */
-export interface KubiSceneRequest extends KubiSceneInput {
+export interface KubiSceneRequest extends Omit<KubiSceneInput, 'plan'> {
   files: { key: string; name: string; captureId: string; detail?: number }[];
 }
 
 /** Most objects one call names, and one scene holds (Kubi's own limit). */
 export const KUBI_SCENE_OBJECTS_MAX = 1000;
+/** Most corners one outline or line has. */
+export const KUBI_SCENE_POINTS_MAX = 200;
 /** Most different files one call sends. */
 export const KUBI_SCENE_FILES_MAX = 10;
 const OBJECT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const SCENE_PATH_MAX = 4096;
+const OUTLINED = new Set<unknown>(['wall', 'area', 'path'] satisfies KubiSceneKind[]);
+const SIDES = { hinge: ['left', 'right'], opens: ['front', 'back'] } as const;
+
+/** Corners as they are sent and read back, or null when they are not that. */
+function corners(v: unknown): KubiCorner[] | null {
+  if (!Array.isArray(v) || v.length < 2 || v.length > KUBI_SCENE_POINTS_MAX) return null;
+  const fine = v.every((p) => Array.isArray(p) && (p.length === 2 || p.length === 3) && p.every((n) => typeof n === 'number' && Number.isFinite(n)) && (p.length === 2 || (p[2] as number) >= 0));
+  return fine ? (v as KubiCorner[]) : null;
+}
 
 function vector(v: unknown): KubiVector | null {
   return Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n)) ? (v as KubiVector) : null;
@@ -878,7 +978,55 @@ function checkSceneObject(v: unknown, at: string): { object: KubiSceneObjectInpu
     if (color === undefined) return { error: `${at}.color must be a hex colour like "#8B5E3C", or "none".` };
     object.color = color;
   }
-  return { object };
+  const part = checkPart(o, object, at);
+  return part ?? { object };
+}
+
+/** The fields walls, openings, areas, paths and groups have. Put on `object`; an answer is what is wrong. */
+function checkPart(o: Record<string, unknown>, object: KubiSceneObjectInput, at: string): { error: string } | null {
+  const { kind } = object;
+  if (o.parent !== undefined) {
+    const none = o.parent === null || o.parent === 'none';
+    if (!none && (typeof o.parent !== 'string' || !OBJECT_ID.test(o.parent))) return { error: `${at}.parent must be the id of a group, or of the wall an opening is in; "none" takes it out.` };
+    if (o.parent === object.id) return { error: `${at}.parent is itself.` };
+    object.parent = none ? null : (o.parent as string);
+  }
+  if (o.points !== undefined) {
+    const points = corners(o.points);
+    if (!points) return { error: `${at}.points must be 2 to ${KUBI_SCENE_POINTS_MAX} corners, each [x, z] or [x, z, radius] in metres.` };
+    if (kind && !OUTLINED.has(kind)) return { error: `${at}.points are the corners of a wall, an area or a path; a ${kind} has a \`size\`.` };
+    object.points = points;
+  }
+  if (o.width !== undefined) {
+    if (typeof o.width !== 'number' || !(o.width >= 0.001 && o.width <= 100)) return { error: `${at}.width must be metres, 0.001 to 100: how thick a path or a wall given as a line is.` };
+    object.width = o.width;
+  }
+  if (o.opening !== undefined) {
+    if (!(KUBI_OPENINGS as readonly unknown[]).includes(o.opening)) return { error: `${at}.opening must be one of ${KUBI_OPENINGS.join(', ')}.` };
+    if (kind && kind !== 'opening') return { error: `${at}.opening says what an opening is: give it \`kind\` "opening" and the wall it is in as \`parent\`.` };
+    object.opening = o.opening as KubiOpening;
+  }
+  for (const side of ['hinge', 'opens'] as const) {
+    if (o[side] === undefined) continue;
+    if (!(SIDES[side] as readonly unknown[]).includes(o[side])) return { error: `${at}.${side} must be ${SIDES[side].map((s) => `"${s}"`).join(' or ')}, seen from the wall's front.` };
+    object[side] = o[side] as never;
+  }
+  for (const flag of ['guessed', 'locked'] as const) {
+    if (o[flag] === undefined) continue;
+    if (typeof o[flag] !== 'boolean') return { error: `${at}.${flag} must be true or false.` };
+    object[flag] = o[flag];
+  }
+  return null;
+}
+
+/** What a new wall, opening, area or path cannot be without, where it is missing. */
+function lacking({ kind, parent, points, width, size }: KubiSceneObjectInput): string | null {
+  if (kind === 'opening' && !parent) return 'an opening: name the wall it is in as its `parent`.';
+  if (kind === 'area' && (points?.length ?? 0) < 3) return 'an area: give its corners as `points`, at least three.';
+  if (kind === 'path' && !(points && width)) return 'a path: give `points` along its middle and its `width`.';
+  if (kind === 'wall' && !points && !size) return 'a wall: give its `size` [length, height, thickness], or `points` with a `width`.';
+  if (kind === 'wall' && points && !width && points.length < 3) return 'a wall between two points: give its thickness as `width`.';
+  return null;
 }
 
 /** An `edit_3d` call's arguments, checked, or the first reason it is refused. */
@@ -894,11 +1042,23 @@ export function checkSceneInput(args: Record<string, unknown>): { input: KubiSce
     if (!asset || input.nodeId) return { error: '`asset` is the id of a 3D asset to make a new scene from: give it without `nodeId`.' };
     input.asset = asset;
   }
+  if (args.plan !== undefined) {
+    if (input.nodeId) return { error: '`plan` makes a new drawing, so that nothing done in this one is lost: leave out `nodeId`, or change the single things that are wrong with `objects`.' };
+    if (input.asset) return { error: '`plan` and `asset` are two things to start from: give one of them.' };
+    const plan = checkPlanSource(args.plan);
+    if ('error' in plan) return { error: `\`plan\`: ${plan.error}` };
+    input.plan = plan.source;
+  }
+  if (args.drawing !== undefined && typeof args.drawing !== 'boolean') return { error: '`drawing` must be true or false.' };
+  if (args.drawing === true || input.plan) {
+    if (input.nodeId) return { error: '`drawing` makes a new one: leave it out to change the one you name with `nodeId`.' };
+    input.drawing = true;
+  }
   if (args.name !== undefined) {
     const name = oneLine(args.name, DESIGN_NAME_MAX);
     if (!name) return { error: '`name` must be the scene\'s name, e.g. "Garden bench".' };
     input.name = name;
-  } else if (!input.nodeId && !input.asset) {
+  } else if (!input.nodeId && !input.asset && !input.plan) {
     return { error: '`name` is required for a new scene, e.g. "Garden bench". To change one, give its `nodeId`.' };
   }
   if (args.objects !== undefined) {
@@ -914,7 +1074,19 @@ export function checkSceneInput(args: Record<string, unknown>): { input: KubiSce
       input.objects.push(checked.object);
     }
   }
-  if (!input.nodeId && !input.asset && !input.objects.length) return { error: 'A new scene needs `objects`: at least one thing to stand in it.' };
+  if (!input.nodeId && !input.asset && !input.drawing && !input.objects.length) return { error: 'A new scene needs `objects`: at least one thing to stand in it.' };
+  if (!input.nodeId && !input.drawing) {
+    // A picture is one layer: nothing in it belongs to anything else in it.
+    const part = input.objects.find((o) => o.kind === 'group' || o.kind === 'opening' || o.parent || o.opening);
+    if (part) return { error: `"${part.id}" needs a drawing: only there are groups, openings in walls and things with a \`parent\`. Make one with \`drawing: true\`.` };
+  }
+  if (!input.nodeId && !input.asset && !input.plan) {
+    // Elsewhere the object may be there already, and its kind is only said again: Kubi knows.
+    for (const [i, object] of input.objects.entries()) {
+      const what = lacking(object);
+      if (what) return { error: `objects[${i}] is ${what}` };
+    }
+  }
   if (args.remove !== undefined) {
     if (!Array.isArray(args.remove) || args.remove.length > KUBI_SCENE_OBJECTS_MAX || !args.remove.every((id) => typeof id === 'string' && OBJECT_ID.test(id))) {
       return { error: '`remove` must list the ids of objects in the scene.' };
@@ -940,6 +1112,10 @@ export function checkSceneInput(args: Record<string, unknown>): { input: KubiSce
     if (typeof args.grid !== 'boolean') return { error: '`grid` must be true or false.' };
     input.grid = args.grid;
   }
+  const settings = checkDrawingSettings(args);
+  if ('error' in settings) return settings;
+  if (Object.keys(settings.settings).length && !input.nodeId && !input.drawing) return { error: '`unit`, `cut` and `north` are a drawing\'s: make one with `drawing: true`.' };
+  Object.assign(input, settings.settings);
   for (const side of ['width', 'height'] as const) {
     const value = args[side];
     if (value === undefined) continue;
@@ -948,10 +1124,57 @@ export function checkSceneInput(args: Record<string, unknown>): { input: KubiSce
   }
   const target = checkTarget(args.target);
   if ('error' in target) return target;
+  if (input.drawing && target.target.mode !== 'new') return { error: 'A drawing is a page of its own: leave out `target`.' };
   input.target = target.target;
   const document = args.document === undefined ? undefined : oneLine(args.document, DESIGN_NAME_MAX);
   if (document) input.document = document;
   return { input };
+}
+
+/** Which plan a call means, checked: `read_plan`'s arguments, and `edit_3d`'s `plan`. */
+export function checkPlanSource(v: unknown): { source: KubiPlanSource } | { error: string } {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return { error: 'give what read_plan takes: { file, page, scale, walls }, or {} for the plan attached last.' };
+  const a = v as Record<string, unknown>;
+  const source: KubiPlanSource = {};
+  if (a.file !== undefined) {
+    if (typeof a.file !== 'string' || !a.file.trim() || a.file.length > SCENE_PATH_MAX || HAS_CONTROL.test(a.file)) return { error: '`file` must be a path, or the name of a file attached to this chat.' };
+    source.file = a.file.trim();
+  }
+  if (a.page !== undefined) {
+    if (typeof a.page !== 'number' || !Number.isInteger(a.page) || a.page < 1 || a.page > 10_000) return { error: '`page` must be a page number, from 1.' };
+    source.page = a.page;
+  }
+  if (a.scale !== undefined) {
+    const said = String(a.scale).trim().toLowerCase();
+    const ratio = Number(/^(?:1\s*:\s*)?(\d{1,5})$/.exec(said)?.[1]);
+    const unit = (KUBI_PLAN_UNITS as readonly string[]).includes(said);
+    if (!unit && !(ratio >= 1 && ratio <= 10_000)) return { error: `\`scale\` must be the scale the sheet was drawn in, like "1:100", or for a CAD file its unit: ${KUBI_PLAN_UNITS.join(', ')}.` };
+    source.scale = unit ? said : `1:${ratio}`;
+  }
+  if (a.walls !== undefined) {
+    const walls = Array.isArray(a.walls) ? a.walls.map((w) => oneLine(w, 200)) : [null];
+    if (walls.length > 50 || walls.some((w) => !w)) return { error: '`walls` must list CAD layers, or fill colours like "#000000" for a PDF.' };
+    if (walls.length) source.walls = walls as string[];
+  }
+  return { source };
+}
+
+function checkDrawingSettings(args: Record<string, unknown>): { settings: KubiDrawingSettings } | { error: string } {
+  const settings: KubiDrawingSettings = {};
+  if (args.unit !== undefined) {
+    if (args.unit !== 'cm' && args.unit !== 'm') return { error: '`unit` must be "cm" or "m": what lengths are shown in. Every number you send is in metres.' };
+    settings.unit = args.unit;
+  }
+  if (args.cut !== undefined) {
+    const none = args.cut === null || args.cut === 'none' || args.cut === 0;
+    if (!none && (typeof args.cut !== 'number' || !(args.cut >= 0.1 && args.cut <= 100))) return { error: '`cut` must be the height walls are cut at, metres, or 0 to show them whole.' };
+    settings.cut = none ? null : (args.cut as number);
+  }
+  if (args.north !== undefined) {
+    if (typeof args.north !== 'number' || !(args.north >= -360 && args.north <= 360)) return { error: '`north` must be degrees clockwise from up, -360 to 360.' };
+    settings.north = args.north;
+  }
+  return { settings };
 }
 
 /** A scene from an untrusted hop, its objects one by one: what is not one is left out. Null when it is no scene. */
@@ -965,7 +1188,17 @@ export function narrowScene(data: unknown): KubiScene | null {
     const src = o.kind === 'model' ? oneLine(o.src, 2000) : null;
     const color = oneLine(o.color, 20);
     return [
-      { id: o.id, name: oneLine(o.name, 80) || o.id, kind: o.kind as KubiSceneKind, ...(src ? { src } : {}), position, rotation, size: box, ...(color ? { color } : {}) },
+      {
+        id: o.id,
+        name: oneLine(o.name, 80) || o.id,
+        kind: o.kind as KubiSceneKind,
+        ...(src ? { src } : {}),
+        position,
+        rotation,
+        size: box,
+        ...(color ? { color } : {}),
+        ...narrowPart(o),
+      },
     ];
   });
   const camera = d.camera as { position?: unknown; target?: unknown } | undefined;
@@ -977,6 +1210,43 @@ export function narrowScene(data: unknown): KubiScene | null {
     ...(from && to ? { camera: { position: from, target: to } } : {}),
     ...(background ? { background } : {}),
     grid: d.grid === true,
+    ...(d.drawing === true ? { drawing: true as const, ...narrowSettings(d) } : {}),
+  };
+}
+
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+function narrowPart(o: Record<string, unknown>): Partial<KubiSceneObject> {
+  const points = corners(o.points);
+  const plants = o.plants as { items?: unknown; spacing?: unknown } | null | undefined;
+  const items = Array.isArray(plants?.items)
+    ? plants.items.slice(0, 20).flatMap((raw) => {
+        const each = raw as Record<string, unknown> | null;
+        const n = each ? count(each.count) : null;
+        return n ? [{ name: oneLine(each!.name, 80) || 'Plant', count: n }] : [];
+      })
+    : [];
+  return {
+    ...(typeof o.parent === 'string' && OBJECT_ID.test(o.parent) ? { parent: o.parent } : {}),
+    ...(points ? { points } : {}),
+    ...(finite(o.width) ? { width: o.width } : {}),
+    ...((KUBI_OPENINGS as readonly unknown[]).includes(o.opening) ? { opening: o.opening as KubiOpening } : {}),
+    ...(o.hinge === 'left' || o.hinge === 'right' ? { hinge: o.hinge } : {}),
+    ...(o.opens === 'front' || o.opens === 'back' ? { opens: o.opens } : {}),
+    ...(o.guessed === true ? { guessed: true } : {}),
+    ...(o.locked === true ? { locked: true } : {}),
+    ...(o.hidden === true ? { hidden: true } : {}),
+    ...(items.length ? { plants: { items, spacing: finite(plants!.spacing) ? plants!.spacing : 0 } } : {}),
+  };
+}
+
+function narrowSettings(d: Record<string, unknown>): KubiDrawingSettings {
+  const o = d.origin as Record<string, unknown> | null | undefined;
+  return {
+    ...(d.unit === 'cm' || d.unit === 'm' ? { unit: d.unit } : {}),
+    ...(d.cut === null || finite(d.cut) ? { cut: d.cut } : {}),
+    ...(finite(d.north) ? { north: d.north } : {}),
+    ...(o && finite(o.x) && finite(o.z) && finite(o.turn) && finite(o.level) ? { origin: { x: o.x, z: o.z, turn: o.turn, level: o.level } } : {}),
   };
 }
 
@@ -1083,6 +1353,7 @@ export const READ_DESIGN_TOOL = 'mcp__lines__read_design';
 export const CAPTURE_UI_TOOL = 'mcp__lines__capture_ui';
 export const DELETE_DESIGN_TOOL = 'mcp__lines__delete_design';
 export const EDIT_3D_TOOL = 'mcp__lines__edit_3d';
+export const READ_PLAN_TOOL = 'mcp__lines__read_plan';
 
 /** A browser tab's id for claiming relayed requests: random per page load. */
 export const KUBI_TAB_ID = /^[A-Za-z0-9_-]{8,64}$/;

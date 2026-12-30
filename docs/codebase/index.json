@@ -6726,6 +6726,65 @@
         "transcript-rendering",
         "mobile-client"
       ]
+    },
+    {
+      "id": "plan-drawings",
+      "name": "Plan drawings",
+      "doc": "features/plan-drawings.md",
+      "purpose": "`read_plan` measures the user's PDF, DXF or DWG of a house, flat or garden, and `edit_3d` builds and changes it as a drawing to scale in the session's Kubi document.",
+      "entryPoints": [
+        "server/src/mcpWorkflowTools.ts",
+        "server/src/planFile.ts",
+        "server/src/planWorker.mjs",
+        "server/src/plan.ts"
+      ],
+      "files": [
+        "server/src/planShapes.ts",
+        "server/src/planWalls.ts",
+        "server/src/planNumbers.ts",
+        "server/src/planBuild.ts",
+        "server/src/kubiScene.ts",
+        "shared/kubiDesign.ts",
+        "server/src/sessions.ts",
+        "web/src/lib/kubiSelection.ts",
+        "web/src/lib/kubiEmbed.ts",
+        "desktop/scripts/build-plan-worker.mjs"
+      ],
+      "symbols": [
+        "readPlan",
+        "findPlan",
+        "planFormat",
+        "makeSense",
+        "PlanReading",
+        "planObjects",
+        "planText",
+        "sceneFromPlan",
+        "buildFromPlan",
+        "checkPlanSource",
+        "READ_PLAN_TOOL",
+        "buildPlanWorker"
+      ],
+      "tests": [
+        "server/src/plan.test.ts",
+        "server/src/kubiScene.test.ts",
+        "server/src/kubiSelection.test.ts",
+        "server/src/providerParity.test.ts",
+        "desktop/scripts/build-plan-worker.test.mjs"
+      ],
+      "businessRules": [
+        "Only files in the session's folders and the chat's own attachments can be read as a plan.",
+        "A scan or a sheet without a scale is reported as approximate, and nothing is built from it.",
+        "Heights are guesses, marked until somebody sets them, and the agent tells the user.",
+        "Without Kubi's drawing feature, drawing calls are refused with a request to reload the Design pane.",
+        "What was read from a plan comes locked; later changes name single objects."
+      ],
+      "architecturalRules": [
+        "Making sense of a plan is plain code with no file format and no agent in it, so every provider gets the same numbers.",
+        "The PDF and CAD libraries load only in a worker thread that ends after each read.",
+        "The bundled worker keeps class names, or CAD files come out empty."
+      ],
+      "relatedDecisions": [],
+      "dependencies": []
     }
   ]
 }
