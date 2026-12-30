@@ -49,13 +49,17 @@ export const withSessionStore = (Story: ComponentType) => <Story />;
 /**
  * The composer and the rows above it sit in a 920px column in the app. A
  * captured page can widen it with `--kubi-composer-column` (see kubi.config):
- * the stepper spans the main column there, and the composer centres itself.
+ * the stepper spans the main column there, and the composer centres itself. The
+ * `composerColumn: 'session'` arg leaves it out, as in withComposerRoot below.
  */
-export const withComposerColumn = (Story: ComponentType) => (
-  <div style={{ maxWidth: 'var(--kubi-composer-column, 920px)', margin: '0 auto' }}>
+export const withComposerColumn = (Story: ComponentType, context?: { args?: { composerColumn?: 'session' } }) =>
+  context?.args?.composerColumn === 'session' ? (
     <Story />
-  </div>
-);
+  ) : (
+    <div style={{ maxWidth: 'var(--kubi-composer-column, 920px)', margin: '0 auto' }}>
+      <Story />
+    </div>
+  );
 
 /**
  * The composer on a captured page: its instance is the composer's own box (`.root`'s 920px), but

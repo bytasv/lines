@@ -4,6 +4,7 @@ import type {
   PermissionRequestData,
   SessionMeta,
   TranscriptEvent,
+  WorkflowDef,
 } from '@lines/shared';
 
 // Shared fixtures for the session surfaces (composer, transcript, queue rows).
@@ -582,6 +583,29 @@ export const SESSION_WORKFLOW: SessionMeta = {
       ],
     },
   },
+};
+
+/** Six steps on three models, the shape of a workflow run every day. */
+export const WORKFLOW_IMPLEMENT: WorkflowDef = {
+  id: 'wf_fixture_implement',
+  name: 'Implement',
+  steps: (
+    [
+      ['Context Agent', 'claude-sonnet-5-5', true],
+      ['Planning Agent', 'claude-opus-5-5', false],
+      ['Implementation Agent', 'claude-opus-5-5', false],
+      ['Documentation Agent', 'claude-haiku-5-5', true],
+      ['Changelog Agent', 'claude-opus-5-5', false],
+      ['Commit Agent', 'claude-haiku-5-5', true],
+    ] as const
+  ).map(([name, model, autoAdvance]) => ({
+    name,
+    promptTemplate: `${name}: {{task}}`,
+    model,
+    permissionMode: 'default' as const,
+    autoAdvance,
+    freshStart: false,
+  })),
 };
 
 /** Sessions the shell adds to the session-surface fixtures above. */

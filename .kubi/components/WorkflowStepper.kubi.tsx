@@ -142,6 +142,7 @@ export default {
     peek: { type: 'number' },
     read: { type: 'number' },
     open: { control: 'select', options: [undefined, 'list', 'settings'] },
+    composerColumn: { control: 'select', options: [undefined, 'session'] },
     scheme: { control: 'select', options: [undefined, 'light'] },
   },
   args: {
