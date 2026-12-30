@@ -861,6 +861,8 @@ export function startSessionInput(
 /** What a session asks of Gen AI (genAi.ts), wired by the user's context. */
 export interface SessionGenAi {
   readonly enabled: boolean;
+  /** The user has the asset library, whether or not they may generate. */
+  readonly assets: boolean;
   /** The agent's `gen_propose` call, completed for its card, or what the agent has to put right. */
   propose(input: Record<string, unknown>): Promise<{ ok: true; input: Record<string, unknown> } | { ok: false; message: string }>;
   /** The same for its `asset_delete`. */
@@ -2842,7 +2844,7 @@ export class SessionManager {
 
   /** The Lines tool manifest a Claude-path query gets: the Kubi tools only where this bridge offers them, the coordinator's own only for it. */
   private linesManifest(meta: SessionMeta) {
-    return linesToolManifest({ kubi: kubiDesignEnabled(), role: meta.role, genAi: this.genAi?.enabled });
+    return linesToolManifest({ kubi: kubiDesignEnabled(), role: meta.role, assets: this.genAi?.assets, genAi: this.genAi?.enabled });
   }
 
   /**
@@ -3252,7 +3254,7 @@ export class SessionManager {
     const appendParts: string[] = [];
     if (settings?.compressResponses !== false) appendParts.push(COMPRESS_RESPONSES_PROMPT);
     appendParts.push(TASK_LIST_PROMPT);
-    if (isLinesSession(meta)) appendParts.push(LINES_INSTRUCTIONS + (this.genAi?.enabled ? LINES_ASSETS : ''));
+    if (isLinesSession(meta)) appendParts.push(LINES_INSTRUCTIONS + (this.genAi?.assets ? LINES_ASSETS : ''));
 
     // Same "read fresh, cache nothing" rule as the toggle above, for the same
     // reason: the plan-mode effort is a global setting, not session state.
@@ -3359,7 +3361,7 @@ export class SessionManager {
     // short (see CODEX_KUBI_INSTRUCTION). Bound when the thread starts or resumes.
     const instructions = [
       ...(compress ? [COMPRESS_RESPONSES_PROMPT] : []),
-      ...(isLinesSession(meta) ? [LINES_INSTRUCTIONS + (this.genAi?.enabled ? LINES_ASSETS : '')] : kubiDesignEnabled() ? [CODEX_KUBI_INSTRUCTION] : []),
+      ...(isLinesSession(meta) ? [LINES_INSTRUCTIONS + (this.genAi?.assets ? LINES_ASSETS : '')] : kubiDesignEnabled() ? [CODEX_KUBI_INSTRUCTION] : []),
     ].join('\n\n');
     // Codex spawns MCP servers as child processes, so Lines' own tools reach it
     // as a real stdio server rather than the in-process one the Claude SDK hosts.

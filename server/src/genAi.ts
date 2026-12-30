@@ -21,6 +21,7 @@ import {
   genEnded,
   genErrorText,
   givenTo,
+  hasAssets,
   KUBI_SCENE_PICTURE_PREFIX,
   normalizeGenAnswer,
   providerForModel,
@@ -68,6 +69,8 @@ export interface OpenGenJob {
 export interface GenJobsFile {
   /** What storage last said of this user's access, for a start with no browser open. */
   enabled?: boolean;
+  /** The same of the asset library. */
+  assets?: boolean;
   jobs: OpenGenJob[];
 }
 
@@ -140,6 +143,7 @@ const TOLD_MAX = 5;
 const ARRIVAL_GRACE_MS = 60_000;
 
 const OFF = 'Gen AI is not switched on for this account.';
+export const NO_ASSETS = 'There is no asset library on this account.';
 const NO_TOKEN = 'Lines is not signed in on this machine right now. Open it in a browser, then try again.';
 const UNREACHABLE = 'Lines could not reach its server. If the generation did go through, it shows up here by itself.';
 
@@ -173,14 +177,19 @@ export class GenAi {
   constructor(deps: GenAiDeps) {
     this.deps = deps;
     const file = deps.store.loadGenJobs();
-    this.file = { ...(file.enabled ? { enabled: true } : {}), jobs: file.jobs.filter((j) => j.clientKey && j.readKey && j.sessionId) };
+    this.file = { ...(file.enabled ? { enabled: true } : {}), ...(file.assets ? { assets: true } : {}), jobs: file.jobs.filter((j) => j.clientKey && j.readKey && j.sessionId) };
     this.fetchFn = deps.fetch ?? fetch;
     this.pollMs = deps.pollMs ?? POLL_MS;
   }
 
-  /** Whether this user has Gen AI, as far as this machine knows. Storage decides on every call. */
+  /** Whether this user may generate, as far as this machine knows. Storage decides on every call. */
   get enabled(): boolean {
     return !!this.deps.base && this.file.enabled === true;
+  }
+
+  /** Whether they have the asset library: everyone signed in does, where the server keeps files. */
+  get assets(): boolean {
+    return !!this.deps.base && (this.file.assets === true || this.file.enabled === true);
   }
 
   /** Jobs that ended while this machine was off are taken up first. */
@@ -205,7 +214,8 @@ export class GenAi {
       // No answer changes nothing; any answer but a yes is a no.
       if (!res || res.status >= 500 || res.status === 401) return;
       this.accessAt = Date.now();
-      this.setEnabled(res.status === 200 && (res.body as Partial<GenAccess> | null)?.enabled === true);
+      const access = res.status === 200 ? (res.body as Partial<GenAccess> | null) : null;
+      this.setAccess(access?.enabled === true, hasAssets(access));
       for (const [entry, job] of this.untagged.splice(0)) void this.tag(entry, job);
     })().finally(() => {
       this.checking = null;
@@ -213,10 +223,12 @@ export class GenAi {
     return this.checking;
   }
 
-  private setEnabled(enabled: boolean): void {
-    if (enabled === (this.file.enabled === true)) return;
+  private setAccess(enabled: boolean, assets: boolean): void {
+    if (enabled === (this.file.enabled === true) && assets === (this.file.assets === true)) return;
     if (enabled) this.file.enabled = true;
     else delete this.file.enabled;
+    if (assets) this.file.assets = true;
+    else delete this.file.assets;
     this.save();
     this.deps.onAccessChange?.();
   }
@@ -375,7 +387,7 @@ export class GenAi {
 
   /** A file on this machine, into the user's library as made in a session. `file` has been checked: it is one they may read. */
   async addFile(file: string, sessionId?: string): Promise<AssetInfo> {
-    if (!this.enabled) throw new Error(OFF);
+    if (!this.assets) throw new Error(NO_ASSETS);
     if (!assetFileKind(file)) throw new Error('Assets takes pictures, clips, sounds and .glb models.');
     const stat = await fs.promises.stat(file).catch(() => null);
     if (!stat?.isFile()) throw new Error('The file is not there.');
@@ -397,7 +409,7 @@ export class GenAi {
 
   /** An agent's `asset_delete` call as its card shows it. What cannot be deleted is the agent's to put right. */
   async deletion(input: Record<string, unknown>): Promise<{ ok: true; input: Record<string, unknown> } | { ok: false; message: string }> {
-    if (!this.enabled) return { ok: false, message: OFF };
+    if (!this.assets) return { ok: false, message: NO_ASSETS };
     try {
       return { ok: true, input: await deletionFor(this, input) };
     } catch (err) {

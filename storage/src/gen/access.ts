@@ -1,8 +1,9 @@
 import type { NextFunction, Request, Response } from 'express';
 
 /**
- * Who has Gen AI. We pay for every run, so it is off unless a user's Clerk
- * `publicMetadata.genAi` is exactly `true`, set by hand. Users can read public metadata
+ * Who may generate. We pay for every run, so it is off unless a user's Clerk
+ * `publicMetadata.genAi` is exactly `true`, set by hand. The asset library is not behind
+ * this: everyone signed in has it. Users can read public metadata
  * and never change it; `unsafeMetadata` they can write, so nothing here reads it. A
  * lookup that fails means off. The web and the bridge hide what this refuses, but this is
  * the check that counts.
@@ -63,12 +64,12 @@ export function createAccess(deps: {
   };
 }
 
-/** The gate in front of a route: 403 without the flag. */
+/** The gate in front of what makes something: 403 without the flag. */
 export const requireGen =
   (access: GenAccessCheck, userIdOf: (req: Request) => string) =>
   async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if ((await access.of(userIdOf(req))).enabled) next();
-    else res.status(403).json({ error: 'Gen AI is not switched on for this account' });
+    else res.status(403).json({ error: 'Generating is not switched on for this account' });
   };
 
 /** `GEN_MONTHLY_CAP_USD`, or the default for anything that is not an amount. */

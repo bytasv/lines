@@ -2,11 +2,13 @@
 
 ## Purpose
 
-Generate pictures, clips, sounds and 3D from inside a session, through the agent's card or the Gen AI tab, with the price shown before a run. Every result is kept in a per-user asset library: folders, tags, starring, sorting, and previews. The models come from wiro.ai and are offered only to accounts with Gen AI switched on.
+Generate pictures, clips, sounds and 3D from inside a session, through the agent's card or the Gen AI tab, with the price shown before a run. Every result is kept in a per-user asset library: folders, tags, starring, sorting, and previews. The models come from wiro.ai and are offered only to accounts that generating is switched on for. The library is everyone's: uploads, files an agent made on the machine and 3D scenes from Kubi go there without generating anything.
 
 ## Entry points
 
 - `web/src/components/gen/GenComposer.tsx` — the Gen AI tab of the composer
+- `web/src/components/assets/RailAssets.tsx` — the rail's Assets button: hover opens the mini library
+  beside it (`MiniLibrary.tsx`), and a drag from the chat can be let go on it or in it
 - `web/src/components/assets/AssetBrowser.tsx` — the library in the side panel, and `OfflineAssets.tsx` while the machine is off
 - `server/src/genAi.ts` — runs, submits and tags results on the bridge
 - `storage/src/gen/routes.ts` — the storage HTTP surface for models, runs, assets, folders and tags
@@ -30,6 +32,15 @@ Generate pictures, clips, sounds and 3D from inside a session, through the agent
 - `web/src/components/assets/PhoneAssetViewer.tsx` — an asset full screen on a phone: a picture is zoomed by pinch or double tap (`web/src/lib/usePictureZoom.ts`)
 - `web/src/components/assets/SidebarTags.tsx`, `ManageTags.tsx`, `ResultsBar.tsx`, `TagPicker.tsx` — tags in the library
 
+## Drops into the library
+
+- A picture, clip, sound or 3D dragged out of the chat (or a file named in a reply) can be let go on
+  the Assets button, which opens the mini library with Starred chosen, or in one of its places
+  (a folder, a tag, or a new folder). A file is first added to the library, filed with the session.
+- Letting go in the library's places stars or moves what is not already there; Undo puts each back
+  as it was, and removes a file again only if the library did not have it before.
+- A star pressed in the library or in a tile sends its dust to Starred, or to the Assets button.
+
 ## Symbols
 
 - `GenLibrary`, `TagInfo`, `AssetInfo` — what storage returns to the client
@@ -51,7 +62,10 @@ Files the user uploads go from the browser straight to storage. A window with no
 
 ## Business rules
 
-- Gen AI is shown only to accounts with access. Guests of a session never see it, because the bridge cannot check a guest's access.
+- The asset library is there for everyone signed in, where the server keeps files. Generating is only for accounts it is switched on for (`publicMetadata.genAi` in Clerk), since Lines pays for every run: without it there is no Gen AI tab, no model, no price and no action that makes something of an asset, and the agent has the library's tools (`asset_…`) alone.
+- `GET /gen/access` says both: `enabled` is generating, `assets` is the library. A server that leaves `assets` out has them go together (`hasAssets`).
+- Guests of a session see neither a run nor the host's library, because the bridge cannot check a guest's access.
+- An asset that is deleted is only marked: its file stays in the bucket. There is no limit per user on how much the library holds, only on each file.
 - A monthly spend cap applies per user; the default is $50 (`genAiCapUsd` in Clerk).
 - A restricted model is listed, read and run only by a user granted it by slug in Clerk (`publicMetadata.genAiModels`), checked on the storage routes. Nobody has one by default.
 - Local (bridge-relayed) uploads are capped at 45 MB per file, because each travels as one socket message.

@@ -7,7 +7,7 @@ import { lastSeenLabel } from '../lib/machineHealth';
 import { SHARING_ENABLED } from '../lib/shares';
 import { useMachineList } from '../lib/useMachineList';
 import { RailAssets } from './assets/RailAssets';
-import { useGenEnabled } from '../lib/gen';
+import { useAssetsEnabled } from '../lib/gen';
 import { InboxButton } from './InboxButton';
 import { MachineAppearancePopover, MachineGlyph, machineColor } from './MachineAppearance';
 import { HeaderActions } from './ProjectTabs';
@@ -35,8 +35,8 @@ export function MachineRail() {
   const connection = useStore((s) => s.connectionStatus);
   const machineOffline = useStore((s) => s.machineOffline);
   // One marker, for what the side panel shows: Assets takes it from the machine.
-  const genEnabled = useGenEnabled();
-  const assets = useStore((s) => s.assetsOpen && !s.projectsHidden) && genEnabled;
+  const assetsEnabled = useAssetsEnabled();
+  const assets = useStore((s) => s.assetsOpen && !s.projectsHidden) && assetsEnabled;
   const setAssetsOpen = useStore((s) => s.setAssetsOpen);
   const thisLinkDown = connection !== 'connected' || (!LOCAL_SHELL && machineOffline);
 

@@ -70,13 +70,13 @@ export function genRoutes(deps: GenRouteDeps): Router {
       const userId = userIdOf(req);
       const grant = await access.of(userId);
       const body: GenAccess = grant.enabled
-        ? { enabled: true, capUsd: grant.capUsd, spentUsd: await monthSpend(prisma, userId, Date.now()) }
-        : { enabled: false, spentUsd: 0, capUsd: 0 };
+        ? { enabled: true, assets: !!deps.library, capUsd: grant.capUsd, spentUsd: await monthSpend(prisma, userId, Date.now()) }
+        : { enabled: false, assets: !!deps.library, spentUsd: 0, capUsd: 0 };
       res.json(body);
     }),
   );
 
-  // Before the gate: it reads the one job its key was made for, and nothing else.
+  // Without a sign-in: it reads the one job its key was made for, and nothing else.
   router.get(
     GEN_KEY_PATH,
     answer(async (req, res) => {
@@ -87,7 +87,9 @@ export function genRoutes(deps: GenRouteDeps): Router {
     }),
   );
 
-  router.use(['/gen', '/assets', '/asset-folders', '/asset-tags'], gate);
+  // What makes something is for whom it is switched on. The library, and the runs one has had, are everyone's own.
+  router.use('/gen/models', gate);
+  router.post('/gen/jobs', gate);
 
   router.get(
     '/gen/models',

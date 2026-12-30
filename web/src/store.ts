@@ -181,7 +181,7 @@ import { applyKubiRunnerStatus } from './lib/kubiRunner';
 import { KUBI_WORKER } from './lib/kubiWorker';
 import { sitsElsewhere } from './lib/e2ee';
 import { chatCovered } from './lib/fullPreview';
-import { genEnabledNow } from './lib/gen';
+import { assetsEnabledNow } from './lib/gen';
 import { useDevices } from './lib/devices';
 import { coloredGroups, type ColoredGroup } from './lib/sessionGroups';
 import { placedGroup, shownTabs, sortTabs, tabUnits, type TabUnit } from './lib/tabGroups';
@@ -965,7 +965,7 @@ export function drawnTabs(tabs: SessionTabRef[], genEnabled: boolean): SessionTa
 
 /** The tab strip as it is drawn: loose tabs and groups. */
 export function stripUnits(state: GroupedState & Pick<UiState, 'sessionTabs'>): TabUnit[] {
-  return tabUnits(drawnTabs(state.sessionTabs, genEnabledNow()), (tab) => tabGroupOf(state, tab)?.id);
+  return tabUnits(drawnTabs(state.sessionTabs, assetsEnabledNow()), (tab) => tabGroupOf(state, tab)?.id);
 }
 
 /** The tabs there are to see in the strip, left to right: not those hidden in a folded group. */
@@ -2411,7 +2411,7 @@ export const useStore = create<UiState>((set, get) => {
     const visited = tabRecency.filter((id) => !ids.includes(id));
     return (
       tabAfterClose(left(shownSessionTabs(state)), visited, on) ??
-      tabAfterClose(left(drawnTabs(state.sessionTabs, genEnabledNow())), visited, on)
+      tabAfterClose(left(drawnTabs(state.sessionTabs, assetsEnabledNow())), visited, on)
     );
   };
 

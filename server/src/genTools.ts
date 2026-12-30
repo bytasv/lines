@@ -1,6 +1,7 @@
 /**
  * The agent's Gen AI tools: looking at models and assets, listening to one, proposing a
- * generation, and waiting for it. Only offered where the user has Gen AI (genAi.ts);
+ * generation, and waiting for it. The library's (`asset_…`) are offered to everyone who has
+ * one, the rest where the user may generate (genAi.ts);
  * `gen_propose` spends the user's budget at Lines, so it only ever runs from its card.
  */
 import fs from 'node:fs';
@@ -36,7 +37,7 @@ import {
 import { openAsset, saveBody, writeWhole } from './assetFiles.ts';
 import { ASSET_DELETE, ASSET_ORGANIZE, deleteAssets, DELETE_SPEC, organize, ORGANIZE_SPEC } from './assetOrganize.ts';
 import { AGENT_ASSETS, isRealInside, persistentFileReason, realPathOf } from './autoGuard.ts';
-import type { GenJobStatus } from './genAi.ts';
+import { NO_ASSETS, type GenJobStatus } from './genAi.ts';
 import { knownTags } from './genTags.ts';
 import { hear } from './speechTimes.ts';
 import type { UserContext } from './userContext.ts';
@@ -221,6 +222,14 @@ export const GEN_WRITE_TOOLS: McpToolSpec[] = [
   },
 ];
 
+/** What works on the library alone, and makes nothing. */
+const isAssetTool = (t: { name: string }): boolean => t.name.startsWith('asset_');
+/** Those of a list that a user has: all of them where they may generate, else the library's. */
+export const toolsFor = (tools: McpToolSpec[], genAi: boolean): McpToolSpec[] => (genAi ? tools : tools.filter(isAssetTool));
+/** Why this user cannot have a tool called; null when they can. */
+export const genToolOff = (gen: { enabled: boolean; assets: boolean } | undefined, name: string): string | null =>
+  isAssetTool({ name }) ? (gen?.assets ? null : NO_ASSETS) : gen?.enabled ? null : 'Gen AI is not switched on for this account.';
+
 const NAMES = new Set([...GEN_READ_TOOLS, ...GEN_WRITE_TOOLS].map((t) => t.name));
 export const isGenTool = (name: string): boolean => NAMES.has(name);
 
@@ -242,7 +251,8 @@ export async function runGenTool(
   signal?: AbortSignal,
 ): Promise<McpToolResult> {
   const gen = ctx.genAi;
-  if (!gen?.enabled) return fail('Gen AI is not switched on for this account.');
+  const off = genToolOff(gen, name);
+  if (off) return fail(off);
   try {
     switch (name) {
       case 'gen_list_models':

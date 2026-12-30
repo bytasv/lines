@@ -85,7 +85,8 @@ import type { UserContext } from './userContext.ts';
 import { editingAny, sessionLink } from './parallelSessions.ts';
 import { COORDINATOR_TOOLS, isCoordinatorTool, projectFor, runCoordinatorTool, START_MODEL, START_PROJECT } from './linesTools.ts';
 import { ASSET_DELETE } from './assetOrganize.ts';
-import { GEN_CODEX_TOOLS, GEN_PROPOSE, GEN_READ_TOOLS, GEN_WRITE_TOOLS, isGenTool, isLibraryTool, LIBRARY_TOOLS, runGenTool, savesAsset } from './genTools.ts';
+import { NO_ASSETS } from './genAi.ts';
+import { GEN_CODEX_TOOLS, GEN_PROPOSE, GEN_READ_TOOLS, GEN_WRITE_TOOLS, genToolOff, isGenTool, isLibraryTool, LIBRARY_TOOLS, runGenTool, savesAsset, toolsFor } from './genTools.ts';
 import * as commands from './workflowCommands.ts';
 
 /** A design's caption. Read off the call by the phone (web lib/kubiPreview.ts), which shows it beside the picture. */
@@ -871,18 +872,18 @@ export const LINES_TOOL_MANIFEST: McpToolManifest = {
  * and the Gen AI tools for a user who has Gen AI. The coordinator gets the asset
  * library of the last, and nothing that makes anything.
  */
-export function linesToolManifest(opts: { kubi: boolean; role?: SessionMeta['role']; genAi?: boolean }): McpToolManifest {
+export function linesToolManifest(opts: { kubi: boolean; role?: SessionMeta['role']; assets?: boolean; genAi?: boolean }): McpToolManifest {
   if (opts.role === 'lines') {
     return {
       ...LINES_TOOL_MANIFEST,
       // What it is, and when to start a session, is in its own prompt (LINES_INSTRUCTIONS).
       instructions: WORKFLOW_INSTRUCTION.replace(START_SESSION_INSTRUCTION, ''),
-      tools: [...COORDINATOR_TOOLS, ...LINES_TOOL_MANIFEST.tools.map(forCoordinator), ...(opts.genAi ? LIBRARY_TOOLS : [])],
+      tools: [...COORDINATOR_TOOLS, ...LINES_TOOL_MANIFEST.tools.map(forCoordinator), ...(opts.assets || opts.genAi ? LIBRARY_TOOLS : [])],
     };
   }
-  if (opts.genAi) {
+  if (opts.assets || opts.genAi) {
     const rest = linesToolManifest({ kubi: opts.kubi });
-    return { ...rest, tools: [...rest.tools.map(withSceneAssets), ...GEN_READ_TOOLS, ...GEN_WRITE_TOOLS] };
+    return { ...rest, tools: [...rest.tools.map(withSceneAssets), ...toolsFor([...GEN_READ_TOOLS, ...GEN_WRITE_TOOLS], !!opts.genAi)] };
   }
   if (!opts.kubi) return LINES_TOOL_MANIFEST;
   return {
@@ -933,10 +934,10 @@ export const LINES_READ_ONLY_MANIFEST: McpToolManifest = {
  * instructions only point at them; the full text is {@link CODEX_KUBI_INSTRUCTION}.
  * Of the Gen AI tools it gets all but the generation, which has no card here.
  */
-export function codexToolManifest(opts: { kubi: boolean; coordinator?: boolean; genAi?: boolean }): McpToolManifest {
-  if (opts.genAi) {
+export function codexToolManifest(opts: { kubi: boolean; coordinator?: boolean; assets?: boolean; genAi?: boolean }): McpToolManifest {
+  if (opts.assets || opts.genAi) {
     const rest = codexToolManifest({ kubi: opts.kubi, coordinator: opts.coordinator });
-    return { ...rest, tools: [...rest.tools.map(withSceneAssets), ...GEN_CODEX_TOOLS] };
+    return { ...rest, tools: [...rest.tools.map(withSceneAssets), ...toolsFor(GEN_CODEX_TOOLS, !!opts.genAi)] };
   }
   if (opts.coordinator) {
     // One list for every codex session of the user, while Lines itself runs on codex:
@@ -1511,7 +1512,8 @@ export function createMcpDispatcher(
       session && (own || toolName === START_SESSION) && isLinesSession(ctx.sessions.get(session.sessionId)) ? session : undefined;
     if (own && !lines) return fail(`${toolName} is only for Lines, the coordinator.`);
     if (isGenTool(toolName)) {
-      if (!ctx.genAi?.enabled) return fail('Gen AI is not switched on for this account.');
+      const off = genToolOff(ctx.genAi, toolName);
+      if (off) return fail(off);
       if (!isLibraryTool(toolName) && session && isLinesSession(ctx.sessions.get(session.sessionId))) return fail(`${toolName} is not for Lines, the coordinator. Start a session for it.`);
       if (!opts.allowWrites && (toolName === GEN_PROPOSE || savesAsset(toolName, args))) {
         return fail(
@@ -1681,7 +1683,7 @@ export function createMcpDispatcher(
         };
         let scene: SceneOutcome;
         try {
-          if (asset && !ctx.genAi?.enabled) return fail('There is no asset library on this account.');
+          if (asset && !ctx.genAi?.assets) return fail(NO_ASSETS);
           scene = await (drawing ? buildFromPlan(drawing, build) : asset ? sceneFromAsset(ctx.genAi, asset, input, build) : build(input));
         } catch (err) {
           return fail(err instanceof Error ? err.message : String(err));

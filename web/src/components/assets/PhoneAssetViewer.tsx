@@ -3,7 +3,7 @@ import { Button, Menu, Modal, UnstyledButton } from '@mantine/core';
 import { IconAdjustmentsHorizontal, IconDots, IconFolder, IconPhoto, IconPlayerPlayFilled, IconStar, IconStarFilled, IconWand, IconX } from '@tabler/icons-react';
 import { genUsd, type AssetInfo } from '@lines/shared';
 import { assetRatio, folderPath, isPicture, placeOf, runOf } from '../../lib/assets';
-import { library, openGenTab, takeAsset, useGenSession, useGenStore, type AssetUse } from '../../lib/gen';
+import { library, openGenTab, takeAsset, useGenEnabled, useGenSession, useGenStore, type AssetUse } from '../../lib/gen';
 import { fitSize } from '../../lib/pictureZoom';
 import { usePictureZoom } from '../../lib/usePictureZoom';
 import { useStore } from '../../store';
@@ -83,7 +83,10 @@ function Viewer({ among, start }: { among: string[]; start: string }) {
   const assets = useGenStore((s) => s.assets);
   const files = useGenStore((s) => s.files);
   const folders = useGenStore((s) => s.folders);
-  const session = useGenSession();
+  const generates = useGenEnabled();
+  const inSession = useGenSession();
+  // What it is taken into: nothing, for who may not generate.
+  const session = generates ? inSession : null;
   const shown = among.flatMap((id) => assets.find((a) => a.id === id) ?? files[id] ?? []);
   const [current, setCurrent] = useState(start);
   const at = Math.max(0, shown.findIndex((a) => a.id === current));

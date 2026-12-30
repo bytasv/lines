@@ -99,7 +99,7 @@ export function AssetLightbox() {
               )}
             </>
           )}
-          {own && run && session && (
+          {own && run && session && onUse && (
             <Button size="xs" variant="default" leftSection={<IconAdjustmentsHorizontal size={13} />} onClick={() => openGenTab(session.id, run.draft)}>
               Reuse settings
             </Button>

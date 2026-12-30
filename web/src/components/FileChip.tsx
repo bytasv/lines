@@ -6,6 +6,7 @@ import { mediaKindFor } from '../lib/language';
 import { useNear } from '../lib/useNear';
 import { resolveFileLink, useStore } from '../store';
 import { FileCard } from './FileCard';
+import { useFileDrag } from './gen/AssetDrop';
 import classes from './FilePreviews.module.css';
 
 /**
@@ -86,6 +87,13 @@ export function FileChip({ file, onLinkClick, children }: { file: string; onLink
     rest.current = setTimeout(() => setCard((was) => (over ? 'open' : was && 'closed')), over ? OPEN_MS : CLOSE_MS);
   };
 
+  /** The card is in the way of where it goes, or of what a click opened. */
+  const closeCard = () => {
+    clearTimeout(rest.current);
+    setCard((was) => was && 'closed');
+  };
+  const drag = useFileDrag(failed ? undefined : link?.resolved, preview?.state === 'ready' ? preview.value : undefined, closeCard);
+
   return (
     <a
       ref={chip}
@@ -93,10 +101,10 @@ export function FileChip({ file, onLinkClick, children }: { file: string; onLink
       href="#"
       onMouseEnter={() => hover(true)}
       onMouseLeave={() => hover(false)}
+      {...drag}
       onClick={(e) => {
         e.preventDefault();
-        clearTimeout(rest.current);
-        setCard((was) => was && 'closed');
+        closeCard();
         if (onLinkClick) onLinkClick(file);
         else useStore.getState().openFileLink(file);
       }}

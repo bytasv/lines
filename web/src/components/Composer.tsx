@@ -87,7 +87,7 @@ import { buildExpandedPrompt, type MentionCandidate, type MentionValue, uniqueMe
 import { linkedMachineHealth } from '../lib/machineHealth';
 import { useCan, useIsGuestOnSession, useSessionMachine, useSessionMachineHealth } from '../lib/can';
 import { usePresence } from '../lib/presence';
-import { assetOf, library, setComposerTab, takeAsset, takeFiles, useAsset, useComposerTab, useGenBusy, useGenEnabled, useGenStore, viewAsset } from '../lib/gen';
+import { assetOf, library, setComposerTab, takeAsset, takeFiles, useAsset, useAssetsEnabled, useComposerTab, useGenBusy, useGenEnabled, useGenStore, viewAsset } from '../lib/gen';
 import { useCanUpload } from '../lib/genApi';
 import { ComposerLight } from './ComposerLight';
 import { ComposerPasteHint } from './ComposerPasteHint';
@@ -378,6 +378,8 @@ export function Composer({
   // Runs are on keys Lines pays for: the owner's alone, and not with the coordinator.
   const guest = useIsGuestOnSession(session.id);
   const genOffered = useGenEnabled() && !guest && !session.readOnly && !isLinesSession(session);
+  // The user's own library, to attach from: everyone has it.
+  const assetsOffered = useAssetsEnabled() && !guest && !session.readOnly && !isLinesSession(session);
   const chosenTab = useComposerTab(session.id);
   const canUpload = useCanUpload();
   const genLoaded = useGenStore((s) => s.models.length > 0);
@@ -840,7 +842,7 @@ export function Composer({
     }
   };
   const picker = useAssetPicker();
-  const offersAssets = genOffered && canPrompt;
+  const offersAssets = assetsOffered && canPrompt;
   // What @ names in a message besides features and files: what is attached, and the library.
   const named = useMemo((): MentionSource => {
     const said = (a: AssetInfo): MentionCandidate => ({
@@ -890,7 +892,7 @@ export function Composer({
   attachRef.current = attachAssets;
   // Dragged here, it goes to the tab that is on.
   const assetDrop = useAssetDrop(
-    !genOffered || (tab === 'chat' && !canPrompt)
+    !assetsOffered || (tab === 'chat' && !canPrompt)
       ? null
       : (assets) => (tab === 'gen' ? assets.forEach((a) => takeAsset(session.id, a, 'reference')) : void attachAssets(assets)),
     tab === 'gen' ? undefined : (what) => `Drop to attach ${what} to your message`,

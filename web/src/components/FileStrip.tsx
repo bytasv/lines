@@ -6,6 +6,7 @@ import { useNear } from '../lib/useNear';
 import { resolveFileLink, useStore } from '../store';
 import { baseName, FileFace } from './FileCard';
 import { fileKind, FileMark, SettledReply } from './FileChip';
+import { useFileDrag } from './gen/AssetDrop';
 import { Waveform } from './gen/media';
 import classes from './FilePreviews.module.css';
 
@@ -48,8 +49,9 @@ function Tile({ item, near, strip }: { item: StripFile; near: boolean; strip: Re
   const tile = useRef<HTMLButtonElement>(null);
   const beside = useNear(tile, { within: strip });
   const preview = useStripPreview(item.path, near && beside);
+  const drag = useFileDrag(item.path, preview);
   return (
-    <UnstyledButton ref={tile} className={classes.tile} title={item.path} onClick={() => useStore.getState().openFileLink(item.file)}>
+    <UnstyledButton ref={tile} className={classes.tile} title={item.path} onClick={() => useStore.getState().openFileLink(item.file)} {...drag}>
       {fileKind(item.path) === 'audio' ? (
         <span className={classes.wave}>
           <Waveform peaks={preview?.peaks} bars={34} height={40} />

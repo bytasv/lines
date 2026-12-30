@@ -3,7 +3,7 @@ import { ActionIcon, Button, Menu, Text, Tooltip, UnstyledButton } from '@mantin
 import { IconArrowBackUp, IconDownload, IconLayoutGrid, IconStar, IconStarFilled, IconUpload } from '@tabler/icons-react';
 import { fileOfAsset, type AssetInfo, type GenEventData, type GenJobInfo } from '@lines/shared';
 import { assetAge, type AssetSort } from '../../lib/assets';
-import { library, takeAsset, useAsset, useGenEnabled, useGenStore, viewAsset } from '../../lib/gen';
+import { library, takeAsset, useAsset, useAssetsEnabled, useGenEnabled, useGenStore, viewAsset } from '../../lib/gen';
 import { useNarrow } from '../../lib/layout';
 import { attachedIn, EVERYTHING, kindsOf, modelsOf, ofSession, shownIn, type AssetsView } from '../../lib/sessionAssets';
 import { useStore } from '../../store';
@@ -14,6 +14,7 @@ import { assetDrag } from '../gen/AssetDrop';
 import { KindGlyph } from '../gen/KindGlyph';
 import { MakerMark } from '../gen/MakerMark';
 import { AssetFace, genProgress, KindBadge, MakingFace, useTicking, Waveform } from '../gen/media';
+import { TileStar } from '../gen/TileStar';
 import { useScrub } from '../gen/useScrub';
 import { LibraryWait } from './AssetBrowser';
 import { RunGlyph, RunHover, RunMenuItems, runWords } from './GoingRun';
@@ -33,7 +34,7 @@ export interface SessionAssets {
 
 /** A session's assets, as far as this browser has read its chat and the library. */
 export function useSessionAssets(sessionId: string): SessionAssets {
-  const enabled = useGenEnabled();
+  const enabled = useAssetsEnabled();
   const assets = useGenStore((s) => s.assets);
   const jobs = useGenStore((s) => s.jobs);
   const events = useStore((s) => s.transcripts[sessionId]);
@@ -128,15 +129,9 @@ function Tile({
       )}
       {layer}
       <KindBadge asset={a} />
-      {a.starred && (
-        <span className="lines-gen-tile-star">
-          <IconStarFilled size={12} />
-        </span>
-      )}
       <div className="lines-gen-tile-shade">
         <div className="lines-gen-tile-top">
           {chip('Show in chat', <IconArrowBackUp size={13} />, onShow)}
-          {chip(a.starred ? 'Unstar' : 'Star', a.starred ? <IconStarFilled size={12} /> : <IconStar size={13} />, () => void library.star(a.id))}
           {chip('Download', <IconDownload size={13} />, () => void library.download(a.id))}
         </div>
         <div className="lines-gen-pane-name">
@@ -144,6 +139,7 @@ function Tile({
           <span>{assetAge(a.createdAt)}</span>
         </div>
       </div>
+      <TileStar asset={a} />
     </div>
   );
 }
@@ -187,6 +183,7 @@ export function AssetsPane({
   designToggle?: ReactNode;
   onClose: () => void;
 }) {
+  const generates = useGenEnabled();
   const loaded = useGenStore((s) => s.libraryLoaded);
   const error = useGenStore((s) => s.libraryError);
   const [sort, setSort] = useKept<AssetSort>('lines.sessionAssetSort', 'new', isSort);
@@ -244,7 +241,7 @@ export function AssetsPane({
         <Menu.Item leftSection={<IconArrowBackUp size={14} />} onClick={() => showInChat(a)}>
           Show in chat
         </Menu.Item>
-        <AssetMenuItems asset={a} onUse={(asset, how) => takeAsset(id, asset, how)} onRename={() => setNaming(a.id)} />
+        <AssetMenuItems asset={a} onUse={generates ? (asset, how) => takeAsset(id, asset, how) : null} onRename={() => setNaming(a.id)} />
       </>,
     );
 

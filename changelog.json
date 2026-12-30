@@ -1,6 +1,20 @@
 {
   "web": [
     {
+      "version": "0.1.125",
+      "date": "2026-12-30",
+      "items": [
+        {
+          "text": "Assets is now open to everyone: keep pictures, videos, sounds and 3D models from your chats, Kubi designs and your own uploads in one library, with folders, stars and tags (needs the newest desktop app).",
+          "image": "web-0.1.125-assets-for-everyone.png"
+        },
+        {
+          "text": "Rest the pointer on the Assets button to look through your library without leaving the chat, or drag something from the chat onto it to star it or put it in a folder.",
+          "image": "web-0.1.125-mini-library.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.124",
       "date": "2026-12-30",
       "items": [

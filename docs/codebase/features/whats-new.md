@@ -112,8 +112,8 @@ pending notes into a new `desktop` release when it commits a version bump, in th
 
 ## Business rules
 
-- **Gen AI gets no entry.** Until the user says it is open to everyone, nothing about Gen AI (generation, its
-  cards and composer tab, the asset library) goes into `changelog.json`: no item on either track, no card
+- **Generating gets no entry.** The asset library is open to everyone and is announced like anything else. Until the
+  user says generating is too, nothing about it (runs, models, its cards and composer tab) goes into `changelog.json`: no item on either track, no card
   image and no version bump, for the feature or for a later fix to it. The Changelog step answers NO_ENTRY
   for such a change. It is switched on per user in Clerk, everyone sees What's new, and each release added
   there becomes a draft social post. The README and the landing page say nothing about it either.

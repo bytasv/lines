@@ -84,11 +84,17 @@ describe('the routes without the flag', () => {
   });
   after(() => close());
 
-  test('every one but /gen/access answers 403', async () => {
+  test('what makes something answers 403', async () => {
     const routes: [string, string][] = [
       ['GET', '/gen/models'],
       ['GET', '/gen/models/google/nano-banana-2'],
       ['POST', '/gen/jobs'],
+    ];
+    for (const [method, path] of routes) assert.equal((await fetch(base + path, { method })).status, 403, `${method} ${path}`);
+  });
+
+  test('the library is let through, and so are the runs one has had', async () => {
+    const routes: [string, string][] = [
       ['GET', '/gen/jobs'],
       ['GET', '/gen/jobs/x'],
       ['DELETE', '/gen/jobs/x'],
@@ -110,13 +116,27 @@ describe('the routes without the flag', () => {
       ['PATCH', '/asset-tags/x'],
       ['DELETE', '/asset-tags/x'],
     ];
-    for (const [method, path] of routes) assert.equal((await fetch(base + path, { method })).status, 403, `${method} ${path}`);
+    // There is none on this server, which is what it says.
+    for (const [method, path] of routes) assert.notEqual((await fetch(base + path, { method })).status, 403, `${method} ${path}`);
   });
 
   test('/gen/access says no, rather than failing', async () => {
     const res = await fetch(`${base}/gen/access`);
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { enabled: false, spentUsd: 0, capUsd: 0 });
+    assert.deepEqual(await res.json(), { enabled: false, assets: false, spentUsd: 0, capUsd: 0 });
+  });
+
+  test('/gen/access offers the library where the server keeps files', async () => {
+    const app = express();
+    app.use(genRoutes({ prisma: {} as never, access: { of: async () => ({ enabled: false, capUsd: 0, models: [] }) }, catalog: fixtureCatalog(), library: {} as never, scenes: null, jobs: null, canRun: false, userIdOf: () => 'someone' }));
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise((r) => server.once('listening', r));
+    try {
+      const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/gen/access`);
+      assert.deepEqual(await res.json(), { enabled: false, assets: true, spentUsd: 0, capUsd: 0 });
+    } finally {
+      server.close();
+    }
   });
 });
 

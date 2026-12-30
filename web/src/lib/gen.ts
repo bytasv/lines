@@ -17,6 +17,7 @@ import {
   GEN_WAY_PARAM,
   genEnded,
   givenTo,
+  hasAssets,
   isChoice,
   keepShape,
   paramsFor,
@@ -41,8 +42,8 @@ import {
   TAGS_MAX,
 } from '@lines/shared';
 import { useStore } from '../store';
-import { libraryReaders, send, setGenDrafts, submitGen } from '../ws';
-import { afterSessions, type Picks } from './assets';
+import { fileRequest, libraryReaders, send, setGenDrafts, submitGen } from '../ws';
+import { afterSessions, dropWords, freeName, moves, NEW_FOLDER, placeName, tagAt, type Picks, type Place } from './assets';
 import type { GenPress } from './genCard';
 import { canUpload, genApi } from './genApi';
 import { DEVICE_PAIRING_ENABLED } from './storage';
@@ -80,6 +81,8 @@ interface GenState {
   unseen: string[];
   /** The assets being dragged: the places that take one say so. */
   dragging: AssetInfo[] | null;
+  /** A file of the machine being dragged, as the asset it would be: the library takes it, nothing else does. */
+  draggingFile: AssetInfo | null;
   /** The assets picked to be handled together, and where: in the sidebar's list, or in a folder's grid. */
   picked: (Picks & { at: string }) | null;
   /** Assets whose tags are being edited, in the dialog (TagDialog). */
@@ -120,7 +123,7 @@ const ACCESS_KEY = 'lines.genAccess';
 function rememberedAccess(): GenAccess | null {
   try {
     const access = JSON.parse(localStorage.getItem(ACCESS_KEY) ?? 'null') as GenAccess | null;
-    return access?.enabled === true && typeof access.spentUsd === 'number' && typeof access.capUsd === 'number' ? access : null;
+    return access && hasAssets(access) && typeof access.spentUsd === 'number' && typeof access.capUsd === 'number' ? access : null;
   } catch {
     return null;
   }
@@ -141,6 +144,7 @@ export const useGenStore = create<GenState>(() => ({
   drafts: loadDrafts(),
   unseen: [],
   dragging: null,
+  draggingFile: null,
   picked: null,
   tagging: null,
   managingTags: false,
@@ -153,9 +157,11 @@ export const useGenStore = create<GenState>(() => ({
 const get = useGenStore.getState;
 const set = useGenStore.setState;
 
-/** Whether the signed-in user has Gen AI. Everything of it is drawn only then. */
+/** Whether the signed-in user may generate. Everything that makes something is drawn only then. */
 export const useGenEnabled = (): boolean => useGenStore((s) => s.access?.enabled === true);
-export const genEnabledNow = (): boolean => get().access?.enabled === true;
+/** Whether they have the asset library: everyone does, where the server keeps files. */
+export const useAssetsEnabled = (): boolean => useGenStore((s) => hasAssets(s.access));
+export const assetsEnabledNow = (): boolean => hasAssets(get().access);
 
 export const modelOf = (slug: string | undefined): GenModel | undefined => get().models.find((m) => m.slug === slug);
 export const useGenModel = (slug: string | undefined): GenModel | undefined => useGenStore((s) => s.models.find((m) => m.slug === slug));
@@ -169,12 +175,11 @@ export const genFailed = (what: string, err: unknown): void => {
 // ---------------------------------------------------------------------------
 // Reading storage
 
-export async function loadGenAccess(): Promise<boolean> {
+export async function loadGenAccess(): Promise<void> {
   const access = await genApi.access();
   set({ access });
-  if (access.enabled) localStorage.setItem(ACCESS_KEY, JSON.stringify(access));
+  if (hasAssets(access)) localStorage.setItem(ACCESS_KEY, JSON.stringify(access));
   else localStorage.removeItem(ACCESS_KEY);
-  return access.enabled;
 }
 
 /**
@@ -192,14 +197,38 @@ function byTheirSessions(now: AssetFolderInfo[]): AssetFolderInfo[] {
   return folders;
 }
 
+/** Reads asked for, and the latest whose answer was taken. */
+let asked = 0;
+let taken = 0;
+/** Goes up with every change made to the library from here, and again once storage has it. */
+let changes = 0;
+/** The ones storage has yet to answer. */
+const changing = new Set<Promise<unknown>>();
+
+/**
+ * The library as storage has it. Reads overlap: a bridge tells of a new file before it
+ * answers who asked for it. So an older answer never takes the place of a newer one, and one
+ * from before or amid a change of ours is asked for again, or it would take that back.
+ */
 export async function loadGenLibrary(): Promise<void> {
-  const libraryAt = Date.now();
-  try {
-    const { assets, folders, tags = [] } = await genApi.library();
-    set({ assets, folders: byTheirSessions(folders), tags, libraryLoaded: true, libraryAt, libraryError: null });
-  } catch (err) {
-    set({ libraryError: say(err) });
-    throw err;
+  for (;;) {
+    const read = ++asked;
+    const before = changes;
+    const libraryAt = Date.now();
+    try {
+      const { assets, folders, tags = [] } = await genApi.library();
+      if (read < taken) return;
+      if (changing.size || before !== changes) {
+        await Promise.allSettled(changing);
+        continue;
+      }
+      taken = read;
+      set({ assets, folders: byTheirSessions(folders), tags, libraryLoaded: true, libraryAt, libraryError: null });
+      return;
+    } catch (err) {
+      if (read > taken) set({ libraryError: say(err) });
+      throw err;
+    }
   }
 }
 
@@ -235,7 +264,8 @@ const REFRESH_MS = 40 * 60_000;
 
 /** Keeps all of it current. Mounted once, wherever the library or a session may show. */
 export function useGenSync(ready: boolean): void {
-  const enabled = useGenEnabled();
+  const enabled = useAssetsEnabled();
+  const generates = useGenEnabled();
   const running = useGenStore((s) => Object.values(s.jobs).some((j) => !genEnded(j.state)));
 
   useEffect(() => {
@@ -251,8 +281,9 @@ export function useGenSync(ready: boolean): void {
   useEffect(() => {
     if (!ready || !enabled) return;
     const read = () => {
-      if (!get().models.length) void genApi.models().then((models) => set({ models })).catch(() => {});
       void loadGenLibrary().catch(() => {});
+      if (!generates) return;
+      if (!get().models.length) void genApi.models().then((models) => set({ models })).catch(() => {});
       void pollGenJobs().catch(() => {});
     };
     read();
@@ -266,7 +297,7 @@ export function useGenSync(ready: boolean): void {
       document.removeEventListener('visibilitychange', onFocus);
       libraryReaders.delete(changed);
     };
-  }, [ready, enabled]);
+  }, [ready, enabled, generates]);
 
   // A new session gets its name a moment after its first run.
   useEffect(() => {
@@ -334,10 +365,19 @@ const patchLocal = (ids: string[], patch: Partial<AssetInfo>) =>
 /** Do it here at once; read the library again if storage says no. Whether it was done. */
 async function optimistic(what: string, here: () => void, there: () => Promise<unknown>): Promise<boolean> {
   here();
+  changes++;
+  const change = there();
+  changing.add(change);
+  const settled = () => {
+    changing.delete(change);
+    changes++;
+  };
   try {
-    await there();
+    await change;
+    settled();
     return true;
   } catch (err) {
+    settled();
     genFailed(what, err);
     await loadGenLibrary().catch(() => {});
     return false;
@@ -353,10 +393,9 @@ const patchTag = (id: string, patch: Partial<TagInfo>) => set((s) => ({ tags: so
 
 export const library = {
   /** Stars them, or takes it off where all of them have one. */
-  star: (...ids: string[]) => {
-    const starred = !ids.every((id) => assetOf(id)?.starred);
-    return optimistic(`Could not star ${them(ids)}`, () => patchLocal(ids, { starred }), () => genApi.changeAssets(ids, { starred }));
-  },
+  star: (...ids: string[]) => library.setStar(ids, !ids.every((id) => assetOf(id)?.starred)),
+  setStar: (ids: string[], starred: boolean) =>
+    optimistic(`Could not star ${them(ids)}`, () => patchLocal(ids, { starred }), () => genApi.changeAssets(ids, { starred })),
   /** Puts tags on them, and takes others off. */
   tag: (ids: string[], add: string[], remove: string[] = []) => {
     const those = new Set(ids);
@@ -370,20 +409,22 @@ export const library = {
       () => genApi.changeAssets(ids, { ...(add.length ? { addTags: add } : {}), ...(remove.length ? { removeTags: remove } : {}) }).then(({ tags }) => takeTags(tags)),
     );
   },
-  /** One tag on all of these, or off them, however many: it says on how many, and can be taken back. */
-  tagAll: async (ids: string[], name: string, on: boolean): Promise<void> => {
+  /** One tag on all of these, or off them, however many: it says on how many, and can be taken back. Whether it was done. */
+  tagAll: async (ids: string[], name: string, on: boolean): Promise<boolean> => {
     const those = new Set(ids);
     const without = get().assets.filter((a) => those.has(a.id) && !!a.tags?.includes(name) !== on);
     const full = on ? without.filter((a) => (a.tags?.length ?? 0) >= TAGS_MAX).length : 0;
     const done = without.filter((a) => !on || (a.tags?.length ?? 0) < TAGS_MAX).map((a) => a.id);
-    if (done.length && !(await library.tag(done, on ? [name] : [], on ? [] : [name]))) return;
+    if (done.length && !(await library.tag(done, on ? [name] : [], on ? [] : [name]))) return false;
     const words = [`“${name}” ${on ? 'put on' : 'taken off'} ${onMany(done.length)}`, ...(full ? [`${full} had ${TAGS_MAX} tags already`] : [])].join(', ');
     set({ note: { words, ...(done.length ? { undo: () => void library.tag(done, on ? [] : [name], on ? [name] : []) } : {}) } });
+    return true;
   },
   /** Null when there is none: its name is taken, say. */
   addTag: async (name: string, shown: boolean): Promise<TagInfo | null> => {
     try {
       const tag = await genApi.addTag(name, shown);
+      changes++;
       set((s) => ({ tags: sortedTags([...s.tags.filter((t) => t.id !== tag.id), tag]) }));
       return tag;
     } catch (err) {
@@ -443,6 +484,7 @@ export const library = {
   addFolder: async (name: string, parent: string | null = null): Promise<string | null> => {
     try {
       const folder = await genApi.addFolder(name, parent);
+      changes++;
       set((s) => ({ folders: [folder, ...s.folders] }));
       return folder.id;
     } catch (err) {
@@ -457,18 +499,82 @@ export const library = {
       () => genApi.renameFolder(id, name),
     ),
   /** What was in it moves up to the folder around it. */
-  removeFolder: (id: string) => {
+  removeFolder: async (id: string): Promise<boolean> => {
     const up = get().folders.find((f) => f.id === id)?.parent ?? null;
-    return optimistic(
+    const done = await optimistic(
       'Could not delete the folder',
       () =>
         set((s) => ({
           folders: s.folders.filter((f) => f.id !== id).map((f) => (f.parent === id ? { ...f, parent: up } : f)),
           assets: s.assets.map((a) => (a.folder === id ? { ...a, folder: up } : a)),
         })),
-      // With none around it, what a session made is back in the session's.
-      () => genApi.deleteFolder(id).then(() => (up ? undefined : loadGenLibrary().catch(() => {}))),
+      () => genApi.deleteFolder(id),
     );
+    // With none around it, what a session made is back in the session's.
+    if (done && !up) await loadGenLibrary().catch(() => {});
+    return done;
+  },
+  /**
+   * A picture, a clip, a sound or 3D that is a file on the machine, into the library, filed
+   * with the session on screen. The same file again is the same asset. `isNew`: the library
+   * did not have it. Null when it could not be added.
+   */
+  addFile: async (path: string): Promise<{ asset: AssetInfo; isNew: boolean } | null> => {
+    const session = useStore.getState().selectedSessionId;
+    // From before it is asked for: an agent adds files itself, and this one may be there.
+    const had = new Set(get().assets.map((a) => a.id));
+    try {
+      const { status, body } = await fileRequest('addAsset', { paths: [path], ...(session ? { sessionIds: [session] } : {}) });
+      const { asset, error } = (body ?? {}) as { asset?: AssetInfo; error?: string };
+      if (status !== 200 || !asset) throw new Error(error ?? (status === 400 ? 'This machine’s Lines is too old for it. Restart or update it.' : status === 404 ? 'The file is not there any more.' : `It answered ${status}.`));
+      await loadGenLibrary();
+      return { asset, isNew: !had.has(asset.id) };
+    } catch (err) {
+      genFailed('Could not add it to Assets', err);
+      return null;
+    }
+  },
+  /**
+   * Puts what was dropped in a place: a star, a tag, a folder, or one made for it
+   * (NEW_FOLDER). What is there already is left alone. It says what was done, and can be
+   * taken back. A file is taken into the library first. `told.folder` hears of the folder
+   * made, `told.there` of the file's asset once it shows in its place. Whether it was done.
+   */
+  put: async (what: AssetInfo[] | { file: string }, place: Place, told: { folder?: (id: string) => void; there?: (id: string) => void } = {}): Promise<boolean> => {
+    const made = place === NEW_FOLDER ? await library.addFolder(freeName('New folder', get().folders.flatMap((f) => (f.parent ? [] : [f.name])))) : null;
+    if (place === NEW_FOLDER && !made) return false;
+    if (made) told.folder?.(made);
+    const file = 'file' in what ? await library.addFile(what.file) : null;
+    if (!Array.isArray(what) && !file) {
+      if (made) void library.removeFolder(made);
+      return false;
+    }
+    const assets = Array.isArray(what) ? what : [assetOf(file!.asset.id) ?? file!.asset];
+    const added = !!file?.isNew;
+    const tag = tagAt(place, get().tags)?.name;
+    const folder = made ?? (place === 'uploads' ? null : place);
+    const fresh = assets.filter((a) => (place === 'starred' ? !a.starred : tag ? !a.tags?.includes(tag) : moves(a, folder)));
+    const ids = fresh.map((a) => a.id);
+    const change = !ids.length ? true : tag ? library.tagAll(ids, tag, true) : place === 'starred' ? library.setStar(ids, true) : library.move(ids, folder);
+    if (file) told.there?.(file.asset.id);
+    if (!(await change)) return false;
+    // It has said so itself, with its own way back.
+    if (tag && ids.length && !added) return true;
+    const undo = async () => {
+      if (tag && ids.length) await library.tag(ids, [], [tag]);
+      else if (place === 'starred' && ids.length) await library.setStar(ids, false);
+      else if (ids.length) {
+        const from = new Map<string | null, string[]>();
+        for (const a of fresh) from.set(a.folder, [...(from.get(a.folder) ?? []), a.id]);
+        for (const [to, those] of from) await library.move(those, to);
+      }
+      // After its star and its folder: added again, it is back as it was when it went.
+      if (added) await library.remove(...assets.map((a) => a.id));
+      if (made) await library.removeFolder(made);
+    };
+    const to = tag ? { tag } : place === 'starred' ? { starred: true as const } : { folder: placeName(folder ?? 'uploads', get().folders) ?? 'the folder' };
+    set({ note: { words: dropWords(assets, to, fresh.length, added), ...(fresh.length || added ? { undo: () => void undo() } : {}) } });
+    return true;
   },
   /** An asset as a file of the user's own, for a chat message. */
   file: async (id: string): Promise<File> => {
@@ -517,6 +623,7 @@ export const library = {
     for (const file of files) {
       try {
         const asset = await genApi.upload(file, folder);
+        changes++;
         done.push(asset);
         set((s) => ({ assets: [asset, ...s.assets.filter((a) => a.id !== asset.id)] }));
       } catch (err) {
@@ -542,6 +649,8 @@ export function pickUpload(folder: string | null, accept = 'image/*,video/*,audi
 
 /** What an asset dragged from the library carries: its id. A type of its own, so no text dropped here is taken for one. */
 export const ASSET_DRAG_TYPE = 'application/x-lines-asset';
+/** The same of a file on the machine, which is no asset yet: its path. */
+export const FILE_DRAG_TYPE = 'application/x-lines-file';
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 const saveDrafts = () => {

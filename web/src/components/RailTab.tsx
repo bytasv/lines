@@ -4,7 +4,7 @@ import { IconFolders, IconMessage2, IconPhoto } from '@tabler/icons-react';
 import type { SessionMeta } from '@lines/shared';
 import { useStore } from '../store';
 import { sessionRowMeta } from '../lib/format';
-import { useGenEnabled } from '../lib/gen';
+import { useAssetsEnabled } from '../lib/gen';
 import { MOD } from '../lib/platform';
 import { hiddenChat } from '../lib/sidePanels';
 
@@ -38,8 +38,8 @@ export function RailTab({ projects }: { /** The projects panel is hidden. */ pro
   const setProjectsHidden = useStore((s) => s.setProjectsHidden);
   const setChatHidden = useStore((s) => s.setChatHidden);
   // The hidden panel comes back as what it was.
-  const genEnabled = useGenEnabled();
-  const assets = useStore((s) => s.assetsOpen) && genEnabled;
+  const assetsEnabled = useAssetsEnabled();
+  const assets = useStore((s) => s.assetsOpen) && assetsEnabled;
   if (!projects && !chatId) return null;
   const status = chatStatus(session);
   return (

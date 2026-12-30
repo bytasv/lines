@@ -10,7 +10,7 @@ import { MachineChip, machineState, useThisMachine } from './MachineState';
 import { Count, OnlineDot, PHONE_PALETTE, PhoneBar, PhoneIconButton } from './PhoneBar';
 import { HeaderActions } from './ProjectTabs';
 import { AssetsRow } from './assets/PhoneAssets';
-import { useGenEnabled } from '../lib/gen';
+import { useAssetsEnabled } from '../lib/gen';
 import { SettingsModal } from './SettingsModal';
 import { UsageIndicator } from './UsageIndicator';
 import styles from './Phone.module.css';
@@ -26,8 +26,8 @@ export function MachineList() {
   const openMachine = useStore((s) => s.openMachine);
   const here = useThisMachine();
   // One row is lit, for what the layer over this one shows.
-  const genEnabled = useGenEnabled();
-  const assets = useStore((s) => s.assetsOpen) && genEnabled;
+  const assetsEnabled = useAssetsEnabled();
+  const assets = useStore((s) => s.assetsOpen) && assetsEnabled;
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   // Mounted for as long as the app is, so it asks again whenever it is looked at.

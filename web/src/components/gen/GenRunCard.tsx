@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Collapse, Tooltip, UnstyledButton } from '@mantine/core';
-import { IconDownload, IconFolder, IconPhoto, IconPlayerPauseFilled, IconPlayerPlayFilled, IconStar, IconStarFilled, IconWand } from '@tabler/icons-react';
+import { IconDownload, IconFolder, IconPhoto, IconPlayerPauseFilled, IconPlayerPlayFilled, IconWand } from '@tabler/icons-react';
 import {
   formatSeconds,
   genEnded,
@@ -30,6 +30,7 @@ import { MakerMark } from './MakerMark';
 import { RefTiles } from './RefTiles';
 import { AssetFace, AudioRow, genProgress, MakingFace, MakingSound, usePlayer, useTicking } from './media';
 import { spend } from './spend';
+import { TileStar } from './TileStar';
 import { useScrub } from './useScrub';
 import './gen.css';
 
@@ -158,12 +159,6 @@ function ResultTile({ asset, onOpen, onUse, own }: { asset: AssetInfo; onOpen: (
       {!phone && own && (
         <div className="lines-gen-tile-shade">
           <div className="lines-gen-tile-top">
-            <Chip
-              square
-              label={asset.starred ? 'Unstar' : 'Star'}
-              icon={asset.starred ? <IconStarFilled size={12} /> : <IconStar size={13} />}
-              onClick={() => void library.star(asset.id)}
-            />
             <Chip square label="Download" icon={<IconDownload size={13} />} onClick={() => void library.download(asset.id)} />
           </div>
           <div className="lines-gen-tile-bottom">
@@ -179,11 +174,7 @@ function ResultTile({ asset, onOpen, onUse, own }: { asset: AssetInfo; onOpen: (
           </div>
         </div>
       )}
-      {asset.starred && (
-        <span className="lines-gen-tile-star">
-          <IconStarFilled size={13} />
-        </span>
-      )}
+      <TileStar asset={asset} plain={phone || !own} />
       {video && (
         <>
           <UnstyledButton
@@ -213,13 +204,19 @@ function ResultTile({ asset, onOpen, onUse, own }: { asset: AssetInfo; onOpen: (
 function Result({ result, endedAt, sound, slim, own, among, onUse }: { result: GenResult; endedAt?: number; sound: boolean; slim: boolean; own: boolean; among: string[]; onUse: (asset: AssetInfo, how: AssetUse) => void }) {
   const asset = useAsset(result.id);
   const loaded = useGenStore((s) => s.libraryLoaded && s.libraryAt > (endedAt ?? 0));
+  const phone = useIsPhone();
   if (!asset)
     return (
       <div className="lines-gen-tile" style={sound ? { height: 28, aspectRatio: 'auto', background: 'none', cursor: 'default' } : { cursor: 'default' }}>
         <span className="lines-gen-gone">{loaded ? `${result.name} was deleted` : ''}</span>
       </div>
     );
-  if (sound) return <AudioRow asset={asset} compact={slim} />;
+  if (sound)
+    return (
+      <div {...(own && !phone ? assetDrag(asset) : {})}>
+        <AudioRow asset={asset} compact={slim} />
+      </div>
+    );
   return <ResultTile asset={asset} own={own} onUse={(how) => onUse(asset, how)} onOpen={() => viewAsset(asset.id, among)} />;
 }
 

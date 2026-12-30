@@ -44,7 +44,7 @@ import { useStore } from '../store';
 import { MachineDot } from './MachineDot';
 import { GateHint, GateShell } from './GateShell';
 import { UserMenu } from './UserMenu';
-import { GEN_WITHOUT_MACHINE, useGenEnabled, useGenSync } from '../lib/gen';
+import { GEN_WITHOUT_MACHINE, useAssetsEnabled, useGenSync } from '../lib/gen';
 import { OfflineAssets } from './assets/OfflineAssets';
 
 /** After this long, a connection that has not landed is worth explaining rather than just spinning. */
@@ -146,7 +146,7 @@ export function ConnectingMachine({
 
   // The asset library is on the server: there without the machine, for a user who has it.
   useGenSync(GEN_WITHOUT_MACHINE && (offline || slow));
-  const genEnabled = useGenEnabled();
+  const assetsEnabled = useAssetsEnabled();
   const [assetsOpen, setAssetsOpen] = useState(false);
 
   const reconnect = async () => {
@@ -216,7 +216,7 @@ export function ConnectingMachine({
         >
           Reconnect now
         </Button>
-        {genEnabled && (
+        {assetsEnabled && (
           <Button variant="light" size="xs" leftSection={<IconPhoto size={14} />} onClick={() => setAssetsOpen(true)}>
             Open Assets
           </Button>
@@ -274,7 +274,7 @@ export function ConnectingMachine({
   return (
     <>
       {slot ? createPortal(help, slot) : help}
-      {assetsOpen && genEnabled && <OfflineAssets machine={name} away={offline} onReconnect={reconnect} onClose={() => setAssetsOpen(false)} />}
+      {assetsOpen && assetsEnabled && <OfflineAssets machine={name} away={offline} onReconnect={reconnect} onClose={() => setAssetsOpen(false)} />}
     </>
   );
 }

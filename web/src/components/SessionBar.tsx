@@ -5,7 +5,7 @@ import { IconCheck, IconCopy, IconDots, IconFileText, IconLayoutBoard, IconLayou
 import { findWorktree, isLinesSession } from '@lines/shared';
 import { useCanOnSession } from '../lib/can';
 import { turnCostLabel } from '../lib/format';
-import { useGenEnabled, useGenStore } from '../lib/gen';
+import { useAssetsEnabled, useGenStore } from '../lib/gen';
 import { openDesigns } from '../lib/kubiPreview';
 import { openPlan } from '../lib/sessionPane';
 import { SHARING_ENABLED } from '../lib/shares';
@@ -38,7 +38,7 @@ export function SessionBar() {
   const unseen = session?.unseenDesigns?.length ?? 0;
   const plan = useSessionPlans(id).at(-1);
   // What was made here is in the library, in this session's folder: a phone has no pane for it.
-  const genEnabled = useGenEnabled();
+  const assetsEnabled = useAssetsEnabled();
   const made = useGenStore((s) => {
     const folder = s.folders.find((f) => f.session && f.session.id === id)?.id;
     return folder && s.assets.some((a) => a.folder === folder) ? folder : undefined;
@@ -87,7 +87,7 @@ export function SessionBar() {
           </UnseenMark>
         </PhoneIconButton>
       )}
-      {genEnabled && made && (
+      {assetsEnabled && made && (
         <PhoneIconButton
           label="Assets"
           onClick={() => {

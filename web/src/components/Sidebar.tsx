@@ -122,7 +122,7 @@ import {
 import { OpenProjectButton, OpenProjectItems, ProjectActionsMenu } from './ProjectTabs';
 import { FileSearchResults, FlagToggle } from './FileSearchPanel';
 import { FileTree } from './FileTree';
-import { useGenEnabled, useGenStore } from '../lib/gen';
+import { useAssetsEnabled, useGenEnabled, useGenStore } from '../lib/gen';
 import { KindGlyph } from './gen/KindGlyph';
 import { LibrarySidebar } from './assets/LibrarySidebar';
 import { PillSwitch } from './PillSwitch';
@@ -1566,8 +1566,8 @@ export function Sidebar({
   const hideIgnored = useStore((s) => s.hideIgnored);
   const setHideIgnored = useStore((s) => s.setHideIgnored);
   const activeFile = useStore((s) => s.activeFileTab);
-  const genEnabled = useGenEnabled();
-  const assetsShown = useStore((s) => s.assetsOpen) && genEnabled;
+  const assetsEnabled = useAssetsEnabled();
+  const assetsShown = useStore((s) => s.assetsOpen) && assetsEnabled;
 
   // The sidebar search, open over the session list. The scope toggle by its input
   // picks what is searched.

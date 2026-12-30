@@ -6581,7 +6581,7 @@
       "id": "gen-ai",
       "name": "Gen AI and the asset library",
       "doc": "features/gen-ai.md",
-      "purpose": "Generate pictures, clips, sounds and 3D from a session through the agent's card or the Gen AI tab, with the price shown first; keep results in a per-user asset library with folders, tags, previews and an agent tool set. Private: only accounts with Gen AI see it.",
+      "purpose": "Generate pictures, clips, sounds and 3D from a session through the agent's card or the Gen AI tab, with the price shown first; keep results in a per-user asset library with folders, tags, previews and an agent tool set. The library is everyone's; generating is switched on per account.",
       "covers": [
         "gen-runs",
         "asset-library",
@@ -6590,6 +6590,7 @@
       ],
       "entryPoints": [
         "web/src/components/gen/GenComposer.tsx",
+        "web/src/components/assets/RailAssets.tsx",
         "web/src/components/assets/AssetBrowser.tsx",
         "server/src/genAi.ts",
         "storage/src/gen/routes.ts"
@@ -6614,7 +6615,12 @@
         "web/src/components/assets/SidebarTags.tsx",
         "web/src/components/assets/ManageTags.tsx",
         "web/src/components/assets/ResultsBar.tsx",
-        "web/src/components/assets/TagPicker.tsx"
+        "web/src/components/assets/TagPicker.tsx",
+        "web/src/components/assets/MiniLibrary.tsx",
+        "web/src/components/gen/AssetDrop.tsx",
+        "web/src/components/gen/TileStar.tsx",
+        "web/src/components/gen/drawStarDust.ts",
+        "web/src/lib/starDust.ts"
       ],
       "symbols": [
         "GenLibrary",
@@ -6635,16 +6641,18 @@
         "storage/src/gen/access.test.ts",
         "server/src/genAi.test.ts",
         "server/src/genTags.test.ts",
-        "server/src/assets.test.ts"
+        "server/src/assets.test.ts",
+        "server/src/starDust.test.ts"
       ],
       "businessRules": [
-        "Gen AI only for accounts with access; never shown to guests",
+        "The asset library is for everyone signed in; generating only for accounts it is switched on for (GenAccess.enabled against GenAccess.assets); guests see neither",
         "Monthly spend cap per user, default $50",
         "Restricted models only for users granted them by slug in Clerk (genAiModels)",
         "Sidebar shows only tags the user chose",
         "At most 20 tags per asset and 1000 per library",
         "Library loads the newest 5000 assets; bulk tagging reaches only those",
         "uploads through a bridge-relayed window are owner-only and capped at 45 MB per file",
+        "a drop into the library stars or moves only what is not there already, and Undo puts each one back; a file dropped is added first and removed by Undo only if it was not there before",
         "pictures, clips and 3D in the library, runs, hover cards and the picker are square with the whole picture inside; tiny thumbnails stay cropped; large viewers keep the real ratio"
       ],
       "architecturalRules": [

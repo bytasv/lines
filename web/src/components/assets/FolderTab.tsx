@@ -1,15 +1,16 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { Button, Menu, Text, Tooltip, UnstyledButton } from '@mantine/core';
-import { IconCheck, IconFolder, IconFolderPlus, IconHourglass, IconPhotoPlus, IconSearch, IconSelectAll, IconSparkles, IconStack2, IconStar, IconStarFilled, IconTag, IconUpload, IconX } from '@tabler/icons-react';
+import { Button, Menu, Text, UnstyledButton } from '@mantine/core';
+import { IconCheck, IconFolder, IconFolderPlus, IconHourglass, IconPhotoPlus, IconSearch, IconSelectAll, IconSparkles, IconStack2, IconTag, IconUpload, IconX } from '@tabler/icons-react';
 import { genUsd, type AssetInfo, type GenJobInfo } from '@lines/shared';
 import { byFolder, bySort, folderAndInside, foldersIn, GOING, hasTags, inPlace, isList, KIND_FILTERS, matchesQuery, placeName, placeOfRun, runOf, tagAt, type AssetSort, type KindFilter } from '../../lib/assets';
 import { assetDrag, useFolderDrop } from '../gen/AssetDrop';
-import { library, pickUpload, useAsset, useGenStore } from '../../lib/gen';
+import { library, pickUpload, useAsset, useGenEnabled, useGenStore } from '../../lib/gen';
 import { canUpload } from '../../lib/genApi';
 import { PillSwitch } from '../PillSwitch';
 import { kindPills } from '../gen/KindGlyph';
 import { MakerMark } from '../gen/MakerMark';
 import { AssetFace, genProgress, KindBadge, MakingFace, useTicking, Waveform } from '../gen/media';
+import { TileStar } from '../gen/TileStar';
 import { useScrub } from '../gen/useScrub';
 import { LibraryWait } from './AssetBrowser';
 import { RunGlyph, RunHover, RunMenuItems, runWords, showRunOf } from './GoingRun';
@@ -69,28 +70,9 @@ function Tile({
         )}
         {layer}
         <KindBadge asset={a} />
-        {a.starred && (
-          <span className="lines-gen-tile-star">
-            <IconStarFilled size={12} />
-          </span>
-        )}
-        <div className="lines-gen-tile-shade">
-          <div className="lines-gen-tile-top">
-            <Tooltip label={a.starred ? 'Unstar' : 'Star'} openDelay={300}>
-              <UnstyledButton
-                className="lines-gen-chip"
-                data-square
-                aria-label={a.starred ? 'Unstar' : 'Star'}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void library.star(a.id);
-                }}
-              >
-                {a.starred ? <IconStarFilled size={12} /> : <IconStar size={13} />}
-              </UnstyledButton>
-            </Tooltip>
-          </div>
-        </div>
+        <div className="lines-gen-tile-shade" />
+        {/* While some are picked, the header stars them. */}
+        <TileStar asset={a} plain={picks.picked.length > 0} />
         <UnstyledButton
           className="lines-gen-check"
           role="checkbox"
@@ -145,6 +127,7 @@ function MakingTile({ job, lit, onMenu, onShow }: { job: GenJobInfo; lit: boolea
 
 /** A folder's tab, a list's or a tag's: what is in it, as a grid. */
 export function FolderTab({ place, onOpen, onUse }: { place: string; onOpen: OpenLibraryTab; onUse: UseAsset }) {
+  const generates = useGenEnabled();
   const assets = useGenStore((s) => s.assets);
   const folders = useGenStore((s) => s.folders);
   const allTags = useGenStore((s) => s.tags);
@@ -365,7 +348,7 @@ export function FolderTab({ place, onOpen, onUse }: { place: string; onOpen: Ope
                         ? 'Nothing here yet.'
                         : tag
                         ? 'Nothing has this tag yet. Add assets, or drag one onto it in the sidebar.'
-                        : `Nothing in ${name} yet. Drag an asset onto it in the sidebar, or save a generation to it.`}
+                        : `Nothing in ${name} yet. Drag an asset onto it in the sidebar${generates ? ', or save a generation to it' : ''}.`}
                   </Text>
                 </div>
               )}

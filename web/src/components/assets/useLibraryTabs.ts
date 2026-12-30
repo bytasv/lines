@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useGenEnabled, useGenStore } from '../../lib/gen';
+import { useAssetsEnabled, useGenStore } from '../../lib/gen';
 import { FOLDER_TAB_PREFIX, ASSET_TAB_PREFIX } from '../../lib/sessionTabs';
 import { useStore } from '../../store';
 import { libraryName } from './shared';
@@ -10,7 +10,7 @@ import { libraryName } from './shared';
  * yet about what is in it, and not for somebody who has none.
  */
 export function useLibraryTabs(): void {
-  const enabled = useGenEnabled();
+  const enabled = useAssetsEnabled();
   const loaded = useGenStore((s) => s.libraryLoaded);
   const assets = useGenStore((s) => s.assets);
   const folders = useGenStore((s) => s.folders);

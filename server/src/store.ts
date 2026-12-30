@@ -1134,7 +1134,7 @@ export function createStore(root: string, options: { sharedRoot?: string } = {})
     /** Missing or torn reads as nothing open: storage still has every job, only its end is not written here. */
     loadGenJobs(): GenJobsFile {
       const raw = readJson<Partial<GenJobsFile> | null>(GEN_JOBS_FILE, null);
-      return { ...(raw?.enabled === true ? { enabled: true } : {}), jobs: Array.isArray(raw?.jobs) ? raw.jobs : [] };
+      return { ...(raw?.enabled === true ? { enabled: true } : {}), ...(raw?.assets === true ? { assets: true } : {}), jobs: Array.isArray(raw?.jobs) ? raw.jobs : [] };
     },
 
     /** Written beside and moved over: a crash mid-write must not lose the key of a job that is being paid for. */

@@ -778,6 +778,10 @@ test('the Gen AI tools are offered only to a user who has it, and the coordinato
     assert.deepEqual(gen(codexToolManifest({ kubi })), []);
     assert.deepEqual(gen(linesToolManifest({ kubi, role: 'lines' })), []);
     assert.deepEqual(gen(linesToolManifest({ kubi, genAi: true, role: 'lines' })), library);
+    // The library alone: nothing that generates, and all of what looks and tidies.
+    assert.deepEqual(gen(linesToolManifest({ kubi, assets: true, role: 'lines' })), library);
+    assert.deepEqual(gen(linesToolManifest({ kubi, assets: true })), [...all.slice(3), 'asset_add', ...tidying]);
+    assert.deepEqual(gen(codexToolManifest({ kubi, assets: true })), [...all.slice(3), 'asset_add', ...tidying]);
     assert.deepEqual(gen(linesToolManifest({ kubi, genAi: true })), [...all, 'asset_add', ...tidying, 'gen_propose']);
   }
   assert.ok(!JSON.stringify(linesToolManifest({ kubi: false, genAi: true, role: 'lines' }).tools).includes('saveTo'), 'it has no project to save into');
@@ -791,10 +795,12 @@ test('the Gen AI tools are offered only to a user who has it, and the coordinato
 
 test('a Gen AI call is refused without the flag, from the coordinator, and where nobody can be asked', async () => {
   const h = harness();
-  for (const name of ['gen_list_models', 'gen_propose', 'asset_get']) {
-    assert.match(text(await h.call(name, {})), /not switched on/);
-  }
-  const ctx = { ...h.ctx, genAi: { enabled: true } } as unknown as typeof h.ctx;
+  for (const name of ['gen_list_models', 'gen_propose']) assert.match(text(await h.call(name, {})), /not switched on/);
+  assert.match(text(await h.call('asset_get', {})), /no asset library/);
+  const withLibrary = createMcpDispatcher({ ...h.ctx, genAi: { enabled: false, assets: true, library: async () => ({ assets: [], folders: [] }) } } as unknown as typeof h.ctx, undefined, { allowWrites: true });
+  assert.match(text(await withLibrary('asset_list', {})), /"total": 0/);
+  assert.match(text(await withLibrary('gen_propose', {})), /not switched on/);
+  const ctx = { ...h.ctx, genAi: { enabled: true, assets: true } } as unknown as typeof h.ctx;
   const codex = createMcpDispatcher(ctx, undefined, { allowWrites: false, allowNoCard: true });
   assert.match(text(await codex('gen_propose', { modelSlug: 'a', prompt: 'b' })), /cannot be proposed from this session/);
   assert.match(text(await codex('asset_get', { assetId: 'a', saveTo: 'x.png' })), /cannot be saved from this session/);
@@ -806,6 +812,7 @@ test('a codex session deletes assets once the user has said so on a card that na
   const changed: unknown[] = [];
   const genAi = {
     enabled: true,
+    assets: true,
     deletion: async (input: Record<string, unknown>) => (input.assetIds as string[]).includes('gone') ? { ok: false, message: 'Not in the library: gone.' } : { ok: true, input: { ...input, assets: [{ id: 'a', name: 'desk', kind: 'image' }] } },
     change: async (...args: unknown[]) => void changed.push(args),
   };

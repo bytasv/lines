@@ -3,7 +3,7 @@ import { ActionIcon, Center, Group, Menu, Text, UnstyledButton } from '@mantine/
 import { IconChevronDown, IconCircleCheck, IconDots, IconFolder, IconFolderPlus, IconPhoto, IconSearch, IconStarFilled, IconUpload, IconX } from '@tabler/icons-react';
 import { genEnded, type AssetFolderInfo, type AssetInfo, type GenJobInfo } from '@lines/shared';
 import { byFolder, bySort, folderPath, foldersIn, hasTags, inPlace, KIND_FILTERS, matchesQuery, type AssetSort, type KindFilter } from '../../lib/assets';
-import { library, pickUpload, useAsset, useGenEnabled, useGenStore, viewAsset } from '../../lib/gen';
+import { library, pickUpload, useAsset, useAssetsEnabled, useGenStore, viewAsset } from '../../lib/gen';
 import { canUpload } from '../../lib/genApi';
 import { useStore } from '../../store';
 import { PHONE_PALETTE, PhoneBar, PhoneIconButton, PhoneNotice } from '../PhoneBar';
@@ -26,7 +26,7 @@ import phone from '../Phone.module.css';
 
 /** Under the machines, as one of them stands. */
 export function AssetsRow() {
-  const enabled = useGenEnabled();
+  const enabled = useAssetsEnabled();
   const count = useGenStore((s) => s.assets.length);
   const running = useGenStore((s) => Object.values(s.jobs).filter((j) => !genEnded(j.state)).length);
   const selected = useStore((s) => s.assetsOpen);
@@ -252,7 +252,7 @@ export function PhoneAssets({ alone }: { /** Without the app's layers around it:
         corner={!alone}
         up={alone ? undefined : { label: 'Assets. Back to the machines', go: () => useStore.getState().setPhoneView('machines') }}
         title="Assets"
-        meta={access ? `${spendWords(access.spentUsd, access.capUsd)} this month` : undefined}
+        meta={access?.enabled ? `${spendWords(access.spentUsd, access.capUsd)} this month` : undefined}
       >
         {canUpload() && (
           <PhoneIconButton label="Upload" onClick={() => pickUpload(null)}>

@@ -39,6 +39,8 @@ class Storage {
   jobs = new Map<string, GenJobInfo & { readKey: string }>();
   calls: { method: string; path: string; auth?: string; key?: string }[] = [];
   enabled = true;
+  /** Left out, as a server from before it was told apart does. */
+  hasLibrary: boolean | undefined;
   /** What the next run is refused with. */
   refuse: { status: number; error: string } | null = null;
   /** The run goes through and its answer is lost, or nothing is there at all. */
@@ -55,7 +57,7 @@ class Storage {
     if (this.down === 'all') throw new Error('fetch failed');
     const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
     if (pathname === '/file') return new Response(this.file);
-    if (pathname === '/gen/access') return json(200, { enabled: this.enabled, spentUsd: 0, capUsd: 50 });
+    if (pathname === '/gen/access') return json(200, { enabled: this.enabled, assets: this.hasLibrary, spentUsd: 0, capUsd: 50 });
     if (pathname === '/gen/models') return json(200, { models: this.models });
     if (pathname === '/assets') return json(200, { assets: this.assets, folders: [{ id: 'hero', name: 'Hero', parent: null }, { id: 'two', name: 'Two', parent: 'hero' }] });
     if (pathname === '/assets/upload') return json(200, { asset: { name: new URL(url).searchParams.get('name'), folder: new URL(url).searchParams.get('folder'), text: Buffer.from(init.body as Uint8Array).toString() } });
@@ -240,7 +242,18 @@ describe('a run', () => {
     h.storage.enabled = false;
     assert.match(((await h.submit()) as { reason: string }).reason, /not switched on/);
     assert.equal(h.gen.enabled, false);
+    assert.equal(h.gen.assets, false, 'a server that does not say has them go together');
     assert.equal(h.storage.jobs.size, 0);
+  });
+
+  test('the library without the flag: it is there, kept for the next start, and nothing runs', async () => {
+    const h = harness();
+    h.storage.enabled = false;
+    h.storage.hasLibrary = true;
+    await h.gen.checkAccess();
+    assert.deepEqual([h.gen.enabled, h.gen.assets], [false, true]);
+    assert.deepEqual([h.store.loadGenJobs().enabled, h.store.loadGenJobs().assets], [undefined, true]);
+    assert.match(((await h.submit()) as { reason: string }).reason, /not switched on/);
   });
 
   test('that failed or was cancelled is charged what the provider says, and nothing when it says nothing', async () => {

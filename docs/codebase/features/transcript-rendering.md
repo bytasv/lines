@@ -32,6 +32,8 @@ How everything in the transcript is drawn: text, tool calls, and subagent runs.
   usage, workflow step output, turn summaries), and gives the spawning card its own header,
   container, and agent-identity badge — its glyph shared with the live `ActivityRow` via one lookup
   so a running agent and the card that replaces it always match.
+- **Files to the library** — a file named in a reply (its chip or its strip tile) can be dragged
+  onto the Assets button, which adds it to Assets; see [gen-ai](gen-ai.md).
 
 ## Entry points
 

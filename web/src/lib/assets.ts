@@ -3,7 +3,7 @@
  * list is filtered and sorted, and what is picked in it. Pure, tested in
  * server/src/assets.test.ts.
  */
-import { ASSET_KINDS, isModelRun, type AssetFolderInfo, type AssetInfo, type AssetKind, type GenJobInfo, type TagInfo } from '@lines/shared';
+import { AGENT_FILE_MODEL, ASSET_KINDS, assetFileKind, isModelRun, type AssetFolderInfo, type AssetInfo, type AssetKind, type GenJobInfo, type TagInfo } from '@lines/shared';
 
 /** A folder's id, one of the lists every library has, or a tag (`tagPlace`). */
 export type Place = string;
@@ -50,6 +50,9 @@ export function inPlace(place: Place, folders: readonly AssetFolderInfo[], tags:
   const ids = folderAndInside(place, folders);
   return (a) => ids.has(a.folder ?? '');
 }
+
+/** Whether a move to a folder is one for it. `null`: out of its folder, which only an upload can be. */
+export const moves = (a: Pick<AssetInfo, 'folder' | 'made'>, folder: string | null): boolean => a.folder !== folder && (folder !== null || !a.made);
 
 /** Assets by the folder they are in, in the order they come. */
 export function byFolder(assets: readonly AssetInfo[]): Map<string, AssetInfo[]> {
@@ -194,3 +197,110 @@ export interface Box {
   bottom: number;
 }
 export const meets = (a: Box, b: Box): boolean => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+// ---------------------------------------------------------------------------
+// The mini library (MiniLibrary.tsx), and what is dropped into it
+
+/** A folder that is still to be made, or was just made there. */
+export const NEW_FOLDER: Place = 'new';
+
+/** Whether there is something for a place to do with what is let go on it. A star is given again without harm. */
+export function takesDrop(place: Place, assets: readonly Pick<AssetInfo, 'folder' | 'made' | 'tags'>[], tags: readonly TagInfo[]): boolean {
+  if (place === 'starred' || place === NEW_FOLDER) return true;
+  if (place === 'all' || place === GOING) return false;
+  const tag = tagAt(place, tags);
+  return assets.some((a) => (tag ? !a.tags?.includes(tag.name) : moves(a, place === 'uploads' ? null : place)));
+}
+
+/** The latest of the sessions' folders that are listed: there may be hundreds. */
+const SESSIONS_SHOWN = 3;
+export interface FolderRow {
+  folder: AssetFolderInfo;
+  /** Inside the one above. */
+  deep: boolean;
+}
+/**
+ * The folders on the left: every one of the user's with the ones inside it, and in Generations
+ * the latest sessions', `session`'s first and always the chosen one (`at`). One just made there
+ * stays at the end, where it was dropped on.
+ */
+export function folderRows(folders: readonly AssetFolderInfo[], held: ReturnType<typeof byFolder>, session: string | null, at: Place): FolderRow[] {
+  const inside = (parent: AssetFolderInfo): AssetFolderInfo[] => {
+    const all = foldersIn(parent.id, folders, held);
+    const made = all.filter((f) => f.session);
+    const latest = [...made.filter((f) => f.session!.id === session), ...made.filter((f) => f.session!.id !== session)].slice(0, SESSIONS_SHOWN);
+    return [...all.filter((f) => !f.session), ...latest, ...made.filter((f) => f.id === at && !latest.includes(f))];
+  };
+  const top = foldersIn(null, folders, held);
+  return [...top.filter((f) => f.id !== NEW_FOLDER), ...top.filter((f) => f.id === NEW_FOLDER)].flatMap((folder) => [
+    { folder, deep: false },
+    ...inside(folder).map((f) => ({ folder: f, deep: true })),
+  ]);
+}
+
+/** How many each place holds. */
+export function countPlaces(assets: readonly AssetInfo[], folders: readonly AssetFolderInfo[], tags: readonly TagInfo[]): Map<Place, number> {
+  const counts = new Map<Place, number>();
+  const add = (place: Place | null | undefined) => place && counts.set(place, (counts.get(place) ?? 0) + 1);
+  const around = new Map(folders.map((f) => [f.id, f.parent]));
+  const byName = new Map(tags.map((t) => [t.name, tagPlace(t)]));
+  for (const a of assets) {
+    add('all');
+    if (a.starred) add('starred');
+    if (!a.made) add('uploads');
+    add(a.folder);
+    if (a.folder) add(around.get(a.folder));
+    for (const tag of a.tags ?? []) add(byName.get(tag));
+  }
+  return counts;
+}
+
+/** A name nothing beside it has: its own, or the next number of it. */
+export function freeName(name: string, taken: readonly string[]): string {
+  let free = name;
+  for (let n = 2; taken.includes(free); n++) free = `${name} ${n}`;
+  return free;
+}
+
+/** What was just done with what was dropped. `changed`: how many of them were not there already. `added`: it was a file until then. */
+export function dropWords(assets: readonly Pick<AssetInfo, 'name'>[], to: { starred: true } | { tag: string } | { folder: string }, changed: number, added = false): string {
+  const one = assets.length === 1;
+  const those = (n: number) => (one ? assets[0].name : `${n.toLocaleString('en')} asset${n === 1 ? '' : 's'}`);
+  const is = one ? 'is' : 'are';
+  if ('tag' in to) return added ? `${those(1)} added and tagged “${to.tag}”` : changed ? `${those(changed)} tagged “${to.tag}”` : `${those(assets.length)} ${is} tagged “${to.tag}” already`;
+  if ('starred' in to) return added ? `${those(1)} added and starred` : changed ? `${those(changed)} starred` : `${those(assets.length)} ${is} starred already`;
+  if (added) return `${those(1)} added to ${to.folder}`;
+  return changed ? `${those(changed)} moved to ${to.folder}` : `${those(assets.length)} ${is} in ${to.folder} already`;
+}
+
+/**
+ * A file on the machine as the asset it would be, for as long as it is on its way to the
+ * library. It has no address of its own: `thumb` is a picture of it that the page has already.
+ */
+export function fileAsAsset(path: string, seen: { url?: string; width?: number; height?: number; seconds?: number; peaks?: number[] } = {}): AssetInfo | null {
+  const kind = assetFileKind(path);
+  if (!kind) return null;
+  const name = path.split('/').at(-1) || path;
+  const { url: thumb, ...rest } = seen;
+  // As storage has it: 3D goes for a picture there.
+  const as = kind === '3d' ? 'image' : kind;
+  return {
+    id: `file:${path}`,
+    name,
+    kind,
+    folder: null,
+    mime: '',
+    bytes: 0,
+    starred: false,
+    createdAt: Date.now(),
+    url: '',
+    ...(thumb ? { thumb } : {}),
+    ...rest,
+    made: {
+      jobId: '',
+      draft: { model: AGENT_FILE_MODEL, values: {}, prompt: '', refs: [], folder: null },
+      view: { title: name, kind: as, makes: as === 'audio' ? 'sound' : as, model: 'Agent', makerId: '', maker: '', brief: '', settings: [['File', path]], count: 1, ratio: null, seconds: 0 },
+      costUsd: 0,
+    },
+  };
+}

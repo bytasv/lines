@@ -1,7 +1,11 @@
 import { useState, type DragEvent } from 'react';
 import { refKind, type AssetInfo, type GenKind } from '@lines/shared';
-import type { Place } from '../../lib/assets';
-import { ASSET_DRAG_TYPE, assetOf, library, useGenStore } from '../../lib/gen';
+import { assetRatio, fileAsAsset, moves, type Place } from '../../lib/assets';
+import { useIsGuestOnSession } from '../../lib/can';
+import type { FilePreview } from '../../lib/filePreview';
+import { ASSET_DRAG_TYPE, assetOf, FILE_DRAG_TYPE, library, useAssetsEnabled, useGenStore } from '../../lib/gen';
+import { useIsPhone } from '../../lib/layout';
+import { useStore } from '../../store';
 import './gen.css';
 
 const LEAN = ['', 'translate(3px, 1px) rotate(8deg)', 'translate(-3px, 1px) rotate(-8deg)'];
@@ -20,6 +24,37 @@ function pileOf(assets: AssetInfo[]): HTMLElement {
   return document.body.appendChild(pile);
 }
 
+/** As wide, and as tall, as one alone is under the pointer. */
+const PRINT = { width: 112, height: 84 };
+/** One alone, small and beside the pointer: what it is over can be read. A sound is its shape, and what has no picture its name. */
+function printOf(a: AssetInfo): HTMLElement {
+  const src = a.thumb ?? (a.kind === 'image' ? a.url : undefined);
+  const print = src ? Object.assign(new Image(), { src, decoding: 'sync' }) : document.createElement('div');
+  print.className = 'lines-gen-print';
+  if (src) {
+    const ratio = assetRatio(a);
+    const width = Math.round(Math.min(PRINT.width, PRINT.height * ratio));
+    Object.assign(print.style, { width: `${width}px`, height: `${Math.max(24, Math.round(width / ratio))}px` });
+  } else if (a.kind === 'audio' && a.peaks?.length) {
+    const step = a.peaks.length / 18;
+    for (let i = 0; i < 18; i += 1) print.appendChild(document.createElement('i')).style.height = `${Math.max(8, a.peaks[Math.floor(i * step)])}%`;
+  } else print.appendChild(document.createElement('span')).textContent = a.name;
+  return document.body.appendChild(print);
+}
+
+/** Runs `then` once, when what was dragged off `el` has been let go. */
+function onceLetGo(el: Element, then: () => void): void {
+  // On the window: the row or card it came from may be gone by then. And on itself: one that
+  // is no longer in the page is the only one to hear of it.
+  const over = () => {
+    for (const type of ['dragend', 'drop'] as const) window.removeEventListener(type, over, true);
+    el.removeEventListener('dragend', over);
+    setTimeout(then);
+  };
+  for (const type of ['dragend', 'drop'] as const) window.addEventListener(type, over, true);
+  el.addEventListener('dragend', over);
+}
+
 /**
  * Makes an asset something to drag: onto a composer, the agent's card, or a folder.
  * `picked`: the ones it was picked with, which come along.
@@ -32,21 +67,51 @@ export const assetDrag = (asset: AssetInfo, picked: AssetInfo[] = []) => ({
     const all = along ? picked : [asset];
     e.dataTransfer.setData(ASSET_DRAG_TYPE, all.map((a) => a.id).join(' '));
     e.dataTransfer.effectAllowed = 'copyMove';
-    const pile = all.length > 1 ? pileOf([asset, ...all.filter((a) => a !== asset)]) : null;
-    if (pile) e.dataTransfer.setDragImage(pile, 24, 20);
+    const several = all.length > 1;
+    const shown = several ? pileOf([asset, ...all.filter((a) => a !== asset)]) : printOf(asset);
+    if (several) e.dataTransfer.setDragImage(shown, 24, 20);
+    else e.dataTransfer.setDragImage(shown, -8, -10);
     // After the browser has taken its picture of what is dragged.
     setTimeout(() => {
-      pile?.remove();
+      shown.remove();
       useGenStore.setState({ dragging: all, ...(along ? {} : { picked: null }) });
     });
-    // On the window: the row or card it came from may be gone by the time it is let go.
-    const over = () => {
-      for (const type of ['dragend', 'drop'] as const) window.removeEventListener(type, over, true);
-      setTimeout(() => useGenStore.setState({ dragging: null }));
-    };
-    for (const type of ['dragend', 'drop'] as const) window.addEventListener(type, over, true);
+    onceLetGo(e.currentTarget, () => useGenStore.setState({ dragging: null }));
   },
 });
+
+/**
+ * Makes a file named in a reply something to drag to the library (RailAssets), which takes it
+ * in first. Of a type of its own: a message and a folder have no use for it. Nothing where the
+ * library would not take it. `preview`: what is known of it already. `onStart`: it is on its way.
+ */
+export function useFileDrag(path: string | undefined, preview?: FilePreview, onStart?: () => void) {
+  const enabled = useAssetsEnabled();
+  const guest = useIsGuestOnSession(useStore((s) => s.selectedSessionId) ?? '');
+  const phone = useIsPhone();
+  if (!path || !enabled || guest || phone || !fileAsAsset(path)) return {};
+  return {
+    draggable: true,
+    onDragStart: (e: DragEvent<HTMLElement>) => {
+      // From a card over it, which is inside it only for React.
+      if (!e.currentTarget.contains(e.target as Node)) return;
+      e.stopPropagation();
+      const file = fileAsAsset(path, preview && { url: preview.url, width: preview.width, height: preview.height, seconds: preview.seconds, peaks: preview.peaks })!;
+      // A link brings its address along, and a message would take that as text.
+      e.dataTransfer.clearData();
+      e.dataTransfer.setData(FILE_DRAG_TYPE, path);
+      e.dataTransfer.effectAllowed = 'copy';
+      const shown = printOf(file);
+      e.dataTransfer.setDragImage(shown, -8, -10);
+      setTimeout(() => {
+        shown.remove();
+        useGenStore.setState({ draggingFile: file });
+      });
+      onceLetGo(e.currentTarget, () => useGenStore.setState({ draggingFile: null }));
+      onStart?.();
+    },
+  };
+}
 
 const dropped = (e: DragEvent): AssetInfo[] => e.dataTransfer.getData(ASSET_DRAG_TYPE).split(' ').flatMap((id) => assetOf(id) ?? []);
 
@@ -114,18 +179,17 @@ export function useFolderDrop(onMoved?: (folder: string) => void) {
   const [over, setOver] = useState<Place | null>(null);
   return (place: Place) => {
     const folder = place === 'uploads' ? null : place;
-    const moves = (a: AssetInfo) => a.folder !== folder && (folder !== null || !a.made);
     return {
       'data-over': over === place || undefined,
       onDragOver: (e: DragEvent) => {
-        if (!e.dataTransfer.types.includes(ASSET_DRAG_TYPE) || !dragging?.some(moves)) return;
+        if (!e.dataTransfer.types.includes(ASSET_DRAG_TYPE) || !dragging?.some((a) => moves(a, folder))) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
         if (over !== place) setOver(place);
       },
       onDragLeave: () => setOver((o) => (o === place ? null : o)),
       onDrop: (e: DragEvent) => {
-        const ids = dropped(e).flatMap((a) => (moves(a) ? [a.id] : []));
+        const ids = dropped(e).flatMap((a) => (moves(a, folder) ? [a.id] : []));
         setOver(null);
         if (!ids.length) return;
         e.preventDefault();

@@ -77,7 +77,7 @@ import {
 } from '../lib/can';
 import { SHARING_ENABLED } from '../lib/shares';
 import { useDevices } from '../lib/devices';
-import { useGenEnabled, useGenStore, usePresses } from '../lib/gen';
+import { useAssetsEnabled, useGenStore, usePresses } from '../lib/gen';
 import { AssetsPane, AssetsToggle, useSessionAssets } from './assets/AssetsPane';
 import { presetOfCaps } from '@lines/shared';
 
@@ -218,9 +218,9 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
   const assets = useSessionAssets(sessionId);
   // Before the library is read, there is no saying whether it has any.
   const libraryLoaded = useGenStore((s) => s.libraryLoaded);
-  const genEnabled = useGenEnabled();
+  const assetsEnabled = useAssetsEnabled();
   const hasAssets = assets.all.length + assets.running.length > 0;
-  const assetsOpen = !isPhone && view === 'assets' && genEnabled && (hasAssets || !libraryLoaded);
+  const assetsOpen = !isPhone && view === 'assets' && assetsEnabled && (hasAssets || !libraryLoaded);
   const latestPlanId = latestPlan?.requestId;
   useEffect(() => {
     if (planOpen && latestPlanId) notePlanShown(sessionId, latestPlanId);

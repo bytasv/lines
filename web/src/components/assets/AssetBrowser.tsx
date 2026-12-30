@@ -75,13 +75,13 @@ function AssetCard({ asset, row }: { asset: AssetInfo; row: () => HTMLElement | 
 
 const stop = (e: MouseEvent | KeyboardEvent) => e.stopPropagation();
 
-/** The month's spend against its cap. */
+/** The month's spend against its cap, for who may generate. */
 function SpendRow() {
   const access = useGenStore((s) => s.access);
-  if (!access) return null;
+  if (!access?.enabled) return null;
   const part = access.capUsd > 0 ? Math.min(100, (access.spentUsd / access.capUsd) * 100) : 0;
   return (
-    <>
+    <Box className="lines-gen-browser-foot">
       <Group justify="space-between" gap={4}>
         <Text fz={11.5} lh="14px" c="dimmed">
           This month
@@ -93,7 +93,7 @@ function SpendRow() {
       <div className="lines-gen-spend">
         <div style={{ width: `${part}%` }} />
       </div>
-    </>
+    </Box>
   );
 }
 export const spendWords = (spent: number, cap: number): string => `$${spent.toFixed(2)} of $${Number.isInteger(cap) ? cap : cap.toFixed(2)}`;
@@ -620,9 +620,7 @@ export function AssetBrowser({
       </div>
 
       {/* The window's 68px bottom row, where the Sessions / Files switch stands: the same line over it, the same height. */}
-      <Box className="lines-gen-browser-foot">
-        <SpendRow />
-      </Box>
+      <SpendRow />
       {right.node}
     </div>
   );

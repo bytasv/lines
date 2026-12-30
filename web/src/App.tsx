@@ -43,7 +43,7 @@ import { ManageTags } from './components/assets/ManageTags';
 import { openLibraryTab } from './components/assets/shared';
 import { TagDialog } from './components/assets/Tags';
 import { useLibraryTabs } from './components/assets/useLibraryTabs';
-import { GEN_WITHOUT_MACHINE, useGenEnabled, useGenSync } from './lib/gen';
+import { GEN_WITHOUT_MACHINE, useAssetsEnabled, useGenSync } from './lib/gen';
 import { mayHandOver, noteHandedOver, pendingAsked } from './lib/asked';
 import { useIsPhone } from './lib/layout';
 import { linesOn } from './lib/lines';
@@ -227,8 +227,8 @@ function Shell() {
   };
 
   // The asset library belongs to no project: its panel and its tabs are there without one.
-  const genEnabled = useGenEnabled();
-  const assetsOpen = useStore((s) => s.assetsOpen) && genEnabled;
+  const assetsEnabled = useAssetsEnabled();
+  const assetsOpen = useStore((s) => s.assetsOpen) && assetsEnabled;
   const activeAssetTab = useStore((s) => (isPhone ? null : s.activeAssetTab));
   useLibraryTabs();
 
@@ -478,7 +478,7 @@ function Shell() {
             data-rail-tab={(!isPhone && hasWorkspace && projectsHidden) || undefined}
             h="100%"
           >
-            {activeAssetTab && genEnabled ? (
+            {activeAssetTab && assetsEnabled ? (
               <ErrorBoundary key={activeAssetTab.startsWith('asset:') ? 'asset' : activeAssetTab} title="This tab failed to load">
                 <LibraryPane tabId={activeAssetTab} />
               </ErrorBoundary>
@@ -501,7 +501,7 @@ function Shell() {
             ) : selectedSessionId && selectedSession ? (
               <ErrorBoundary key={selectedSessionId}>
                 <SessionView sessionId={selectedSessionId} onEditWorkflows={() => openWorkflowEditor('workflows')} />
-                {genEnabled && !isPhone && <AssetLightbox />}
+                {assetsEnabled && !isPhone && <AssetLightbox />}
               </ErrorBoundary>
             ) : unreachableTab ? (
               // A tab is never closed for being unreachable; it says so instead.
@@ -549,11 +549,11 @@ function Shell() {
         <>
           <PhoneInboxButton />
           <PhoneShellParts />
-          {genEnabled && <PhoneAssetViewer />}
+          {assetsEnabled && <PhoneAssetViewer />}
         </>
       )}
-      {genEnabled && <TagDialog />}
-      {genEnabled && !isPhone && (
+      {assetsEnabled && <TagDialog />}
+      {assetsEnabled && !isPhone && (
         <>
           <ManageTags onOpen={openLibraryTab} />
           <LibraryNote />

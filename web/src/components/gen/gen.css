@@ -144,15 +144,23 @@
 /* Square, whatever is in it: see `.lines-gen-face`. */
 .lines-gen-tile { position: relative; aspect-ratio: 1; overflow: hidden; border-radius: 6px; background: var(--lines-hover); cursor: pointer; }
 .lines-gen-tile-shade { position: absolute; inset: 0; opacity: 0; transition: opacity 120ms ease; background: linear-gradient(to bottom, rgba(0,0,0,0.42), transparent 34%, transparent 58%, rgba(0,0,0,0.62)); }
-.lines-gen-tile:hover .lines-gen-tile-shade, .lines-gen-tile:focus-within .lines-gen-tile-shade, .lines-gen-tile[data-show] .lines-gen-tile-shade { opacity: 1; }
-.lines-gen-tile-top { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; }
+/* For the keyboard's focus only: a press leaves focus in the tile, and would keep them on. */
+.lines-gen-tile:is(:hover, :focus-visible, :has(:focus-visible), [data-show]) .lines-gen-tile-shade, .lines-gen-asset:focus-visible .lines-gen-tile-shade { opacity: 1; }
+/* To the left of the star (TileStar.tsx). */
+.lines-gen-tile-top { position: absolute; top: 6px; right: 34px; display: flex; gap: 4px; }
 .lines-gen-tile-bottom { position: absolute; left: 6px; right: 6px; bottom: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
 .lines-gen-tile .lines-gen-chip { display: flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 6px; background: rgba(20,20,20,0.62); backdrop-filter: blur(8px); color: #f0f0f0; font-size: 11.5px; font-weight: 500; line-height: 14px; white-space: nowrap; transition: background 100ms ease; }
 .lines-gen-tile .lines-gen-chip:hover { background: rgba(20,20,20,0.86); }
 .lines-gen-tile .lines-gen-chip[data-square] { width: 24px; padding: 0; justify-content: center; }
 /* Backed, as the badge is: there may be a light bar under it. */
 .lines-gen-tile-star { position: absolute; top: 6px; right: 6px; display: flex; padding: 3px; border-radius: 5px; background: rgba(20,20,20,0.62); color: #f0f0f0; }
-.lines-gen-tile:hover .lines-gen-tile-star { display: none; }
+/* On a computer (TileStar.tsx): its middle 18px from the corner both ways, at rest, under the pointer and once pressed. Only the plate grows. */
+.lines-gen-tile-star[data-spot] { align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; background: none; opacity: 0; transition: opacity 120ms ease; }
+.lines-gen-tile-star[data-spot]::before { content: ''; position: absolute; inset: 3px; border-radius: 5px; background: rgba(20,20,20,0.62); transition: inset 120ms ease, border-radius 120ms ease, background 100ms ease; }
+.lines-gen-tile-star[data-spot] > svg { position: relative; }
+.lines-gen-tile-star[data-spot]:is([data-on], :focus-visible), .lines-gen-tile:is(:hover, :focus-visible, :has(:focus-visible), [data-show]) > .lines-gen-tile-star[data-spot], .lines-gen-asset:focus-visible .lines-gen-tile-star[data-spot] { opacity: 1; }
+.lines-gen-tile:is(:hover, [data-show]) > button.lines-gen-tile-star[data-spot]:not(:disabled)::before, button.lines-gen-tile-star[data-spot]:focus-visible::before { inset: 0; border-radius: 6px; }
+button.lines-gen-tile-star[data-spot]:not(:disabled):hover::before { background: rgba(20,20,20,0.86); }
 .lines-gen-tile-badge { display: flex; align-items: center; gap: 4px; position: absolute; left: 8px; bottom: 8px; padding: 2px 6px; border-radius: 5px; background: rgba(20,20,20,0.62); color: #f0f0f0; font-size: 10.5px; line-height: 14px; font-variant-numeric: tabular-nums; }
 .lines-gen-tile:hover .lines-gen-tile-badge { display: none; }
 :is(.lines-gen-tile, .lines-gen-stage-face) > .lines-gen-play { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; display: flex; align-items: center; justify-content: center; border-radius: 22px; background: rgba(20,20,20,0.55); backdrop-filter: blur(8px); color: #fff; transition: opacity 150ms ease, background 100ms ease; }
@@ -218,6 +226,11 @@
 .lines-gen-pile { position: fixed; top: -200px; left: 0; width: 84px; height: 68px; }
 .lines-gen-pile > :is(img, span) { position: absolute; left: 8px; top: 10px; box-sizing: border-box; width: 64px; height: 48px; border: 1px solid var(--lines-hairline); border-radius: 6px; background: var(--lines-card); object-fit: cover; }
 .lines-gen-pile > b { position: absolute; right: 0; top: 0; box-sizing: border-box; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--mantine-color-text); color: var(--lines-card); font: 600 11px / 20px var(--mantine-font-family); text-align: center; }
+/* One alone (AssetDrop.tsx), drawn the same way. */
+.lines-gen-print { position: fixed; top: -300px; left: 0; box-sizing: border-box; border-radius: 8px; object-fit: cover; }
+div.lines-gen-print { display: flex; align-items: center; gap: 2px; width: 112px; height: 44px; padding: 0 10px; border: 1px solid var(--lines-hairline); background: var(--lines-card); color: var(--mantine-color-text); font: 500 11.5px / 14px var(--mantine-font-family); }
+.lines-gen-print > i { flex: 1; max-height: 28px; border-radius: 2px; background: var(--mantine-color-dimmed); }
+.lines-gen-print > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lines-gen-drop-here { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; border: 1px dashed var(--mantine-color-dimmed); border-radius: 10px; background: color-mix(in srgb, var(--composer-card, var(--lines-card)) 82%, transparent); color: var(--mantine-color-dimmed); font-size: 12.5px; font-weight: 500; transition: color 100ms ease, border-color 100ms ease; }
 .lines-gen-drop-here[data-over] { border-color: var(--mantine-color-text); color: var(--mantine-color-text); }
 

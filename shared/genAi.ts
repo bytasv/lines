@@ -1020,11 +1020,16 @@ export interface GenJobInfo {
 }
 
 export interface GenAccess {
+  /** They may generate: an account it was switched on for. */
   enabled: boolean;
+  /** They have the asset library, as everyone signed in does where the server keeps files. A server from before that leaves it out: then it goes with `enabled` (`hasAssets`). */
+  assets?: boolean;
   /** This calendar month, what is running included. */
   spentUsd: number;
   capUsd: number;
 }
+
+export const hasAssets = (access: Partial<GenAccess> | null | undefined): boolean => access?.assets ?? access?.enabled === true;
 
 /** A tag of the library's, there before anything has it. */
 export interface TagInfo {

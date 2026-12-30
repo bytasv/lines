@@ -37,7 +37,7 @@ import { useCan } from '../lib/can';
 import { sessionActions } from '../lib/sessionActions';
 import { isAssetTab, isSessionTab, tabFile } from '../lib/sessionTabs';
 import { groupTabsShown, tabUnits, type TabRights } from '../lib/tabGroups';
-import { useGenEnabled, useGenStore } from '../lib/gen';
+import { useAssetsEnabled, useGenStore } from '../lib/gen';
 import { LibraryTabMenuItems, LibraryTabRename, libraryTabParts, runningJobs } from './assets/shared';
 import { useTakeAsset } from './assets/LibraryPane';
 import { newSessionHotkey } from '../lib/platform';
@@ -227,13 +227,13 @@ const TAB_CARD_DELAY_MS = 400;
 export function SessionTabs() {
   const allTabs = useStore((s) => s.sessionTabs);
   // Folders and assets of the library are tabs too, for a user who has it.
-  const genEnabled = useGenEnabled();
+  const assetsEnabled = useAssetsEnabled();
   const going = useGenStore((s) => runningJobs(s.jobs).length);
   const assets = useGenStore((s) => s.assets);
   const folders = useGenStore((s) => s.folders);
   const tags = useGenStore((s) => s.tags);
   const takeAsset = useTakeAsset();
-  const tabs = useMemo(() => drawnTabs(allTabs, genEnabled), [allTabs, genEnabled]);
+  const tabs = useMemo(() => drawnTabs(allTabs, assetsEnabled), [allTabs, assetsEnabled]);
   const dirtyFiles = useStore((s) => s.dirtyFiles);
   const sessions = useStore((s) => s.sessions);
   const sessionMachine = useStore((s) => s.sessionMachine);

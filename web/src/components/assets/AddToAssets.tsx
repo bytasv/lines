@@ -2,9 +2,8 @@ import { useState } from 'react';
 import { ActionIcon, Loader, Tooltip } from '@mantine/core';
 import { IconPhotoCheck, IconPhotoPlus } from '@tabler/icons-react';
 import { AGENT_FILE_MODEL, assetFileKind, fileOfAsset, type AssetInfo } from '@lines/shared';
-import { fileRequest } from '../../ws';
 import { useIsGuestOnSession } from '../../lib/can';
-import { genFailed, loadGenLibrary, useGenEnabled, useGenStore, viewAsset } from '../../lib/gen';
+import { library, useAssetsEnabled, useGenStore, viewAsset } from '../../lib/gen';
 import { useStore } from '../../store';
 import { assetRef, openLibraryTab } from './shared';
 
@@ -14,7 +13,7 @@ import { assetRef, openLibraryTab } from './shared';
  * absolute. `again`: also offers a file that is in already, which may have changed since.
  */
 export function AddToAssets({ path, again }: { path: string; again?: boolean }) {
-  const enabled = useGenEnabled();
+  const enabled = useAssetsEnabled();
   const session = useStore((s) => s.selectedSessionId);
   const guest = useIsGuestOnSession(session ?? '');
   const [adding, setAdding] = useState(false);
@@ -23,17 +22,9 @@ export function AddToAssets({ path, again }: { path: string; again?: boolean }) 
   if (!enabled || guest || !assetFileKind(path)) return null;
   const add = async () => {
     setAdding(true);
-    try {
-      const { status, body } = await fileRequest('addAsset', { paths: [path], ...(session ? { sessionIds: [session] } : {}) });
-      const { asset, error } = (body ?? {}) as { asset?: AssetInfo; error?: string };
-      if (status !== 200 || !asset) throw new Error(error ?? (status === 400 ? 'This machine’s Lines is too old for it. Restart or update it.' : status === 404 ? 'The file is not there any more.' : `It answered ${status}.`));
-      await loadGenLibrary();
-      setAdded(asset.id);
-    } catch (err) {
-      genFailed('Could not add it to Assets', err);
-    } finally {
-      setAdding(false);
-    }
+    const done = await library.addFile(path);
+    if (done) setAdded(done.asset.id);
+    setAdding(false);
   };
   // Large over the chat it was named in. A file's own tab has no chat to be over.
   const open = (a: AssetInfo) => (again ? openLibraryTab(assetRef(a.id), 'keep') : viewAsset(a.id, [a.id]));

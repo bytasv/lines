@@ -969,7 +969,7 @@ async function handleLinesMcp(req: http.IncomingMessage, res: http.ServerRespons
   // dispatcher raises its card itself (`approve` below) and refuses without one.
   if (body.op === 'manifest') {
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify(codexToolManifest({ kubi: kubiDesignEnabled(), coordinator: body.coordinator === true, genAi: ctx.genAi.enabled })));
+    res.end(JSON.stringify(codexToolManifest({ kubi: kubiDesignEnabled(), coordinator: body.coordinator === true, assets: ctx.genAi.assets, genAi: ctx.genAi.enabled })));
     return;
   }
   if (body.op !== 'call' || !body.tool) return deny(400, 'unknown op');
@@ -1744,7 +1744,7 @@ function mcpToolSession(ctx: UserContext, sessionId: string, signal: AbortSignal
             }),
           kubiScene: async (input: KubiSceneInput, keep = true) => {
             const cwd = ctx.sessions.get(sessionId)?.cwd ?? '';
-            const library = ctx.genAi.enabled;
+            const library = ctx.genAi.assets;
             // A model of the library is read from its copy here, as a file of the session's own is from its folders.
             const roots = [...(cwd ? rootsForCwd(ctx.store.loadProjects(), cwd) : []), ...(library ? [AGENT_ASSETS] : [])];
             const made = await sceneForAgent({ sessionId, input, cwd, roots, relay });
