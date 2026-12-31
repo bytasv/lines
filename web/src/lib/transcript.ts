@@ -1583,7 +1583,7 @@ export function turnToolStats(items: TranscriptItem[]): {
   narrative: string | null;
   /** The agent's own text from the turn — free fallback when summaries are disabled/pending. */
   narration: string | null;
-  /** Tool tally fallback, e.g. "8 actions · Read ×3, Edit ×2" — shown when neither is available. */
+  /** Action count, e.g. "8 actions" — the headline when neither is available. */
   summary: string | null;
   totals: { added: number; removed: number } | null;
   /** Summed over every attempt of a turn the bridge re-sent. `settled` is false
@@ -1600,7 +1600,7 @@ export function turnToolStats(items: TranscriptItem[]): {
   return {
     narrative,
     narration: turnNarration(items),
-    summary: tools.length > 0 ? groupSummary(tools) : null,
+    summary: tools.length > 0 ? actionCount(tools) : null,
     totals: groupDiffTotals(tools),
     result:
       results.length > 0
@@ -1695,7 +1695,12 @@ export function toolDiff(tool: ToolBlock): ToolDiff | null {
   return entry;
 }
 
-/** Collapsed group header, e.g. "8 actions · Read ×3, Edit ×2, Bash ×3" (first-seen order). */
+/** What a row shows of the calls behind it: "22 actions". {@link groupSummary} is its tooltip. */
+export function actionCount(tools: ToolBlock[]): string {
+  return `${tools.length} action${tools.length === 1 ? '' : 's'}`;
+}
+
+/** The full breakdown, for tooltips: "8 actions · Read ×3, Edit ×2, Bash ×3" (first-seen order). */
 export function groupSummary(tools: ToolBlock[]): string {
   const counts = new Map<string, number>();
   // An MCP tool reads by its humanized name (`Linear · Create issue`), not `mcp__linear__create_issue`.
@@ -1704,30 +1709,7 @@ export function groupSummary(tools: ToolBlock[]): string {
     counts.set(name, (counts.get(name) ?? 0) + 1);
   }
   const parts = [...counts.entries()].map(([name, n]) => `${name} ×${n}`);
-  return `${tools.length} action${tools.length === 1 ? '' : 's'} · ${parts.join(', ')}`;
-}
-
-/** One part of a step's tally: a built-in tool, or every call to one MCP provider. */
-export interface TallyPart {
-  /** Set for an MCP provider: the server, for its logo. */
-  server?: string;
-  label: string;
-  count: number;
-}
-
-/**
- * {@link groupSummary} as parts, for a tally that renders logos: MCP calls merge
- * per provider (`Linear ×2`), built-in tools stay per tool, first-seen order.
- */
-export function groupTally(tools: ToolBlock[]): TallyPart[] {
-  const parts = new Map<string, TallyPart>();
-  for (const t of tools) {
-    const { key, server, label } = mcpGroupKey(t.name);
-    const part = parts.get(key);
-    if (part) part.count++;
-    else parts.set(key, { ...(server ? { server } : {}), label, count: 1 });
-  }
-  return [...parts.values()];
+  return `${actionCount(tools)} · ${parts.join(', ')}`;
 }
 
 /** +N/−N of a codex patch, counted off its diffs. Null for any other call. */

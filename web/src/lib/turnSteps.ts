@@ -1,8 +1,7 @@
 import { splitCommands, unwrapShell } from '@lines/shared';
 import type { ToolBlock, ToolGroupItem, TranscriptItem } from './transcript.ts';
-import { groupSummary } from './transcript.ts';
 import { fileName, firstLine, patchChanges, toolSummary } from './toolFields.ts';
-import { humanizeToolName, mcpProvider, parseMcpToolName, toolSearchServer, toolSearchTitle } from './mcpTools.ts';
+import { builtinToolLabel, humanizeToolName, mcpProvider, parseMcpToolName, toolSearchServer, toolSearchTitle } from './mcpTools.ts';
 
 /**
  * One row of a folded turn's checklist (Compact level): a stretch of the turn
@@ -21,7 +20,7 @@ export interface TurnStep {
   status: 'done' | 'active' | 'failed' | 'pending';
   /** The step's detail, rendered when the row is expanded. */
   items: TranscriptItem[];
-  /** Top-level tool calls in the step, for the tally and the diff totals. */
+  /** Top-level tool calls in the step, for the action count and the diff totals. */
   tools: ToolBlock[];
   /** The MCP server of the step's first tool, when the label names that call: its logo leads the label. */
   mcpServer?: string;
@@ -270,7 +269,7 @@ function toolLabel(tools: ToolBlock[]): string | null {
     const title = `${mcpProvider(mcp.server).label} · ${humanizeToolName(mcp.tool)}`;
     return capped(summary ? `${title} ${summary}` : title);
   }
-  return summary ? `${first.name} ${summary}` : groupSummary(tools);
+  return summary ? `${first.name} ${summary}` : builtinToolLabel(first.name);
 }
 
 /**

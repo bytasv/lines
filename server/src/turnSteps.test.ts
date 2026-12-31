@@ -3,11 +3,11 @@ import { describe, test } from 'node:test';
 import { toolFields, toolSummary } from '../../web/src/lib/toolFields.ts';
 import type { TranscriptEvent } from '@lines/shared';
 import {
+  actionCount,
   buildTranscript,
   foldAgentTurns,
   groupDiffTotals,
   groupSummary,
-  groupTally,
   turnToolStats,
   type ToolBlock,
   type TranscriptItem,
@@ -304,7 +304,7 @@ describe('codex patches and pictures', () => {
     assert.equal(label(patch(change('/r/index.tsx', 'update'), change('/r/New.tsx', 'add'))), 'Edit index.tsx (+1 more)');
     assert.equal(label(patch(change('/r/A.tsx', 'add'), change('/r/a.css', 'add'))), 'Write A.tsx (+1 more)');
     assert.equal(label(patch(change('/r/old.ts', 'delete'))), 'Delete old.ts');
-    assert.equal(label(patch()), '1 action · Edit ×1');
+    assert.equal(label(patch()), 'Edit');
     assert.equal(label(tool('v1', 'ViewImage', { file_path: '/r/shots/hero.png' })), 'View hero.png');
   });
 
@@ -338,16 +338,12 @@ describe('codex patches and pictures', () => {
     assert.equal(groupDiffTotals([tool('b1', 'Bash', { command: 'ls' })]), null);
   });
 
-  test('tallies call them Edit and View image', () => {
+  test('the breakdown calls them Edit and View image', () => {
     const tools = [
       patch(change('/r/a.ts', 'update')),
       tool('e1', 'Edit', { file_path: '/r/b.ts' }),
       tool('v1', 'ViewImage', { file_path: '/r/a.png' }),
     ];
-    assert.deepEqual(groupTally(tools), [
-      { label: 'Edit', count: 2 },
-      { label: 'View image', count: 1 },
-    ]);
     assert.equal(groupSummary(tools), '3 actions · Edit ×2, View image ×1');
   });
 });
@@ -401,22 +397,22 @@ describe('turnSteps with MCP calls', () => {
   test('a built-in tool step has no mcpServer', () => {
     assert.equal(steps([group(tool('t1', 'Bash', { command: 'ls' }))])[0].mcpServer, undefined);
   });
+});
 
-  test('the tally merges MCP calls per provider', () => {
-    assert.deepEqual(
-      groupTally([
-        tool('t1', 'mcp__linear__create_issue', {}),
-        tool('t2', 'Read', { file_path: '/a' }),
-        tool('t3', 'mcp__linear__get_issue', {}),
-        tool('t4', 'mcp__vercel__list_projects', {}),
-        tool('t5', 'Read', { file_path: '/b' }),
-      ]),
-      [
-        { server: 'linear', label: 'Linear', count: 2 },
-        { label: 'Read', count: 2 },
-        { server: 'vercel', label: 'Vercel', count: 1 },
-      ],
-    );
+describe('action counts', () => {
+  const read = tool('t1', 'Read', { file_path: '/a' });
+  const issue = tool('t2', 'mcp__linear__create_issue', {});
+
+  test('a row shows how many calls, without naming them', () => {
+    assert.equal(actionCount([read]), '1 action');
+    assert.equal(actionCount([read, issue]), '2 actions');
+    assert.equal(turnToolStats([group(read, issue)]).summary, '2 actions');
+    assert.equal(turnToolStats([say('a1', 'Nothing to run.')]).summary, null);
+  });
+
+  test('a step whose calls say nothing about themselves is named after the tool', () => {
+    const [step] = steps([group(tool('t1', 'ViewImage', {}), tool('t2', 'ViewImage', {}))]);
+    assert.equal(step.label, 'View image');
   });
 });
 

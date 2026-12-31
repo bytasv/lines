@@ -3,7 +3,7 @@ import { Box, Collapse, Group, Stack, Text } from '@mantine/core';
 import { IconCheck, IconExclamationMark, type Icon } from '@tabler/icons-react';
 import { activityOnScreen, type ActivityHandoff } from '../lib/activityHandoff';
 import { MAIN_AGENT_META } from '../lib/agents';
-import { groupDiffTotals, groupSummary, groupTally, type TranscriptItem } from '../lib/transcript';
+import { actionCount, groupDiffTotals, groupSummary, type TranscriptItem } from '../lib/transcript';
 import type { TurnEntry, TurnStep } from '../lib/turnSteps';
 import { useChangeKey } from '../lib/useChangeKey';
 import { useStore } from '../store';
@@ -217,13 +217,11 @@ const StepRow = memo(function StepRow({
     setOverride(!expanded);
   };
   // Diffs every edit in the step; `step.tools` only changes when the turn does.
-  const { tally, tallyTitle, totals } = useMemo(
+  const { count, breakdown, totals } = useMemo(
     () => ({
-      // One call is already named by the label; a tally would only repeat it.
-      // MCP calls merge per provider (`Linear ×2`), each with its logo.
-      tally: step.tools.length > 1 ? groupTally(step.tools) : null,
-      // The row may cut the tally short; hovering it reads the whole of it.
-      tallyTitle: groupSummary(step.tools),
+      // One call is already named by the label; a count would say nothing more.
+      count: step.tools.length > 1 ? actionCount(step.tools) : null,
+      breakdown: groupSummary(step.tools),
       totals: groupDiffTotals(step.tools),
     }),
     [step.tools],
@@ -281,19 +279,9 @@ const StepRow = memo(function StepRow({
             />
           </Text>
         </Group>
-        {/* Inline content, not nested groups: an ellipsis needs a single line of text. */}
-        {tally && (
-          <Text size="xs" c="dimmed" component="div" className="tx-step-tally" title={tallyTitle}>
-            {step.tools.length} actions ·{' '}
-            {tally.map((part, i) => (
-              <Fragment key={part.server ?? part.label}>
-                {part.server && (
-                  <McpLogo server={part.server} size={11} style={{ verticalAlign: -1.5, marginRight: 3 }} />
-                )}
-                {part.label} ×{part.count}
-                {i < tally.length - 1 ? ', ' : ''}
-              </Fragment>
-            ))}
+        {count && (
+          <Text size="xs" c="dimmed" component="div" className="tx-step-tally" title={breakdown}>
+            {count}
           </Text>
         )}
         {(totals || meta != null) && (

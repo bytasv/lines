@@ -20,6 +20,7 @@ import {
 } from '@tabler/icons-react';
 import type { ToolBlock, ToolGroupItem, TranscriptItem } from '../lib/transcript';
 import {
+  actionCount,
   groupSummary,
   isEditTool,
   isQuestionTool,
@@ -228,9 +229,9 @@ export const ToolCallCard = memo(function ToolCallCard({
               the gap reads as a deliberate end rather than a missing control. */}
           {expandable ? (
             expanded ? (
-              <IconChevronDown size={13} />
+              <IconChevronDown size={13} style={{ flexShrink: 0 }} />
             ) : (
-              <IconChevronRight size={13} />
+              <IconChevronRight size={13} style={{ flexShrink: 0 }} />
             )
           ) : (
             <Center w={13} h={13} c="dimmed" style={{ flexShrink: 0 }}>
@@ -266,8 +267,8 @@ export const ToolCallCard = memo(function ToolCallCard({
                 {toolSearch ? null : toolSummary(tool)}
               </Text>
               {nested.length > 0 && (
-                <Text size="xs" c="dimmed" style={{ flexShrink: 0 }}>
-                  {groupSummary(nested)}
+                <Text size="xs" c="dimmed" title={groupSummary(nested)} style={{ flexShrink: 0 }}>
+                  {actionCount(nested)}
                 </Text>
               )}
             </>

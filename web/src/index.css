@@ -1761,13 +1761,10 @@
   container-type: inline-size;
 }
 
-/* Gives way before the label does, down to its count. */
+/* The action count: whole, or not there at all in a narrow row. */
 .tx-step-tally {
-  flex: 0 1000 auto;
-  min-width: 72px;
-  overflow: hidden;
+  flex-shrink: 0;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 @container (max-width: 480px) {

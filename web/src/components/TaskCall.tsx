@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Badge, Box, Button, Code, Group, Text, Tooltip } from '@mantine/core';
 import { agentMeta, parseTaskInput, taskFlags } from '../lib/agents';
 import { BODY_CAP } from '../lib/toolFields';
-import { groupSummary, type ToolBlock } from '../lib/transcript';
+import { actionCount, groupSummary, type ToolBlock } from '../lib/transcript';
 
 /**
  * The header of a `Task` row: the agent's identity, then what it was asked to do.
@@ -37,10 +37,10 @@ export function TaskHeader({ tool, nested }: { tool: ToolBlock; nested: ToolBloc
           {call.description}
         </Text>
       )}
-      {/* Shrinkable, unlike the badge cluster it sits next to: `model`/`name` are
-          free-form, so a long value here would otherwise widen the whole header. */}
+      {/* Never narrower than its icons, or they would spill over the count. `model`/`name`
+          are free-form, so those wrap instead of widening the whole header. */}
       {hasMeta && (
-        <Group gap={4} wrap="nowrap" c="dimmed" style={{ minWidth: 0 }}>
+        <Group gap={4} wrap="nowrap" c="dimmed">
           {flags.map((flag) => (
             <Tooltip key={flag.key} label={flag.label} withArrow>
               {/* Span wrapper: the tooltip needs a stable hover target, and an inline
@@ -66,8 +66,8 @@ export function TaskHeader({ tool, nested }: { tool: ToolBlock; nested: ToolBloc
         </Group>
       )}
       {nested.length > 0 && (
-        <Text size="xs" c="dimmed" style={{ flexShrink: 0 }}>
-          {groupSummary(nested)}
+        <Text size="xs" c="dimmed" title={groupSummary(nested)} style={{ flexShrink: 0 }}>
+          {actionCount(nested)}
         </Text>
       )}
     </>

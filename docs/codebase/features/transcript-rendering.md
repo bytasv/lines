@@ -75,7 +75,7 @@ How everything in the transcript is drawn: text, tool calls, and subagent runs.
   `matchAnswerToOptions`, `BODY_CAP`
 - `web/src/components/ToolCallCard.tsx` — `ToolFields`, `RawInput`, the `expandable` gate, the
   one-liner (`toolSummary`); branches to `TaskHeader`/`TaskBody` for a spawn call, `.tx-task`
-  container class, nested tool tally; a settled `AskUserQuestion` short-circuits before any of
+  container class, nested action count; a settled `AskUserQuestion` short-circuits before any of
   that and returns bare `QuestionReview`
 - `web/src/components/QuestionPrompt.tsx` — `OptionCard`'s `readOnly` mode, `QuestionReview`
 - `shared/types.ts` — `subagentParentId`
@@ -96,7 +96,7 @@ How everything in the transcript is drawn: text, tool calls, and subagent runs.
 
 - `web/src/lib/turnSteps.ts` — `turnSteps` (steps and passthrough entries for one turn), `taskCarries`
   (open tasks each turn starts with), `narrationLabel`, `TurnStep`, `TurnPassthrough`, `TurnEntry`,
-  `TaskState`; pure, runtime-importing only `groupSummary`/`toolSummary` plus types
+  `TaskState`; pure, runtime-importing only `toolFields` and `mcpTools` plus types
 - `web/src/lib/mcpTools.ts` — `parseMcpToolName`, `humanizeToolName`, `mcpProvider`, `mcpToolTitle`,
   `mcpGroupKey`: an MCP tool's `mcp__<server>__<tool>` name as a provider and a readable tool name
 - `web/src/components/McpToolLabel.tsx` — `McpToolLabel` (dimmed provider, tool name) and
@@ -105,7 +105,7 @@ How everything in the transcript is drawn: text, tool calls, and subagent runs.
   the user works with); a brand too dark or light for the theme renders in `currentColor`, and a
   provider with no logo gets a neutral plug
 - `web/src/components/TurnChecklist.tsx` — `TurnChecklist` and its `StepRow` (expand state, status
-  icon, tally and diff totals). An MCP step's row shows the provider logo in place of the status
+  icon, action count and diff totals). An MCP step's row shows the provider logo in place of the status
   icon, with the status as a small corner badge (spinner, check, `!`); passthrough items draw
   through `Transcript`'s `Item`
 - `web/src/components/Reveal.tsx`, `web/src/components/CrossfadeLine.tsx`,
@@ -134,7 +134,9 @@ How everything in the transcript is drawn: text, tool calls, and subagent runs.
   rhythm
 - `.md-body pre code` — CSS controlling code-block overflow behavior
 - `.tx-row` / `.tx-streaming` — borderless hover row and streaming-caret classes shared by the
-  transcript's collapsible rows
+  transcript's collapsible rows. The transcript's side padding is on the scroll viewport's content,
+  not the `ScrollArea` root, so a row's hover background, which overhangs that padding, is never
+  clipped by the viewport's `overflow-x: hidden`
 - `toolFields(tool): ToolField[]` — classifies every input key: the first hit of the priority
   list `command → file_path → pattern → url → description` becomes the `primary` field; remaining
   strings become `text` (short/single-line) or `code` (multiline or >200 chars); booleans/numbers
@@ -312,7 +314,8 @@ Rendering: `ToolCallCard` detects a spawn call with `isAgentTool(tool.name)` and
 `TaskHeader` in place of the generic badge+summary — an agent-identity badge (icon + label from
 `agentMeta`/`MAIN_AGENT_META`, coloured violet for a subagent, blue for the main agent, red on
 error) followed by the call's `description` as the primary text (not dimmed, not monospace), a
-cluster of tooltipped flag icons from `taskFlags`, and the nested `groupSummary` tally. The card
+cluster of tooltipped flag icons from `taskFlags`, and the nested action count (`actionCount`, with the
+full `groupSummary` breakdown in its tooltip). The card
 itself gets the `.tx-task` container class (an inset violet accent + tint) so a subagent run reads
 as one unit rather than an ordinary row. Expanding the card renders the subagent's own transcript
 (via the `renderNested` callback threaded down from `Transcript.Item`), then `TaskBody`'s prompt
@@ -366,13 +369,15 @@ flat list. Steps come from one of two sources:
 
 Status: `failed` when any tool in the step has `isError`; `active` on the last step while the turn is
 live and its card is the transcript's tail (text streaming below the card settles it to done);
-`pending` for a listed task not yet started; otherwise `done`. Each row's tally and `+N −N` totals
-come from `groupTally` (the logo form of `groupSummary`) and `groupDiffTotals`, and the turn's cost
+`pending` for a listed task not yet started; otherwise `done`. Each row's action count, with the
+`groupSummary` breakdown as its tooltip, and its `+N −N` totals come from `actionCount`,
+`groupSummary` and `groupDiffTotals`, and the turn's cost
 and duration move to the last row. An MCP step labelled by its tool, not narration, carries its
 server as `mcpServer` so its logo leads the label.
 
-A row's label keeps its space: in a narrow chat the tally shortens with an ellipsis, then hides, and
-the figures are never cut off. The row's own width decides this, not the window's.
+A row's label keeps its space: the action count is never truncated, and it hides once the row is 480px or
+narrower (judged by the row's own width, not the window's), so the count never crowds the label or the
+figures. Which tools ran is only in the tooltip and in the opened row.
 
 Passthrough items (a pending permission, a failed or stopped result, an interjection, live
 streaming text) render between rows and never inside a step. A successful result gets no entry, and

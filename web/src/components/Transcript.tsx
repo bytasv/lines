@@ -2339,9 +2339,10 @@ export function Transcript({
       <ScrollArea
         h="100%"
         viewportRef={viewportRef}
-        px="md"
         scrollbars="y"
-        styles={{ content: { display: 'block' } }}
+        // The side padding sits inside the viewport, which clips: a row's hover pill
+        // bleeds into it (`.tx-row`). `px` would pad the root, outside the viewport.
+        styles={{ content: { display: 'block', paddingInline: 'var(--mantine-spacing-md)' } }}
         // Content fades out at both edges, so a card scrolled half past the
         // composer or the tab strip dissolves instead of being cut.
         classNames={{ viewport: 'lines-transcript-viewport' }}

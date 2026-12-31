@@ -3,7 +3,7 @@ import { Badge, Box, Collapse, Group, Loader, Stack, Text } from '@mantine/core'
 import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
 import type { ToolGroupItem, TranscriptItem } from '../lib/transcript';
-import { groupDiffTotals, groupSummary } from '../lib/transcript';
+import { actionCount, groupDiffTotals, groupSummary } from '../lib/transcript';
 import { ToolCallCard } from './ToolCallCard';
 
 // Sticky per-group override, keyed `${sessionId}:${group.key}`. Module scope so it
@@ -45,8 +45,6 @@ export const ToolGroup = memo(function ToolGroup({
   const failed = group.tools.filter((t) => t.isError).length;
   const totals = groupDiffTotals(group.tools);
 
-  const summary = groupSummary(group.tools);
-
   return (
     <Box>
       <Group
@@ -70,11 +68,9 @@ export const ToolGroup = memo(function ToolGroup({
           ) : (
             <IconChevronRight size={13} style={{ flexShrink: 0 }} />
           )}
-          {/* Shrinkable, or a long tool list ("19 actions · ToolSearch ×2, …")
-              pushes the badges on the right out of the row. The label's zero
-              basis makes it give up its width first. */}
-          <Text size="xs" fw={600} truncate title={summary} style={{ minWidth: 0 }}>
-            {summary}
+          {/* The label beside it has a zero basis, so it gives up its width first. */}
+          <Text size="xs" fw={600} truncate title={groupSummary(group.tools)} style={{ minWidth: 0 }}>
+            {actionCount(group.tools)}
           </Text>
           {group.labelText && (
             <Text size="xs" c="dimmed" truncate style={{ flex: '1 1 0', minWidth: 0 }}>
