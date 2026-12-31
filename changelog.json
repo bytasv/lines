@@ -1139,6 +1139,16 @@
   ],
   "desktop": [
     {
+      "version": "0.2.128",
+      "date": "2026-12-31",
+      "items": [
+        {
+          "text": "Archived sessions now take up less disk space: after a week Lines clears data it never shows, and after 30 days the images the agent looked at. Your chats, search and the files you attached stay.",
+          "image": "desktop-next-smaller-archived-sessions.png"
+        }
+      ]
+    },
+    {
       "version": "0.2.127",
       "date": "2026-12-31",
       "items": [
@@ -1460,10 +1470,5 @@
       ]
     }
   ],
-  "desktopPending": [
-    {
-      "text": "Archived sessions now take up less disk space: after a week Lines clears data it never shows, and after 30 days the images the agent looked at. Your chats, search and the files you attached stay.",
-      "image": "desktop-next-smaller-archived-sessions.png"
-    }
-  ]
+  "desktopPending": []
 }
