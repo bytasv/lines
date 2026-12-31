@@ -3,6 +3,7 @@ import { Tooltip, UnstyledButton } from '@mantine/core';
 import { IconAt, IconCheck, IconPhoto, IconSearch, IconStar, IconStarFilled, IconVolume, IconWand, IconX } from '@tabler/icons-react';
 import { formatSeconds, GEN_KIND_LABEL, GEN_KINDS, givenTo, listPrice, referencesInWords, type GenKind, type GenModel, type GenRef } from '@lines/shared';
 import { useGenStore } from '../../lib/gen';
+import { edits, sectionsFor } from '../../lib/genPicker';
 import { useStore } from '../../store';
 import { PillSwitch } from '../PillSwitch';
 import styles from '../Composer.module.css';
@@ -11,8 +12,8 @@ import { MakerMark } from './MakerMark';
 import { Opener } from './Opener';
 
 /*
- * The model picker. One list per type: starred and recent models first, then the
- * featured ones, then the rest. Typing searches every type at once: matches in the open
+ * The model picker. One list per type, in the groups of lib/genPicker.ts: starred models,
+ * what suits the session, recent ones, then the rest. Typing searches every type at once: matches in the open
  * type come first, the others below under their own type. Arrow keys move, Enter picks,
  * and left or right changes the type while the search is empty.
  *
@@ -21,56 +22,17 @@ import { Opener } from './Opener';
  * cannot take it say so.
  */
 
-/** `kind`: set while searching, when each section is a type. */
-type Section = { title: string; kind?: GenKind; models: GenModel[] };
-
 const NO_REFS: GenRef[] = [];
 const WORD: Record<GenKind, string> = { image: 'image', video: 'clip', audio: 'sound' };
 
-const edits = (m: GenModel) => m.kind === 'image' && !!m.references;
 const wait = (seconds: number) => (seconds < 60 ? formatSeconds(seconds) : `${Math.round(seconds / 60)}m`);
-
-const matches = (m: GenModel, query: string) => {
-  const text = `${m.name} ${m.maker} ${m.blurb} ${GEN_KIND_LABEL[m.kind]} ${m.makes} ${m.sound ? 'sound audio' : ''} ${edits(m) ? 'edit' : ''} ${m.kind === 'video' && m.references ? 'omni reference references' : ''}`.toLowerCase();
-  return query
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean)
-    .every((word) => text.includes(word));
-};
-
-function sectionsFor(models: GenModel[], kind: GenKind, query: string, recent: string[], starred: string[], suggested: string[]): Section[] {
-  const q = query.trim();
-  if (q) {
-    const found = models.filter((m) => matches(m, q));
-    return [kind, ...GEN_KINDS.filter((k) => k !== kind)]
-      .map((k) => ({ title: GEN_KIND_LABEL[k], kind: k, models: found.filter((m) => m.kind === k) }))
-      .filter((s) => s.models.length);
-  }
-  const all = models.filter((m) => m.kind === kind);
-  const seen = new Set<string>();
-  const take = (list: (GenModel | undefined)[]) =>
-    list.filter((m): m is GenModel => !!m && m.kind === kind && !seen.has(m.slug) && (seen.add(m.slug), true));
-  const named = (slugs: string[]) => slugs.map((slug) => models.find((m) => m.slug === slug));
-  return [
-    { title: 'Also good for this', models: take(named(suggested)) },
-    { title: 'Starred', models: take(named(starred)) },
-    { title: 'Recent', models: take(named(recent)).slice(0, 3) },
-    { title: 'Featured', models: take(all.filter((m) => m.featured)) },
-    // Over the limit of Recent, a model is still in the list.
-    { title: `More ${GEN_KIND_LABEL[kind].toLowerCase()} models`, models: [] as GenModel[] },
-  ]
-    .map((s, i, list) =>
-      i < list.length - 1 ? s : { ...s, models: all.filter((m) => !list.slice(0, -1).some((x) => x.models.includes(m))) },
-    )
-    .filter((s) => s.models.length);
-}
 
 function PickerPanel({
   model,
   onChoose,
   refs = NO_REFS,
   suggested = [],
+  renders = false,
   autoFocus,
   onEscape,
 }: {
@@ -80,6 +42,8 @@ function PickerPanel({
   refs?: GenRef[];
   /** The agent's other picks, on its card. */
   suggested?: string[];
+  /** The session has a 3D drawing: the models for a realistic picture of one come first. */
+  renders?: boolean;
   autoFocus?: boolean;
   onEscape?: () => void;
 }) {
@@ -97,20 +61,19 @@ function PickerPanel({
     if (autoFocus) input.current?.focus({ preventScroll: true });
   }, [autoFocus]);
 
-  // Starring never reorders the open list under the pointer: the order is settled per
-  // type and search.
+  // A star moves its model to the top at once. The rest of the order is settled per type and search.
   const [sections, slugs] = useMemo(() => {
-    const s = sectionsFor(models, kind, query, recent, starred, suggested);
+    const s = sectionsFor({ models, kind, query, recent, starred, suggested, renders });
     return [s, s.flatMap((x) => x.models.map((m) => m.slug))] as const;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [models, kind, query]);
+  }, [models, kind, query, starred]);
 
   // A new list starts on the chosen model when it is there, else on the first row.
   useEffect(() => {
     setActive(!query && slugs.includes(value) ? value : (slugs[0] ?? ''));
     if (query) list.current?.scrollTo({ top: 0 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slugs]);
+  }, [models, kind, query]);
 
   const move = (by: number) => {
     if (!slugs.length) return;
@@ -208,6 +171,8 @@ function PickerPanel({
                       onClick={(e) => {
                         e.stopPropagation();
                         toggleStar(m.slug);
+                        // The row goes elsewhere, and this button with it: the keys go on from the search.
+                        if (autoFocus) input.current?.focus({ preventScroll: true });
                       }}
                     >
                       {star ? <IconStarFilled size={11} /> : <IconStar size={12} />}
@@ -254,7 +219,6 @@ function PickerPanel({
       </div>
       <div className="lines-gen-picker-foot">
         <span>↑↓ choose · ←→ type · ↵ use</span>
-        <span>Prices from wiro</span>
       </div>
     </div>
   );
@@ -266,12 +230,14 @@ export function ModelPicker({
   onChange,
   refs,
   suggested,
+  renders,
   phone,
 }: {
   model: GenModel;
   onChange: (slug: string) => void;
   refs?: GenRef[];
   suggested?: string[];
+  renders?: boolean;
   phone?: boolean;
 }) {
   const [opened, setOpened] = useState(false);
@@ -299,6 +265,7 @@ export function ModelPicker({
         model={model}
         refs={refs}
         suggested={suggested}
+        renders={renders}
         // On a phone it would bring the keyboard up over the list.
         autoFocus={!phone}
         onEscape={() => setOpened(false)}

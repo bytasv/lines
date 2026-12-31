@@ -3,9 +3,11 @@ import type { Asset, GenJob, GenTask, Prisma, PrismaClient } from '@prisma/clien
 import {
   draftBlock,
   filesSent,
+  genTaskCounts,
   genEnded,
   givenTo,
   halfOf,
+  megapixels,
   AGENT_FILE_MODEL,
   KUBI_SCENE_MODEL,
   normalizeGenAnswer,
@@ -17,10 +19,10 @@ import {
   type GenJobState,
   type GenKind,
   type GenModel,
+  type GenProviderId,
   type GenRef,
   type GenView,
 } from '../../../shared/genAi.ts';
-import { genTaskCounts, wiroInput } from '../../../shared/genWiro.ts';
 import { GenRefusal, assetInfo, draftOf, resultOf, storeMedia, takenNames } from './assets.ts';
 import type { GenCatalog } from './catalog.ts';
 import type { AssetFiles } from './files.ts';
@@ -29,16 +31,16 @@ import { drawFile, drawnKey, drawnKeys } from './marked.ts';
 import { MediaError, download, readMedia } from './media.ts';
 import { nameFrom } from './names.ts';
 import { actualCost, estimateFor, jobCost, monthStart } from './pricing.ts';
-import { ACCOUNT_FULL, createSlots } from './slots.ts';
-import { WiroError, submitError, taskError, type WiroClient, type WiroTask } from './wiro.ts';
+import { ProviderError, type GenProvider, type ProviderTask } from './provider.ts';
+import type { GenProviders } from './providers.ts';
 
 /**
  * Generations, from Generate to the finished asset. The rows are the queue: whatever
  * goes down, the next start takes up what they say.
  *
  * We pay for every run, so the one rule above the others: a task is marked `submitting`
- * before wiro is called, and from then on it is never sent again unless wiro said a clear
- * no. A crash or a dropped answer in between ends as `lost`, not as a second charge.
+ * before its provider is called, and from then on it is never sent again unless that said a
+ * clear no. A crash or a dropped answer in between ends as `lost`, not as a second charge.
  */
 
 const POLL_MS = 3_000;
@@ -46,7 +48,7 @@ const POLL_MS = 3_000;
 const LEASE_MS = 6 * 60_000;
 export const LOST_AFTER_MS = 10 * 60_000;
 const MIN_TIMEOUT_MS = 10 * 60_000;
-/** After asking wiro to stop a run, how long its last word is waited for. */
+/** After asking for a run to be stopped, how long its last word is waited for. */
 const STOP_GRACE_MS = 60_000;
 /** How long a job waits for a busy model before it gives up. */
 const BUSY_LIMIT_MS = 30 * 60_000;
@@ -56,8 +58,8 @@ const TURN_LIMIT_MS = 24 * 60 * 60_000;
 const TURN_MS = 2_000;
 /** How long steps under way may still take when the server is told to go. Docker kills it after 10 s. */
 const STOP_WAIT_MS = 6_000;
-/** How long a finished result is fetched again when that fails. wiro keeps it for a month. */
-const SAVE_LIMIT_MS = 6 * 60 * 60_000;
+/** How long a finished result is fetched again when that fails. Every provider keeps it longer. */
+export const SAVE_LIMIT_MS = 6 * 60 * 60_000;
 const AT_ONCE = 8;
 
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
@@ -72,7 +74,7 @@ const WITH = {
 
 export interface JobDeps {
   prisma: PrismaClient;
-  wiro: WiroClient;
+  providers: GenProviders;
   catalog: GenCatalog;
   files: AssetFiles;
   fetch?: typeof fetch;
@@ -137,12 +139,18 @@ export async function monthSpend(prisma: PrismaClient | Prisma.TransactionClient
 }
 
 export function createJobs(deps: JobDeps) {
-  const { prisma, wiro, catalog, files } = deps;
+  const { prisma, providers, catalog, files } = deps;
   const now = deps.now ?? Date.now;
   const read = deps.read ?? readMedia;
   const folders = createFolders(prisma);
   let wake: () => void = () => {};
-  const slots = createSlots(now);
+
+  /** Who runs a job: what was written on it when it was made, whatever its model says by now. */
+  function providerOf(job: Pick<GenJob, 'id' | 'provider'>): GenProvider {
+    const provider = providers[job.provider as GenProviderId];
+    if (!provider) throw new Error(`gen job ${job.id} is at ${job.provider}, which this server does not know`);
+    return provider;
+  }
 
   const load = (where: Prisma.GenJobWhereInput): Promise<JobRow | null> => prisma.genJob.findFirst({ where, include: WITH });
 
@@ -165,7 +173,7 @@ export function createJobs(deps: JobDeps) {
           id: row.id,
           name: row.name,
           ...(row.kind === 'video' || row.kind === 'audio' ? { kind: row.kind } : {}),
-          ...(row.width && row.height ? { ratio: row.width / row.height } : {}),
+          ...(row.width && row.height ? { ratio: row.width / row.height, mp: megapixels(row.width, row.height) } : {}),
           ...(row.durationS ? { seconds: row.durationS } : {}),
           ...(ref.marks?.length ? { marks: ref.marks } : {}),
         };
@@ -251,6 +259,7 @@ export function createJobs(deps: JobDeps) {
             workflowStep: Number.isInteger(raw.workflowStep) ? (raw.workflowStep as number) : null,
             requestId: text(raw.requestId),
             modelSlug: model.slug,
+            provider: model.provider,
             prompt: draft.prompt,
             settings: json(draft.values),
             count: counts.reduce((a, b) => a + b, 0),
@@ -289,14 +298,14 @@ export function createJobs(deps: JobDeps) {
 
   const later = (ms: number) => new Date(now() + ms);
 
-  /** How many wiro has of ours, one that may have arrived included. */
-  const underWay = (tx: Prisma.TransactionClient | PrismaClient) => tx.genTask.count({ where: { OR: [{ status: 'submitting' }, { status: 'running', savedAt: null }] } });
+  /** How many a provider has of ours, one that may have arrived included. */
+  const underWay = (tx: Prisma.TransactionClient | PrismaClient, provider: string) => tx.genTask.count({ where: { job: { provider }, OR: [{ status: 'submitting' }, { status: 'running', savedAt: null }] } });
 
-  /** Whether there is room for this one at wiro, those that have waited longer going first. */
+  /** Whether there is room for this one at its provider, those that have waited longer going first. */
   async function hasTurn(tx: Prisma.TransactionClient | PrismaClient, task: GenTask, job: GenJob): Promise<boolean> {
-    const room = slots.room();
+    const room = providerOf(job).slots?.room() ?? null;
     if (room === null) return true;
-    const free = room - (await underWay(tx));
+    const free = room - (await underWay(tx, job.provider));
     if (free <= 0) return false;
     // One put off for a reason of its own keeps nobody waiting.
     const before = await tx.genTask.count({
@@ -304,6 +313,7 @@ export function createJobs(deps: JobDeps) {
         status: 'queued',
         id: { not: task.id },
         nextAt: { lte: later(2 * TURN_MS) },
+        job: { provider: job.provider },
         OR: [{ job: { createdAt: { lt: job.createdAt } } }, { job: { createdAt: job.createdAt, id: { lt: job.id } } }, { jobId: job.id, index: { lt: task.index } }],
       },
     });
@@ -318,10 +328,12 @@ export function createJobs(deps: JobDeps) {
 
   async function startTask(task: GenTask, job: GenJob): Promise<void> {
     if (job.cancelRequestedAt) return end(task, 'canceled', { actualUsd: 0 });
+    const provider = providerOf(job);
     // Looked at first, as it is asked every moment while others run; what counts is below.
     if (!(await hasTurn(prisma, task, job))) return waitTurn(task, job);
     const model = await catalog.get(job.modelSlug);
-    if (!model) {
+    // One that has moved to another provider since is not the one that was asked for, nor paid the same.
+    if (!model || model.provider !== job.provider) {
       // The catalogue may only be out of reach. Nothing has been sent, so waiting is free.
       if (now() - job.createdAt.getTime() < BUSY_LIMIT_MS) return void (await settle(task, { nextAt: later(15_000) }));
       return end(task, 'failed', { actualUsd: 0, error: { code: 'provider', message: 'The model is not available' } });
@@ -341,29 +353,30 @@ export function createJobs(deps: JobDeps) {
       const own = f.as !== 'clean' || (sent.some((o) => o.at === f.at && o.as !== 'clean') && (await files.has(drawn)));
       urls.push(await files.url(own ? drawn : key));
     }
-    const input = wiroInput(model, draft, { files: urls, count: task.count, seed: randomInt(1, 9_999_999) });
+    const half = halfOf(model, given.way);
+    const input = provider.input(model, draft, { files: urls, count: task.count, seed: randomInt(1, 9_999_999) });
 
     // From here on it may have been sent. Conditional, so a task taken twice is sent once.
     const marked = await prisma.$transaction(async (tx) => {
       // One at a time, so that two do not take the same place.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('gen:slots', 0))`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`gen:slots:${job.provider}`}, 0))`;
       if (!(await hasTurn(tx, task, job))) return null;
       const { count } = await tx.genTask.updateMany({
         where: { id: task.id, status: 'queued', submitNonce: null },
         data: { status: 'submitting', submitNonce: randomUUID(), submittedAt: new Date(now()), nextAt: later(LOST_AFTER_MS) },
       });
-      return { count, underWay: await underWay(tx) };
+      return { count, underWay: await underWay(tx, job.provider) };
     });
     if (!marked) return waitTurn(task, job);
     if (!marked.count) return;
     let taskId: string;
     try {
-      taskId = await wiro.submit(halfOf(model, given.way).slug, input);
+      taskId = await provider.submit(half.endpoint ?? half.slug, input);
     } catch (err) {
-      const e = err instanceof WiroError ? err : new WiroError((err as Error).message, 'unknown', null);
-      if (e.code === ACCOUNT_FULL) {
-        slots.refused(e);
-        console.warn(`[storage] gen task ${task.id} waits: ${e.message}`);
+      const e = err instanceof ProviderError ? err : new ProviderError((err as Error).message, 'unknown');
+      if (e.accountFull) {
+        provider.slots?.refused(e);
+        console.warn(`[storage] gen task ${task.id} waits for ${provider.id}: ${e.message}`);
         return waitTurn(task, job);
       }
       if (e.verdict === 'busy') {
@@ -374,26 +387,29 @@ export function createJobs(deps: JobDeps) {
         return;
       }
       if (e.verdict === 'refused') {
-        console.error(`[storage] gen task ${task.id} (${model.slug}) refused by wiro, code ${e.code}: ${e.message}`);
-        return end(task, 'failed', { actualUsd: 0, error: submitError(e) });
+        console.error(`[storage] gen task ${task.id} (${model.slug}) refused by ${provider.id}, ${e.forLog}`);
+        return end(task, 'failed', { actualUsd: 0, error: provider.submitError(e) });
       }
       // Not sent again, and not known to have failed: it waits as `submitting` until it is lost.
-      console.error(`[storage] gen task ${task.id} (${model.slug}) MAY HAVE BEEN SUBMITTED with no id returned (code ${e.code}): ${e.message}`);
+      console.error(`[storage] gen task ${task.id} (${model.slug}) MAY HAVE BEEN SUBMITTED to ${provider.id} with no id returned, ${e.forLog}`);
       await settle(task, {});
       return;
     }
-    slots.taken(marked.underWay);
+    provider.slots?.taken(marked.underWay);
     try {
       await settle(task, { status: 'running', providerTaskId: taskId, attempts: 0, nextAt: later(POLL_MS) });
     } catch (err) {
       // Its id is only here now: say it, so it can be put back by hand.
-      console.error(`[storage] gen task ${task.id} runs at wiro as ${taskId}, which could not be saved:`, err);
+      console.error(`[storage] gen task ${task.id} runs at ${provider.id} as ${taskId}, which could not be saved:`, err);
       throw err;
     }
   }
 
+  /** One run's share of what the job was estimated at. */
+  const expectedOf = (task: GenTask, job: GenJob): number => (job.estimateUsd * task.count) / job.count;
+
   /** Brings a finished run's results into the library. Safe to do twice: an asset's id comes from its task. */
-  async function save(task: GenTask, job: GenJob, done: WiroTask): Promise<void> {
+  async function save(task: GenTask, job: GenJob, done: ProviderTask): Promise<void> {
     const view = job.view as unknown as GenView;
     const each = (deps.fetch ?? fetch) as typeof fetch;
     const made = [];
@@ -415,7 +431,7 @@ export function createJobs(deps: JobDeps) {
     const before = (await prisma.genTask.aggregate({ where: { jobId: job.id, index: { lt: task.index } }, _sum: { count: true } }))._sum.count ?? 0;
     const alone = job.count === 1 && made.length === 1 && !taken;
     const folderId = await folders.forJob(job);
-    const cost = actualCost(done, Infinity) ?? job.estimateUsd / job.count;
+    const cost = actualCost(done, Infinity, expectedOf(task, job)) ?? job.estimateUsd / job.count;
     await prisma.asset.createMany({
       skipDuplicates: true,
       data: made.map((m, i) => ({
@@ -433,13 +449,16 @@ export function createJobs(deps: JobDeps) {
   }
 
   async function pollTask(task: GenTask, job: GenJob): Promise<void> {
+    const provider = providerOf(job);
     const id = task.providerTaskId!;
+    const there = `${provider.id} ${id}`;
     const started = task.submittedAt?.getTime() ?? now();
-    let seen: WiroTask | null = null;
+    const expected = expectedOf(task, job);
+    let seen: ProviderTask | null = null;
     try {
-      seen = await wiro.task(id);
+      seen = await provider.task(id);
     } catch (err) {
-      console.warn(`[storage] gen task ${task.id} (wiro ${id}) not read:`, (err as Error).message);
+      console.warn(`[storage] gen task ${task.id} (${there}) not read:`, (err as Error).message);
     }
 
     if (seen?.state === 'succeeded') {
@@ -450,15 +469,15 @@ export function createJobs(deps: JobDeps) {
           await save(task, job, seen);
         } catch (err) {
           const over = err instanceof MediaError || now() - started > SAVE_LIMIT_MS;
-          console.error(`[storage] gen task ${task.id} (wiro ${id}) ran, but its result was not saved:`, err);
-          if (over) return end(task, 'failed', { actualUsd: actualCost(seen, Infinity), error: { code: 'provider', message: 'The result could not be saved' } });
+          console.error(`[storage] gen task ${task.id} (${there}) ran, but its result was not saved:`, err);
+          if (over) return end(task, 'failed', { actualUsd: actualCost(seen, Infinity, expected), error: { code: 'provider', message: 'The result could not be saved' } });
           await settle(task, { attempts: { increment: 1 }, nextAt: later(Math.min(10 * 60_000, 5_000 * 2 ** Math.min(task.attempts, 8))) });
           return;
         }
         savedAt = new Date(now());
-        if (seen.chargedUsd === null) seen = await wiro.task(id).catch(() => seen!);
+        if (seen.chargedUsd === null && !seen.cost) seen = await provider.task(id).catch(() => seen!);
       }
-      const cost = actualCost(seen, now() - savedAt.getTime());
+      const cost = actualCost(seen, now() - savedAt.getTime(), expected);
       if (cost === undefined) return void (await settle(task, { savedAt, nextAt: later(POLL_MS) }));
       if (cost !== null) await prisma.$executeRaw`UPDATE assets SET cost_usd = ${cost} / (SELECT COUNT(*) FROM assets WHERE task_id = ${task.id}) WHERE task_id = ${task.id}`;
       await settle(task, { status: 'succeeded', savedAt, actualUsd: cost });
@@ -469,12 +488,12 @@ export function createJobs(deps: JobDeps) {
     if (seen && seen.state !== 'waiting') {
       // `killedAt` also dates when the end was first seen, for the charge's short grace.
       const since = task.killedAt ? now() - task.killedAt.getTime() : 0;
-      const cost = actualCost(seen, since);
+      const cost = actualCost(seen, since, expected);
       if (cost === undefined) return void (await settle(task, { killedAt: task.killedAt ?? new Date(now()), nextAt: later(POLL_MS) }));
       if (job.cancelRequestedAt) return end(task, 'canceled', { actualUsd: cost });
       const over = now() - started > (await timeoutOf(job));
-      if (seen.state === 'canceled') return end(task, 'failed', { actualUsd: cost, error: over ? timedOut : { code: 'provider', message: 'The provider stopped the run' } });
-      return end(task, 'failed', { actualUsd: cost, error: over && task.killedAt ? timedOut : taskError(seen.error) });
+      if (seen.state === 'canceled') return end(task, 'failed', { actualUsd: cost, error: over ? timedOut : { code: 'provider', message: 'The run was stopped' } });
+      return end(task, 'failed', { actualUsd: cost, error: over && task.killedAt ? timedOut : provider.taskError(seen.error) });
     }
 
     // Still going, or not to be read just now.
@@ -482,10 +501,10 @@ export function createJobs(deps: JobDeps) {
     if (job.cancelRequestedAt || over) {
       if (task.killedAt && now() - task.killedAt.getTime() > STOP_GRACE_MS) {
         // It was asked to stop and never said it had: ended here, with nothing claimed about its cost.
-        console.error(`[storage] gen task ${task.id} (wiro ${id}) was stopped, and wiro never confirmed it`);
+        console.error(`[storage] gen task ${task.id} (${there}) was stopped, and that was never confirmed`);
         return job.cancelRequestedAt ? end(task, 'canceled') : end(task, 'failed', { error: timedOut });
       }
-      await wiro.stop(id).catch((err) => console.warn(`[storage] could not stop wiro ${id}:`, (err as Error).message));
+      await provider.stop(id).catch((err) => console.warn(`[storage] could not stop ${there}:`, (err as Error).message));
       return void (await settle(task, { killedAt: task.killedAt ?? new Date(now()), nextAt: later(1_500) }));
     }
     await settle(task, { nextAt: later(POLL_MS) });
@@ -524,7 +543,7 @@ export function createJobs(deps: JobDeps) {
       if (task.status === 'queued') await startTask(task, job);
       else if (task.status === 'submitting') {
         // Only a submit that never said how it went is still here when it is due.
-        console.error(`[storage] gen task ${task.id} of job ${job.id} (${job.modelSlug}) is LOST: it may have run and been charged. Check wiro's task list around ${task.submittedAt?.toISOString()}`);
+        console.error(`[storage] gen task ${task.id} of job ${job.id} (${job.modelSlug}) is LOST: it may have run and been charged. Check ${job.provider}'s own list around ${task.submittedAt?.toISOString()}`);
         await end(task, 'lost', { error: { code: 'lost', message: 'It never reported back' } });
       } else await pollTask(task, job);
     } catch (err) {
@@ -588,7 +607,7 @@ export function createJobs(deps: JobDeps) {
       return rows.map(jobInfo);
     },
 
-    /** Asks for it to stop. What has not been sent ends here; the rest ends when wiro says so. */
+    /** Asks for it to stop. What has not been sent ends here; the rest ends when its provider says so. */
     async cancel(userId: string, id: string): Promise<GenJobInfo> {
       const job = await load({ id, userId });
       if (!job) throw new GenRefusal(404, 'That generation is gone');
@@ -652,7 +671,7 @@ export function createJobs(deps: JobDeps) {
         await Promise.race([Promise.all(active.values()), new Promise((done) => (patience = setTimeout(done, graceMs)))]);
         clearTimeout(patience);
         const ids = [...new Set([...taken.map((t) => t.id), ...active.keys()])];
-        // Not one that is `submitting`: it may be at wiro already, and is never sent twice.
+        // Not one that is `submitting`: it may have arrived already, and is never sent twice.
         if (ids.length) await prisma.genTask.updateMany({ where: { id: { in: ids }, status: { in: ['queued', 'running'] } }, data: { claimedUntil: null } });
       };
     },

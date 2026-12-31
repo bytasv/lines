@@ -26,6 +26,7 @@ import {
   KUBI_SCENE_PICTURE_PREFIX,
   normalizeGenAnswer,
   providerForModel,
+  optionsWith,
   paramsFor,
   refOf,
   takesBoth,
@@ -470,11 +471,11 @@ export class GenAi {
       for (const [id, value] of Object.entries(settings)) {
         if (draft.values[id] === String(value)) continue;
         const p = params.find((x) => x.id === id);
-        const offered = p?.options?.map((o) => o.value).join(', ') ?? (p?.range ? (p.range.marks?.join(', ') ?? `${p.range.min} to ${p.range.max}`) : id === 'count' ? '1, 2, 4' : '');
+        const offered = (p?.options && optionsWith(p, draft.values))?.map((o) => o.value).join(', ') ?? (p?.range ? (p.range.marks?.join(', ') ?? `${p.range.min} to ${p.range.max}`) : id === 'count' ? '1, 2, 4' : '');
         return {
           ok: false,
           message: offered
-            ? `\`${id}: ${String(value)}\` is not offered by ${m.name}. It takes: ${offered}.`
+            ? `\`${id}: ${String(value)}\` is not offered by ${m.name}${p?.by ? ` with this ${p.by.id}` : ''}. It takes: ${offered}.`
             : `${m.name} has no setting \`${id}\`. It has: ${['count', ...params.map((x) => x.id)].join(', ')}.`,
         };
       }
@@ -609,6 +610,7 @@ export class GenAi {
       } satisfies GenEventData);
       // What came out was paid for, whether or not the provider has said how much yet.
       const cost = job.actualUsd ?? (state === 'succeeded' ? job.estimateUsd : 0);
+      // `wiro:` only means "a generation", whoever ran it: it is in the history of every session.
       if (cost > 0) this.deps.sessions.recordExternalSpend(entry.sessionId, `wiro:${job.draft.model}`, cost, job.workflowStep ?? entry.step);
       if (entry.by === 'user' && state === 'succeeded') this.tellAgent(entry.sessionId);
       if (state === 'succeeded') void this.tag(entry, job);

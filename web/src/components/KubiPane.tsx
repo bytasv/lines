@@ -71,6 +71,7 @@ import {
   KUBI_PREVIEW_WIDTH_MAX,
   KUBI_STILL_CONNECTING,
   ANNOTATIONS_MAX,
+  photorealFirst,
 } from '@lines/shared';
 import { readAppTokens } from '../lib/appTokens';
 import { readCapture } from '../lib/captureBytes';
@@ -78,7 +79,7 @@ import { mintKubiToken } from '../lib/clerk';
 import { useDevices } from '../lib/devices';
 import { sitsElsewhere } from '../lib/e2ee';
 import { isPreviewing } from '../lib/fullPreview';
-import { library, useGenEnabled } from '../lib/gen';
+import { library, useGenEnabled, useGenStore } from '../lib/gen';
 import { useCanUpload } from '../lib/genApi';
 import { prepareAttachment } from '../lib/imageDownscale';
 import { settlePlanDesign, useDesignSettles } from '../lib/planActions';
@@ -3119,7 +3120,8 @@ async function sendView(sessionId: string, { name, picture, things }: DesignView
   // One may have come up meanwhile.
   if (!asset || refused()) return;
   const attachment = { ...(await prepareAttachment(file)), asset: asset.id };
-  send({ type: 'prompt', sessionId, text: renderRequest(name, things), attachments: [attachment] });
+  const models = photorealFirst(useGenStore.getState().models).map((m) => m.name);
+  send({ type: 'prompt', sessionId, text: renderRequest(name, things, models), attachments: [attachment] });
 }
 
 /**

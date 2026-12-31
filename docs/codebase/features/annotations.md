@@ -21,6 +21,7 @@ message, numbered, and the agent gets it in words, with close-ups for the spots 
 - `web/src/components/annotate/` (rows, folded line, number tile, picture annotator, marked picture)
 - `server/src/sessions.ts`, `server/src/workflows.ts`, `server/src/index.ts`, `server/src/autoGuard.ts`
 - `storage/src/gen/marked.ts` — draws the marked copy of a picture for a model
+- `shared/genFal.ts` — `regionOf`: a mark as a region for a model that takes regions
 - Kubi: `apps/web/utils/annotations/` and `apps/web/components/Annotations/`
 
 ## Symbols
@@ -29,6 +30,7 @@ message, numbered, and the agent gets it in words, with close-ups for the spots 
 - `withReferences`, `saidOf`, `tailOf`, `saidIn` — the typed words, and the block that spells out what was pointed at
 - `addAnnotation`, `removeAnnotation`, `undoAnnotation`, `takeAnnotations`, `restoreAnnotations`
 - `filesSent`, `wholePrompt`, `annotates` — which pictures a model is sent, and how it is told of their marks
+- `regionsOf`, `regionOf` — marks as regions, for a model whose provider takes them
 
 ## Data flow
 
@@ -60,6 +62,9 @@ message, numbered, and the agent gets it in words, with close-ups for the spots 
   list goes out as plain numbered text.
 - Pictures are sent marked only for a model that follows marks (see `markedAlone` and the markup input in the
   model catalogue); a clip never gets a marked picture.
+- Krea 3, FLUX 3.1 and MAI Image take the marked copy beside the picture. Krea's region form (marks as regions of
+  the picture, with the high reasoning level) is built and switched off: fal failed every run that had one, so
+  `regionsOf` and `regionOf` wait for it to work again.
 
 ## Architectural rules
 

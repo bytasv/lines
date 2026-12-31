@@ -5,26 +5,28 @@
  * and height), so a curated entry says what the names do not.
  */
 import {
-  givenTo,
-  halfOf,
-  nearestRatio,
-  paramsFor,
+  curatedPart,
+  dialogueOf,
+  dialogueText,
+  formatSeconds,
   pixelsFor,
   settingOf,
   filesSent,
   wholePrompt,
+  runFields,
+  type CuratedBase,
   type GenConcept,
   type GenDraft,
   type GenFrames,
   type GenHalf,
   type GenKind,
-  type GenMakes,
   type GenModel,
   type GenOption,
   type GenParam,
   type GenPrice,
   type GenPriceMethod,
   type GenReferences,
+  type ProviderRun,
   type GenTake,
 } from './genAi.ts';
 import type { GenEstimate } from './genEstimate.ts';
@@ -64,26 +66,9 @@ export interface WiroPrice {
   estimate?: GenEstimate;
 }
 
-/** What Lines adds to a model it offers. */
-export interface CuratedModel {
-  slug: string;
-  /** Its other half, on the ones wiro runs as two models: where a run with references goes. */
-  editSlug?: string;
-  name: string;
-  maker: string;
-  kind: GenKind;
-  makes?: GenMakes;
-  blurb: string;
-  /** Typical wait, in seconds. */
-  seconds: number;
-  featured?: boolean;
-  /** Offered only to a user whose Clerk `publicMetadata.genAiModels` lists its slug. */
-  restricted?: true;
-  sound?: boolean;
-  /** What its one image is to it, where "Image" is not the word. */
-  refLabel?: string;
-  /** How its prompts name an image, a clip and a sound, with `{n}` for the number. Left out, in plain words: "image 1". */
-  tags?: [image: string, clip?: string, sound?: string];
+/** What Lines adds to a model of wiro's, on top of what it says of any. */
+export interface WiroCurated extends CuratedBase {
+  provider: 'wiro';
   /** It takes one picture, and was seen to follow what is drawn on that (filesSent). */
   markedAlone?: true;
   /** Its references together, where wiro's fields only say how many of each: files, and seconds of clips and of sounds. */
@@ -92,10 +77,8 @@ export interface CuratedModel {
   frames?: [first: string, last?: string];
   /** Its prompts name those two frames by `tags` as well. */
   taggedFrames?: true;
-  promptOptional?: boolean;
-  placeholder?: string;
-  /** Fields that are a shared setting under a name that does not say so. */
-  concepts?: Record<string, GenConcept>;
+  /** Fields that are a shared setting under a name that does not say so. Null for one that is none, though its name says so. */
+  concepts?: Record<string, GenConcept | null>;
   labels?: Record<string, string>;
   /** Not shown, and not sent: wiro's own default holds. */
   hide?: string[];
@@ -256,14 +239,15 @@ function toOption(concept: GenConcept | undefined, raw: { value?: unknown; text?
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 /** One wiro input as a setting; null for one that is not shown. */
-function toParam(item: WiroItem, c: CuratedModel): GenParam | null {
-  const concept = c.concepts?.[item.id] ?? CONCEPT_OF[item.id.toLowerCase()];
+function toParam(item: WiroItem, c: WiroCurated): GenParam | null {
+  const concept = (c.concepts && item.id in c.concepts ? c.concepts[item.id] : CONCEPT_OF[item.id.toLowerCase()]) ?? undefined;
   const label = c.labels?.[item.id] ?? (concept ? CONCEPT_LABEL[concept] : (LABELS[item.id] ?? sentence(str(item.label) || item.id)));
   const base = { id: concept ?? item.id, label, field: item.id, ...(concept ? { concept } : {}) };
   const start = str(item.defaultvalue);
   const initial = (value: string) => c.initial?.[base.id] ?? value;
 
-  if (item.type === 'select') {
+  // Several voices are for a conversation: here one speaks.
+  if (item.type === 'select' || (item.type === 'multiselect' && concept === 'voice')) {
     const raw = item.options ?? [];
     if (concept === 'duration') {
       const stops = raw.map((o) => num(o.value)).filter((n): n is number => n !== undefined);
@@ -295,6 +279,7 @@ function toParam(item: WiroItem, c: CuratedModel): GenParam | null {
       const auto = options.some((o) => o.value === 'auto' || o.value === 'native');
       for (const o of options) Object.assign(o, TASKS[o.value], o.value === 'reference' && !auto ? { clip: false } : {});
     }
+    if (!concept && CONCEPT_OF[item.id.toLowerCase()] === 'duration') for (const o of options) if (/^\d+$/.test(o.value)) o.label = formatSeconds(Number(o.value));
     // Auto first, wherever the model lists it.
     if (concept === 'aspect') options.sort((a, b) => Number(b.value === 'auto') - Number(a.value === 'auto'));
     else if (options.length === 2 && options[1].label === 'On') options.reverse();
@@ -321,6 +306,7 @@ function toParam(item: WiroItem, c: CuratedModel): GenParam | null {
 
   if (item.type === 'text' || item.type === 'textarea') {
     if (concept) return null;
+    if (/^lyrics$/i.test(item.id)) return { ...base, long: true, text: '[verse]\nThe words to sing. None: no singing', initial: '' };
     return { ...base, text: /seed/i.test(item.id) ? 'Random' : /negative/i.test(item.id) ? 'blur, text, hands' : 'None', initial: '' };
   }
   return null;
@@ -337,7 +323,7 @@ const METHODS = new Set<string>([
 ]);
 
 /** wiro's price list by our setting ids, for one result. */
-function toPrices(tool: WiroTool, c: CuratedModel, params: GenParam[], refField: string | undefined): GenPrice[] {
+function toPrices(tool: WiroTool, c: WiroCurated, params: GenParam[], refField: string | undefined): GenPrice[] {
   const out: GenPrice[] = [];
   for (const line of tool.dynamicprice ?? []) {
     const method = str(line.priceMethod);
@@ -382,7 +368,7 @@ const slugOf = (tool: WiroTool) => `${tool.cleanslugowner ?? tool.slugowner}/${t
 const roomOf = (item: WiroItem) => Math.max(1, num(item.maxinputlength) ?? 1);
 
 /** The files a model takes as references, by what they are. Masks, documents and clips to go on from are not offered. */
-function filesOf(items: WiroItem[], c: CuratedModel): Partial<Record<GenKind, WiroItem>> {
+function filesOf(items: WiroItem[], c: WiroCurated): Partial<Record<GenKind, WiroItem>> {
   const find = (of: RegExp) => items.find((i) => isFile(i) && of.test(i.id));
   const image = (c.kind === 'video' ? find(/image.*reference/i) : undefined) ?? find(/image/i);
   if (c.kind !== 'video') return image ? { image } : {};
@@ -390,9 +376,9 @@ function filesOf(items: WiroItem[], c: CuratedModel): Partial<Record<GenKind, Wi
   return { ...(image ? { image } : {}), ...(video ? { video } : {}), ...(audio ? { audio } : {}) };
 }
 
-function toHalf(tool: WiroTool, c: CuratedModel): { half: GenHalf; items: WiroItem[]; sized: boolean } {
+function toHalf(tool: WiroTool, c: WiroCurated): { half: GenHalf; items: WiroItem[]; sized: boolean } {
   const items = itemsOf(tool);
-  const hidden = new Set([...HIDDEN, ...COUNT_FIELDS, ...(c.hide ?? []), ...Object.keys(c.fixed ?? {}), 'prompt', 'text']);
+  const hidden = new Set([...HIDDEN, ...COUNT_FIELDS, ...(c.hide ?? []), ...Object.keys(c.fixed ?? {}), 'prompt', 'text', ...(c.promptField ? [c.promptField] : [])]);
   const sized = !items.some((i) => (c.concepts?.[i.id] ?? CONCEPT_OF[i.id.toLowerCase()]) === 'aspect') && items.some((i) => i.id === 'width') && items.some((i) => i.id === 'height');
   if (sized) for (const id of ['width', 'height']) hidden.add(id);
   const params = items.flatMap((item) => (isFile(item) || hidden.has(item.id) ? [] : (toParam(item, c) ?? [])));
@@ -433,7 +419,7 @@ function toHalf(tool: WiroTool, c: CuratedModel): { half: GenHalf; items: WiroIt
 }
 
 /** A clip's first frame, and the last where there is one. */
-function toFrames(items: WiroItem[], c: CuratedModel): GenFrames | undefined {
+function toFrames(items: WiroItem[], c: WiroCurated): GenFrames | undefined {
   if (c.kind !== 'video') return undefined;
   const files = items.filter((i) => isFile(i) && /image/i.test(i.id));
   const lastly = (i: WiroItem) => /last/i.test(i.id) || /last frame/i.test(str(i.label));
@@ -446,7 +432,7 @@ function toFrames(items: WiroItem[], c: CuratedModel): GenFrames | undefined {
 
 const PLAIN_TAGS: Record<GenKind, string> = { image: 'image {n}', video: 'video {n}', audio: 'audio {n}' };
 
-function toReferences(items: WiroItem[], c: CuratedModel, frames: GenFrames | undefined, half: GenHalf | undefined): GenReferences | undefined {
+function toReferences(items: WiroItem[], c: WiroCurated, frames: GenFrames | undefined, half: GenHalf | undefined): GenReferences | undefined {
   const files = filesOf(items, c);
   // The model's own first frame is none of them.
   if (!half && files.image && [frames?.first, frames?.last].includes(files.image.id)) delete files.image;
@@ -470,19 +456,10 @@ function toReferences(items: WiroItem[], c: CuratedModel, frames: GenFrames | un
   };
 }
 
-const PLACEHOLDER: Record<GenMakes, string> = {
-  image: 'Describe the image…',
-  video: 'Describe the shot and the motion…',
-  speech: 'Text to speak…',
-  sound: 'Describe the sound…',
-  music: 'Describe the music: genre, mood, instruments…',
-};
-
 /** One entry of Lines' catalogue, from what wiro says of the model and what Lines adds. */
-export function modelFromWiro(c: CuratedModel, tool: WiroTool, editTool?: WiroTool): GenModel {
+export function modelFromWiro(c: WiroCurated, tool: WiroTool, editTool?: WiroTool): GenModel {
   const main = toHalf(tool, c);
   const other = editTool && toHalf(editTool, c);
-  const makes = c.makes ?? (c.kind === 'audio' ? 'music' : c.kind);
   const frames = toFrames(main.items, c);
   const references = c.kind === 'audio' ? undefined : toReferences((other ?? main).items, c, frames, other && { ...other.half, slug: c.editSlug ?? other.half.slug });
   // Its own picture has to be there, and nothing else can take its place.
@@ -490,71 +467,21 @@ export function modelFromWiro(c: CuratedModel, tool: WiroTool, editTool?: WiroTo
   const retire = num(tool.retiretime);
   return {
     ...main.half,
-    // Its own name for it, which is what drafts and stars keep.
-    slug: c.slug,
-    name: c.name,
-    maker: c.maker,
-    makerId: c.slug.split('/')[0].toLowerCase(),
-    kind: c.kind,
-    makes,
-    blurb: c.blurb,
-    seconds: c.seconds,
-    ...(c.featured ? { featured: true } : {}),
-    ...(c.sound ? { sound: true } : {}),
+    ...curatedPart(c),
     ...(frames ? { frames } : {}),
     ...(references ? { references } : {}),
     ...(needed ? { needsRef: true } : {}),
-    ...(c.promptOptional ? { promptOptional: true } : {}),
-    placeholder: c.placeholder ?? PLACEHOLDER[makes],
     ...(main.sized ? { sized: true } : {}),
     ...(retire ? { retiredAt: retire * 1000 } : {}),
   };
 }
 
-/** How many runs a job takes, and how many results each is asked for. */
-export function genTaskCounts(m: GenModel, draft: GenDraft): number[] {
-  const count = Math.max(1, Number(draft.values.count ?? 1) || 1);
-  return halfOf(m, givenTo(m, draft).way).countField ? [count] : Array.from({ length: count }, () => 1);
-}
-
-/**
- * A run of a draft as wiro takes it. `files` are addresses it can read, one for each file
- * the run sends (`filesSent`), in that order. A setting left on Auto is
- * sent as the model's own auto, left out, or — on a model with no such value — as the
- * ratio nearest the image's.
- */
-export function wiroInput(m: GenModel, draft: GenDraft, run: { files: string[]; count: number; seed: number }): Record<string, unknown> {
-  const given = givenTo(m, draft);
-  const half = halfOf(m, given.way);
-  const out: Record<string, unknown> = { ...half.fixed, prompt: wholePrompt(m, draft.prompt, given) };
-  filesSent(m, given).forEach((f, i) => ((out[f.field] ??= []) as string[]).push(run.files[i]));
-  if (half.countField) out[half.countField] = run.count;
-  for (const p of paramsFor(m, given)) {
-    const value = settingOf(p, draft.values);
-    if (!p.field) continue;
-    // A fixed default would make the same picture every time.
-    if (/^seed$/i.test(p.field)) {
-      const typed = value.trim() === '' ? run.seed : Number(value);
-      out[p.field] = p.numeric ? typed : String(typed);
-      continue;
-    }
-    if (p.text !== undefined && value.trim() === '') continue;
-    if (p.concept === 'effort' && value === 'auto') continue;
-    if (p.concept === 'aspect' && value === 'auto') {
-      const own = half.params.find((x) => x.id === p.id)?.options ?? [];
-      const auto = own.find((o) => o.value === 'auto');
-      const ratio = given.refs.find((r) => r.kind === 'image')?.ref.ratio;
-      if (auto) out[p.field] = auto.send ?? auto.value;
-      else {
-        const near = ratio ? nearestRatio(ratio, own) : undefined;
-        if (near) out[p.field] = near;
-      }
-      continue;
-    }
-    const option = p.options?.find((o) => o.value === value);
-    const sent = option ? (option.send ?? option.value) : value;
-    out[p.field] = p.numeric ? Number(sent) : sent;
-  }
+/** A run of a draft as wiro takes it. */
+export function wiroInput(m: GenModel, draft: GenDraft, run: ProviderRun): Record<string, unknown> {
+  const out = runFields(m, draft, run);
+  if (m.dialogue) out.prompt = dialogueText(dialogueOf(m.dialogue, draft.prompt).turns);
+  // Said to be empty: wiro's own default is an example.
+  for (const p of m.params) if (p.long && p.field) out[p.field] ??= '';
   if (m.sized) {
     const size = pixelsFor(draft.values.aspect ?? '1:1', draft.values.resolution);
     if (size) Object.assign(out, size);

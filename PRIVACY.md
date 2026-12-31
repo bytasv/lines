@@ -41,7 +41,7 @@ the agent sends what it reads to your model provider. Both have a section below.
 | Data | Notes |
 |---|---|
 | Prompts, and the code context the agent reads | Sent to Anthropic or OpenAI under your own account and their terms, by the same command line you would use yourself. Lines adds instructions of its own, such as a workflow step's or those of the Compress switch. What the agent produces can still reach Lines storage as session metadata: workflow step outputs and queued prompts (below) can quote code. |
-| Lines' own requests to a model | Small ones, on the same accounts: a session's title, a summary of a turn, suggested replies (a setting turns these off), whether a goal is met, and, if you switch the AI judge on, whether a command is safe to run. The session's own provider is asked first. If it does not answer and you have connected the other one, that one is asked. When you move a session to the other provider, a summary and your latest messages go with it. |
+| Lines' own requests to a model | Small ones, on the same accounts: a session's title, a summary of a turn, suggested replies (a setting turns these off), whether a goal is met, tags for what you generated, from its prompt, and, if you switch the AI judge on, whether a command is safe to run. The session's own provider is asked first. If it does not answer and you have connected the other one, that one is asked. When you move a session to the other provider, a summary and your latest messages go with it. |
 | Your plan's limits | While you are signed in, your machine asks Anthropic and OpenAI every five minutes how much of your plan is left. |
 
 ## Passes through the Lines relay
@@ -94,6 +94,31 @@ Your chats are not sent. Neither are notes you pin to a design: they stay in you
 browser until you send them to your own agent. What Kubi keeps is Kubi's to
 delete: unlinking a document in Lines leaves it there.
 
+## Goes to fal.ai or wiro.ai, when you generate
+
+Pictures, clips and sound are made by models that [fal.ai](https://fal.ai) and
+[wiro.ai](https://wiro.ai) run. Generating is switched on per account. Nothing goes
+to either of them until you start a run, and an agent can only propose one: you
+start it. A run goes to one of the two, whichever has the model you picked, and
+under Lines' own account there, not yours.
+
+| Data | Notes |
+|---|---|
+| The prompt and the settings | Also lyrics, and the comments you wrote on a picture. |
+| What you attach | The files themselves, by links that stop working after two hours at most, and a copy with your marks drawn on it where you annotated a picture. A clip or a 3D asset may go as a still. The links contain your Lines user id. Your name and email are not sent. |
+| The result | Made there and fetched into your assets. fal.ai deletes its copy after a day, wiro.ai once nobody has used it for a month; until then, anyone with its link could open it. |
+
+Lines asks fal.ai not to keep the request in its history. wiro.ai keeps it, for as
+long as its [data retention rules](https://wiro.ai/docs/data-retention) say. Either may
+pass a run on to the maker of the model, such as Google, OpenAI or ElevenLabs, whose
+own terms then apply. Deleting an asset in Lines does not delete anything there.
+
+Both are companies in the United States, so what you send leaves the European Union.
+fal.ai has servers there and in other countries. wiro.ai keeps files in France and runs
+models in Türkiye, Finland and Spain, or at their maker. See the privacy policies of
+[fal.ai](https://fal.ai/legal/privacy-policy) and
+[wiro.ai](https://wiro.ai/agreement/privacy-policy).
+
 ## Stored on Cloudflare R2
 
 | Data | Notes |
@@ -113,6 +138,7 @@ delete: unlinking a document in Lines leaves it there.
 | Your browser's push service (Apple, Google, Mozilla or Microsoft) | Only if you turn on push alerts. Each alert carries the session name and a short status ("Task complete", "Needs permission"). The payload is encrypted to your browser; the push service sees when alerts are sent. |
 | TypeSafe (smart routing) | Only if you turn on smart routing in Settings (off by default) and enter your own TypeSafe key. Before each turn, your machine sends that turn's prompt, cut short if it is long, your routing rule, and the state of the turn (current model and effort, what started it, a workflow step's name) to TypeSafe's API, which picks the model and reasoning effort for the turn. |
 | Hugging Face, GitHub and npm (downloads) | Only when you ask for something that needs them: voice models and the programs that run them, `kubi-connect` when you design, ffmpeg when a workflow renders a film. They see your IP address and what is downloaded. |
+| fal.ai and wiro.ai (generating) | As above, only when you generate. |
 | Cloudflare R2 | As above. |
 | Anthropic or OpenAI | As above, under your own account. |
 | MCP servers you add | Whatever your agent sends them. You choose them under Settings → Connections. |

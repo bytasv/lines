@@ -1,11 +1,12 @@
 import fs from 'node:fs';
 import type { GenModel } from '@lines/shared';
-import { modelFromWiro, type CuratedModel, type WiroTool } from '../../shared/genWiro.ts';
+import { modelFromWiro, type WiroCurated, type WiroTool } from '../../shared/genWiro.ts';
 
 /** wiro's own `/Tool/Detail` answers, read on 2026-12-27 and cut down to what Lines reads of them. */
 export const WIRO = JSON.parse(fs.readFileSync(new URL('./genFixtures.json', import.meta.url), 'utf8')) as Record<string, WiroTool>;
 
-const curated = (slug: string, over: Partial<CuratedModel> = {}): CuratedModel => ({
+const curated = (slug: string, over: Partial<WiroCurated> = {}): WiroCurated => ({
+  provider: 'wiro',
   slug,
   name: slug.split('/')[1],
   maker: 'Maker',
@@ -14,10 +15,10 @@ const curated = (slug: string, over: Partial<CuratedModel> = {}): CuratedModel =
   seconds: 10,
   ...over,
 });
-const model = (slug: string, over: Partial<CuratedModel> = {}): GenModel =>
+const model = (slug: string, over: Partial<WiroCurated> = {}): GenModel =>
   modelFromWiro(curated(slug, over), WIRO[slug], over.editSlug ? WIRO[over.editSlug] : undefined);
 
-export const NANO = model('google/nano-banana-2', { name: 'Nano Banana 2' });
+export const NANO = model('google/nano-banana-2', { name: 'Nano Banana 2', photoreal: 2 });
 export const FLUX = model('black-forest-labs/flux-2-pro', { name: 'FLUX.2 Pro' });
 export const GPT = model('openai/gpt-image-2-6-flare', { name: 'GPT Image 2.6 Flare' });
 export const QWEN = model('qwen/qwen-image', { name: 'Qwen Image', editSlug: 'qwen/qwen-image-edit' });

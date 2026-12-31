@@ -3,8 +3,8 @@
  * shares — a model's settings in one provider-neutral shape, a draft and what it
  * would cost, a job, an asset — and the words they are described in.
  *
- * The provider's own field names stay in `field` and `send`; nothing outside
- * `./genWiro.ts` and the storage server reads them. See docs/codebase/features/gen-ai.md.
+ * The provider's own field names stay in `field` and `send`; nothing outside a provider's
+ * translator (`./genWiro.ts`, `./genFal.ts`) and the storage server reads them. See docs/codebase/features/gen-ai.md.
  */
 import { estimateUsd, type GenEstimate } from './genEstimate.ts';
 import { markPlace, readMarks, type PictureMark } from './annotations.ts';
@@ -12,6 +12,8 @@ import type { KubiScene } from './kubiDesign.ts';
 import type { PermissionRequestData, TranscriptEvent } from './types.ts';
 
 export type GenKind = 'image' | 'video' | 'audio';
+/** Who runs a model for us. Each has a translator here and a client in storage/src/gen/. */
+export type GenProviderId = 'wiro' | 'fal';
 export const GEN_KINDS: GenKind[] = ['image', 'video', 'audio'];
 export const GEN_KIND_LABEL: Record<GenKind, string> = { image: 'Image', video: 'Video', audio: 'Audio' };
 /** What the library holds: what models make, and 3D, which is built in Kubi or brought in as a `.glb`. */
@@ -39,6 +41,10 @@ export interface GenOption {
   send?: string;
   /** Offered only with a clip among the references (true), or only without one (false). */
   clip?: boolean;
+  /** The same with annotations on a picture, on a model that takes those as regions. */
+  marks?: boolean;
+  /** Offered only with these values of the setting its own goes by (`GenParam.by`). */
+  with?: string[];
 }
 
 export interface GenParam {
@@ -47,10 +53,14 @@ export interface GenParam {
   label: string;
   concept?: GenConcept;
   options?: GenOption[];
+  /** Another setting that decides which options there are, and where that one starts: a voice, for its styles. */
+  by?: { id: string; initial: string };
   /** A slider. `marks` restricts it to those stops. */
   range?: { min: number; max: number; step: number; marks?: number[]; unit?: 'seconds' };
   /** Free text, with its placeholder. */
   text?: string;
+  /** Text of many lines, such as lyrics. A price goes by whether there is any: '1' or '0'. */
+  long?: true;
   initial: string;
   /** The provider's field. None on a setting of ours that turns into other fields (`sized`). */
   field?: string;
@@ -67,6 +77,10 @@ export type GenPriceMethod =
   | 'per-input-character'
   | 'per-run-second'
   | 'per-output-video-second'
+  /** Each two megapixels begun of the one picture, enlarged by the `quality` setting. */
+  | 'per-enlarged-2-megapixels'
+  /** Each second of the clip it is given. */
+  | 'per-clip-second'
   | 'reported-price';
 
 /** One line of a model's price list, for the settings it names. Prices are for one result. */
@@ -79,11 +93,15 @@ export interface GenPrice {
   extra?: number;
   /** Each image attached. */
   perImage?: number;
+  /** Close, and not more: the provider bills by something that is only known after the run. */
+  approx?: true;
 }
 
 /** What a run is made with: one half of a model the provider runs as two. */
 export interface GenHalf {
   slug: string;
+  /** Where its runs go, for a provider that has it under another name. */
+  endpoint?: string;
   params: GenParam[];
   prices: GenPrice[];
   /** The provider's sum, on a model that only says what a run cost once it has run. */
@@ -94,6 +112,10 @@ export interface GenHalf {
   countField?: string;
   /** Sent on every run, and never shown. */
   fixed: Record<string, string>;
+  /** The provider's field for the prompt here, where that is not `prompt`. */
+  promptField?: string;
+  /** It does its work on the clip it is given: words are welcome, and not needed. */
+  onClip?: true;
 }
 
 /** The picture a clip starts on and, on some models, the one it ends on. */
@@ -130,11 +152,15 @@ export interface GenReferences {
   markup?: string;
   /** Room for one picture only, and it follows what is drawn on that itself. */
   markedAlone?: true;
+  /** It is told of annotations as regions of its pictures, each with its comment: no copy is drawn. */
+  regions?: true;
   /** Where these runs go, for a model the provider runs as two. */
   half?: GenHalf;
 }
 
 export interface GenModel extends GenHalf {
+  /** Who runs it. A job keeps it, and is followed there. */
+  provider: GenProviderId;
   name: string;
   maker: string;
   /** The provider's id for the maker: what its mark is looked up by. */
@@ -144,7 +170,8 @@ export interface GenModel extends GenHalf {
   blurb: string;
   /** Typical wait, in seconds. */
   seconds: number;
-  featured?: boolean;
+  /** Lines' own order, from 1, of the models an agent takes first for a photorealistic picture made from another. */
+  photoreal?: number;
   /** A video model that makes its own sound. */
   sound?: boolean;
   frames?: GenFrames;
@@ -152,12 +179,81 @@ export interface GenModel extends GenHalf {
   /** It makes nothing from words alone. */
   needsRef?: true;
   promptOptional?: boolean;
+  /** Its prompt is a conversation, a line for each turn: `Sarah: Hello`. These are the voices, and the most characters they may say. */
+  dialogue?: { voices: string[]; most: number };
   placeholder: string;
   /** Takes a width and height: the ratio and resolution above are ours, worked out to pixels. */
   sized?: boolean;
+  /** The fewest and the most pixels a side may have, where it is `sized`. */
+  sides?: { min: number; max: number };
   /** When the provider stopped, or stops, offering it (ms epoch). */
   retiredAt?: number;
 }
+
+/** What Lines says of a model it offers, whoever runs it. Each provider adds what it needs to. */
+export interface CuratedBase {
+  provider: GenProviderId;
+  slug: string;
+  /** Its other half, on the ones the provider runs as two models: where a run with references goes. */
+  editSlug?: string;
+  name: string;
+  maker: string;
+  kind: GenKind;
+  makes?: GenMakes;
+  blurb: string;
+  /** Typical wait, in seconds. */
+  seconds: number;
+  /** Lines' own order, from 1, of the models an agent takes first for a photorealistic picture made from another. */
+  photoreal?: number;
+  /** Offered only to a user whose Clerk `publicMetadata.genAiModels` lists its slug. */
+  restricted?: true;
+  sound?: boolean;
+  /** What its one image is to it, where "Image" is not the word. */
+  refLabel?: string;
+  /** How its prompts name an image, a clip and a sound, with `{n}` for the number. Left out, in plain words: "image 1". */
+  tags?: [image: string, clip?: string, sound?: string];
+  promptOptional?: boolean;
+  /** The provider's field for the prompt, where that is not `prompt`. */
+  promptField?: string;
+  /** As `GenModel.dialogue`. */
+  dialogue?: { voices: string[]; most: number };
+  placeholder?: string;
+}
+
+const PLACEHOLDER: Record<GenMakes, string> = {
+  image: 'Describe the image…',
+  video: 'Describe the shot and the motion…',
+  speech: 'Text to speak…',
+  sound: 'Describe the sound…',
+  music: 'Describe the music: genre, mood, instruments…',
+};
+
+/** The part of a model that is Lines' own words, the same for every provider. */
+export function curatedPart(c: CuratedBase) {
+  const makes = c.makes ?? (c.kind === 'audio' ? 'music' : c.kind);
+  return {
+    provider: c.provider,
+    // Its own name for it, which is what drafts and stars keep.
+    slug: c.slug,
+    name: c.name,
+    maker: c.maker,
+    makerId: c.slug.split('/')[0].toLowerCase(),
+    kind: c.kind,
+    makes,
+    blurb: c.blurb,
+    seconds: c.seconds,
+    ...(c.photoreal ? { photoreal: c.photoreal } : {}),
+    ...(c.sound ? { sound: true } : {}),
+    ...(c.promptOptional ? { promptOptional: true } : {}),
+    ...(c.promptField ? { promptField: c.promptField } : {}),
+    ...(c.dialogue ? { dialogue: c.dialogue } : {}),
+    placeholder: c.placeholder ?? PLACEHOLDER[makes],
+  };
+}
+
+/** The models Lines takes first for a photorealistic picture made from another, of those the user has. */
+export const photorealFirst = <M extends Pick<GenModel, 'photoreal'>>(models: readonly M[]): M[] =>
+  models.filter((m) => m.photoreal).sort((a, b) => a.photoreal! - b.photoreal!);
 
 export type GenValues = Record<string, string>;
 
@@ -169,6 +265,8 @@ export interface GenRef {
   kind?: 'video' | 'audio';
   /** Width over height, when known. */
   ratio?: number;
+  /** Its size in megapixels, when known: some models are paid by it. */
+  mp?: number;
   /** How long a clip or a sound is, when known. */
   seconds?: number;
   /** What the user drew on the picture, each with its comment. Kept with it from model to model; `annotates` says who takes it. */
@@ -279,12 +377,14 @@ export const NOTHING_GIVEN: GenGiven = { way: 'none', refs: [] };
 const kindOf = (ref: GenRef): GenKind => ref.kind ?? 'image';
 /** What an asset is to a model: 3D goes as a picture of it. */
 export const refKind = (kind: AssetKind): GenKind => (kind === '3d' ? 'image' : kind);
+/** A size as `GenRef.mp` has it. */
+export const megapixels = (width: number, height: number): number => Number(((width * height) / 1e6).toFixed(4));
 /** An asset as a draft keeps it. */
 export const refOf = (a: Pick<GenResult, 'id' | 'name' | 'width' | 'height' | 'seconds'> & { kind: AssetKind }): GenRef => ({
   id: a.id,
   name: a.name,
   ...(a.kind === 'video' || a.kind === 'audio' ? { kind: a.kind } : {}),
-  ...(a.width && a.height ? { ratio: a.width / a.height } : {}),
+  ...(a.width && a.height ? { ratio: a.width / a.height, mp: megapixels(a.width, a.height) } : {}),
   ...(a.seconds ? { seconds: a.seconds } : {}),
 });
 /** `@Image 1` in a prompt, however it was typed, with the space before it. */
@@ -367,7 +467,7 @@ export interface GenFile {
 /**
  * Every file a run sends, in order, and so what it costs and what its prompt may say. How the
  * annotations of a picture go: on the model's own markup sheet, else on a copy beside the picture
- * where there is room for one more, else on the picture itself for a model known to follow that
+ * where there is room for one more (none is drawn for a model that takes regions, `regionsOf`), else on the picture itself for a model known to follow that
  * (`markedAlone`), else only in words. A clip gets words: a marked picture would be in it.
  */
 export function filesSent(m: GenModel, given: GenGiven): GenFile[] {
@@ -376,7 +476,8 @@ export function filesSent(m: GenModel, given: GenGiven): GenFile[] {
   if (m.kind !== 'image' || given.way !== 'references' || !take) return files;
   const drawn = files.filter((f) => marksOf(m, f.given).length);
   if (!drawn.length) return files;
-  const { markup, markedAlone, max = Infinity } = m.references!;
+  const { markup, markedAlone, regions, max = Infinity } = m.references!;
+  if (regions) return files;
   if (markup && files.length === 1) return [...files, { ...files[0], as: 'overlay', field: markup, tag: '' }];
   let images = files.filter((f) => f.given.kind === 'image').length;
   const out = [...files];
@@ -389,18 +490,36 @@ export function filesSent(m: GenModel, given: GenGiven): GenFile[] {
   return out;
 }
 
+/** More than these are said in words. */
+const REGIONS_MAX = 24;
+
+export interface GenRegion {
+  /** Which of the pictures it is on, from 0. */
+  picture: number;
+  mark: PictureMark;
+}
+
+/** The annotations a model is given as regions of its pictures; none on one that takes them drawn. */
+export function regionsOf(m: GenModel, given: GenGiven): GenRegion[] {
+  if (!m.references?.regions || given.way !== 'references') return [];
+  const pictures = given.refs.filter((r) => r.kind === 'image');
+  return pictures.flatMap((r, picture) => marksOf(m, r).map((mark) => ({ picture, mark }))).slice(0, REGIONS_MAX);
+}
+
 const NEVER_DRAW = 'Never draw the annotations: no numbers, lines or circles in the result.';
 const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** What a model is told of the annotations, picture by picture; empty when there are none. */
 function marksInWords(m: GenModel, given: GenGiven, alone: boolean): string {
   const files = filesSent(m, given);
+  const regions = new Set(regionsOf(m, given).map((g) => g.mark));
   const parts = given.refs.flatMap((r, at) => {
-    const marks = marksOf(m, r);
+    const all = marksOf(m, r);
+    const marks = all.filter((k) => !regions.has(k));
     if (!marks.length) return [];
     const own = files.find((f) => f.at === at && f.as !== 'clean');
     const it = r.tag.trimEnd();
-    const list = (line: (k: PictureMark) => string) => marks.map((k, i) => `${i + 1}. ${line(k)}`).join('\n');
+    const list = (line: (k: PictureMark) => string) => marks.map((k) => `${all.indexOf(k) + 1}. ${line(k)}`).join('\n');
     const comment = (k: PictureMark) => k.comment.trim().replace(/\s*\n\s*/g, ' / ') || 'As the prompt says';
     const lead = alone && m.kind === 'image' ? `Edit ${it}. ` : '';
     const rest = alone && m.kind === 'image' ? `\nKeep everything else exactly as it is in ${it}.` : '';
@@ -488,7 +607,7 @@ export function referencesInWords({ takes }: GenReferences): string {
     return max ? [`${max} ${KIND_WORDS[k][max > 1 ? 1 : 0]}`] : [];
   });
   const all = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0];
-  return all === '1 image' ? 'one image' : `up to ${all}`;
+  return all.startsWith('1 ') && parts.length === 1 ? all.replace('1', 'one') : `up to ${all}`;
 }
 
 /** Everything a model can be given, in words; null when it takes nothing but words. */
@@ -512,9 +631,12 @@ export const halfOf = (m: GenModel, way: GenWay): GenHalf => (way === 'reference
  */
 export function paramsFor(m: GenModel, given: GenGiven = NOTHING_GIVEN): GenParam[] {
   const [clip, sound] = [given.refs.some((r) => r.kind === 'video'), given.refs.some((r) => r.kind === 'audio')];
+  const marked = regionsOf(m, given).length > 0;
   return halfOf(m, given.way).params.map((p) => {
     if (p.sound && sound) return { ...p, initial: p.options?.find((o) => o.label === 'On')?.value ?? p.initial };
-    const own = p.options?.some((o) => o.clip !== undefined) ? p.options.filter((o) => (o.clip ?? clip) === clip) : p.options;
+    const own = p.options?.some((o) => o.clip !== undefined || o.marks !== undefined)
+      ? p.options.filter((o) => (o.clip ?? clip) === clip && (o.marks ?? marked) === marked)
+      : p.options;
     if (p.concept !== 'aspect' || given.way === 'none') return own === p.options ? p : { ...p, options: own };
     const auto = own?.find((o) => o.value === 'auto');
     if (m.kind !== 'image' && !auto) return p;
@@ -547,11 +669,20 @@ const nearestStop = (n: number, range: NonNullable<GenParam['range']>): number =
     ? range.marks.reduce((a, b) => (Math.abs(b - n) < Math.abs(a - n) ? b : a))
     : Math.min(range.max, Math.max(range.min, n));
 
+/** The options of a setting as the others stand. */
+export const optionsWith = (p: GenParam, values: GenValues): GenOption[] => {
+  const at = p.by && (values[p.by.id] ?? p.by.initial);
+  return (p.options ?? []).filter((o) => at === undefined || !o.with || o.with.includes(at));
+};
+
+/** Whether a value goes with what the setting depends on. */
+const fits = (p: GenParam, value: string, values: GenValues): boolean => !p.by || optionsWith(p, values).some((o) => o.value === value);
+
 /** Where a setting stands: what the draft says, where the model offers it here, else the nearest it does, or its own start. */
 export function settingOf(p: GenParam, values: GenValues): string {
   const value: string | undefined = values[p.id];
   const near = p.range && value?.trim() ? Number(value) : NaN;
-  if (validValue(p, value)) return value;
+  if (validValue(p, value) && fits(p, value, values)) return value;
   if (p.range && Number.isFinite(near)) return String(nearestStop(near, p.range));
   return validValue(p, p.initial) ? p.initial : (p.options?.[0]?.value ?? p.initial);
 }
@@ -588,8 +719,8 @@ export function switchModel(draft: GenDraft, before: GenModel, next: GenModel, r
     values: {
       ...defaults,
       ...carryOver(draft.values, paramsFor(before, had), paramsFor(next, has)),
-      // Back to a model that takes the image: its shape counts again.
-      ...(has.refs.length && !had.refs.length && !ratioPicked ? keepShape(next) : {}),
+      // Back to a model that takes the image, or from one with no shapes to pick from: its own counts again.
+      ...(has.refs.length && (!had.refs.length || !paramsFor(before, had).some((p) => p.concept === 'aspect')) && !ratioPicked ? keepShape(next) : {}),
       ...(way && takesBoth(next) ? { [GEN_WAY_PARAM.id]: way } : {}),
       // How many and how long start again with the type: four clips cost far more than
       // four pictures, and five seconds is a clip but not a track.
@@ -635,13 +766,17 @@ export function draftBlock(m: GenModel, draft: GenDraft): string | null {
   if (m.retiredAt && m.retiredAt <= Date.now()) return `${m.name} is no longer offered. Pick another model`;
   const given = givenTo(m, draft);
   if (m.needsRef && !given.refs.length) return `Add the ${needsWhat(m)} first`;
-  if (!draft.prompt.trim() && !m.promptOptional && !hasComment(m, given)) return 'Write a prompt first';
+  if (!draft.prompt.trim() && !m.promptOptional && !halfOf(m, given.way).onClip && !hasComment(m, given)) return 'Write a prompt first';
   const lost = [...draft.prompt.matchAll(TAG)].find((t) => !named(given, t[2], t[3]));
   if (lost) {
     const kind = lost[2].toLowerCase() as GenKind;
     const name = `@${GEN_KIND_LABEL[kind]} ${lost[3]}`;
     const takes = m.references?.takes[kind] || (kind === 'image' && m.frames);
     return takes ? `There is no ${name}: attach it, or take it out of the prompt` : `${m.name} takes no ${KIND_WORDS[kind][1]}: take ${name} out of the prompt`;
+  }
+  if (m.dialogue) {
+    const { error } = dialogueOf(m.dialogue, draft.prompt);
+    if (error) return error;
   }
   const limits = given.way === 'references' ? m.references! : undefined;
   for (const kind of ['video', 'audio'] as const) {
@@ -652,11 +787,45 @@ export function draftBlock(m: GenModel, draft: GenDraft): string | null {
   return null;
 }
 
+export interface DialogueTurn {
+  voice: string;
+  text: string;
+}
+
+/** Most voices in one conversation. */
+const DIALOGUE_VOICES = 10;
+
+/**
+ * A prompt as the turns of a conversation: `Sarah: Hello`, each on a line of its own. A line with
+ * no name goes on from the one above. `error`: why it cannot be read as one, in words.
+ */
+export function dialogueOf({ voices, most }: NonNullable<GenModel['dialogue']>, prompt: string): { turns: DialogueTurn[]; error?: string } {
+  const turns: DialogueTurn[] = [];
+  const fail = (error: string) => ({ turns: [], error });
+  for (const line of prompt.split('\n').map((l) => l.trim())) {
+    if (!line) continue;
+    const [, name, said] = /^([\p{L}\d_-]+)\s*:\s*(.*)$/u.exec(line) ?? [];
+    const voice = name && voices.find((v) => v.toLowerCase() === name.toLowerCase());
+    if (voice) turns.push({ voice, text: said });
+    else if (name) return fail(`There is no voice called ${name}. Take one of ${voices.map(upper).join(', ')}`);
+    else if (turns.length) turns.at(-1)!.text = `${turns.at(-1)!.text} ${line}`.trim();
+    else return fail(`Start each line with who says it, as in “${upper(voices[0])}: Hello”`);
+  }
+  const spoken = turns.filter((t) => t.text);
+  if (!spoken.length) return fail('Write what they say first');
+  if (new Set(spoken.map((t) => t.voice)).size > DIALOGUE_VOICES) return fail(`At most ${DIALOGUE_VOICES} voices can talk`);
+  if (spoken.reduce((n, t) => n + t.text.length, 0) > most) return fail(`Together they can say ${most.toLocaleString('en-US')} characters`);
+  return { turns: spoken };
+}
+
 /** What a model that needs one cannot do without: "start frame", "image to upscale". */
 export const needsWhat = (m: GenModel): string => (m.references ? (m.references.label ?? 'Image') : 'Start frame').toLowerCase();
 
 /** More than any model takes. */
 const REFS_MAX = 100;
+
+/** Of one setting's text, where it is `long`. */
+const LONG_TEXT_MAX = 5000;
 
 /** Whether a value is one the setting offers. */
 function validValue(p: GenParam, value: unknown): value is string {
@@ -667,7 +836,7 @@ function validValue(p: GenParam, value: unknown): value is string {
     if (value.trim() === '' || !Number.isFinite(n)) return false;
     return p.range.marks ? p.range.marks.includes(n) : n >= p.range.min && n <= p.range.max;
   }
-  if (value.length > 2000) return false;
+  if (value.length > (p.long ? LONG_TEXT_MAX : 2000)) return false;
   return !p.numeric || value === '' || Number.isFinite(Number(value));
 }
 
@@ -681,7 +850,7 @@ export function normalizeGenAnswer(m: GenModel, raw: unknown): GenDraft | null {
   const { model, values, prompt, refs, folder } = raw as Record<string, unknown>;
   if (model !== m.slug) return null;
   const attached = (Array.isArray(refs) ? refs.slice(0, REFS_MAX) : []).flatMap((r): GenRef[] => {
-    const { id, name, kind, ratio, seconds, marks } = (r ?? {}) as Record<string, unknown>;
+    const { id, name, kind, ratio, mp, seconds, marks } = (r ?? {}) as Record<string, unknown>;
     if (typeof id !== 'string' || !id || id.length > 100) return [];
     const some = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0;
     return [
@@ -690,6 +859,7 @@ export function normalizeGenAnswer(m: GenModel, raw: unknown): GenDraft | null {
         name: typeof name === 'string' ? name.slice(0, 200) : 'image',
         ...(kind === 'video' || kind === 'audio' ? { kind } : {}),
         ...(some(ratio) ? { ratio } : {}),
+        ...(some(mp) ? { mp } : {}),
         ...(some(seconds) ? { seconds } : {}),
         ...(readMarks(marks).length ? { marks: readMarks(marks) } : {}),
       },
@@ -702,7 +872,7 @@ export function normalizeGenAnswer(m: GenModel, raw: unknown): GenDraft | null {
   const said = typeof prompt === 'string' ? prompt.slice(0, GEN_PROMPT_MAX) : '';
   const given = givenTo(m, { refs: attached, values: sent, prompt: said });
   const kept: GenValues = {};
-  for (const p of [GEN_COUNT_PARAM, ...paramsFor(m, given)]) if (validValue(p, sent[p.id])) kept[p.id] = sent[p.id];
+  for (const p of [GEN_COUNT_PARAM, ...paramsFor(m, given)]) if (validValue(p, sent[p.id]) && fits(p, sent[p.id], sent)) kept[p.id] = sent[p.id];
   // Said from here on: what is not given is dropped, and it may have followed from that.
   if (takesBoth(m) && given.way !== 'none') kept[GEN_WAY_PARAM.id] = given.way;
   return draftFor(m, {
@@ -748,7 +918,7 @@ export interface GenCost {
 /** A draft's settings as they stand on this half of its model. */
 const asSet = (m: GenModel, values: GenValues, given: GenGiven): GenValues => ({
   ...values,
-  ...Object.fromEntries(paramsFor(m, given).map((p) => [p.id, settingOf(p, values)])),
+  ...Object.fromEntries(paramsFor(m, given).map((p) => [p.id, p.long ? (settingOf(p, values).trim() ? '1' : '0') : settingOf(p, values)])),
 });
 
 /** The price line that fits: of those naming nothing the draft contradicts, the dearest. */
@@ -765,17 +935,21 @@ function priceLine(prices: GenPrice[], values: GenValues, images: number): { lin
   return { line: (near.length ? near : prices).reduce<GenPrice | undefined>((a, b) => (!a || b.usd > a.usd ? b : a), undefined), exact: false };
 }
 
+/** The longest clip that sound is made for, and what one is taken for that does not say. */
+export const CLIP_SECONDS = { most: 600, unknown: 10 };
+
 const PLURAL: Record<GenKind, [string, string]> = { image: ['image', 'images'], video: ['clip', 'clips'], audio: ['take', 'takes'] };
 
 /** The provider's own sum for one result; null on a model that has none. */
-function estimated(m: GenModel, values: GenValues, given: GenGiven): number | null {
+function estimated(m: GenModel, values: GenValues, given: GenGiven, chars: number): number | null {
   const half = halfOf(m, given.way);
   if (!half.estimate) return null;
-  const fields: Record<string, unknown> = { ...half.unseen, ...half.fixed };
+  const fields: Record<string, unknown> = { ...half.unseen, ...half.fixed, 'chars.prompt': chars };
   for (const p of paramsFor(m, given)) {
     if (!p.field) continue;
     const value = settingOf(p, values);
     fields[p.field] = p.options?.find((o) => o.value === value)?.send ?? value;
+    if (p.text !== undefined) fields[`chars.${p.field}`] = value.length;
   }
   if (m.sized) Object.assign(fields, pixelsFor(values.aspect ?? '1:1', values.resolution));
   const files: Record<string, number> = {};
@@ -788,12 +962,12 @@ export function priceOf(m: GenModel, values: GenValues, chars: number, given: Ge
   // Every picture sent is paid for, the marked copies and sheets too.
   const images = filesSent(m, given).filter((f) => f.given.kind === 'image').length;
   const count = Math.max(1, Number(values.count ?? 1) || 1);
-  const own = estimated(m, values, given);
+  const own = estimated(m, values, given, chars);
   const { line, exact }: { line?: GenPrice; exact: boolean } =
     own === null ? priceLine(halfOf(m, given.way).prices, asSet(m, values, given), images) : { line: { when: {}, usd: own, method: 'reported-price' }, exact: true };
   if (!line) return { total: 0, each: 0, sum: 'Price known after the run', approx: true };
   let each = line.usd;
-  let approx = !exact;
+  let approx = !exact || !!line.approx;
   let why = '';
   switch (line.method) {
     case 'per-output-file':
@@ -817,6 +991,18 @@ export function priceOf(m: GenModel, values: GenValues, chars: number, given: Ge
     case 'per-output-video-second':
       each *= Number(asSet(m, values, given).duration ?? 5);
       break;
+    case 'per-clip-second': {
+      const seconds = secondsOf(given, 'video');
+      each *= seconds ? Math.min(CLIP_SECONDS.most, Math.max(1, seconds)) : CLIP_SECONDS.unknown;
+      approx ||= !seconds;
+      break;
+    }
+    case 'per-enlarged-2-megapixels': {
+      const mp = given.refs[0]?.ref.mp;
+      each *= Math.ceil(((mp ?? 1) * Number(asSet(m, values, given).quality ?? 1) ** 2) / 2);
+      approx ||= !mp;
+      break;
+    }
     case 'reported-price':
       approx = true;
       break;
@@ -831,7 +1017,14 @@ export function priceOf(m: GenModel, values: GenValues, chars: number, given: Ge
 /** How long a prompt is where that is the price. wiro counts a line break and a straight quote as two, going by what it charged. */
 const lengthOf = (prompt: string): number => prompt.length + (prompt.match(/[\n"']/g)?.length ?? 0);
 
-export const costOf = (m: GenModel, draft: GenDraft): GenCost => priceOf(m, draft.values, lengthOf(draft.prompt), givenTo(m, draft));
+/** A conversation as it is sent, and as it is paid for: names, brackets and quotes too, by what wiro charged. */
+export const dialogueText = (turns: DialogueTurn[]): string => JSON.stringify(turns);
+const paidFor = (m: GenModel, prompt: string): string => {
+  const turns = m.dialogue && dialogueOf(m.dialogue, prompt).turns;
+  return turns?.length ? dialogueText(turns) : prompt;
+};
+
+export const costOf = (m: GenModel, draft: GenDraft): GenCost => priceOf(m, draft.values, lengthOf(paidFor(m, draft.prompt)), givenTo(m, draft));
 
 /** What one choice of a setting makes a result cost; null where the price does not depend on it. */
 export function optionPrice(m: GenModel, values: GenValues, p: GenParam, value: string, given: GenGiven = NOTHING_GIVEN): number | null {
@@ -843,6 +1036,8 @@ export function optionPrice(m: GenModel, values: GenValues, p: GenParam, value: 
 
 /** The picker's price: per result, or by the length where that decides it; a range over the quality tiers. */
 export function listPrice(m: GenModel, given: GenGiven = NOTHING_GIVEN): string {
+  const [first] = halfOf(m, given.way).prices;
+  if (first?.method === 'per-clip-second') return `${genUsd(first.usd)}/s`;
   const values = defaultValues(m, given);
   const { each, approx } = priceOf(m, values, 1000, given);
   const params = paramsFor(m, given);
@@ -859,6 +1054,62 @@ export function listPrice(m: GenModel, given: GenGiven = NOTHING_GIVEN): string 
       return m.makes === 'music' ? `${genUsd((each / length) * 60)}/min` : `${genUsd(each / length)}/s`;
   }
   return `${approx ? '≈' : ''}${genUsd(each)}`;
+}
+
+// ---------------------------------------------------------------------------
+// A run
+
+/** One run of a draft. `files` are addresses the provider can read, one for each file it sends (`filesSent`), in that order. */
+export interface ProviderRun {
+  files: string[];
+  count: number;
+  seed: number;
+}
+
+/** How many runs a job takes, and how many results each is asked for. */
+export function genTaskCounts(m: GenModel, draft: GenDraft): number[] {
+  const count = Math.max(1, Number(draft.values.count ?? 1) || 1);
+  return halfOf(m, givenTo(m, draft).way).countField ? [count] : Array.from({ length: count }, () => 1);
+}
+
+/**
+ * A run by the provider's own field names: what every provider's input starts from. A setting
+ * left on Auto is sent as the model's own auto, left out, or — on a model with no such value —
+ * as the ratio nearest the image's.
+ */
+export function runFields(m: GenModel, draft: GenDraft, run: ProviderRun): Record<string, unknown> {
+  const given = givenTo(m, draft);
+  const half = halfOf(m, given.way);
+  const out: Record<string, unknown> = { ...half.fixed, [half.promptField ?? m.promptField ?? 'prompt']: wholePrompt(m, draft.prompt, given) };
+  filesSent(m, given).forEach((f, i) => ((out[f.field] ??= []) as string[]).push(run.files[i]));
+  if (half.countField) out[half.countField] = run.count;
+  for (const p of paramsFor(m, given)) {
+    const value = settingOf(p, draft.values);
+    if (!p.field) continue;
+    // A fixed default would make the same picture every time.
+    if (/^seed$/i.test(p.field)) {
+      const typed = value.trim() === '' ? run.seed : Number(value);
+      out[p.field] = p.numeric ? typed : String(typed);
+      continue;
+    }
+    if (p.text !== undefined && value.trim() === '') continue;
+    if (p.concept === 'effort' && value === 'auto') continue;
+    if (p.concept === 'aspect' && value === 'auto') {
+      const own = half.params.find((x) => x.id === p.id)?.options ?? [];
+      const auto = own.find((o) => o.value === 'auto');
+      const ratio = given.refs.find((r) => r.kind === 'image')?.ref.ratio;
+      if (auto) out[p.field] = auto.send ?? auto.value;
+      else {
+        const near = ratio ? nearestRatio(ratio, own) : undefined;
+        if (near) out[p.field] = near;
+      }
+      continue;
+    }
+    const option = p.options?.find((o) => o.value === value);
+    const sent = option ? (option.send ?? option.value) : value;
+    out[p.field] = p.numeric ? Number(sent) : sent;
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -908,7 +1159,7 @@ export function genTitle(makes: GenMakes, count: number, refs: { name: string; k
     case 'speech':
       return 'A voiceover';
     case 'sound':
-      return 'A sound effect';
+      return source ? `Sound for ${source}` : 'A sound effect';
     case 'music':
       return 'A piece of music';
     default:
@@ -938,7 +1189,7 @@ export function settingsOf(m: GenModel, draft: GenDraft): [string, string][] {
     // Nothing typed, nothing sent.
     if (p.text !== undefined && !value) continue;
     const o = p.options?.find((x) => x.value === value);
-    const picked = o?.value === 'auto' && o.hint ? `${o.label}, ${o.hint.toLowerCase()}` : (o?.label ?? value);
+    const picked = p.long && value.length > 60 ? `${value.replace(/\s+/g, ' ').slice(0, 59)}…` : o?.value === 'auto' && o.hint ? `${o.label}, ${o.hint.toLowerCase()}` : (o?.label ?? value);
     rows.push([p.label, p.range?.unit === 'seconds' ? formatSeconds(Number(value)) : picked]);
   }
   return rows;
@@ -946,6 +1197,7 @@ export function settingsOf(m: GenModel, draft: GenDraft): [string, string][] {
 
 export function placeholderFor(m: GenModel, given: GenGiven = NOTHING_GIVEN): string {
   if (!given.refs.length || m.promptOptional) return m.placeholder;
+  if (halfOf(m, given.way).onClip) return 'Nothing needed. Name sounds the clip does not show, if you like…';
   if (m.kind === 'image') return `Describe the change, or what to make from ${given.refs.length > 1 ? 'them' : 'it'}…`;
   return given.way === 'references' ? 'Describe the shot. Type @ to say who or what goes where…' : m.placeholder;
 }
@@ -986,7 +1238,7 @@ export function viewOf(m: GenModel, draft: GenDraft): GenView {
     settings: settingsOf(m, draft),
     count: Number(draft.values.count ?? 1),
     // A clip made from references has a shape of its own.
-    ratio: ratioOf(draft.values.aspect) ?? (m.kind === 'video' && given.way === 'references' ? null : (given.refs[0]?.ref.ratio ?? null)),
+    ratio: ratioOf(draft.values.aspect) ?? (m.kind === 'video' && given.way === 'references' && !halfOf(m, given.way).onClip ? null : (given.refs[0]?.ref.ratio ?? null)),
     seconds: m.seconds,
   };
 }

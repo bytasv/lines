@@ -6,7 +6,8 @@ import sharp from 'sharp';
 import { draftFor, type GenDraft } from '../../../shared/genAi.ts';
 import { guestSeesSession } from './guests.ts';
 import { LOST_AFTER_MS, createJobs, jobEnd, monthSpend } from './jobs.ts';
-import { DONE, PICTURE, WAITING, fakeWiro, fixtureCatalog, forget, memoryFiles, newUser, okFetch, skipDb, testPrisma } from './testKit.ts';
+import { createProviders } from './providers.ts';
+import { DONE, PICTURE, WAITING, fakeFal, fakeWiro, forget, memoryFiles, newUser, okFetch, skipDb, testPrisma, wholeCatalog } from './testKit.ts';
 import { WiroError } from './wiro.ts';
 
 test('a job ends when its runs have, with whatever came of them', () => {
@@ -25,7 +26,7 @@ describe('generations', { skip: skipDb }, () => {
   // After each: a worker takes whatever is due, and must not find another test's tasks.
   afterEach(() => forget(prisma, users));
   after(() => prisma.$disconnect());
-  const catalog = fixtureCatalog();
+  const catalog = wholeCatalog();
   const NANO = 'google/nano-banana-2';
   const GPT = 'openai/gpt-image-2-6-flare';
 
@@ -33,9 +34,10 @@ describe('generations', { skip: skipDb }, () => {
     const user = newUser();
     users.push(user);
     const wiro = fakeWiro();
+    const fal = fakeFal();
     const files = memoryFiles();
     const clock = { at: Date.now() };
-    const make = () => createJobs({ prisma, wiro, catalog, files, fetch: okFetch, now: () => clock.at, read: async () => PICTURE });
+    const make = () => createJobs({ prisma, providers: createProviders({ wiro, fal, now: () => clock.at }), catalog, files, fetch: okFetch, now: () => clock.at, read: async () => PICTURE });
     const jobs = make();
     const draft = async (slug: string, over: Partial<GenDraft> = {}) => draftFor((await catalog.get(slug))!, { prompt: 'A cat on the red chair', ...over });
     const press = async (slug = NANO, over: Partial<GenDraft> = {}, cap = 50, more: object = {}) =>
@@ -49,7 +51,7 @@ describe('generations', { skip: skipDb }, () => {
     };
     const get = async (id: string) => (await jobs.withFiles((await jobs.find(id))!));
     const tasks = (jobId: string) => prisma.genTask.findMany({ where: { jobId }, orderBy: { index: 'asc' } });
-    return { user, wiro, files, clock, jobs, make, draft, press, work, get, tasks };
+    return { user, wiro, fal, files, clock, jobs, make, draft, press, work, get, tasks };
   }
 
   test('from Generate to an asset, charged what wiro charged', async () => {
@@ -457,6 +459,74 @@ describe('generations', { skip: skipDb }, () => {
     assert.equal(await guestSeesSession(prisma, owner, session, guest), false);
     await prisma.sessionShare.deleteMany({ where: share });
     await prisma.device.delete({ where: { id: deviceId } });
+  });
+
+  describe('at fal', () => {
+    const KREA = 'krea/krea-3';
+
+    test('a run is followed where its job says, and booked at its estimate', async () => {
+      const k = kit();
+      const job = await k.press(KREA, { values: { count: '2', resolution: '2k' } });
+      assert.equal((await prisma.genJob.findUnique({ where: { id: job.id } }))!.provider, 'fal');
+      await k.work(2);
+      const { job: done, files } = await k.get(job.id);
+      assert.deepEqual([done.state, files.length], ['succeeded', 2]);
+      assert.ok(Math.abs(done.actualUsd! - 0.12) < 1e-9);
+      assert.ok(Math.abs(files[0].made!.costUsd - 0.06) < 1e-9);
+      assert.deepEqual([k.fal.sent.length, k.wiro.sent.length], [2, 0]);
+      assert.equal(k.fal.sent[0].endpoint, 'krea/v3/text-to-image');
+      assert.notEqual(k.fal.sent[0].input.seed, k.fal.sent[1].input.seed);
+      assert.match((await k.tasks(job.id))[0].providerTaskId!, /^krea\/v3\/text-to-image#/);
+      const other = await k.press(NANO);
+      assert.equal((await prisma.genJob.findUnique({ where: { id: other.id } }))!.provider, 'wiro');
+    });
+
+    test('takes none of wiro’s places, and waits for none', async () => {
+      const k = kit();
+      for (let i = 1; i <= 9; i++) k.wiro.tasks.set(String(i), WAITING), k.fal.tasks.set(String(i), WAITING);
+      // wiro has one place, and it is taken.
+      k.wiro.refuse.push(null, full(1));
+      await k.press();
+      await k.work(1);
+      const waits = await k.press();
+      await k.work(2);
+      assert.equal((await k.get(waits.id)).job.state, 'queued');
+      const fal = await k.press(KREA, { values: { count: '4' } });
+      await k.work(1);
+      assert.equal(k.fal.sent.length, 4);
+      assert.equal((await k.get(fal.id)).job.state, 'running');
+      // The place comes free while fal's four still run.
+      k.wiro.tasks.set('1', DONE);
+      await k.work(4);
+      assert.equal((await k.tasks(waits.id))[0].status, 'running');
+    });
+
+    test('annotations go on a drawn copy, the pictures in one list', async () => {
+      const k = kit();
+      const id = `${k.user}-desk`;
+      k.files.kept.set('assets/desk.png', await sharp({ create: { width: 1500, height: 1000, channels: 3, background: '#888' } }).png().toBuffer());
+      await prisma.asset.create({ data: { id, userId: k.user, name: 'desk', kind: 'image', mime: 'image/png', bytes: 1, width: 1500, height: 1000, r2Key: 'assets/desk.png' } });
+      const job = await k.press(KREA, { prompt: '', refs: [{ id, name: 'desk', marks: [{ id: 'm', kind: 'number', pts: [[0.5, 0.5]], comment: 'A red mug' }] }] });
+      assert.equal(job.draft.refs[0].mp, 1.5);
+      assert.ok(Math.abs(job.estimateUsd - 0.07) < 1e-9);
+      await k.work(1);
+      const { endpoint, input } = k.fal.sent[0];
+      assert.equal(endpoint, 'krea/v3/edit');
+      assert.equal((input.image_urls as string[]).length, 2);
+      assert.deepEqual(input.image_size, { width: 1248, height: 832 });
+      assert.match(String(input.prompt), /^Edit <image-1>\. <image-2> is the same picture/);
+    });
+
+    test('one whose model has moved to another provider is not sent there', async () => {
+      const k = kit();
+      const job = await k.press(NANO);
+      await prisma.genJob.update({ where: { id: job.id }, data: { provider: 'fal' } });
+      await k.work(1);
+      k.clock.at += 31 * 60_000;
+      await k.work(1);
+      assert.deepEqual([k.fal.sent.length, k.wiro.sent.length], [0, 0]);
+      assert.equal((await k.get(job.id)).job.state, 'failed');
+    });
   });
 
   describe('annotated pictures', () => {

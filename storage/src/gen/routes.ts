@@ -23,7 +23,7 @@ export interface GenRouteDeps {
   library: AssetLibrary | null;
   scenes: Scenes | null;
   jobs: GenJobs | null;
-  /** Whether a run can be started here at all: a wiro key, and somewhere to keep the results. */
+  /** Whether a run can be started here at all: a provider's key, and somewhere to keep the results. */
   canRun: boolean;
   userIdOf: (req: Request) => string;
 }

@@ -1,27 +1,47 @@
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import dotenv from 'dotenv';
 import { PrismaClient } from '@prisma/client';
-import type { WiroTool } from '../../../shared/genWiro.ts';
+import type { WiroCurated, WiroTool } from '../../../shared/genWiro.ts';
 import { createCatalog } from './catalog.ts';
 import { CURATED } from './curated.ts';
+import type { ProviderTask } from './provider.ts';
+import { createProviders } from './providers.ts';
+import type { FalClient } from './fal.ts';
 import type { AssetFiles } from './files.ts';
 import type { Media } from './media.ts';
-import type { WiroClient, WiroTask } from './wiro.ts';
+import type { WiroClient } from './wiro.ts';
 
 /** What the gen specs share: wiro's own schemas as read on 2026-12-27, and stand-ins for what they talk to. */
 
 export const TOOLS = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'fixtures/wiro-tools.json'), 'utf8')) as Record<string, WiroTool>;
-export const CURATED_FIXTURES = CURATED.filter((c) => TOOLS[c.slug]);
+export const CURATED_FIXTURES = CURATED.filter((c): c is WiroCurated => c.provider === 'wiro' && Boolean(TOOLS[c.slug]));
+
+/** wiro, answering for its catalogue alone. */
+export const wiroDetails = (detail: WiroClient['detail'] = async (slug) => TOOLS[slug] ?? null) => createProviders({ wiro: { configured: true, detail } as WiroClient, fal: { configured: false } as FalClient });
 
 /** A catalogue on the fixtures, with no database and no wiro. */
 export const fixtureCatalog = () =>
   createCatalog({
     prisma: { genModel: { findMany: async () => [], upsert: async () => ({}) } } as never,
-    wiro: { detail: async (slug) => TOOLS[slug] ?? null },
+    providers: wiroDetails(),
     curated: CURATED_FIXTURES,
   });
+
+/** The same with fal's models, which are all in our own code. */
+export const falCatalog = () =>
+  createCatalog({
+    prisma: { genModel: { findMany: async () => [], upsert: async () => assert.fail('there is nothing of fal’s to keep') } } as never,
+    providers: createProviders({ wiro: { configured: false } as WiroClient, fal: fakeFal() }),
+  });
+
+/** Both of them. */
+export const wholeCatalog = () => {
+  const [wiro, fal] = [fixtureCatalog(), falCatalog()];
+  return { list: async () => [...(await wiro.list()), ...(await fal.list())], get: async (slug: string) => (await wiro.get(slug)) ?? fal.get(slug) };
+};
 
 export function memoryFiles(): AssetFiles & { kept: Map<string, Buffer> } {
   const kept = new Map<string, Buffer>();
@@ -39,14 +59,14 @@ export function memoryFiles(): AssetFiles & { kept: Map<string, Buffer> } {
   };
 }
 
-export const WAITING: WiroTask = { state: 'waiting', outputs: [], chargedUsd: null, totalUsd: null, error: '' };
-export const DONE: WiroTask = { state: 'succeeded', outputs: [{ url: 'https://cdn1.wiro.ai/x/0.png', mime: 'image/png' }], chargedUsd: 0.05, totalUsd: 0.06, error: '' };
+export const WAITING: ProviderTask = { state: 'waiting', outputs: [], chargedUsd: null, totalUsd: null, error: '' };
+export const DONE: ProviderTask = { state: 'succeeded', outputs: [{ url: 'https://cdn1.wiro.ai/x/0.png', mime: 'image/png' }], chargedUsd: 0.05, totalUsd: 0.06, error: '' };
 
 export interface FakeWiro extends WiroClient {
   sent: { slug: string; input: Record<string, unknown> }[];
   stopped: string[];
   /** What a run answers; by default it is done at once. */
-  tasks: Map<string, WiroTask>;
+  tasks: Map<string, ProviderTask>;
   /** Takes the place of the next submits, one each. */
   refuse: (Error | null)[];
 }
@@ -70,6 +90,29 @@ export function fakeWiro(): FakeWiro {
     stop: async (id) => void w.stopped.push(id),
   };
   return w;
+}
+
+export interface FakeFal extends FalClient {
+  sent: { endpoint: string; input: Record<string, unknown> }[];
+  /** What a run answers; by default it is done at once. */
+  tasks: Map<string, ProviderTask>;
+}
+
+/** fal, whose runs are done at once and never say what they cost. */
+export function fakeFal(): FakeFal {
+  const prefix = randomUUID();
+  const f: FakeFal = {
+    configured: true,
+    sent: [],
+    tasks: new Map(),
+    async submit(endpoint, input) {
+      f.sent.push({ endpoint, input });
+      return `${endpoint}#${prefix}-${f.sent.length}`;
+    },
+    task: async (id) => f.tasks.get(id.split('-').at(-1)!) ?? { ...WAITING, state: 'succeeded', outputs: [{ url: 'https://v3b.fal.media/x/0.png', mime: 'image/png' }], cost: 'as-expected' },
+    stop: async () => {},
+  };
+  return f;
 }
 
 export const PICTURE: Media = { kind: 'image', mime: 'image/webp', ext: 'webp', body: Buffer.from('picture'), width: 1600, height: 900, thumb: Buffer.from('small') };

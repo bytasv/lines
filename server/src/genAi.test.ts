@@ -427,7 +427,7 @@ describe('gen_propose', () => {
       model: NANO.slug,
       prompt: 'a cat',
       values: { count: '2', aspect: '16:9', resolution: '1k', safetySetting: 'OFF' },
-      refs: [{ id: 'a1', name: 'desk.jpg', ratio: 1.5 }],
+      refs: [{ id: 'a1', name: 'desk.jpg', ratio: 1.5, mp: 0.06 }],
       folder: 'hero',
       alternatives: [FLUX.slug],
     });
@@ -498,7 +498,7 @@ describe('the agent’s tools', () => {
     const got = await h.gen.propose({ modelSlug: KLING.slug, prompt: '@Image 1 walks as in @Video 1, saying @Audio 1', referenceAssetIds: ['pic', 'clp', 'snd'], settings: { duration: 5 } });
     assert.ok(got.ok);
     const { refs, values, prompt, summary } = got.input as unknown as GenDraft & { summary: { title: string; estimateUsd: number } };
-    assert.deepEqual(refs, [{ id: 'pic', name: 'face', ratio: 2 }, { id: 'clp', name: 'walk', kind: 'video', ratio: 16 / 9, seconds: 6 }, { id: 'snd', name: 'voice', kind: 'audio', seconds: 3 }]);
+    assert.deepEqual(refs, [{ id: 'pic', name: 'face', ratio: 2, mp: 0.005 }, { id: 'clp', name: 'walk', kind: 'video', ratio: 16 / 9, mp: 0.0144, seconds: 6 }, { id: 'snd', name: 'voice', kind: 'audio', seconds: 3 }]);
     assert.equal(values.refsAs, 'references');
     assert.equal(prompt, '@Image 1 walks as in @Video 1, saying @Audio 1', 'as the user reads it: the model’s own way is for the run');
     assert.equal(summary.title, 'A clip from 3 references');
@@ -576,7 +576,8 @@ describe('the agent’s tools', () => {
   test('a model is listed once, with its settings and prices on asking', async () => {
     const h = harness();
     await h.gen.checkAccess();
-    const list = JSON.parse(text((await runGenTool(h.ctx, 's1', 'gen_list_models', { type: 'image' })) as never)) as { slug: string }[];
+    const list = JSON.parse(text((await runGenTool(h.ctx, 's1', 'gen_list_models', { type: 'image' })) as never)) as { slug: string; photorealisticChoice?: number }[];
+    assert.deepEqual(list.flatMap((m) => (m.photorealisticChoice ? [[m.slug, m.photorealisticChoice]] : [])), [[NANO.slug, 2]], 'which one Lines takes first for a photo');
     assert.ok(list.some((m) => m.slug === 'qwen/qwen-image') && !list.some((m) => m.slug === 'qwen/qwen-image-edit' || m.slug === VEO.slug));
     const one = text((await runGenTool(h.ctx, 's1', 'gen_get_model', { modelSlug: NANO.slug })) as never);
     assert.match(one, /4k \(\$0\.15\)/);
@@ -613,7 +614,7 @@ describe('the agent’s tools', () => {
     assert.match(text((await runGenTool(h.ctx, 's1', 'asset_transcribe', { assetId: 'sc' })) as never), /Pines is 3D/);
     const got = await h.gen.propose({ modelSlug: NANO.slug, prompt: '@Image 1 in the snow', referenceAssetIds: ['sc'] });
     assert.ok(got.ok);
-    assert.deepEqual((got.input as unknown as GenDraft).refs, [{ id: 'sc', name: 'Pines', ratio: 2 }]);
+    assert.deepEqual((got.input as unknown as GenDraft).refs, [{ id: 'sc', name: 'Pines', ratio: 2, mp: 1.28 }]);
   });
 
   test('what comes out is tagged: by the agent’s own, else from the prompt, and later when nobody is signed in', async () => {

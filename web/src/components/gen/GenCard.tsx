@@ -30,6 +30,8 @@ import {
 import { folderPath, isPicture } from '../../lib/assets';
 import { canUpload } from '../../lib/genApi';
 import { assetOf, canTake, library, pickUpload, useAsset, useGenStore, type GenHandle } from '../../lib/gen';
+import { has3dDrawing } from '../../lib/genPicker';
+import { useStore } from '../../store';
 import { usePictureMarks } from '../../lib/pictureMarks';
 import { PictureAnnotator } from '../annotate/PictureAnnotator';
 import { PictureMarkLines } from '../annotate/MarkedPicture';
@@ -82,6 +84,7 @@ const roomFor = (m: GenModel): number =>
 function addWords(m: GenModel): { title: string; hint?: string } {
   if (m.needsRef) return { title: `Add the ${needsWhat(m)}` };
   if (m.kind === 'image') return { title: roomFor(m) > 1 ? 'Add images' : 'Add an image', hint: 'To change, or to work from' };
+  if (m.kind === 'audio') return { title: 'Add a clip', hint: 'For sound that fits it' };
   return m.references ? { title: 'Add references', hint: referencesInWords(m.references).replace(/^u/, 'U') } : { title: m.frames?.last ? 'Add a start or end frame' : 'Add a start frame' };
 }
 
@@ -272,7 +275,7 @@ function SettingsList({ gen, all, phone }: { gen: GenHandle; all?: boolean; phon
   const own = gen.params.filter((p) => !p.concept);
   const effort = gen.params.find((p) => p.concept === 'effort');
   const row = (p: GenParam) => (
-    <SettingRow key={p.id} label={p.label}>
+    <SettingRow key={p.id} label={p.label} tall={p.long}>
       <ParamControl model={gen.model} values={gen.draft.values} given={gen.given} param={p} onChange={(v) => gen.setValue(p.id, v)} inline={!phone} position="bottom-end" />
     </SettingRow>
   );
@@ -410,6 +413,9 @@ export function GenCard({
 }) {
   const { model, params, given, draft, cost } = gen;
   const { refs } = given;
+  const assets = useGenStore((s) => s.assets);
+  const events = useStore((s) => s.transcripts[sessionId]);
+  const renders = useMemo(() => has3dDrawing(sessionId, assets, events), [sessionId, assets, events]);
   const root = useRef<HTMLDivElement>(null);
   const phone = useIsPhone();
   const narrow = useNarrow(root, COMPACT_WIDTH);
@@ -535,7 +541,7 @@ export function GenCard({
               )}
             </RefButton>
           )}
-          <ModelPicker model={model} onChange={gen.chooseModel} refs={draft.refs} suggested={compact ? suggested : undefined} phone={phone} />
+          <ModelPicker model={model} onChange={gen.chooseModel} refs={draft.refs} suggested={compact ? suggested : undefined} renders={renders} phone={phone} />
           {compact ? (
             <Options gen={gen} phone={phone} tight={tight} bare={bare} />
           ) : (

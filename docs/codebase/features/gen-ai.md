@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Generate pictures, clips, sounds and 3D from inside a session, through the agent's card or the Gen AI tab, with the price shown before a run. Every result is kept in a per-user asset library: folders, tags, starring, sorting, and previews. The models come from wiro.ai and are offered only to accounts that generating is switched on for. The library is everyone's: uploads, files an agent made on the machine and 3D scenes from Kubi go there without generating anything.
+Generate pictures, clips, sounds and 3D (models from wiro.ai and fal.ai) from inside a session, through the agent's card or the Gen AI tab, with the price shown before a run. Every result is kept in a per-user asset library: folders, tags, starring, sorting, and previews. The models come from wiro.ai and are offered only to accounts that generating is switched on for. The library is everyone's: uploads, files an agent made on the machine and 3D scenes from Kubi go there without generating anything.
 
 ## Entry points
 
@@ -18,8 +18,12 @@ Generate pictures, clips, sounds and 3D from inside a session, through the agent
 
 - `shared/genAi.ts` — draft, view, asset, folder, tag and library types; `TAGS_MAX`, `LIBRARY_TAGS_MAX`, `cleanTag`
 - `shared/genWiro.ts` — maps wiro's tool schemas to Lines' model shape
+- `shared/genFal.ts` — fal's models in Lines' shape, and a run's input as fal takes it
+- `storage/src/gen/provider.ts`, `providers.ts` — the interface every provider implements, and the list of them
+- `storage/src/gen/wiro.ts`, `storage/src/gen/fal.ts` — the two clients: calls, answers, error verdicts
+- `storage/src/gen/falModels.ts` — fal's models, written by hand: endpoints, settings, prices
 - `storage/src/gen/curated.ts` — the offered models; `mayUse` says who may use a restricted one
-- `storage/src/gen/catalog.ts` — reads each model from wiro, keeps it in `gen_models`
+- `storage/src/gen/catalog.ts` — reads each model from its provider; wiro's are kept in `gen_models`
 - `storage/src/gen/jobs.ts`, `storage/src/gen/slots.ts` — runs, polling, wiro's concurrency queue
 - `storage/src/gen/assets.ts`, `storage/src/gen/folders.ts` — the library, uploads, folders
 - `storage/src/gen/tags.ts` — tags and tagged assets
@@ -53,24 +57,44 @@ Generate pictures, clips, sounds and 3D from inside a session, through the agent
   propose through the same card, which the bridge raises for them (see
   [openai-codex-sessions](openai-codex-sessions.md)). Details: [kubi-design-pane](kubi-design-pane.md).
 
+## Providers
+
+A model names its provider (`provider`: `wiro` or `fal`), and nothing else in the app depends on which. Each provider
+implements `GenProvider` (`storage/src/gen/provider.ts`): whether it has a key, what it says of a model, the model in
+Lines' shape, the run's input, submit, poll and stop, and its error words. A provider's field names, error codes and
+price lists stay behind its translator. The provider is not shown in the app; the privacy page names both.
+
+- **Adding a model** of an existing provider: one entry in `storage/src/gen/curated.ts` (wiro) or `falModels.ts`
+  (fal). wiro's own schema and prices are read at runtime; fal's are written out by hand.
+- **Adding a provider**: one client file implementing `GenProvider`, its model entries, one line in `providers.ts`,
+  one id in `GenProviderId` (`shared/genAi.ts`), and its key in the environment. Each provider keeps its own
+  translator; nothing is imported from a provider's schema automatically.
+- **Prices** of fal are kept by hand: its model pages give them as text. `server/scripts/spike-fal.ts --prices`
+  compares them with fal's pricing API, and costs nothing. `--run <slug>` makes one real run and is paid. Some
+  models are estimates, because they bill by tokens or by output size (MAI, Bloom Realism).
+- A provider with no key has its models left out of the list. With neither key, generating is off.
+
 ## Symbols
 
 - `GenLibrary`, `TagInfo`, `AssetInfo` — what storage returns to the client
 - `createCatalog`, `mayUse` — which models are listed, and for whom
+- `GenProvider`, `createProviders` — the provider interface, and the providers by id
+- `falInput`, `modelFromFal`, `dialogueOf` — fal's run input and model shape; a conversation's turns
 - `createLibrary`, `createTags` — library and tag operations
 - `library.tag`, `library.tagAll`, `library.renameTag`, `library.removeTag` — client tag actions with undo
 - `placeOf`, `inPlace`, `tagPlace` — where an asset is shown
 
 ## Data flow
 
-A run is submitted by the bridge to storage, which sends it to wiro and polls until it ends. Runs over wiro's concurrency limit wait in a queue. When a run succeeds, its outputs are stored in the bucket with their rows in the database, and the bridge suggests tags for them. The browser reads the library from storage and polls only while a run is open. Tags are stored in two tables: `tags` (one row per name, with whether the sidebar shows it) and `asset_tags`.
+A run is submitted by the bridge to storage, which sends it to its model's provider and polls until it ends. Runs over wiro's concurrency limit wait in a queue. When a run succeeds, its outputs are stored in the bucket with their rows in the database, and the bridge suggests tags for them. The browser reads the library from storage and polls only while a run is open. Tags are stored in two tables: `tags` (one row per name, with whether the sidebar shows it) and `asset_tags`.
 
 Files the user uploads go from the browser straight to storage. A window with no storage address of its own (local development, the desktop app's local window) sends them through the bridge instead: `genUpload` carries one base64 file, and the bridge forwards it to storage's upload route. That path is owner-only and capped at 45 MB per file; hosted windows keep the 100 MB storage limit.
 
 ## Tests
 
-- `storage/src/gen/*.test.ts` — library, tags, folders, catalogue, runs (needs `STORAGE_TEST_DATABASE_URL`)
+- `storage/src/gen/*.test.ts` — library, tags, folders, catalogue, runs, both providers (`provider.test.ts`, `fal.test.ts`), prices (`pricing.test.ts`); runs need `STORAGE_TEST_DATABASE_URL`
 - `server/src/genAi.test.ts`, `server/src/genTags.test.ts`, `server/src/assets.test.ts` — bridge runs, tag suggestions, client helpers
+- `server/src/genSchema.test.ts` — a run's input for each provider, sound, conversations, regions; `server/src/genPicker.test.ts` — the picker's groups
 
 ## Business rules
 
@@ -81,6 +105,12 @@ Files the user uploads go from the browser straight to storage. A window with no
 - A monthly spend cap applies per user; the default is $50 (`genAiCapUsd` in Clerk).
 - A restricted model is listed, read and run only by a user granted it by slug in Clerk (`publicMetadata.genAiModels`), checked on the storage routes. Nobody has one by default.
 - Local (bridge-relayed) uploads are capped at 45 MB per file, because each travels as one socket message.
+- A run goes to the provider its model names, and is followed at that provider by the job's own record, not by the model's current one.
+- Only wiro limits how many runs it takes at once; runs over its limit wait in the queue. fal queues what is over its own limit.
+- A clip-only model (Mirelo Clip Sound) needs no words. A model with a long text setting (lyrics) keeps it whole, up to 5,000 characters.
+- A conversation's lines (`Sarah: Hello`) are checked before the run; the price counts what is sent, names and quotes included.
+- The picker lists Starred first, then Best for realistic renders (3D sessions only), Also good for this, Recent (the last three), then the rest.
+- Runs to fal.ai or wiro.ai send the prompt, the settings and the attached files; the privacy page names both.
 - The sidebar shows only the tags the user has chosen. An agent-added or generated tag stays hidden until chosen.
 - An asset holds at most 20 tags; a library holds at most 1,000 tags.
 - The library loads the newest 5,000 assets; bulk tagging reaches only those.
@@ -93,6 +123,7 @@ Files the user uploads go from the browser straight to storage. A window with no
 - Storage is the source of truth for models, runs, assets, folders and tags. The bridge and the browser read it; neither keeps its own copy.
 - A storage server told to stop (a deploy) lets go of the runs it is polling, so the next one goes on with them at once. A run that is being sent stays held: it may be at wiro already, and is never sent twice.
 - The bridge creates the read key for a run, so a run can be followed after a crash right after it was sent.
+- Each provider's field names stay behind its translator, so `gen_models` keeps the shape it was stored in.
 - No new columns on existing tables: new data goes in tables of its own, and a server that is ahead of its database reports "not set up" instead of failing.
 
 ## Related decisions

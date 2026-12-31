@@ -71,10 +71,21 @@ function thingLine({ name, count, height, width, at, within: [left, top, right, 
   ].join(', ')}`;
 }
 
-/** No tool names: a guest in a shared session can read it. */
-export function renderRequest(name: string, things: KubiViewThing[] = []): string {
+const ASKS = 'Make a photorealistic picture of this 3D view of ';
+/** Whether a message is what Render sent. */
+export const isRenderRequest = (text: string): boolean => text.startsWith(ASKS);
+
+/**
+ * No tool names: a guest in a shared session can read it. `models` are the ones Lines takes first for this, by
+ * name; without them (not read yet) the agent goes by what its own list says.
+ */
+export function renderRequest(name: string, things: KubiViewThing[] = [], models: string[] = []): string {
+  const [first, ...others] = models;
+  const choose = first
+    ? `Use the image model ${first}${others.length ? `, and offer ${others.join(' and ')} as ${others.length > 1 ? 'alternatives' : 'the alternative'}` : ''}, unless I have asked for another one in this chat. Write its prompt yourself, and propose it to me.`
+    : 'Choose an image model that works from a reference picture, write its prompt yourself, and propose it to me.';
   return [
-    `Make a photorealistic picture of this 3D view of “${name}”, as if photographed from exactly here.`,
+    `${ASKS}“${name}”, as if photographed from exactly here.`,
     // Held to the model's own shapes, a picture comes back as the same model with nicer surfaces.
     'The attached picture is a simplified 3D model of the view. It decides the layout: the camera angle and framing, where each thing stands, which way it faces, how large it is and what is in front of what. Keep all of that.',
     'It does not decide what things look like. Show each one as the real thing it stands for, with its true structure, proportions, outline, textures and fine detail, even where that differs from the model: a named car as that car was really built, a pine with real needles on real branches, every plant with its own leaves and flowers and the way it grows. Do not carry over what is only the model’s: smooth or simplified shapes, clumps for foliage, wrong or missing parts, copies that are all alike. Real ground, light and sky as well. Leave out lines that only belong to the plan, such as plot and building limits.',
@@ -84,6 +95,6 @@ export function renderRequest(name: string, things: KubiViewThing[] = []): strin
           'Say in the prompt what each of these really is, and look up what you are not sure of. For a plant: its full botanical name, and what makes it recognisable, such as habit, branching, leaves, bark, and flowers where it is their season. For a product: the exact make, model and generation, and its real design. Keep to these counts, and add no other plants or objects. Where the list and the picture differ on what is there or where, the picture is right.',
         ]
       : []),
-    'Choose an image model that works from a reference picture, write its prompt yourself, and propose it to me. The layout is in the picture, so spend the prompt on how the real things look, and do not ask the model to keep outlines or to change only surfaces.',
+    `${choose} The layout is in the picture, so spend the prompt on how the real things look, and do not ask the model to keep outlines or to change only surfaces.`,
   ].join('\n\n');
 }

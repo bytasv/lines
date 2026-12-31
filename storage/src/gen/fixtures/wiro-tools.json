@@ -2422,7 +2422,7 @@
     "dynamicprice": [
       {
         "inputs": {},
-        "price": 0.00008,
+        "price": 8e-05,
         "priceMethod": "per-input-character"
       }
     ],
@@ -3615,11 +3615,11 @@
               "rate": {
                 "by": "resolution",
                 "table": {
-                  "720p": 0.000014625,
-                  "1080p": 0.000016,
-                  "4k": 0.0000065,
-                  "1080p-wiro": 0.000008,
-                  "4k-wiro": 0.0000184
+                  "720p": 1.4625e-05,
+                  "1080p": 1.6e-05,
+                  "4k": 6.5e-06,
+                  "1080p-wiro": 8e-06,
+                  "4k-wiro": 1.84e-05
                 }
               },
               "quantity": "(px * out * 24 / 1024) * slack"
@@ -3629,11 +3629,11 @@
               "rate": {
                 "by": "resolution",
                 "table": {
-                  "720p": 0.000014625,
-                  "1080p": 0.000016,
-                  "4k": 0.0000065,
-                  "1080p-wiro": 0.000008,
-                  "4k-wiro": 0.0000184
+                  "720p": 1.4625e-05,
+                  "1080p": 1.6e-05,
+                  "4k": 6.5e-06,
+                  "1080p-wiro": 8e-06,
+                  "4k-wiro": 1.84e-05
                 }
               },
               "quantity": "(pxAdaptive * out * 24 / 1024) * slack"
@@ -3643,11 +3643,11 @@
               "rate": {
                 "by": "resolution",
                 "table": {
-                  "720p": 0.00000875,
-                  "1080p": 0.000009625,
-                  "4k": 0.000004,
-                  "1080p-wiro": 0.0000048125,
-                  "4k-wiro": 0.00001106875
+                  "720p": 8.75e-06,
+                  "1080p": 9.625e-06,
+                  "4k": 4e-06,
+                  "1080p-wiro": 4.8125e-06,
+                  "4k-wiro": 1.106875e-05
                 }
               },
               "quantity": "(px * (clip + max(videoOut ?? clip, editOut)) * 24 / 1024) * slack"
@@ -3657,11 +3657,11 @@
               "rate": {
                 "by": "resolution",
                 "table": {
-                  "720p": 0.00000875,
-                  "1080p": 0.000009625,
-                  "4k": 0.000004,
-                  "1080p-wiro": 0.0000048125,
-                  "4k-wiro": 0.00001106875
+                  "720p": 8.75e-06,
+                  "1080p": 9.625e-06,
+                  "4k": 4e-06,
+                  "1080p-wiro": 4.8125e-06,
+                  "4k-wiro": 1.106875e-05
                 }
               },
               "quantity": "(px * (clip + clip) * 24 / 1024) * slack"
@@ -3671,11 +3671,11 @@
               "rate": {
                 "by": "resolution",
                 "table": {
-                  "720p": 0.00000875,
-                  "1080p": 0.000009625,
-                  "4k": 0.000004,
-                  "1080p-wiro": 0.0000048125,
-                  "4k-wiro": 0.00001106875
+                  "720p": 8.75e-06,
+                  "1080p": 9.625e-06,
+                  "4k": 4e-06,
+                  "1080p-wiro": 4.8125e-06,
+                  "4k-wiro": 1.106875e-05
                 }
               },
               "quantity": "(pxAdaptive * (clip + max(videoOut ?? clip, editOut)) * 24 / 1024) * slack"
@@ -3685,11 +3685,11 @@
               "rate": {
                 "by": "resolution",
                 "table": {
-                  "720p": 0.00000875,
-                  "1080p": 0.000009625,
-                  "4k": 0.000004,
-                  "1080p-wiro": 0.0000048125,
-                  "4k-wiro": 0.00001106875
+                  "720p": 8.75e-06,
+                  "1080p": 9.625e-06,
+                  "4k": 4e-06,
+                  "1080p-wiro": 4.8125e-06,
+                  "4k-wiro": 1.106875e-05
                 }
               },
               "quantity": "(pxAdaptive * (clip + clip) * 24 / 1024) * slack"
@@ -6013,5 +6013,836 @@
     "isfavorite": false,
     "discount": null,
     "piiprotection": true
+  },
+  "ace/music-v1": {
+    "slugowner": "ace",
+    "slugproject": "music v1",
+    "cleanslugowner": "ace",
+    "cleanslugproject": "music-v1",
+    "parameters": [
+      {
+        "items": [
+          {
+            "type": "textarea",
+            "required": true,
+            "id": "caption",
+            "label": "caption",
+            "defaultvalue": "Fast bluegrass hoedown with a rough male lead vocal, rolling banjo, fiddle, upright bass and acoustic guitar, playful and rowdy.",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": []
+          },
+          {
+            "type": "textarea",
+            "required": false,
+            "id": "lyrics",
+            "label": "lyrics",
+            "defaultvalue": "[Verse]\nOld Jenny kicked the barn door wide\nAnd took off down the mountainside\n[Chorus]\nRun, mule, run, you won't come home\nThrough the creek and the cornfield all alone",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": []
+          },
+          {
+            "type": "select",
+            "required": false,
+            "id": "instrumental",
+            "label": "instrumental",
+            "defaultvalue": "false",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": [
+              {
+                "text": "false",
+                "value": "false"
+              },
+              {
+                "text": "true",
+                "value": "true"
+              }
+            ]
+          },
+          {
+            "type": "select",
+            "required": false,
+            "id": "duration",
+            "label": "duration",
+            "defaultvalue": "auto",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": [
+              {
+                "text": "auto",
+                "value": "auto"
+              },
+              {
+                "text": "30",
+                "value": "30"
+              },
+              {
+                "text": "60",
+                "value": "60"
+              },
+              {
+                "text": "90",
+                "value": "90"
+              },
+              {
+                "text": "120",
+                "value": "120"
+              },
+              {
+                "text": "180",
+                "value": "180"
+              },
+              {
+                "text": "240",
+                "value": "240"
+              },
+              {
+                "text": "300",
+                "value": "300"
+              },
+              {
+                "text": "360",
+                "value": "360"
+              }
+            ]
+          },
+          {
+            "type": "multiselect",
+            "required": false,
+            "id": "formats",
+            "label": "formats",
+            "defaultvalue": [
+              "mp3"
+            ],
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": [
+              {
+                "id": "mp3",
+                "name": "mp3"
+              },
+              {
+                "id": "wav",
+                "name": "wav"
+              },
+              {
+                "id": "flac",
+                "name": "flac"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "dynamicprice": [
+      {
+        "inputs": {},
+        "price": 0.12,
+        "priceMethod": "per-run"
+      }
+    ],
+    "retiretime": null
+  },
+  "elevenlabs/eleven-v4-dialogue": {
+    "slugowner": "elevenlabs",
+    "slugproject": "eleven v4 dialogue",
+    "cleanslugowner": "elevenlabs",
+    "cleanslugproject": "eleven-v4-dialogue",
+    "parameters": [
+      {
+        "items": [
+          {
+            "type": "textarea",
+            "required": true,
+            "id": "prompt",
+            "label": "prompt",
+            "defaultvalue": "[{\"voice\": \"sarah\", \"text\": \"[excited] Did you hear the news?\"}, {\"voice\": \"george\", \"text\": \"[curious] No, what happened?\"}, {\"voice\": \"sarah\", \"text\": \"[whispering] Wiro is launching Eleven v4 today.\"}]",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": []
+          },
+          {
+            "type": "select",
+            "required": true,
+            "id": "outputFormat",
+            "label": "outputFormat",
+            "defaultvalue": "mp3_44100_128",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": [
+              {
+                "text": "mp3_22050_32",
+                "value": "mp3_22050_32"
+              },
+              {
+                "text": "mp3_44100_32",
+                "value": "mp3_44100_32"
+              },
+              {
+                "text": "mp3_44100_64",
+                "value": "mp3_44100_64"
+              },
+              {
+                "text": "mp3_44100_96",
+                "value": "mp3_44100_96"
+              },
+              {
+                "text": "mp3_44100_128",
+                "value": "mp3_44100_128"
+              }
+            ]
+          },
+          {
+            "type": "select",
+            "required": false,
+            "id": "languageCode",
+            "label": "Language",
+            "defaultvalue": "auto",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": [
+              {
+                "text": "Auto",
+                "value": "auto"
+              },
+              {
+                "text": "Afrikaans",
+                "value": "af"
+              },
+              {
+                "text": "Amharic",
+                "value": "am"
+              },
+              {
+                "text": "Arabic",
+                "value": "ar"
+              },
+              {
+                "text": "Armenian",
+                "value": "hy"
+              },
+              {
+                "text": "Assamese",
+                "value": "as"
+              },
+              {
+                "text": "Azerbaijani",
+                "value": "az"
+              },
+              {
+                "text": "Belarusian",
+                "value": "be"
+              },
+              {
+                "text": "Bengali",
+                "value": "bn"
+              },
+              {
+                "text": "Bosnian",
+                "value": "bs"
+              },
+              {
+                "text": "Bulgarian",
+                "value": "bg"
+              },
+              {
+                "text": "Burmese",
+                "value": "my"
+              },
+              {
+                "text": "Catalan",
+                "value": "ca"
+              },
+              {
+                "text": "Chinese (Mandarin)",
+                "value": "zh"
+              },
+              {
+                "text": "Croatian",
+                "value": "hr"
+              },
+              {
+                "text": "Czech",
+                "value": "cs"
+              },
+              {
+                "text": "Danish",
+                "value": "da"
+              },
+              {
+                "text": "Dutch",
+                "value": "nl"
+              },
+              {
+                "text": "English",
+                "value": "en"
+              },
+              {
+                "text": "Estonian",
+                "value": "et"
+              },
+              {
+                "text": "Finnish",
+                "value": "fi"
+              },
+              {
+                "text": "French",
+                "value": "fr"
+              },
+              {
+                "text": "Fula",
+                "value": "ff"
+              },
+              {
+                "text": "Galician",
+                "value": "gl"
+              },
+              {
+                "text": "Georgian",
+                "value": "ka"
+              },
+              {
+                "text": "German",
+                "value": "de"
+              },
+              {
+                "text": "Greek",
+                "value": "el"
+              },
+              {
+                "text": "Gujarati",
+                "value": "gu"
+              },
+              {
+                "text": "Hausa",
+                "value": "ha"
+              },
+              {
+                "text": "Hebrew",
+                "value": "he"
+              },
+              {
+                "text": "Hindi",
+                "value": "hi"
+              },
+              {
+                "text": "Hungarian",
+                "value": "hu"
+              },
+              {
+                "text": "Icelandic",
+                "value": "is"
+              },
+              {
+                "text": "Indonesian",
+                "value": "id"
+              },
+              {
+                "text": "Italian",
+                "value": "it"
+              },
+              {
+                "text": "Japanese",
+                "value": "ja"
+              },
+              {
+                "text": "Javanese",
+                "value": "jv"
+              },
+              {
+                "text": "Kannada",
+                "value": "kn"
+              },
+              {
+                "text": "Kazakh",
+                "value": "kk"
+              },
+              {
+                "text": "Korean",
+                "value": "ko"
+              },
+              {
+                "text": "Kyrgyz",
+                "value": "ky"
+              },
+              {
+                "text": "Lao",
+                "value": "lo"
+              },
+              {
+                "text": "Latvian",
+                "value": "lv"
+              },
+              {
+                "text": "Lingala",
+                "value": "ln"
+              },
+              {
+                "text": "Lithuanian",
+                "value": "lt"
+              },
+              {
+                "text": "Luganda",
+                "value": "lg"
+              },
+              {
+                "text": "Luxembourgish",
+                "value": "lb"
+              },
+              {
+                "text": "Macedonian",
+                "value": "mk"
+              },
+              {
+                "text": "Malay",
+                "value": "ms"
+              },
+              {
+                "text": "Malayalam",
+                "value": "ml"
+              },
+              {
+                "text": "Maltese",
+                "value": "mt"
+              },
+              {
+                "text": "Maori",
+                "value": "mi"
+              },
+              {
+                "text": "Marathi",
+                "value": "mr"
+              },
+              {
+                "text": "Mongolian",
+                "value": "mn"
+              },
+              {
+                "text": "Nepali",
+                "value": "ne"
+              },
+              {
+                "text": "Norwegian",
+                "value": "no"
+              },
+              {
+                "text": "Occitan",
+                "value": "oc"
+              },
+              {
+                "text": "Odia",
+                "value": "or"
+              },
+              {
+                "text": "Pashto",
+                "value": "ps"
+              },
+              {
+                "text": "Persian",
+                "value": "fa"
+              },
+              {
+                "text": "Polish",
+                "value": "pl"
+              },
+              {
+                "text": "Portuguese",
+                "value": "pt"
+              },
+              {
+                "text": "Punjabi",
+                "value": "pa"
+              },
+              {
+                "text": "Romanian",
+                "value": "ro"
+              },
+              {
+                "text": "Russian",
+                "value": "ru"
+              },
+              {
+                "text": "Serbian",
+                "value": "sr"
+              },
+              {
+                "text": "Shona",
+                "value": "sn"
+              },
+              {
+                "text": "Sindhi",
+                "value": "sd"
+              },
+              {
+                "text": "Slovak",
+                "value": "sk"
+              },
+              {
+                "text": "Slovenian",
+                "value": "sl"
+              },
+              {
+                "text": "Somali",
+                "value": "so"
+              },
+              {
+                "text": "Spanish",
+                "value": "es"
+              },
+              {
+                "text": "Swahili",
+                "value": "sw"
+              },
+              {
+                "text": "Swedish",
+                "value": "sv"
+              },
+              {
+                "text": "Tajik",
+                "value": "tg"
+              },
+              {
+                "text": "Tamil",
+                "value": "ta"
+              },
+              {
+                "text": "Telugu",
+                "value": "te"
+              },
+              {
+                "text": "Thai",
+                "value": "th"
+              },
+              {
+                "text": "Turkish",
+                "value": "tr"
+              },
+              {
+                "text": "Ukrainian",
+                "value": "uk"
+              },
+              {
+                "text": "Urdu",
+                "value": "ur"
+              },
+              {
+                "text": "Uzbek",
+                "value": "uz"
+              },
+              {
+                "text": "Vietnamese",
+                "value": "vi"
+              },
+              {
+                "text": "Welsh",
+                "value": "cy"
+              },
+              {
+                "text": "Wolof",
+                "value": "wo"
+              },
+              {
+                "text": "Zulu",
+                "value": "zu"
+              }
+            ]
+          },
+          {
+            "type": "select",
+            "required": false,
+            "id": "timestamps",
+            "label": "Timestamps",
+            "defaultvalue": "false",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": [
+              {
+                "text": "False",
+                "value": "false"
+              },
+              {
+                "text": "True",
+                "value": "true"
+              }
+            ]
+          },
+          {
+            "type": "select",
+            "required": false,
+            "id": "applyTextNormalization",
+            "label": "Text Normalization",
+            "defaultvalue": "auto",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": [
+              {
+                "text": "Auto",
+                "value": "auto"
+              },
+              {
+                "text": "On",
+                "value": "on"
+              },
+              {
+                "text": "Off",
+                "value": "off"
+              }
+            ]
+          },
+          {
+            "type": "float",
+            "required": false,
+            "id": "stability",
+            "label": "Stability",
+            "defaultvalue": "0.5",
+            "minvalue": "0",
+            "maxvalue": "1",
+            "incrementby": "0.01",
+            "options": []
+          },
+          {
+            "type": "float",
+            "required": false,
+            "id": "similarityBoost",
+            "label": "Similarity",
+            "defaultvalue": "0.75",
+            "minvalue": "0",
+            "maxvalue": "1",
+            "incrementby": "0.01",
+            "options": []
+          },
+          {
+            "type": "float",
+            "required": false,
+            "id": "seed",
+            "label": "Seed",
+            "defaultvalue": "",
+            "minvalue": "0",
+            "maxvalue": "4294967295",
+            "incrementby": "1",
+            "options": []
+          }
+        ]
+      }
+    ],
+    "dynamicprice": [
+      {
+        "inputs": {},
+        "price": 8e-05,
+        "priceMethod": "per-input-character"
+      }
+    ],
+    "retiretime": null
+  },
+  "google/gemini-3-8-flash-tts": {
+    "slugowner": "google",
+    "slugproject": "gemini 3.8 flash tts",
+    "cleanslugowner": "google",
+    "cleanslugproject": "gemini-3-8-flash-tts",
+    "parameters": [
+      {
+        "items": [
+          {
+            "type": "textarea",
+            "required": true,
+            "id": "prompt",
+            "label": "prompt",
+            "defaultvalue": "Good morning, good morning, good morning! <short pause> It is seven o'clock, the sun is out, and the coffee is strong. Traffic on the bridge is moving at the speed of a very relaxed snail, <laugh> so if you are stuck there, this one is for you. Here is the first song of the day!",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": []
+          },
+          {
+            "type": "multiselect",
+            "required": true,
+            "id": "voice",
+            "label": "Voice",
+            "defaultvalue": "achernar",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": [
+              {
+                "value": "achernar",
+                "text": "Achernar Female"
+              },
+              {
+                "value": "achird",
+                "text": "Achird Male"
+              },
+              {
+                "value": "algenib",
+                "text": "Algenib Male"
+              },
+              {
+                "value": "algieba",
+                "text": "Algieba Male"
+              },
+              {
+                "value": "alnilam",
+                "text": "Alnilam Male"
+              },
+              {
+                "value": "aoede",
+                "text": "Aoede Female"
+              },
+              {
+                "value": "autonoe",
+                "text": "Autonoe Female"
+              },
+              {
+                "value": "callirrhoe",
+                "text": "Callirrhoe Female"
+              },
+              {
+                "value": "charon",
+                "text": "Charon Male"
+              },
+              {
+                "value": "despina",
+                "text": "Despina Female"
+              },
+              {
+                "value": "enceladus",
+                "text": "Enceladus Male"
+              },
+              {
+                "value": "erinome",
+                "text": "Erinome Female"
+              },
+              {
+                "value": "fenrir",
+                "text": "Fenrir Male"
+              },
+              {
+                "value": "gacrux",
+                "text": "Gacrux Female"
+              },
+              {
+                "value": "iapetus",
+                "text": "Iapetus Male"
+              },
+              {
+                "value": "kore",
+                "text": "Kore Female"
+              },
+              {
+                "value": "laomedeia",
+                "text": "Laomedeia Female"
+              },
+              {
+                "value": "leda",
+                "text": "Leda Female"
+              },
+              {
+                "value": "orus",
+                "text": "Orus Male"
+              },
+              {
+                "value": "pulcherrima",
+                "text": "Pulcherrima Female"
+              },
+              {
+                "value": "puck",
+                "text": "Puck Male"
+              },
+              {
+                "value": "rasalgethi",
+                "text": "Rasalgethi Male"
+              },
+              {
+                "value": "sadachbia",
+                "text": "Sadachbia Male"
+              },
+              {
+                "value": "sadaltager",
+                "text": "Sadaltager Male"
+              },
+              {
+                "value": "schedar",
+                "text": "Schedar Male"
+              },
+              {
+                "value": "sulafat",
+                "text": "Sulafat Female"
+              },
+              {
+                "value": "umbriel",
+                "text": "Umbriel Male"
+              },
+              {
+                "value": "vindemiatrix",
+                "text": "Vindemiatrix Female"
+              },
+              {
+                "value": "zephyr",
+                "text": "Zephyr Female"
+              },
+              {
+                "value": "zubenelgenubi",
+                "text": "Zubenelgenubi Male"
+              }
+            ]
+          },
+          {
+            "type": "textarea",
+            "required": false,
+            "id": "style",
+            "label": "Style",
+            "defaultvalue": "",
+            "minvalue": "",
+            "maxvalue": "",
+            "incrementby": "",
+            "options": []
+          }
+        ]
+      }
+    ],
+    "dynamicprice": [
+      {
+        "inputs": {},
+        "price": 0,
+        "priceMethod": "reported-price",
+        "note": "Final costs are determined after the task is finished. Input: $0.50 per 1M tokens (text). Output: $9.00 per 1M tokens (audio), about $0.00225 per 10 seconds of audio.",
+        "estimate": {
+          "parts": [
+            {
+              "rate": 5e-07,
+              "quantity": "(chars.prompt + chars.style) / 4"
+            },
+            {
+              "rate": 9e-06,
+              "quantity": "max(audioFloor, audioPerChar * chars.prompt)"
+            }
+          ],
+          "typical": {
+            "audioFloor": 60,
+            "audioPerChar": 1.7,
+            "chars.prompt": 130,
+            "chars.style": 230
+          },
+          "max": {
+            "audioFloor": 300,
+            "audioPerChar": 6,
+            "chars.prompt": 5000,
+            "chars.style": 2000
+          }
+        }
+      }
+    ],
+    "retiretime": null
   }
 }

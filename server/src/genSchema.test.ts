@@ -9,11 +9,13 @@ import {
   draftBlock,
   draftFor,
   filesSent,
+  genTaskCounts,
   genTitle,
   givenTo,
   isChoice,
   listPrice,
   normalizeGenAnswer,
+  optionsWith,
   NOTHING_GIVEN,
   optionPrice,
   paramsFor,
@@ -28,7 +30,11 @@ import {
   type GenRef,
   type PictureMark,
 } from '@lines/shared';
-import { genTaskCounts, wiroInput } from '../../shared/genWiro.ts';
+import { falInput, falSize, modelFromFal, regionOf } from '../../shared/genFal.ts';
+import { modelFromWiro, wiroInput, type WiroTool } from '../../shared/genWiro.ts';
+import { BLOOM_REALISM, FLUX_3_1, krea3, MAI_IMAGE_2_7, MAI_VOICE_2_1, MIRELO_CLIP, MIRELO_SFX, MUREKA_SONG, QWEN_AUDIO_PLUS, SKETCH_TO_PHOTO } from '../../storage/src/gen/falModels.ts';
+import { CURATED } from '../../storage/src/gen/curated.ts';
+import tools from '../../storage/src/gen/fixtures/wiro-tools.json' with { type: 'json' };
 import { FLUX, GEMINI, GPT, KLING, MINIMAX, NANO, QWEN, SEEDANCE, UPSCALE, VEO, VOICE } from './genFixtures.ts';
 
 const REF: GenRef = { id: 'a1', name: 'desk.jpg', ratio: 3 / 2 };
@@ -475,5 +481,181 @@ describe('what is drawn on a picture', () => {
     assert.deepEqual(read.refs[0].marks!.slice(2), [{ id: 'y', kind: 'number', pts: [[1, 0]], comment: '' }]);
     const next = switchModel(draftFor(UPSCALE, { refs: [drawn] }), UPSCALE, NANO, false);
     assert.deepEqual(next.refs[0].marks, drawn.marks);
+  });
+});
+
+describe('a run as fal takes it', () => {
+  const [FLUX31, KREA, MAI, SKETCH, BLOOM] = [FLUX_3_1, krea3(true), MAI_IMAGE_2_7, SKETCH_TO_PHOTO, BLOOM_REALISM].map(modelFromFal);
+  const input = (m: GenModel, over: Parameters<typeof draftFor>[1] = {}) => {
+    const draft = draftFor(m, { prompt: 'a cat', ...over });
+    return falInput(m, draft, run(filesSent(m, givenTo(m, draft)).map((f) => `https://f/${f.given.ref.id}${f.as === 'clean' ? '' : `-${f.as}`}`)));
+  };
+  const mark = (over: Partial<PictureMark> = {}): PictureMark => ({ id: 'm1', kind: 'number', pts: [[0.25, 0.5]], comment: 'Take this mug away', ...over });
+
+  test('ratio and size by name, and a switch as a real one', () => {
+    assert.deepEqual(input(FLUX31, { values: { aspect: '16:9', resolution: '4k' } }), { prompt: 'a cat', aspect_ratio: '16:9', resolution: '4k', enable_prompt_expansion: false, output_format: 'jpeg' });
+    const edit = input(FLUX31, { prompt: 'As @Image 2', refs: [REF, { ...REF, id: 'b' }] });
+    assert.deepEqual([edit.image_urls, edit.aspect_ratio, edit.prompt], [['https://f/a1', 'https://f/b'], 'auto', 'As image 2']);
+  });
+
+  test('ratio and size in pixels', () => {
+    assert.deepEqual(input(KREA, { values: { negative_prompt: 'text' } }), { prompt: 'a cat', reasoning_level: 'medium', negative_prompt: 'text', seed: 42, output_format: 'png', image_size: { width: 1024, height: 1024 } });
+    assert.deepEqual(input(MAI, { values: { aspect: '9:16' } }).image_size, { width: 768, height: 1360 });
+  });
+
+  test('a picture’s own shape, at the resolution that was asked for', () => {
+    const at = (resolution: string) => input(KREA, { refs: [REF], values: { resolution } }).image_size as { width: number; height: number };
+    assert.deepEqual([at('1k'), at('2k')], [{ width: 1248, height: 832 }, { width: 2496, height: 1664 }]);
+  });
+
+  test('no size is over what is paid for, nor outside what the model takes', () => {
+    for (const sides of [KREA.sides!, MAI.sides!])
+      for (const ratio of [0.1, 0.43, 9 / 16, 2 / 3, 0.8, 1, 5 / 4, 1.618, 16 / 9, 21 / 9, 12])
+        for (const [resolution, area] of [['1k', 1024 ** 2], ['2k', 2048 ** 2]] as const) {
+          const { width, height } = falSize(ratio, resolution, sides);
+          const said = `${ratio} at ${resolution}: ${width}x${height}`;
+          for (const side of [width, height]) assert.ok(side >= sides.min && side <= sides.max && side % 16 === 0, said);
+          assert.ok(width * height <= 2048 ** 2, said);
+          // Only what would leave a side too short is made larger.
+          if (Math.sqrt(area / Math.max(ratio, 1 / ratio)) >= sides.min) assert.ok(width * height <= area, said);
+        }
+  });
+
+  test('one picture is an address, and what asks for no words is sent none', () => {
+    assert.deepEqual(input(SKETCH, { refs: [REF] }), { image_url: 'https://f/a1' });
+    assert.deepEqual(input(BLOOM, { refs: [REF] }), { model: 'Bloom Realism', image_url: 'https://f/a1', upscale_factor: 2, output_format: 'jpeg' });
+  });
+
+  test('Krea names its pictures its own way, and takes annotations as regions', () => {
+    const drawn: GenRef = { ...REF, marks: [mark(), mark({ id: 'm2', kind: 'circle', pts: [[0.1, 0.1], [0.5, 0.3]], comment: ' Oak ' })] };
+    const got = input(KREA, { prompt: 'Put @Image 1 in', refs: [{ ...REF, id: 'b' }, drawn], values: { effort: 'medium' } });
+    assert.equal(got.prompt, 'Put <image-1> in');
+    assert.deepEqual(got.image_urls, ['https://f/b', 'https://f/a1'], 'no copy');
+    assert.equal(got.reasoning_level, 'high');
+    assert.equal(got.regional_edit, true);
+    assert.deepEqual(got.regions, [
+      { image_idx: 1, x: 0.2, y: 0.45, width: 0.1, height: 0.1, note: 'Take this mug away' },
+      { image_idx: 1, x: 0.1, y: 0.1, width: 0.4, height: 0.2, note: 'Oak' },
+    ]);
+    const plain = input(KREA, { refs: [REF] });
+    assert.deepEqual([plain.reasoning_level, plain.regions, plain.regional_edit], ['medium', undefined, undefined]);
+    assert.equal(input(KREA, { prompt: '', refs: [drawn] }).prompt, '', 'the comments are enough');
+  });
+
+  test('from a model with no shapes to one that has them, the picture keeps its own', () => {
+    assert.equal(switchModel(draftFor(SKETCH, { refs: [REF] }), SKETCH, KREA, false).values.aspect, 'auto');
+  });
+
+  test('only the high level is on offer while there are annotations', () => {
+    const levels = (marks?: PictureMark[]) => paramsFor(KREA, givenTo(KREA, { refs: [{ ...REF, marks }] })).find((p) => p.id === 'effort')!.options!.map((o) => o.value);
+    assert.deepEqual([levels(), levels([]), levels([mark()])], [['medium', 'high'], ['medium', 'high'], ['high']]);
+  });
+
+  test('every kind of mark is a region inside its picture', () => {
+    const at = (kind: PictureMark['kind'], pts: number[][]) => regionOf(mark({ kind, pts }), 0);
+    assert.deepEqual(at('number', [[0, 0]]), { image_idx: 0, x: 0, y: 0, width: 0.1, height: 0.1, note: 'Take this mug away' });
+    const line = at('line', [[0.2, 1], [0.8, 1]]);
+    assert.deepEqual([line.x, line.y, line.width, line.height], [0.2, 0.9, 0.6, 0.1]);
+    for (const r of [at('number', [[1, 1]]), at('circle', [[0, 0], [1, 1]]), at('draw', [[0.97, 0.3], [0.99, 0.31], [1, 0.9]])]) {
+      assert.ok(r.x >= 0 && r.x < 1 && r.width > 0 && r.x + r.width <= 1 + 1e-9, JSON.stringify(r));
+      assert.ok(r.y >= 0 && r.y < 1 && r.height > 0 && r.y + r.height <= 1 + 1e-9, JSON.stringify(r));
+    }
+  });
+
+  test('past 24 regions the rest is said in words, by its own number', () => {
+    const marks = Array.from({ length: 26 }, (_, i) => mark({ id: `m${i}`, comment: `Change ${i + 1}` }));
+    const got = input(KREA, { prompt: 'Tidy up', refs: [{ ...REF, marks }] });
+    assert.equal((got.regions as unknown[]).length, 24);
+    assert.match(String(got.prompt), /^Tidy up\n\nMake these changes in <image-1>[^]*\n25\. [^]*Change 25\n26\. [^]*Change 26$/);
+  });
+
+  test('FLUX, MAI and, while its regions fail, Krea get the drawn copy, as others do', () => {
+    for (const m of [FLUX31, MAI, modelFromFal(krea3(false))]) assert.deepEqual(input(m, { refs: [{ ...REF, marks: [mark()] }] }).image_urls, ['https://f/a1', 'https://f/a1-marked']);
+  });
+});
+
+describe('sound', () => {
+  const wiro = (slug: string): GenModel => modelFromWiro(CURATED.find((c) => c.slug === slug) as never, (tools as unknown as Record<string, WiroTool>)[slug]);
+  const [ACE, TALK, GEMINI_TTS] = ['ace/music-v1', 'elevenlabs/eleven-v4-dialogue', 'google/gemini-3-8-flash-tts'].map(wiro);
+  const [SONG, QWEN_TTS] = [MUREKA_SONG, QWEN_AUDIO_PLUS].map(modelFromFal);
+  const LYRICS = '[verse]\nOver the hill';
+
+  test('lyrics are a setting of many lines, kept whole', () => {
+    for (const m of [ACE, SONG]) assert.equal(param(m, 'lyrics')?.long, true);
+    const long = 'la '.repeat(1500);
+    const got = normalizeGenAnswer(SONG, { model: SONG.slug, prompt: 'x', values: { lyrics: long } })!;
+    assert.equal(got.values.lyrics, long);
+    assert.equal(normalizeGenAnswer(SONG, { model: SONG.slug, prompt: 'x', values: { lyrics: 'x'.repeat(5001) } })!.values.lyrics, '');
+    assert.equal(settingsOf(SONG, got).find(([name]) => name === 'Lyrics')![1].length, 60);
+  });
+
+  test('a song at Mureka: only what was chosen is sent', () => {
+    assert.deepEqual(falInput(SONG, draftFor(SONG, { prompt: 'folk' }), run()), { prompt: 'folk', output_format: 'mp3' });
+    assert.deepEqual(falInput(SONG, draftFor(SONG, { prompt: 'folk', values: { lyrics: LYRICS, gender: 'female', duration: '180' } }), run()), { prompt: 'folk', lyrics: LYRICS, gender: 'female', duration: 180, output_format: 'mp3' });
+  });
+
+  test('a song at ACE: the prompt is its caption, and no lyrics are said to be none', () => {
+    assert.deepEqual(wiroInput(ACE, draftFor(ACE, { prompt: 'folk' }), run()), { caption: 'folk', lyrics: '', duration: 'auto' });
+    assert.deepEqual(param(ACE, 'duration')!.options!.map((o) => o.label).slice(0, 3), ['Auto', '30s', '1:00']);
+    assert.equal(wiroInput(ACE, draftFor(ACE, { prompt: 'folk', values: { lyrics: LYRICS } }), run()).lyrics, LYRICS);
+  });
+
+  test('speech: the words in the model’s own field, and one voice of those it takes', () => {
+    assert.deepEqual(falInput(QWEN_TTS, draftFor(QWEN_TTS, { prompt: 'Hello', values: { language: 'English' } }), run()), { text: 'Hello', voice: 'longanhuan_v3.1', language: 'English' });
+    assert.equal(falInput(QWEN_TTS, draftFor(QWEN_TTS, { prompt: 'Hello' }), run()).language, 'Auto');
+    assert.equal(param(GEMINI_TTS, 'voice')!.options!.length, 30);
+    assert.deepEqual(wiroInput(GEMINI_TTS, draftFor(GEMINI_TTS, { prompt: 'Hello', values: { voice: 'kore', style: 'warm' } }), run()), { prompt: 'Hello', voice: 'kore', style: 'warm' });
+  });
+
+  test('a style goes with its voice, and one it has not is left out', () => {
+    const MAI_TTS = modelFromFal(MAI_VOICE_2_1);
+    const style = param(MAI_TTS, 'style')!;
+    const has = (voice: string) => optionsWith(style, { voice }).map((o) => o.value);
+    assert.equal(param(MAI_TTS, 'voice')!.options!.length, 97);
+    assert.ok(has('en-US-Harper').includes('whispering') && !has('en-US-Harper').includes('adventurous'));
+    assert.deepEqual([has('pl-PL-Grant'), has('hi-IN-Grant')], [['auto'], ['auto', 'audiobook']]);
+    assert.deepEqual(optionsWith(style, {}), optionsWith(style, { voice: 'en-US-Harper' }));
+    const input = (values: Record<string, string>) => falInput(MAI_TTS, draftFor(MAI_TTS, { prompt: 'Hello', values }), run());
+    assert.deepEqual(input({ style: 'whispering' }), { text: 'Hello', voice: 'en-US-Harper', style: 'whispering', output_format: 'mp3' });
+    assert.deepEqual(input({ style: 'whispering', voice: 'pl-PL-Grant' }), { text: 'Hello', voice: 'pl-PL-Grant', output_format: 'mp3' });
+    assert.equal(normalizeGenAnswer(MAI_TTS, { model: MAI_TTS.slug, prompt: 'x', values: { voice: 'pl-PL-Grant', style: 'whispering' } })!.values.style, 'auto');
+  });
+
+  test('a conversation is written as lines, and sent as turns', () => {
+    const talk = (prompt: string) => wiroInput(TALK, draftFor(TALK, { prompt }), run()).prompt;
+    assert.deepEqual(JSON.parse(String(talk('Sarah: [excited] Labas: ar girdėjai?\n\ngeorge:  Ne.\nKas nutiko?'))), [{ voice: 'sarah', text: '[excited] Labas: ar girdėjai?' }, { voice: 'george', text: 'Ne. Kas nutiko?' }]);
+    const block = (prompt: string) => draftBlock(TALK, draftFor(TALK, { prompt }));
+    assert.equal(block('Sarah: Hi'), null);
+    assert.equal(block('Hello there'), 'Start each line with who says it, as in “Sarah: Hello”');
+    assert.match(block('Sarah: Hi\nTom: Hello')!, /^There is no voice called Tom\. Take one of Sarah, George, Adam/);
+    assert.equal(block('Sarah:'), 'Write what they say first');
+    assert.equal(block(`Sarah: ${'x'.repeat(2001)}`), 'Together they can say 2,000 characters');
+  });
+});
+
+describe('sound for a clip', () => {
+  const [CLIP, SFX] = [MIRELO_CLIP, MIRELO_SFX].map(modelFromFal);
+  const WALK: GenRef = { id: 'v', name: 'walk.mp4', kind: 'video', ratio: 9 / 16, seconds: 7.5 };
+  const input = (m: GenModel, over: Parameters<typeof draftFor>[1]) => falInput(m, draftFor(m, over), run(['https://f/v'], { count: 2 }));
+
+  test('is made for all of the clip, with words or without', () => {
+    const base = { video_url: 'https://f/v', duration: 7.5, num_samples: 2, preserve_speech: true, seed: 42 };
+    assert.deepEqual(input(CLIP, { refs: [WALK] }), base);
+    assert.deepEqual(input(SFX, { refs: [WALK], prompt: 'Rain, @Video 1 at night', values: { preserve_speech: 'false' } }), { ...base, preserve_speech: false, text_prompt: 'Rain, the clip at night', upload_audio_format: 'wav' });
+    assert.equal(input(CLIP, { refs: [{ ...WALK, seconds: 900 }] }).duration, 600);
+  });
+
+  test('from words alone it is as long as asked', () => {
+    assert.deepEqual(falInput(SFX, draftFor(SFX, { prompt: 'Rain', values: { duration: '30' } }), run()), { prompt: 'Rain', duration: 30, num_samples: 1, seed: 42, upload_audio_format: 'wav' });
+  });
+
+  test('says what is missing, and what it works on', () => {
+    const block = (m: GenModel, refs: GenRef[]) => draftBlock(m, draftFor(m, { refs }));
+    assert.deepEqual([block(CLIP, []), block(CLIP, [WALK]), block(CLIP, [REF])], ['Add the clip first', null, 'Add the clip first']);
+    assert.deepEqual([block(SFX, []), block(SFX, [WALK])], ['Write a prompt first', null]);
+    assert.equal(takesInWords(CLIP), 'one clip');
+    assert.equal(listPrice(CLIP), '$0.02/s');
+    assert.equal(viewOf(CLIP, draftFor(CLIP, { refs: [WALK] })).ratio, 9 / 16, 'the clip keeps its shape');
+    assert.equal(viewOf(SFX, draftFor(SFX, { refs: [WALK] })).title, 'Sound for walk.mp4');
   });
 });

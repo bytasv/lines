@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { describe, test } from 'node:test';
-import { WiroError, createWiro, submitError, taskError, wiroSignature } from './wiro.ts';
+import { taskError } from './provider.ts';
+import { WiroError, createWiro, submitError, wiroSignature } from './wiro.ts';
 
 type Call = { url: string; headers: Record<string, string>; body: unknown };
 function client(answer: (call: Call) => Response | Promise<Response>, apiSecret?: string) {

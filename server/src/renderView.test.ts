@@ -54,6 +54,12 @@ describe('the request', () => {
     }
   });
 
+  test('names the models Lines takes first, and leaves the choice to the user', () => {
+    assert.match(renderRequest('Garden', [], ['A', 'B']), /Use the image model A, and offer B as the alternative, unless I have asked for another one in this chat\. Write its prompt/);
+    assert.match(renderRequest('Garden', [], ['A']), /Use the image model A, unless/);
+    assert.match(renderRequest('Garden'), /Choose an image model that works from a reference picture/);
+  });
+
   test('says nothing of a list where there is none, as from an older Kubi, and names no tool', () => {
     assert.doesNotMatch(renderRequest('Garden'), /What is to be seen|these counts/);
     assert.doesNotMatch(renderRequest('Garden', parseViewThings([THYME])), /gen_|asset_|mcp__/);

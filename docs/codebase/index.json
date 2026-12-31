@@ -6398,7 +6398,8 @@
         "server/src/workflows.ts",
         "server/src/index.ts",
         "server/src/autoGuard.ts",
-        "storage/src/gen/marked.ts"
+        "storage/src/gen/marked.ts",
+        "shared/genFal.ts"
       ],
       "symbols": [
         "Annotation",
@@ -6419,7 +6420,9 @@
         "restoreAnnotations",
         "filesSent",
         "wholePrompt",
-        "annotates"
+        "annotates",
+        "regionsOf",
+        "regionOf"
       ],
       "tests": [
         "server/src/annotations.test.ts",
@@ -6434,7 +6437,8 @@
         "an annotation is on what it was drawn on; where that is gone the row says so and nothing is drawn",
         "the bridge takes annotations from guests too and accepts only inline close-up pictures, never an address",
         "Annotate shows only when Kubi, the bridge and storage all support it; otherwise an unsent list goes out as numbered text",
-        "a clip never gets a marked picture"
+        "a clip never gets a marked picture",
+        "Krea 3, FLUX 3.1 and MAI take the marked copy; Krea's region form is built and switched off until fal's regions work"
       ],
       "architecturalRules": [
         "Lines owns the list; Kubi never stores annotations in the design document",
@@ -6684,7 +6688,7 @@
       "id": "gen-ai",
       "name": "Gen AI and the asset library",
       "doc": "features/gen-ai.md",
-      "purpose": "Generate pictures, clips, sounds and 3D from a session through the agent's card or the Gen AI tab, with the price shown first; keep results in a per-user asset library with folders, tags, previews and an agent tool set. The library is everyone's; generating is switched on per account.",
+      "purpose": "Generate pictures, clips, sounds and 3D (models from wiro.ai and fal.ai) from a session through the agent's card or the Gen AI tab, with the price shown first; keep results in a per-user asset library with folders, tags, previews and an agent tool set. The library is everyone's; generating is switched on per account.",
       "covers": [
         "gen-runs",
         "asset-library",
@@ -6725,7 +6729,13 @@
         "web/src/components/gen/TileStar.tsx",
         "web/src/components/gen/drawStarDust.ts",
         "web/src/lib/starDust.ts",
-        "storage/src/gen/marked.ts"
+        "storage/src/gen/marked.ts",
+        "shared/genFal.ts",
+        "storage/src/gen/provider.ts",
+        "storage/src/gen/providers.ts",
+        "storage/src/gen/wiro.ts",
+        "storage/src/gen/fal.ts",
+        "storage/src/gen/falModels.ts"
       ],
       "symbols": [
         "GenLibrary",
@@ -6739,7 +6749,13 @@
         "inPlace",
         "tagPlace",
         "GenAi.upload",
-        "genUpload"
+        "genUpload",
+        "GenProvider",
+        "createProviders",
+        "createFal",
+        "falInput",
+        "modelFromFal",
+        "dialogueOf"
       ],
       "tests": [
         "storage/src/gen/assets.test.ts",
@@ -6747,7 +6763,12 @@
         "server/src/genAi.test.ts",
         "server/src/genTags.test.ts",
         "server/src/assets.test.ts",
-        "server/src/starDust.test.ts"
+        "server/src/starDust.test.ts",
+        "storage/src/gen/provider.test.ts",
+        "storage/src/gen/fal.test.ts",
+        "storage/src/gen/pricing.test.ts",
+        "server/src/genSchema.test.ts",
+        "server/src/genPicker.test.ts"
       ],
       "businessRules": [
         "The asset library is for everyone signed in; generating only for accounts it is switched on for (GenAccess.enabled against GenAccess.assets); guests see neither",
@@ -6758,15 +6779,18 @@
         "Library loads the newest 5000 assets; bulk tagging reaches only those",
         "uploads through a bridge-relayed window are owner-only and capped at 45 MB per file",
         "a drop into the library stars or moves only what is not there already, and Undo puts each one back; a file dropped is added first and removed by Undo only if it was not there before",
-        "pictures, clips and 3D in the library, runs, hover cards and the picker are square with the whole picture inside; tiny thumbnails stay cropped; large viewers keep the real ratio"
+        "pictures, clips and 3D in the library, runs, hover cards and the picker are square with the whole picture inside; tiny thumbnails stay cropped; large viewers keep the real ratio",
+        "A model is offered only when its provider has a key (WIRO_API_KEY, FAL_KEY); a run goes to its model's provider and is followed there by its job"
       ],
       "architecturalRules": [
         "Storage is the source of truth for models, runs, assets, folders and tags",
-        "Tags live in their own tables; no new columns on existing tables"
+        "Tags live in their own tables; no new columns on existing tables",
+        "Each provider's field names, error codes and prices stay behind its translator (GenProvider); a stored model keeps its shape"
       ],
       "relatedDecisions": [],
       "dependencies": [
-        "wiro.ai",
+        "wiro.ai (WIRO_API_KEY)",
+        "fal.ai (FAL_KEY)",
         "Cloudflare R2 (assets bucket)"
       ]
     },

@@ -492,7 +492,8 @@ export function withLiveSpend(
 
 /**
  * What of a session's spend went on generations, by what they made. `null`: by a model
- * that is no longer offered, or not read yet. Empty when nothing was generated.
+ * that is no longer offered, or not read yet. Empty when nothing was generated. Every
+ * generation is under `wiro:`, whoever ran it (server/src/genAi.ts).
  */
 export function genSpendByKind(spend: ModelSpendMap | undefined, models: readonly Pick<GenModel, 'slug' | 'kind'>[]): { kind: GenKind | null; usd: number }[] {
   const sums = new Map<GenKind | null, number>();

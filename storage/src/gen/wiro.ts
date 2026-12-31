@@ -1,6 +1,8 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import type { GenError } from '../../../shared/genAi.ts';
-import type { WiroTool } from '../../../shared/genWiro.ts';
+import { modelFromWiro, wiroInput, type WiroCurated, type WiroTool } from '../../../shared/genWiro.ts';
+import { ProviderError, aboutSafety, short, taskError, type GenProvider, type KeptSource, type ProviderTask, type ProviderVerdict } from './provider.ts';
+import { createSlots } from './slots.ts';
 
 /** wiro.ai, as far as generation needs it. Its docs: https://wiro.ai/docs/llms.txt */
 const BASE_URL = 'https://api.wiro.ai/v1';
@@ -8,23 +10,21 @@ const TIMEOUT_MS = 30_000;
 /** wiro downloads what a run is made from before it answers, and that may be several clips. */
 const SUBMIT_TIMEOUT_MS = 240_000;
 
-/**
- * What an error means for a run being submitted:
- * - `busy`: turned away for now, nothing started. Ask again later.
- * - `refused`: a clear no. Nothing started, and nothing is charged.
- * - `unknown`: it may have started. Never send it again: that would pay twice.
- */
-export type WiroVerdict = 'busy' | 'refused' | 'unknown';
+/** wiro's code for "not now", for our account. Any other `busy` is one model's or its server's. */
+const ACCOUNT_FULL = 96;
 
-export class WiroError extends Error {
+export class WiroError extends ProviderError {
   constructor(
     message: string,
-    readonly verdict: WiroVerdict,
+    verdict: ProviderVerdict,
     /** wiro's `errors[].code`; null when there was no answer of its own. */
     readonly code: number | null,
   ) {
-    super(message);
+    super(message, verdict, code === ACCOUNT_FULL && verdict === 'busy');
     this.name = 'WiroError';
+  }
+  override get forLog(): string {
+    return `code ${this.code}: ${this.message}`;
   }
 }
 
@@ -33,22 +33,11 @@ interface WiroAnswer {
   errors?: { code?: unknown; message?: unknown }[];
 }
 
-/** A run at wiro, as `/Task/Detail` tells it. */
-export interface WiroTask {
-  state: 'waiting' | 'succeeded' | 'failed' | 'canceled';
-  outputs: { url: string; mime: string }[];
-  /** What the wallet paid. Null until it is booked. */
-  chargedUsd: number | null;
-  /** The list price. */
-  totalUsd: number | null;
-  error: string;
-}
-
 export interface WiroClient {
   configured: boolean;
   detail(slug: string): Promise<WiroTool | null>;
   submit(slug: string, input: Record<string, unknown>): Promise<string>;
-  task(taskId: string): Promise<WiroTask>;
+  task(taskId: string): Promise<ProviderTask>;
   /** Stops a run wherever it is: out of the queue, or while it runs. */
   stop(taskId: string): Promise<void>;
 }
@@ -67,7 +56,7 @@ function answerError(body: WiroAnswer, status: number): WiroError {
   const message = typeof first?.message === 'string' && first.message ? first.message : `wiro answered HTTP ${status}`;
   // Its server failed, whatever it says about why.
   if (status >= 500) return new WiroError(message, 'unknown', code);
-  if (code === 96 || status === 429) return new WiroError(message, 'busy', code);
+  if (code === ACCOUNT_FULL || status === 429) return new WiroError(message, 'busy', code);
   // 110 is a charge that went through and was not saved: a retry charges again.
   if (code === 110) return new WiroError(message, 'unknown', code);
   return new WiroError(message, 'refused', code);
@@ -174,26 +163,45 @@ export function createWiro(options: {
   };
 }
 
-const SAFETY =
-  /safety|moderat|nsfw|content.?polic|polic(y|ies) violation|prohibited|sensitive|blocked|flagged|not allowed by|inappropriate|copyright|raimediafiltered|sexual|violence/i;
-const BUSY = /rate.?limit|too many requests|overloaded|capacity|concurren|\b429\b|\b503\b/i;
-const INPUT = /invalid|unsupported|must be|required|not supported|out of range|dimension|too (large|small|long)/i;
-
-const short = (s: string) => {
-  const line = s.replace(/\s+/g, ' ').trim();
-  return line.length > 200 ? `${line.slice(0, 199)}…` : line;
-};
-
-/** A run that came back failed, sorted by what a user can do about it. */
-export function taskError(text: string): GenError {
-  const code = SAFETY.test(text) ? 'safety' : BUSY.test(text) ? 'busy' : INPUT.test(text) ? 'input' : 'provider';
-  return { code, message: short(text) || 'The model reported a failure and gave no reason' };
+/** A refused submit, by wiro's codes. */
+export function submitError(err: ProviderError): GenError {
+  const code = err instanceof WiroError ? err.code : null;
+  if (code === 120 || code === 121) return { code: aboutSafety(err.message) ? 'safety' : 'input', message: short(err.message) };
+  if (code === 1) return { code: 'provider', message: 'The model is no longer offered' };
+  if (aboutSafety(err.message)) return { code: 'safety', message: short(err.message) };
+  return { code: 'provider', message: 'The run was turned down' };
 }
 
-/** A refused submit. Our own account's troubles (balance, limits, keys) are not the user's to read. */
-export function submitError(err: WiroError): GenError {
-  if (err.code === 120 || err.code === 121) return SAFETY.test(err.message) ? { code: 'safety', message: short(err.message) } : { code: 'input', message: short(err.message) };
-  if (err.code === 1) return { code: 'provider', message: 'The model is no longer offered' };
-  if (SAFETY.test(err.message)) return { code: 'safety', message: short(err.message) };
-  return { code: 'provider', message: 'The provider turned the run down' };
+/** The part of wiro's answer Lines reads. The rest (samples, a long readme) is not kept. */
+const trim = (t: WiroTool) => ({ parameters: t.parameters ?? [], retiretime: t.retiretime ?? null });
+
+/** wiro as Gen AI knows a provider. Its models are read at runtime rather than copied, since both schema and price change. */
+export function wiroProvider(client: WiroClient, now?: () => number): GenProvider<WiroCurated> {
+  return {
+    id: 'wiro',
+    configured: client.configured,
+    async read(c) {
+      const [main, edit] = await Promise.all([client.detail(c.slug), c.editSlug ? client.detail(c.editSlug) : null]);
+      if (!main || (c.editSlug && !edit)) return null;
+      return {
+        schema: { main: trim(main), ...(edit ? { edit: trim(edit) } : {}) },
+        price: { main: main.dynamicprice ?? [], ...(edit ? { edit: edit.dynamicprice ?? [] } : {}) },
+      };
+    },
+    model(c, source) {
+      const { schema, price } = source as KeptSource;
+      const half = (slug: string, of: object, prices: unknown): WiroTool => {
+        const [slugowner, slugproject] = slug.split('/');
+        return { slugowner, slugproject, ...of, dynamicprice: prices as WiroTool['dynamicprice'] };
+      };
+      return modelFromWiro(c, half(c.slug, schema.main, price?.main), c.editSlug ? half(c.editSlug, schema.edit!, price?.edit) : undefined);
+    },
+    input: wiroInput,
+    submit: (target, input) => client.submit(target, input),
+    task: (id) => client.task(id),
+    stop: (id) => client.stop(id),
+    slots: createSlots(now),
+    submitError,
+    taskError,
+  };
 }

@@ -102,7 +102,7 @@ the agent sends what it reads to your model provider. Both have a section below.
 </tr>
 <tr>
 <td>Lines&#39; own requests to a model</td>
-<td>Small ones, on the same accounts: a session&#39;s title, a summary of a turn, suggested replies (a setting turns these off), whether a goal is met, and, if you switch the AI judge on, whether a command is safe to run. The session&#39;s own provider is asked first. If it does not answer and you have connected the other one, that one is asked. When you move a session to the other provider, a summary and your latest messages go with it.</td>
+<td>Small ones, on the same accounts: a session&#39;s title, a summary of a turn, suggested replies (a setting turns these off), whether a goal is met, tags for what you generated, from its prompt, and, if you switch the AI judge on, whether a command is safe to run. The session&#39;s own provider is asked first. If it does not answer and you have connected the other one, that one is asked. When you move a session to the other provider, a summary and your latest messages go with it.</td>
 </tr>
 <tr>
 <td>Your plan&#39;s limits</td>
@@ -215,6 +215,41 @@ Lines.</p>
 <p>Your chats are not sent. Neither are notes you pin to a design: they stay in your
 browser until you send them to your own agent. What Kubi keeps is Kubi&#39;s to
 delete: unlinking a document in Lines leaves it there.</p>
+<h2>Goes to fal.ai or wiro.ai, when you generate</h2>
+<p>Pictures, clips and sound are made by models that <a href="https://fal.ai">fal.ai</a> and
+<a href="https://wiro.ai">wiro.ai</a> run. Generating is switched on per account. Nothing goes
+to either of them until you start a run, and an agent can only propose one: you
+start it. A run goes to one of the two, whichever has the model you picked, and
+under Lines&#39; own account there, not yours.</p>
+<table>
+<thead>
+<tr>
+<th>Data</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>The prompt and the settings</td>
+<td>Also lyrics, and the comments you wrote on a picture.</td>
+</tr>
+<tr>
+<td>What you attach</td>
+<td>The files themselves, by links that stop working after two hours at most, and a copy with your marks drawn on it where you annotated a picture. A clip or a 3D asset may go as a still. The links contain your Lines user id. Your name and email are not sent.</td>
+</tr>
+<tr>
+<td>The result</td>
+<td>Made there and fetched into your assets. fal.ai deletes its copy after a day, wiro.ai once nobody has used it for a month; until then, anyone with its link could open it.</td>
+</tr>
+</tbody></table>
+<p>Lines asks fal.ai not to keep the request in its history. wiro.ai keeps it, for as
+long as its <a href="https://wiro.ai/docs/data-retention">data retention rules</a> say. Either may
+pass a run on to the maker of the model, such as Google, OpenAI or ElevenLabs, whose
+own terms then apply. Deleting an asset in Lines does not delete anything there.</p>
+<p>Both are companies in the United States, so what you send leaves the European Union.
+fal.ai has servers there and in other countries. wiro.ai keeps files in France and runs
+models in Türkiye, Finland and Spain, or at their maker. See the privacy policies of
+<a href="https://fal.ai/legal/privacy-policy">fal.ai</a> and
+<a href="https://wiro.ai/agreement/privacy-policy">wiro.ai</a>.</p>
 <h2>Stored on Cloudflare R2</h2>
 <table>
 <thead>
@@ -226,6 +261,10 @@ delete: unlinking a document in Lines leaves it there.</p>
 <tbody><tr>
 <td>Recipe screenshots and workflow covers you upload</td>
 <td>Kept in a <strong>public-read</strong> bucket. Anyone with an image&#39;s URL can load it, whether or not the recipe or workflow is published.</td>
+</tr>
+<tr>
+<td>Your assets</td>
+<td>The pictures, clips, sounds and 3D models in Assets: what you upload, what you or an agent adds from your machine (by the button, a drop or the agent&#39;s own tool), and what you generate where that is switched on. A 3D scene an agent builds in Kubi is kept there by itself. In a <strong>private</strong> bucket: only links that expire open them, and Lines hands those to you. Their names, folders, tags, prompts, the session they came from and, for a file from your machine, its path are in the database above. An asset you delete is gone from Assets, but its file and its row stay for now.</td>
 </tr>
 <tr>
 <td>Desktop app releases</td>
@@ -267,6 +306,10 @@ delete: unlinking a document in Lines leaves it there.</p>
 <tr>
 <td>Hugging Face, GitHub and npm (downloads)</td>
 <td>Only when you ask for something that needs them: voice models and the programs that run them, <code>kubi-connect</code> when you design, ffmpeg when a workflow renders a film. They see your IP address and what is downloaded.</td>
+</tr>
+<tr>
+<td>fal.ai and wiro.ai (generating)</td>
+<td>As above, only when you generate.</td>
 </tr>
 <tr>
 <td>Cloudflare R2</td>

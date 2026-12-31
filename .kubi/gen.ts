@@ -13,7 +13,7 @@ import { useGenStore } from '../web/src/lib/gen';
 const toolOf = (slug: string) => (tools as unknown as Record<string, WiroTool>)[slug];
 
 export const GEN_MODELS: GenModel[] = CURATED.flatMap((c) => {
-  const tool = toolOf(c.slug);
+  const tool = c.provider === 'wiro' && toolOf(c.slug);
   return tool ? [modelFromWiro(c, tool, c.editSlug ? toolOf(c.editSlug) : undefined)] : [];
 });
 export const genModel = (slug: string): GenModel => GEN_MODELS.find((m) => m.slug === slug) ?? GEN_MODELS[0];

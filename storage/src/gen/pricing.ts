@@ -1,5 +1,5 @@
 import { costOf, type GenDraft, type GenModel } from '../../../shared/genAi.ts';
-import type { WiroTask } from './wiro.ts';
+import type { ProviderTask } from './provider.ts';
 
 /** How long a success waits for its charge to be booked before the list price stands in. */
 export const CHARGE_GRACE_MS = 15_000;
@@ -9,11 +9,13 @@ export const estimateFor = (model: GenModel, draft: GenDraft): number => Math.ma
 
 /**
  * What a finished run cost. `undefined`: not booked yet, ask again. Only a success is
- * charged, so for the others wiro's word is taken when it gives one, and nothing is
- * claimed when it does not.
+ * charged, so for the others the provider's word is taken when it gives one, and nothing is
+ * claimed when it does not. `expectedUsd` is what the run was estimated at: it stands where
+ * the provider never says.
  */
-export function actualCost(task: WiroTask, sinceEndMs: number): number | null | undefined {
+export function actualCost(task: ProviderTask, sinceEndMs: number, expectedUsd: number | null = null): number | null | undefined {
   if (task.chargedUsd !== null) return task.chargedUsd;
+  if (task.cost) return task.cost === 'as-expected' ? expectedUsd : null;
   if (sinceEndMs < CHARGE_GRACE_MS) return undefined;
   return task.state === 'succeeded' ? task.totalUsd : null;
 }

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { draftFor, givenTo, paramsFor, pixelsFor } from '../../../shared/genAi.ts';
+import { costOf, draftFor, givenTo, halfOf, paramsFor, photorealFirst, pixelsFor } from '../../../shared/genAi.ts';
 import { wiroInput } from '../../../shared/genWiro.ts';
 import { createCatalog } from './catalog.ts';
 import { CURATED, mayUse } from './curated.ts';
-import { CURATED_FIXTURES, TOOLS, fixtureCatalog } from './testKit.ts';
+import { CURATED_FIXTURES, TOOLS, falCatalog, fixtureCatalog, wiroDetails } from './testKit.ts';
 
 const QWEN = CURATED.filter((c) => c.slug === 'qwen/qwen-image');
 
@@ -48,6 +48,16 @@ describe('the catalogue', () => {
     assert.deepEqual([m.frames?.first, m.frames?.last], ['inputImage', 'inputImageLast']);
   });
 
+  test('every model says who runs it', () => {
+    for (const c of CURATED) assert.ok(['wiro', 'fal'].includes(c.provider), c.slug);
+  });
+
+  test('for a photorealistic picture Seedream comes first, then Nano Banana, and both work from one', async () => {
+    const first = photorealFirst(CURATED);
+    assert.deepEqual(first.map((c) => c.slug), ['bytedance/seedream-5-5', 'google/nano-banana-3']);
+    for (const c of first) assert.equal(c.restricted, undefined, 'everyone who may generate has them');
+  });
+
   test('every tag has a place for its number, unless there is only ever one', () => {
     for (const c of CURATED) for (const tag of c.tags ?? []) assert.ok(tag!.includes('{n}') || c.slug === 'google/gemini-omni-flash', `${c.slug}: ${tag}`);
   });
@@ -62,13 +72,11 @@ describe('the catalogue', () => {
         prisma: db.prisma,
         curated: QWEN,
         now: () => at,
-        wiro: {
-          detail: async (slug) => {
-            calls++;
-            if (!up) throw new Error('wiro is away');
-            return TOOLS[slug];
-          },
-        },
+        providers: wiroDetails(async (slug) => {
+          calls++;
+          if (!up) throw new Error('wiro is away');
+          return TOOLS[slug];
+        }),
       });
     const [first] = await make().list();
     assert.equal(calls, 2, 'one call per half');
@@ -82,10 +90,50 @@ describe('the catalogue', () => {
 
   test('a retired model leaves the list and can still be named', async () => {
     const retiretime = Math.floor(Date.now() / 1000) - 10;
-    const catalog = createCatalog({ prisma: table().prisma, curated: QWEN, wiro: { detail: async (slug) => ({ ...TOOLS[slug], retiretime }) } });
+    const catalog = createCatalog({ prisma: table().prisma, curated: QWEN, providers: wiroDetails(async (slug) => ({ ...TOOLS[slug], retiretime })) });
     assert.deepEqual(await catalog.list(), []);
     assert.ok((await catalog.get('qwen/qwen-image'))!.retiredAt! <= Date.now());
   });
+});
+
+describe('fal’s models', () => {
+  const FAL = ['black-forest-labs/flux-3-1-image', 'krea/krea-3', 'black-forest-labs/flux-3-1-image-fast', 'microsoft/mai-image-2-7', 'bria/sketch-to-photo', 'topaz/bloom-realism', 'mirelo/clip-sound-2-1', 'mureka/v9-6-song', 'mureka/v9-6-instrumental', 'alibaba/qwen-audio-3-1-plus', 'microsoft/mai-voice-2-1', 'mirelo/sfx-2-1'];
+
+  test('are on offer with fal’s key alone, and gone without it', async () => {
+    assert.deepEqual((await falCatalog().list()).map((m) => m.slug), FAL);
+    const without = fixtureCatalog();
+    assert.ok(!(await without.list()).some((m) => m.provider === 'fal'));
+    assert.equal(await without.get('krea/krea-3'), null);
+  });
+
+  test('come whole: a start for every setting, a price for every start, and a run for each half', async () => {
+    for (const m of await falCatalog().list()) {
+      for (const refs of m.needsRef ? [1] : m.references ? [0, 1] : [0]) {
+        const draft = draftFor(m, { prompt: 'x', refs: Array.from({ length: refs }, () => ({ id: 'a', name: 'a', ratio: 1.5, mp: 2, ...(m.references?.takes.image ? {} : { kind: 'video' as const, seconds: 5 }) })) });
+        const given = givenTo(m, draft);
+        assert.equal(given.refs.length, refs, m.slug);
+        for (const p of paramsFor(m, given)) if (p.options) assert.ok(p.options.some((o) => o.value === draft.values[p.id]), `${m.slug}: ${p.id}`);
+        assert.ok(costOf(m, draft).total > 0, m.slug);
+        assert.match(halfOf(m, given.way).endpoint!, /^[\w.-]+(\/[\w.-]+){2,}$/);
+      }
+    }
+  });
+
+  test('those that start from a picture say so', async () => {
+    const needs = (await falCatalog().list()).filter((m) => m.needsRef);
+    assert.deepEqual(needs.map((m) => m.slug), FAL.slice(4, 7));
+    assert.deepEqual(needs.map((m) => m.references?.half), [undefined, undefined, undefined]);
+  });
+});
+
+test('a row that was kept before models had a provider still loads', async () => {
+  const db = table();
+  const { parameters } = TOOLS['google/nano-banana-2'];
+  db.rows.set('google/nano-banana-2', {
+    slug: 'google/nano-banana-2', editSlug: null, type: 'image', schema: { main: { parameters, retiretime: null } }, price: { main: TOOLS['google/nano-banana-2'].dynamicprice }, featured: false, retiredAt: null, updatedAt: new Date(),
+  });
+  const kept = await createCatalog({ prisma: db.prisma, curated: CURATED.filter((c) => c.slug === 'google/nano-banana-2'), providers: wiroDetails(async () => assert.fail('it is fresh')) }).get('google/nano-banana-2');
+  assert.deepEqual(kept, await fixtureCatalog().get('google/nano-banana-2'));
 });
 
 describe('a restricted model', () => {

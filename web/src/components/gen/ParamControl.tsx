@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Slider, Tooltip } from '@mantine/core';
-import { formatSeconds, genUsd, optionPrice, ratioOf, settingOf, GEN_COUNT_PARAM, type GenGiven, type GenModel, type GenParam, type GenValues } from '@lines/shared';
+import { formatSeconds, genUsd, optionPrice, optionsWith, ratioOf, settingOf, GEN_COUNT_PARAM, type GenGiven, type GenModel, type GenParam, type GenValues } from '@lines/shared';
 import { PillSwitch } from '../PillSwitch';
 import { QuietMenu } from '../QuietMenu';
 import { EffortMenu } from '../EffortMenu';
@@ -45,7 +45,8 @@ export function GenEffort({
   return (
     <EffortMenu
       options={param?.options ?? [{ value: 'auto', label: 'Auto' }]}
-      value={param ? (value ?? 'auto') : 'auto'}
+      // What it was set to may not be on offer with what is attached now.
+      value={param ? settingOf(param, value === undefined ? {} : { [param.id]: value }) : 'auto'}
       onChange={onChange}
       disabled={!param}
       inline={inline}
@@ -117,6 +118,8 @@ export function ParamControl({
 }) {
   const value = param.text !== undefined ? (values[param.id] ?? param.initial) : settingOf(param, values);
   if (param.range) return <RangeControl param={param} value={value} onChange={onChange} />;
+  if (param.long)
+    return <textarea className="lines-gen-text lines-gen-long" rows={6} value={value} placeholder={param.text} aria-label={param.label} onChange={(e) => onChange(e.currentTarget.value)} />;
   if (param.text !== undefined)
     return (
       <input
@@ -129,7 +132,7 @@ export function ParamControl({
         onChange={(e) => onChange(param.numeric ? e.currentTarget.value.replace(/[^\d.-]/g, '') : e.currentTarget.value)}
       />
     );
-  const options = param.options ?? [];
+  const options = optionsWith(param, values);
   const hintFor = (v: string, hint?: string): string | undefined => {
     if (hint) return hint;
     // Speech is priced by the text: a tier's own price says nothing there.
@@ -172,9 +175,10 @@ export function ParamControl({
   );
 }
 
-export function SettingRow({ label, children }: { label: string; children: ReactNode }) {
+/** `tall`: the control stands below its name, as wide as the list. */
+export function SettingRow({ label, tall, children }: { label: string; tall?: boolean; children: ReactNode }) {
   return (
-    <div className="lines-gen-setting">
+    <div className="lines-gen-setting" data-tall={tall || undefined}>
       <span className="lines-gen-setting-label">{label}</span>
       {children}
     </div>

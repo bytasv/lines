@@ -784,7 +784,8 @@ export function useGenDraft(key: string, start?: GenDraft): GenHandle | null {
     return {
       draft,
       model,
-      params: paramsFor(model, given).filter(isChoice),
+      // Effort has its place beside the model, and says its level where only one is left.
+      params: paramsFor(model, given).filter((p) => isChoice(p) || p.concept === 'effort'),
       given,
       cost: costOf(model, draft),
       blockReason: draftBlock(model, draft),

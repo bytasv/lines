@@ -32,6 +32,7 @@ import {
   type GenGiven,
   type GenKind,
   type GenModel,
+  type GenParam,
   type GenWay,
 } from '@lines/shared';
 import { openAsset, saveBody, writeWhole } from './assetFiles.ts';
@@ -95,7 +96,9 @@ export const GEN_READ_TOOLS: McpToolSpec[] = [
     name: 'gen_list_models',
     description:
       'The models that make pictures, video and audio in Lines, with what each costs, how long it takes and what it can be given to work from. ' +
-      'A model is listed once: the same one makes a picture and changes one it is given.',
+      'A model is listed once: the same one makes a picture and changes one it is given. ' +
+      'For a photorealistic picture made from another one, such as a 3D view, a render or a sketch, propose the model with `photorealisticChoice` 1 and give the next ones as `alternatives`: they were chosen by trying them. ' +
+      'Take another only when the user names one, or when these cannot do what is asked.',
     readOnly: true,
     inputSchema: {
       type: 'object',
@@ -389,8 +392,9 @@ export async function runGenTool(
   }
 }
 
-/** A model given one picture, as `way` where it takes it as either. */
-const withOne = (m: GenModel, way?: GenWay): GenGiven => givenTo(m, { refs: [{ id: '-', name: '-' }], ...(way ? { values: { [GEN_WAY_PARAM.id]: way } } : {}) });
+/** A model given one picture, or one clip where it takes no picture, as `way` where it takes it as either. */
+const withOne = (m: GenModel, way?: GenWay): GenGiven =>
+  givenTo(m, { refs: [{ id: '-', name: '-', ...(m.references && !m.references.takes.image && !m.frames ? { kind: 'video' as const } : {}) }], ...(way ? { values: { [GEN_WAY_PARAM.id]: way } } : {}) });
 
 function modelRow(m: GenModel) {
   return {
@@ -402,12 +406,21 @@ function modelRow(m: GenModel) {
     about: m.blurb,
     price: listPrice(m),
     ...(m.kind === 'image' && m.references ? { priceWithImage: listPrice(m, withOne(m)) } : {}),
-    ...(m.kind === 'video' && m.references ? { priceWithReferences: listPrice(m, withOne(m, 'references')) } : {}),
+    ...(m.kind !== 'image' && m.references ? { priceWithReferences: listPrice(m, withOne(m, 'references')) } : {}),
     typicalSeconds: m.seconds,
     takes: `${takesInWords(m) ?? 'only words'}${m.needsRef ? ', and needs one' : ''}`,
     ...(m.sound ? { ownSound: true } : {}),
-    ...(m.featured ? { featured: true } : {}),
+    ...(m.photoreal ? { photorealisticChoice: m.photoreal } : {}),
   };
+}
+
+/** Which of a setting's values each value of another has: the ones that have the same together. */
+function valuesBy(p: GenParam) {
+  const has = new Map<string, string[]>();
+  for (const o of p.options ?? []) for (const at of o.with ?? []) has.set(at, [...(has.get(at) ?? []), o.value]);
+  const same = new Map<string, string[]>();
+  for (const [at, values] of has) same.set(values.join(', '), [...(same.get(values.join(', ')) ?? []), at]);
+  return { setting: p.by!.id, note: 'One not named here has only the default.', groups: [...same].map(([values, at]) => ({ [p.by!.id]: at.join(', '), values })) };
 }
 
 function modelView(m: GenModel, way: GenWay) {
@@ -416,7 +429,8 @@ function modelView(m: GenModel, way: GenWay) {
   const each = (id: string, value: string) => genUsd(priceOf(m, { ...start, [id]: value }, 1000, given).each);
   return {
     ...modelRow(m),
-    promptNeeded: !m.promptOptional,
+    promptNeeded: !m.promptOptional && !halfOf(m, given.way).onClip,
+    ...(m.dialogue ? { promptFormat: `One line for each turn, "Sarah: Hello", ${m.dialogue.most} characters together. Voices: ${m.dialogue.voices.join(', ')}` } : {}),
     settings: [GEN_COUNT_PARAM, ...(given.refs.length && takesBoth(m) ? [{ ...GEN_WAY_PARAM, initial: given.way }] : []), ...paramsFor(m, given).filter(isChoice)].map((p) => {
       // Prices only where the choice changes them.
       const priced = p.id !== 'count' && p.id !== GEN_WAY_PARAM.id && p.options && new Set(p.options.map((o) => each(p.id, o.value))).size > 1;
@@ -425,8 +439,10 @@ function modelView(m: GenModel, way: GenWay) {
         label: p.label,
         default: p.initial,
         ...(p.options ? { values: p.options.map((o) => (priced ? `${o.value} (${each(p.id, o.value)})` : o.value)) } : {}),
+        ...(p.by ? { onlyWith: valuesBy(p) } : {}),
         ...(p.range ? { range: p.range.marks ?? `${p.range.min} to ${p.range.max}, step ${p.range.step}${p.range.unit ? ` ${p.range.unit}` : ''}` } : {}),
         ...(p.text !== undefined ? { text: true } : {}),
+        ...(p.long && each(p.id, 'x') !== each(p.id, '') ? { price: `${each(p.id, 'x')} with it, ${each(p.id, '')} without` } : {}),
       };
     }),
     pricePerResult: `${genUsd(priceOf(m, start, 1000, given).each)}${m.makes === 'speech' ? ' per 1000 characters' : ''} with the defaults (${describeGen(m, start, given, false) || 'none'})`,

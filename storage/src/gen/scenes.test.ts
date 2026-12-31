@@ -9,8 +9,9 @@ import { createLibrary } from './assets.ts';
 import { createJobs } from './jobs.ts';
 import { composeScene, readGlb } from './glb.ts';
 import { readMedia, turnOf } from './media.ts';
+import { createProviders } from './providers.ts';
 import { createScenes } from './scenes.ts';
-import { fakeWiro, fixtureCatalog, forget, memoryFiles, newUser, skipDb, testPrisma } from './testKit.ts';
+import { fakeFal, fakeWiro, fixtureCatalog, forget, memoryFiles, newUser, skipDb, testPrisma } from './testKit.ts';
 
 /** 3D in the library: scenes the agent builds in Kubi, a `.glb` brought in, and their pictures. */
 
@@ -117,7 +118,7 @@ describe('3D', { skip: skipDb }, () => {
     const k = kit();
     await k.keep(scene(OAK));
     const wiro = fakeWiro();
-    const jobs = createJobs({ prisma, wiro, catalog: fixtureCatalog(), files: k.files });
+    const jobs = createJobs({ prisma, providers: createProviders({ wiro, fal: fakeFal() }), catalog: fixtureCatalog(), files: k.files });
     assert.deepEqual([await jobs.list(k.me, {}), await jobs.list(k.me, { sessionId: 's1' })], [[], []]);
     await jobs.tick();
     assert.equal(wiro.sent.length, 0);
