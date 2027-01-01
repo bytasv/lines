@@ -42,7 +42,11 @@ function RunFacts({ job }: { job: GenJobInfo }) {
   return (
     <Stack gap={0} data-testid="run-card">
       <div className={view.kind === 'audio' ? undefined : 'lines-gen-hover-face'} style={{ position: 'relative', height: view.kind === 'audio' ? 72 : undefined, overflow: 'hidden', background: 'var(--lines-hover)', display: 'flex', alignItems: 'center', padding: view.kind === 'audio' ? '0 16px' : 0 }}>
-        {view.kind === 'audio' ? <Waveform played={progressOf(job)} bars={44} height={34} /> : <MakingFace progress={progressOf(job)} from={from} />}
+        {view.kind === 'audio' ? (
+          <Waveform played={progressOf(job)} bars={44} height={34} />
+        ) : (
+          <MakingFace kind={view.kind} progress={progressOf(job)} from={from} />
+        )}
       </div>
       <Stack gap={6} p="9px 12px 10px">
         <Text fz={13} fw={600} lh="18px" c="var(--mantine-color-text)">

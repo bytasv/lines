@@ -108,7 +108,7 @@ function MakingTile({ job, lit, onMenu, onShow }: { job: GenJobInfo; lit: boolea
             <Waveform played={progress} bars={30} />
           </div>
         ) : (
-          <MakingFace progress={progress} from={from} />
+          <MakingFace kind={job.view.kind} progress={progress} from={from} />
         )}
         <span className="lines-gen-tile-badge" data-stays>
           <RunGlyph job={job} size={11} />

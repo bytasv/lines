@@ -1,10 +1,11 @@
 import { useEffect, useReducer, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { UnstyledButton } from '@mantine/core';
 import { IconCube, IconPlayerPauseFilled, IconPlayerPlayFilled, IconVolume } from '@tabler/icons-react';
-import { formatSeconds, type AssetInfo } from '@lines/shared';
+import { formatSeconds, type AssetInfo, type GenKind } from '@lines/shared';
 import { loadGenLibrary } from '../../lib/gen';
 import { drawSoon } from '../../lib/pictures3d';
 import { useStore } from '../../store';
+import { GenDots } from './GenDots';
 import './gen.css';
 
 /** Re-renders while something runs, so its clock and progress move. */
@@ -201,23 +202,24 @@ export function MakingSound({ progress, compact }: { progress: number; compact?:
   );
 }
 
-/** A picture or a clip still being made: the one it is made from, coming into focus, or an empty frame. */
-export function MakingFace({ progress, from }: { progress: number; from?: AssetInfo }) {
+/** Pictures use Kubi's working dots. Clips keep their gradual change of focus. */
+export function MakingFace({ kind, progress, from }: { kind: GenKind; progress: number; from?: AssetInfo }) {
+  const picture = kind === 'image';
+  const source = from?.kind === 'audio' ? undefined : from;
+  const clipStyle: CSSProperties | undefined = picture ? undefined : {
+    position: 'absolute',
+    inset: -30,
+    filter: `blur(${(26 * (1 - progress) + 6).toFixed(1)}px) saturate(${(0.35 + progress * 0.6).toFixed(2)}) brightness(${(0.45 + progress * 0.35).toFixed(2)})`,
+    transition: 'filter 300ms linear',
+  };
   return (
     <>
-      {from && from.kind !== 'audio' && (
-        <div
-          style={{
-            position: 'absolute',
-            inset: -30,
-            filter: `blur(${(26 * (1 - progress) + 6).toFixed(1)}px) saturate(${(0.35 + progress * 0.6).toFixed(2)}) brightness(${(0.45 + progress * 0.35).toFixed(2)})`,
-            transition: 'filter 300ms linear',
-          }}
-        >
-          <AssetFace asset={from} />
+      {source && (
+        <div className={picture ? 'lines-gen-under-dots' : undefined} style={clipStyle}>
+          <AssetFace asset={source} />
         </div>
       )}
-      <div className="lines-gen-making" />
+      {picture ? <GenDots overPicture={!!source} /> : <div className="lines-gen-making" />}
       <span className="lines-gen-bar">
         <span style={{ width: `${progress * 100}%` }} />
       </span>
