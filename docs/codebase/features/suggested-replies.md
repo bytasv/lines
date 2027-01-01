@@ -34,7 +34,8 @@ While a plan the user answered with a message is still open, `Update the plan` c
 1. A turn settles (`sessions.addTurnCompleteListener`). The engine returns early if the turn was interrupted or
    failed, the setting is off, `waitsForUser` is false, or the turn's text is empty.
 2. `lastTurn` takes the text the agent said after its last tool call. The helper (Haiku, or GPT for a GPT session,
-   through `sessions.helper`) gets the last 3,000 characters in `<message>` tags.
+   through `sessions.helper`) gets up to 3,000 characters in `<message>` tags. If the Quick question
+   is missing from the end of the reply, it is appended within that limit on every provider.
 3. When the turn's short version has neither options nor a question, the same request also asks for an `ABOUT:`
    line: one sentence on what the replies answer. `parseAbout` keeps it when it is 160 characters or fewer, and
    `parseReplies` never reads that line as a reply.

@@ -1032,6 +1032,7 @@ test('a failed autoAdvance step that keeps working advances on its real result',
 
 test('a plan approved while a re-opened plan step runs still advances the workflow', async () => {
   const h = harness(2, { stepPermissionMode: 'plan' });
+  h.store.saveSettings({ quickReplies: false });
   h.sessions.handleWorkerEvent('s1', streamDelta());
   void h.sessions.handleWorkerRpc({
     id: 'p1',
@@ -1453,6 +1454,7 @@ test('a stale persisted background-task list does not hold autoAdvance', async (
 
 test('a plan step in Design mode parks without a plan, and Settle then approval advances', async () => {
   const h = running(2, { workflow: { stepPermissionMode: 'plan' } });
+  h.store.saveSettings({ quickReplies: false });
   const m = h.s1();
   m.permissionMode = 'plan';
   m.planDesign = true;

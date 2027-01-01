@@ -198,8 +198,6 @@ const SIDEBAR_COLLAPSED_KEY = 'lines.sidebarCollapsed';
 const HIDE_IGNORED_KEY = 'lines.hideIgnored';
 const LAST_SESSION_BY_PROJECT_KEY = 'lines.lastSessionByProject';
 const SEEN_SESSION_STATUS_KEY = 'lines.seenSessionStatus';
-const COMPACTION_LEVEL_KEY = 'lines.compactionLevel';
-const TURN_SUMMARIES_ENABLED_KEY = 'lines.turnSummariesEnabled';
 const AUTO_CONTINUE_KEY = 'lines.autoContinueInterrupted';
 const PLAN_REJECT_WRITES_KEY = 'lines.planModeRejectWrites';
 const PLAN_AI_READ_CHECK_KEY = 'lines.planModeAiReadCheck';
@@ -208,7 +206,6 @@ const AI_PERMISSION_JUDGE_MODEL_KEY = 'lines.aiPermissionJudgeModel';
 const COMPRESS_RESPONSES_KEY = 'lines.compressResponses';
 const PARALLEL_AWARENESS_KEY = 'lines.parallelAwareness';
 const SUGGESTED_REPLIES_KEY = 'lines.suggestedReplies';
-const QUICK_VIEW_KEY = 'lines.quickView';
 const CLAUDE_CODE_MODE_KEY = 'lines.claudeCodeMode';
 const PLAN_REASONING_EFFORT_KEY = 'lines.planReasoningEffort';
 const SMART_ROUTING_KEY = 'lines.smartRouting';
@@ -349,9 +346,6 @@ export interface TranscriptJump {
   nonce: number;
 }
 
-/** How aggressively the transcript folds agent activity. Persisted in localStorage. */
-export type CompactionLevel = 'full' | 'grouped' | 'compact';
-
 /** Browser<->bridge link health. 'offline' = navigator.onLine false; 'reconnecting' = socket down but network up. */
 export type ConnectionStatus = 'connected' | 'reconnecting' | 'offline';
 
@@ -374,15 +368,6 @@ function loadSidebarMode(): SidebarMode {
 /** On by default: `.env` and build output are noise until you ask for them. */
 function loadHideIgnored(): boolean {
   return localStorage.getItem(HIDE_IGNORED_KEY) !== 'false';
-}
-
-function loadCompactionLevel(): CompactionLevel {
-  const v = localStorage.getItem(COMPACTION_LEVEL_KEY);
-  return v === 'full' || v === 'grouped' || v === 'compact' ? v : 'compact';
-}
-
-function loadTurnSummariesEnabled(): boolean {
-  return localStorage.getItem(TURN_SUMMARIES_ENABLED_KEY) !== 'false';
 }
 
 /** On unless explicitly turned off, matching the bridge-side default. */
@@ -1681,12 +1666,6 @@ interface UiState {
   /** Keep gitignored files out of the file tree and the Cmd+P palette. Persisted
    *  in localStorage, local-only (never synced — it is a per-browser view choice). */
   hideIgnored: boolean;
-  /** Quick view: replies and plans as their short versions. Per browser, unlike `quickReplies`. */
-  quickView: boolean;
-  /** Transcript compaction level; persisted in localStorage. */
-  compactionLevel: CompactionLevel;
-  /** Show server-generated 1-2 sentence turn summaries in Compact view; off shows agent narration instead. */
-  turnSummariesEnabled: boolean;
   /** Let the bridge resume a turn that died with the app, instead of waiting for the Continue banner. */
   autoContinueInterrupted: boolean;
   /** In plan mode, deny non-read calls instead of raising a card. Global. */
@@ -1703,8 +1682,8 @@ interface UiState {
   parallelAwareness: boolean;
   /** Offer short replies under the agent's last message. Global. */
   suggestedReplies: boolean;
-  /** Agents on this computer write short versions of their replies. Undefined until somebody chose. Global. */
-  quickReplies?: boolean;
+  /** Request and show short versions of replies and plans. */
+  quickReplies: boolean;
   /** Experimental: run Claude queries with Code Mode on. Global. */
   claudeCodeMode: boolean;
   /** Dictation language: `auto` or an ISO 639-1 code. Synced with the settings. */
@@ -2045,8 +2024,6 @@ interface UiState {
   /** Select `sessionId` and ask its transcript to scroll to the event at `seq`. */
   jumpToTranscript: (sessionId: string, seq: number, toolUseId?: string) => void;
   clearTranscriptJump: () => void;
-  setCompactionLevel: (level: CompactionLevel) => void;
-  setTurnSummariesEnabled: (on: boolean) => void;
   setAutoContinueInterrupted: (on: boolean) => void;
   setPlanModeRejectWrites: (on: boolean) => void;
   setPlanModeAiReadCheck: (on: boolean) => void;
@@ -2056,6 +2033,7 @@ interface UiState {
   setParallelAwareness: (on: boolean) => void;
   setSuggestedReplies: (on: boolean) => void;
   setQuickReplies: (on: boolean) => void;
+  claimQuickRepliesHint: () => boolean;
   setClaudeCodeMode: (on: boolean) => void;
   setVoiceLanguage: (code: string) => void;
   setVoiceTranslate: (on: boolean) => void;
@@ -2071,7 +2049,6 @@ interface UiState {
   setTypesafeKey: (key: string) => void;
   clearTypesafeKey: () => void;
   setHideIgnored: (on: boolean) => void;
-  setQuickView: (on: boolean) => void;
   setAssetsOpen: (open: boolean, at?: string | null) => void;
   /**
    * Open a folder's or an asset's tab: `preview` (a plain click) in the strip's preview
@@ -2277,8 +2254,6 @@ export const useStore = create<UiState>((set, get) => {
         ...s.machines[deviceId]?.settings,
         newSessionDefaults: s.newSessionDefaults,
         sidebarMode: s.sidebarMode,
-        compactionLevel: s.compactionLevel,
-        turnSummariesEnabled: s.turnSummariesEnabled,
         autoContinueInterrupted: s.autoContinueInterrupted,
         planModeRejectWrites: s.planModeRejectWrites,
         planModeAiReadCheck: s.planModeAiReadCheck,
@@ -2287,7 +2262,7 @@ export const useStore = create<UiState>((set, get) => {
         compressResponses: s.compressResponses,
         parallelAwareness: s.parallelAwareness,
         suggestedReplies: s.suggestedReplies,
-        ...(s.quickReplies === undefined ? {} : { quickReplies: s.quickReplies }),
+        quickReplies: s.quickReplies,
         claudeCodeMode: s.claudeCodeMode,
         voiceLanguage: s.voiceLanguage,
         voiceTranslate: s.voiceTranslate,
@@ -2540,8 +2515,6 @@ export const useStore = create<UiState>((set, get) => {
     set((state) => ({
       newSessionDefaults: s.newSessionDefaults ?? state.newSessionDefaults,
       sidebarMode: s.sidebarMode ?? state.sidebarMode,
-      compactionLevel: s.compactionLevel ?? state.compactionLevel,
-      turnSummariesEnabled: s.turnSummariesEnabled ?? state.turnSummariesEnabled,
       autoContinueInterrupted: s.autoContinueInterrupted ?? state.autoContinueInterrupted,
       planModeRejectWrites: s.planModeRejectWrites ?? state.planModeRejectWrites,
       planModeAiReadCheck: s.planModeAiReadCheck ?? state.planModeAiReadCheck,
@@ -2552,8 +2525,7 @@ export const useStore = create<UiState>((set, get) => {
       compressResponses: s.compressResponses ?? state.compressResponses,
       parallelAwareness: s.parallelAwareness ?? state.parallelAwareness,
       suggestedReplies: s.suggestedReplies ?? state.suggestedReplies,
-      // Not kept from the machine before: unset means it was never asked for there.
-      quickReplies: s.quickReplies,
+      quickReplies: s.quickReplies !== false,
       claudeCodeMode: s.claudeCodeMode ?? state.claudeCodeMode,
       voiceLanguage: s.voiceLanguage ?? state.voiceLanguage,
       voiceTranslate: s.voiceTranslate ?? state.voiceTranslate,
@@ -2573,8 +2545,6 @@ export const useStore = create<UiState>((set, get) => {
     // Keep the offline caches current so a cold start matches the server.
     if (s.newSessionDefaults) localStorage.setItem(NEW_SESSION_DEFAULTS_KEY, JSON.stringify(s.newSessionDefaults));
     if (s.sidebarMode) localStorage.setItem(SIDEBAR_MODE_KEY, s.sidebarMode);
-    if (s.compactionLevel) localStorage.setItem(COMPACTION_LEVEL_KEY, s.compactionLevel);
-    if (s.turnSummariesEnabled != null) localStorage.setItem(TURN_SUMMARIES_ENABLED_KEY, String(s.turnSummariesEnabled));
     if (s.autoContinueInterrupted != null) localStorage.setItem(AUTO_CONTINUE_KEY, String(s.autoContinueInterrupted));
     if (s.planModeRejectWrites != null) localStorage.setItem(PLAN_REJECT_WRITES_KEY, String(s.planModeRejectWrites));
     if (s.planModeAiReadCheck != null) localStorage.setItem(PLAN_AI_READ_CHECK_KEY, String(s.planModeAiReadCheck));
@@ -2613,12 +2583,6 @@ export const useStore = create<UiState>((set, get) => {
     const id = s.primaryDeviceId ?? '';
     set({ guestLayouts: { ...s.guestLayouts, [id]: { ...s.guestLayouts[id], ...patch } } });
     sendToMachine(id, { type: 'saveSessionLayout', layout: patch });
-  };
-
-  /** Quick view is on here, and the computer now on screen was never told to write short versions. */
-  const askForQuickReplies = () => {
-    const { quickView, quickReplies, access } = get();
-    if (quickView && quickReplies === undefined && !access) get().setQuickReplies(true);
   };
 
   /**
@@ -2793,9 +2757,6 @@ export const useStore = create<UiState>((set, get) => {
   lastFileSave: null,
   transcriptJump: null,
   hideIgnored: loadHideIgnored(),
-  quickView: localStorage.getItem(QUICK_VIEW_KEY) === 'true',
-  compactionLevel: loadCompactionLevel(),
-  turnSummariesEnabled: loadTurnSummariesEnabled(),
   autoContinueInterrupted: loadAutoContinueInterrupted(),
   planModeRejectWrites: loadPlanModeRejectWrites(),
   planModeAiReadCheck: loadPlanModeAiReadCheck(),
@@ -2804,6 +2765,7 @@ export const useStore = create<UiState>((set, get) => {
   compressResponses: loadCompressResponses(),
   parallelAwareness: loadParallelAwareness(),
   suggestedReplies: loadSuggestedReplies(),
+  quickReplies: true,
   claudeCodeMode: loadClaudeCodeMode(),
   voiceLanguage: loadVoiceLanguage(),
   voiceTranslate: localStorage.getItem(VOICE_TRANSLATE_KEY) === 'true',
@@ -2899,8 +2861,7 @@ export const useStore = create<UiState>((set, get) => {
     // Its settings, which waited in its slice while another machine was on screen.
     const { settings } = get().machines[deviceId];
     if (settings) applySettings(settings);
-    else set({ quickReplies: undefined });
-    if (get().bootstrapped) askForQuickReplies();
+    else set({ quickReplies: true });
   },
   setMachineOffline: (offline, deviceId) =>
     set((state) => {
@@ -3483,25 +3444,6 @@ export const useStore = create<UiState>((set, get) => {
     set({ hideIgnored: on });
   },
 
-  setQuickView: (on) => {
-    localStorage.setItem(QUICK_VIEW_KEY, String(on));
-    set({ quickView: on });
-    // Off leaves them being written: the replies in between are short too once it is back on.
-    if (on && !get().quickReplies) get().setQuickReplies(true);
-  },
-
-  setCompactionLevel: (level) => {
-    localStorage.setItem(COMPACTION_LEVEL_KEY, level);
-    set({ compactionLevel: level });
-    pushSettings();
-  },
-
-  setTurnSummariesEnabled: (on) => {
-    localStorage.setItem(TURN_SUMMARIES_ENABLED_KEY, String(on));
-    set({ turnSummariesEnabled: on });
-    pushSettings();
-  },
-
   setAutoContinueInterrupted: (on) => {
     localStorage.setItem(AUTO_CONTINUE_KEY, String(on));
     set({ autoContinueInterrupted: on });
@@ -3580,6 +3522,16 @@ export const useStore = create<UiState>((set, get) => {
   setQuickReplies: (on) => {
     set({ quickReplies: on });
     pushSettings();
+  },
+
+  claimQuickRepliesHint: () => {
+    const { primaryDeviceId, machines, quickReplies, access } = get();
+    const deviceId = primaryDeviceId ?? '';
+    const machine = machines[deviceId];
+    if (!quickReplies || access || !machine?.bootstrapped || machine.settings?.quickRepliesHintSeen) return false;
+    // Store just the dismissal against this machine's latest settings, including
+    // any save still in flight. A disconnected browser can try again on reconnect.
+    return saveSettings(deviceId, { ...machine.settings, quickRepliesHintSeen: true }, send);
   },
 
   setClaudeCodeMode: (on) => {
@@ -4145,10 +4097,7 @@ export const useStore = create<UiState>((set, get) => {
         if (fromPrimary && msg.settings) applySettings(msg.settings);
         // No settings there yet, or another machine's sessions: the tabs still go by both.
         else rejoinTabs();
-        if (fromPrimary) {
-          if (!msg.settings) set({ quickReplies: undefined });
-          askForQuickReplies();
-        }
+        if (fromPrimary && !msg.settings) set({ quickReplies: true });
         // Somebody else's machine: its owner's sidebar layout, kept per machine.
         // A session share sends none, and its list stays flat.
         if (msg.access) {

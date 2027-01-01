@@ -36,6 +36,16 @@ const kinds = (items: TranscriptItem[]) => items.map((i) => i.kind);
 const wrapped = (items: TranscriptItem[]) => items.find((i): i is QuickTurnItem => i.kind === 'quick-turn');
 
 describe('quickTurns', () => {
+  test('legacy turn summaries leave full and short replies intact', () => {
+    const end = result({ duration_ms: 420 });
+    const events = [user(), uses('t1'), says('Long answer.', QUICK), end];
+    const old = ev('turn-summary', { resultSeq: end.seq, summary: 'Old activity summary.' });
+    const replay = build(...events, old);
+    assert.deepEqual(replay, build(...events));
+    assert.deepEqual(settled(replay), settled(build(...events)));
+    assert.equal(replyText(wrapped(settled(replay))!.items), 'Long answer.');
+  });
+
   test('a finished turn becomes one row, its work and full reply inside', () => {
     const items = settled(build(user(), says('Looking.'), uses('t1'), says('Long answer.', QUICK), result()));
     assert.deepEqual(kinds(items), ['user', 'quick-turn']);

@@ -24,8 +24,8 @@ const RULES = `- title: the answer in a few words, like a headline that makes se
 Skip the block when the whole reply is one or two plain sentences. When the user asked a question, the block holds the answer itself, never only that there is one or how many things it names. Never leave out something the user must decide, something you offer to do, or something you did not check. An offer goes in ask, never in facts, and does not count towards their three. Inside the block, titles too, write plain words and complete sentences in the user's language, without code names, paths or jargon, whatever style the reply uses.`;
 
 /**
- * Quick view's note: rides with a prompt as an extra text block while
- * `UserUiSettings.quickReplies` is on, so the agent writes the short version itself
+ * Quick view's note rides with a prompt unless the owner turned off Quick replies.
+ * The agent writes the short version itself
  * (`takeQuick` in shared/quickReply.ts takes it out). Tuned with
  * server/scripts/spike-quick.ts.
  */

@@ -1401,48 +1401,6 @@ export function withoutPlanTalk<T extends { user: string; plan?: true }>(turns: 
 }
 
 /**
- * The tool calls, failed tool ids, and final text of a turn slice — the raw material
- * for the turn summary. Main-agent only: a subagent's own tool calls and text belong
- * to its parent `Task` card, and that `Task` call is itself in the list, so the
- * summary still reads as "spawned an Explore subagent".
- */
-export function scanTurnActivity(events: TranscriptEvent[]): {
-  toolCalls: { id: string; name: string; input: Record<string, unknown> }[];
-  toolErrors: Set<string>;
-  finalText: string;
-} {
-  const toolCalls: { id: string; name: string; input: Record<string, unknown> }[] = [];
-  const toolErrors = new Set<string>();
-  let finalText = '';
-  for (const ev of events) {
-    if (ev.kind !== 'sdk') continue;
-    if (subagentParentId(ev.data)) continue;
-    const msg = ev.data as { type?: string; message?: { content?: unknown } };
-    if (msg.type === 'assistant') {
-      const content = msg.message?.content;
-      if (Array.isArray(content)) {
-        for (const block of content as Record<string, unknown>[]) {
-          if (block.type === 'text' && typeof block.text === 'string') finalText = block.text;
-          if (block.type === 'tool_use' && typeof block.id === 'string' && typeof block.name === 'string') {
-            toolCalls.push({ id: block.id, name: block.name, input: (block.input as Record<string, unknown>) ?? {} });
-          }
-        }
-      }
-    } else if (msg.type === 'user') {
-      const content = msg.message?.content;
-      if (Array.isArray(content)) {
-        for (const block of content as Record<string, unknown>[]) {
-          if (block.type === 'tool_result' && typeof block.tool_use_id === 'string' && block.is_error) {
-            toolErrors.add(block.tool_use_id);
-          }
-        }
-      }
-    }
-  }
-  return { toolCalls, toolErrors, finalText };
-}
-
-/**
  * Index of the `started` marker that opened `stepIndex`, scanning backwards so a
  * re-entered step resolves to its latest pass. Falls back to the newest `started`
  * marker of any step (and -1 when there is none), which is the pre-scoping
@@ -1777,7 +1735,7 @@ export function retryGestureText(toolName: string, d: PermissionRequestData): st
  *
  * "Belongs to the failed turn" is approximated by "after the last 'user' event"
  * — permission events carry no turn correlation, the same approximation
- * collectTurns and summarizeTurn already make.
+ * collectTurns already makes.
  */
 export function lastHumanGesture(events: TranscriptEvent[]): string | null {
   return lastGesture(events)?.text ?? null;
@@ -5931,7 +5889,7 @@ export class SessionManager {
   private quickNoteFor(meta: SessionMeta, text: string, voice?: boolean): string | null {
     if (voice) return VOICE_PROMPT;
     if (text.startsWith('/') || isLinesSession(meta)) return null;
-    if (this.store.loadSettings()?.quickReplies !== true) return null;
+    if (this.store.loadSettings()?.quickReplies === false) return null;
     return meta.permissionMode === 'plan' ? QUICK_PLAN_PROMPT : QUICK_PROMPT;
   }
 
@@ -6196,8 +6154,7 @@ export class SessionManager {
    * the step ran a single turn its final text is the deliverable (returned as-is,
    * zero cost). But an iterated step (feedback retry / follow-up) usually ends on
    * a short delta reply ("fixed X"); passing that to the next step corrupts the
-   * hand-off. So for multi-turn steps, run a one-shot Sonnet query (same
-   * non-agentic shape as summarizeTurn) that folds every turn's output plus the
+   * hand-off. For multi-turn steps, run a one-shot Sonnet query that folds every turn's output plus the
    * user's feedback into the single final deliverable. Falls back to
    * lastAssistantText on any failure — never blocks the workflow.
    *
@@ -6377,18 +6334,11 @@ export class SessionManager {
   }
 
   /**
-   * Token for the bridge-side helper queries (autoName/summarizeTurn/
-   * consolidateStepOutput): they run outside the worker, so they need the
-   * owner's OAuth token explicitly. Refreshes like a real turn rather than
-   * reading the sync cache, and returns null — never a fallback to the
-   * ambient CLI login — when the app has no usable token.
-   */
-  /**
-   * Run one of the bridge's own one-shot helper queries (auto-name, turn summary,
+   * Run one of the bridge's own one-shot helper queries (auto-name,
    * step consolidation, MCP vetting) on whichever provider is connected.
    *
    * Thin on purpose: provider selection, the tool-free shape both paths share and
-   * the timeout all live in helperQuery.ts, so the four call sites cannot drift
+   * the timeout all live in helperQuery.ts, so the call sites cannot drift
    * on any of it. Answers null rather than throwing — every caller has a fallback,
    * and a missing title must never become a failed turn.
    *
@@ -6516,53 +6466,6 @@ export class SessionManager {
       } catch (writeErr) {
         console.warn('[autoName]', writeErr);
       }
-    }
-  }
-
-  /**
-   * Summarize a just-finished turn's tool activity in 1-2 sentences via a
-   * one-shot Haiku query (same non-agentic shape as autoName), so the Compact
-   * transcript view can show what the agent did instead of a bare tool tally.
-   * Fire-and-forget; skipped entirely if the turn made no tool calls. Persisted
-   * as a 'turn-summary' event keyed by the result event's seq, so it survives
-   * reload via the normal transcript replay path.
-   */
-  private async summarizeTurn(sessionId: string, resultSeq: number) {
-    try {
-      const events = withoutCompactSpans(this.store.loadTranscript(sessionId));
-      const lastUserIdx = (() => {
-        for (let i = events.length - 1; i >= 0; i--) if (events[i].kind === 'user') return i;
-        return -1;
-      })();
-      const turnEvents = events.slice(Math.max(lastUserIdx, 0));
-
-      const { toolCalls, toolErrors, finalText } = scanTurnActivity(turnEvents);
-      if (toolCalls.length === 0) return; // plain text answer — nothing to summarize
-
-      const lines = toolCalls.map((t) => {
-        const input = t.input.file_path ?? t.input.command ?? t.input.pattern ?? t.input.url ?? '';
-        const failed = toolErrors.has(t.id) ? ' (failed)' : '';
-        return `- ${t.name}${input ? `: ${String(input).slice(0, 150)}` : ''}${failed}`;
-      });
-      const prompt =
-        `A coding agent just finished a turn. Tool calls made, in order:\n${lines.join('\n')}\n\n` +
-        (finalText ? `Its final message to the user:\n${finalText.slice(0, 500)}\n\n` : '') +
-        'Summarize what it did in 1-2 concise sentences, for a developer glancing at a ' +
-        'collapsed activity card. Be specific about files/commands touched. No preamble.';
-
-      const answer = await this.helper({
-        sessionId,
-        prompt,
-        systemPrompt:
-          'You summarize a coding agent\'s completed turn in 1-2 plain sentences. ' +
-          'You never ask questions, never refuse, and never add commentary or preamble.',
-        claudeModel: 'claude-haiku-5-5',
-      });
-      const summary = answer?.slice(0, 400);
-      if (!summary) return;
-      this.emitEvent(sessionId, 'turn-summary', { resultSeq, summary });
-    } catch (err) {
-      console.warn('[summarizeTurn]', err);
     }
   }
 
@@ -8908,8 +8811,6 @@ export class SessionManager {
       if (metaNow) this.settleSteers(metaNow, { interrupted });
       this.onTurnComplete(sessionId, source, interrupted, failed);
       this.maybeFlush(sessionId);
-      void this.summarizeTurn(sessionId, resultSeq);
-      // Same class as summarizeTurn: fire-and-forget once the turn has settled.
       // Never awaited — the queue flush and workflow advance above must not wait
       // on a CLI control request.
       void this.fetchContextBreakdown(sessionId);
@@ -10910,7 +10811,7 @@ export class SessionManager {
       const { text, facts = [] } = planQuick(this.store.loadTranscript(sessionId)) ?? {};
       return facts.length + (text ? 1 : 0);
     };
-    const wanted = this.store.loadSettings()?.quickReplies === true && parts() <= QUICK_ITEMS_MAX;
+    const wanted = this.store.loadSettings()?.quickReplies !== false && parts() <= QUICK_ITEMS_MAX;
     if (wanted && !this.quickAsked.has(sessionId)) {
       this.quickAsked.add(sessionId);
       return true;

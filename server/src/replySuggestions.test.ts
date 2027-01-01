@@ -230,8 +230,8 @@ const wfDef = (stepCount: number, autoAdvance: boolean): WorkflowDef => ({
 
 /**
  * The bridge's own trio over a throwaway store, registered in its order. The
- * helper answers from `replies.next`, after running `replies.during`; calls that
- * are not for replies (a turn summary) answer nothing and are not counted.
+ * helper answers from `replies.next` after running `replies.during`. Calls for
+ * other purposes answer nothing and are not counted.
  */
 function harness(opts: { meta?: Partial<SessionMeta>; steps?: number; autoAdvance?: boolean } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lines-replies-'));

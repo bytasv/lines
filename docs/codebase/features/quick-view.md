@@ -38,7 +38,8 @@ version gives them all by name in a `list`, without descriptions; the descriptio
 - `web/src/components/QuickAnswer.tsx`, `QuickAnswer.module.css` — the one-column layout, the round marks, the copy button.
 - `web/src/components/CopyBlocks.tsx`, `web/src/lib/rehypeSourceSpans.ts` — copy on hover for code, quotes and tables.
 - `web/src/components/SessionView.tsx`, `web/src/components/SuggestedReplies.tsx` — options of the short version
-  become the suggested replies.
+  become the suggested replies. Without options, the reply helper also sees the short version's
+  question even when it appears only in Quick view.
 - `web/src/lib/speechSelector.ts`, `web/src/components/ReadAloud.tsx` — conversation mode reads the short version.
 - `.kubi/quick.ts`, `.kubi/components/QuickAnswer.kubi.tsx` — Kubi definition and sample data.
 

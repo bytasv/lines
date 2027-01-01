@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { currentSuggestions } from '../../web/src/lib/suggestedReplies.ts';
 import { ReplySuggester } from './replySuggestions.ts';
+import { QUICK_PLAN_PROMPT, QUICK_PROMPT } from './quickPrompt.ts';
 import { CODEX_NOTIFICATION, waitsForUser } from '@lines/shared';
 import type { PermissionRequestData, ServerMessage, SessionMeta } from '@lines/shared';
 import type { AuthManager } from './auth.ts';
@@ -214,7 +215,7 @@ test('an OpenAI model pushes with engine codex and never reads the Claude token'
   assert.equal(push.options.codexPath, FAKE_CODEX);
   assert.match(String(push.options.codexHome), /codex$/);
   // The prompt is flattened: `codex exec` takes text, not content blocks.
-  assert.deepEqual(push.message, { text: 'list the files' });
+  assert.deepEqual(push.message, { text: `list the files\n\n${QUICK_PROMPT}` });
   assert.equal(h.claudeTokenReads(), 0);
 });
 
@@ -691,7 +692,7 @@ test('a steer codex never picked up runs as the next turn instead of being lost'
   assert.ok(!kinds(h).includes('interject'));
   // Handed back to the queue and flushed: a third push, an ordinary turn this time.
   assert.equal(h.pushes.length, 3);
-  assert.deepEqual(h.pushes[2]!.message, { text: 'stop counting' });
+  assert.deepEqual(h.pushes[2]!.message, { text: `stop counting\n\n${QUICK_PROMPT}` });
   assert.equal(h.sessions.get('s1')!.status, 'running');
 });
 
@@ -1160,7 +1161,7 @@ test('designing runs codex in its Default mode, read-only, and its reply is no p
 
   assert.equal(h.pushes.length, 2, 'the settle prompt opened the next turn');
   assert.equal(modeOf(1), 'plan');
-  assert.equal((h.pushes[1]!.message as { text: string }).text, text);
+  assert.equal((h.pushes[1]!.message as { text: string }).text, `${text}\n\n${QUICK_PLAN_PROMPT}`);
   await endTurn('t2', '1. Move the header');
   assert.equal(planCards(), 1, 'and that turn ends on a plan to approve');
 });
@@ -1175,10 +1176,11 @@ const imagesOf = (push: { message: unknown }) =>
 const completeTurn = (h: ReturnType<typeof harness>, id: string) =>
   h.sessions.handleWorkerEvent('s1', notify('turn/completed', { turn: { id, status: 'completed' } }));
 
-test('an attached image reaches codex as a path to the stored file, the text unchanged', async () => {
+test('with Quick replies off, an attached image reaches codex by path with the original prompt', async () => {
   process.env.LINES_CODEX_PATH = FAKE_CODEX;
   await refreshCodex();
   const h = harness();
+  h.store.saveSettings({ quickReplies: false });
   h.sessions.prompt('s1', 'what does it say', 'user', [PNG]);
   await settle();
   assert.deepEqual(imagesOf(h.pushes[0]!), ['png-bytes']);
@@ -1192,7 +1194,7 @@ test('an image with no text still pushes', async () => {
   h.sessions.prompt('s1', '', 'user', [PNG]);
   await settle();
   assert.deepEqual(imagesOf(h.pushes[0]!), ['png-bytes']);
-  assert.equal((h.pushes[0]!.message as { text: string }).text, '');
+  assert.equal((h.pushes[0]!.message as { text: string }).text, QUICK_PROMPT);
 });
 
 test('an attached PDF is named by path in the prompt', async () => {
@@ -1202,7 +1204,9 @@ test('an attached PDF is named by path in the prompt', async () => {
   h.sessions.prompt('s1', 'first heading?', 'user', [PDF]);
   await settle();
   const message = h.pushes[0]!.message as { text: string };
-  const found = /^first heading\?\n\nAttached file "spec\.pdf" is saved at (.+)\. Read it from there\.$/.exec(message.text);
+  const prefix = `first heading?\n\n${QUICK_PROMPT}\n\n`;
+  assert.ok(message.text.startsWith(prefix));
+  const found = /^Attached file "spec\.pdf" is saved at (.+)\. Read it from there\.$/.exec(message.text.slice(prefix.length));
   assert.ok(found, message.text);
   assert.equal(fs.readFileSync(found[1]!, 'utf8'), '%PDF-1.7');
   assert.equal('images' in message, false);

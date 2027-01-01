@@ -330,7 +330,7 @@ const HARD_RULES: [string, () => ReturnType<typeof harness>, WorkerRpc][] = [
     call('Write', { file_path: path.join(os.tmpdir(), 'p', '.claude', 'settings.json'), content: '{}' }),
   ],
   ['credential path', () => harness(), call('Bash', { command: 'cat ~/.ssh/id_rsa' })],
-  ['ExitPlanMode', () => harness({ mode: 'plan' }), call('ExitPlanMode', { plan: 'x' })],
+  ['ExitPlanMode', () => harness({ mode: 'plan', settings: { aiPermissionJudge: true, quickReplies: false } }), call('ExitPlanMode', { plan: 'x' })],
   ['AskUserQuestion', () => harness(), call('AskUserQuestion', { questions: [] })],
   ['add_mcp_connection', () => harness(), call(ADD_MCP_CONNECTION_TOOL, { name: 'x', url: 'https://x.example' })],
   ['permissionCeiling session', () => harness({ mode: 'default', meta: { permissionCeiling: 'default' } }), call('Bash', RISKY)],

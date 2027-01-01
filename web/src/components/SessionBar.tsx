@@ -16,7 +16,6 @@ import { useDesignsOffered } from './DesignPreview';
 import { InlineSessionName } from './InlineSessionName';
 import { PhoneBar, PhoneIconButton, StatusMark } from './PhoneBar';
 import { PresenceStack } from './PresenceStack';
-import { QuickButton } from './QuickButton';
 import { ShareSessionModal } from './ShareModal';
 import { UnseenMark, withUnseen } from './UnseenMark';
 
@@ -69,7 +68,6 @@ export function SessionBar() {
       meta={meta.join(' · ')}
     >
       <PresenceStack sessionId={id} />
-      {!isLinesSession(session) && <QuickButton phone />}
       {plan && (
         <PhoneIconButton
           label={plan.state === 'waiting' ? 'Plan, waiting for you' : 'Plan'}

@@ -132,8 +132,8 @@ function PlanReview({
   // Conversation mode has no message box to attach a passage to.
   const talking = useStore((s) => s.conversation?.sessionId === sessionId);
   // Quick view: the plan's short version, with the whole text and its comments under "Full plan".
-  const quickView = useStore((s) => s.quickView);
-  const quick = quickView ? shortPlan(plan, text) : undefined;
+  const quickReplies = useStore((s) => s.quickReplies);
+  const quick = quickReplies ? shortPlan(plan, text) : undefined;
   const [full, setFull] = useState(false);
   const toggleFull = () => setFull((v) => !v);
 
@@ -337,10 +337,10 @@ export function PlanDock({
 }) {
   const { mayApprove, canApprove, busy, approve } = usePlanActions(sessionId, plan);
   const owner = useSessionOwner(sessionId);
-  const quickView = useStore((s) => s.quickView);
-  const { content } = useFileContent(quickView && plan?.quick ? plan.planPath : undefined);
+  const quickReplies = useStore((s) => s.quickReplies);
+  const { content } = useFileContent(quickReplies && plan?.quick ? plan.planPath : undefined);
   if (plan?.state !== 'waiting' || pendingPermissions(events ?? []).length > 0) return null;
-  const quick = quickView ? shortPlan(plan, content ?? plan.text) : undefined;
+  const quick = quickReplies ? shortPlan(plan, content ?? plan.text) : undefined;
   return (
     <div className={`lines-transcript-column ${styles.dock}`}>
       <TapGuard key={plan.requestId}>

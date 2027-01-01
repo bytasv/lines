@@ -743,55 +743,75 @@ describe('spoken prompts (conversation mode)', () => {
 describe('Quick view: the note that asks for a short version', () => {
   const texts = (push: Record<string, unknown> | undefined) =>
     ((push?.message as { content: { type: string; text?: string }[] }).content ?? []).map((b) => b.text);
-  const quickly = (over: Partial<SessionMeta> = {}) => {
-    const h = harness({ status: 'idle', ...over });
-    h.store.saveSettings({ quickReplies: true } as never);
-    return h;
-  };
+  const ready = (over: Partial<SessionMeta> = {}) => harness({ status: 'idle', ...over });
   const shortPlan = (facts: number) => ({
     title: 'You will get a list',
     text: 'Today there is none.',
     facts: Array.from({ length: facts }, (_, i) => ({ title: `Title ${i}`, text: 'There is none today.' })),
   });
 
-  test('rides with a prompt while the setting is on, and only then', () => {
-    const h = quickly();
+  test('requests short replies and plans by default and respects an explicit opt-out', () => {
+    const h = ready();
     h.sessions.userPrompt(SID, 'hello');
     assert.deepEqual(texts(h.pushes.at(-1)), ['hello', QUICK_PROMPT]);
     assert.equal((h.events().find((e) => e.kind === 'user')!.data as { text: string }).text, 'hello');
 
-    const planning = quickly({ permissionMode: 'plan' });
+    const planning = ready({ permissionMode: 'plan' });
+    planning.store.saveSettings({ suggestedReplies: false });
     planning.sessions.userPrompt(SID, 'plan it');
     assert.deepEqual(texts(planning.pushes.at(-1)), ['plan it', QUICK_PLAN_PROMPT]);
 
-    const off = harness({ status: 'idle' });
+    const off = ready();
+    off.store.saveSettings({ quickReplies: false });
     off.sessions.userPrompt(SID, 'hello');
     assert.deepEqual(texts(off.pushes.at(-1)), ['hello']);
+    off.store.saveSettings({ quickReplies: true });
+    off.sessions.handleWorkerEvent(SID, { type: 'result', subtype: 'success' });
+    off.sessions.userPrompt(SID, 'again');
+    assert.deepEqual(texts(off.pushes.at(-1)), ['again', QUICK_PROMPT]);
+  });
+
+  test('settling a tool turn skips the separate summary query and event', async () => {
+    const h = ready();
+    h.sessions.userPrompt(SID, 'check it');
+    let queries = 0;
+    h.sessions.helper = async () => {
+      queries++;
+      return 'Checked the file.';
+    };
+    h.sessions.handleWorkerEvent(SID, {
+      type: 'assistant',
+      message: { content: [{ type: 'tool_use', id: 'read1', name: 'Read', input: { file_path: '/foo' } }] },
+    });
+    h.sessions.handleWorkerEvent(SID, { type: 'result', subtype: 'success' });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(queries, 0);
+    assert.equal(h.events().some((event) => event.kind === 'turn-summary'), false);
   });
 
   test('a spoken prompt gets its own note, never two', () => {
-    const h = quickly();
+    const h = ready();
     h.sessions.userPrompt(SID, 'hello', [], [], { voice: true });
     assert.deepEqual(texts(h.pushes.at(-1)), ['hello', VOICE_PROMPT]);
   });
 
   test('not with a slash command, a message to the coordinator, or a typed steer', () => {
-    const slash = quickly();
+    const slash = ready();
     slash.sessions.userPrompt(SID, '/compact');
     assert.deepEqual(texts(slash.pushes.at(-1)), ['/compact']);
 
-    const lines = quickly({ role: 'lines' });
+    const lines = ready({ role: 'lines' });
     lines.sessions.userPrompt(SID, 'what is running?');
     assert.ok(!texts(lines.pushes.at(-1)).includes(QUICK_PROMPT));
 
-    const steered = quickly({ status: 'running' });
+    const steered = ready({ status: 'running' });
     steered.live();
     steered.sessions.userPrompt(SID, 'also the tests');
     assert.deepEqual(texts(steered.pushes.at(-1)), ['also the tests']);
   });
 
   test('a retry of a spoken prompt is still spoken', () => {
-    const h = quickly();
+    const h = ready();
     h.sessions.userPrompt(SID, 'hello', [], [], { voice: true });
     h.sessions.handleWorkerEvent(SID, { type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['boom'] });
     assert.equal(h.sessions.lastPromptForRetry(SID)?.voice, true);
@@ -801,7 +821,7 @@ describe('Quick view: the note that asks for a short version', () => {
   });
 
   test('the block leaves the reply before it is stored, and goes on the plan it led to', async () => {
-    const h = quickly({ permissionMode: 'plan' });
+    const h = ready({ permissionMode: 'plan' });
     h.sessions.userPrompt(SID, 'plan it');
     const short = shortPlan(3);
     const text = `\`\`\`quick\n${JSON.stringify(short)}\n\`\`\`\n\nThe plan is written.`;
@@ -824,7 +844,7 @@ describe('Quick view: the note that asks for a short version', () => {
 
   for (const [what, facts] of [['without its short version', 0], ['with one that says too little', 2]] as const) {
     test(`a plan ${what} goes back once, then shows as it is`, async () => {
-      const h = quickly({ permissionMode: 'plan' });
+      const h = ready({ permissionMode: 'plan' });
       h.sessions.userPrompt(SID, 'plan it');
       if (facts) {
         const text = `\`\`\`quick\n${JSON.stringify(shortPlan(facts))}\n\`\`\`\n\nThe plan is written.`;

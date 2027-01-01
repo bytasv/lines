@@ -627,10 +627,10 @@ function PendingPlan({
   const edits = (planChat ?? []).filter((entry) => entry.role === 'answer' && entry.planEdited).length;
   const planPath = String(data.input.planPath ?? '') || undefined;
   const { content } = useFileContent(beside || isPhone ? undefined : planPath, edits);
-  const quickView = useStore((s) => s.quickView);
+  const quickReplies = useStore((s) => s.quickReplies);
   if (isPhone) return null;
   const text = content ?? proposed;
-  const quick = quickView ? shortPlan(plan, text) : undefined;
+  const quick = quickReplies ? shortPlan(plan, text) : undefined;
   // The heading is the card's title already.
   const preview = planParts(text).body;
   const hasPlan = text.trim().length > 0 || !!planPath;

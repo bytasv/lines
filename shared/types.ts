@@ -1913,7 +1913,7 @@ export interface TranscriptEvent {
    * - 'file-snapshot': pre-edit file content captured for a tool_use (for diffs)
    * - 'permission': permission request / resolution
    * - 'workflow'  : workflow step transition marker
-   * - 'turn-summary': one-line summary of a completed turn's tool activity
+   * - 'turn-summary': legacy tool activity summary, ignored on replay
    * - 'context-compact': context compaction requested / finished
    * - 'provider-switch': the conversation was dropped to move the session to the
    *                 other provider, and the new one seeded with a summary
@@ -2101,12 +2101,6 @@ export interface InterjectData extends ViaFields {
   actor?: Actor;
   /** Spoken in conversation mode (see the `'user'` event's `voice`). */
   voice?: boolean;
-}
-
-export interface TurnSummaryData {
-  /** seq of the sdk 'result' event this summarizes. */
-  resultSeq: number;
-  summary: string;
 }
 
 export interface FileSnapshotData {
@@ -4341,8 +4335,6 @@ export interface UserUiSettings {
   };
   /** Legacy browser-wide sidebar mode: the fallback for a project with no `sessionPrefs.sidebarMode`. */
   sidebarMode?: 'sessions' | 'files';
-  compactionLevel?: 'full' | 'grouped' | 'compact';
-  turnSummariesEnabled?: boolean;
   /**
    * Resume a turn that died with the app instead of waiting for the Continue
    * banner to be clicked. On unless explicitly `false` — absent means enabled,
@@ -4381,10 +4373,11 @@ export interface UserUiSettings {
    *  On unless explicitly `false`; off also skips the model call. Global, read
    *  fresh on every settle. */
   suggestedReplies?: boolean;
-  /** Ask agents to begin their last message with a short version of it, for Quick
-   *  view. Off unless explicitly `true`: the bolt sets it. Global, read fresh on
-   *  every prompt. */
+  /** Request short versions of replies and plans and show them first, including
+   *  on saved turns. Enabled unless explicitly false. */
   quickReplies?: boolean;
+  /** The owner has opened a full reply and seen how to change the preference. */
+  quickRepliesHintSeen?: boolean;
   /**
    * Experimental: start every Claude query with
    * `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`, so the CLI may batch tool calls into

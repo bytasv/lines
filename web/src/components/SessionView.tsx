@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ActionIcon, Badge, Button, Group, Loader, Stack, Text, Tooltip } from '@mantine/core';
 import {
   IconAlertTriangle,
@@ -34,7 +34,7 @@ import { WorkflowStepper } from './WorkflowStepper';
 import { PackagePanel } from './workflow/PackagePanel';
 import { StudioConceptQuestion } from './workflow/WorkflowChoices';
 import { SuggestedReplies } from './SuggestedReplies';
-import { QuickButton } from './QuickButton';
+import { ConfirmModal } from './ConfirmModal';
 import { NewSessionPicker } from './NewSessionPicker';
 import pickerStyles from './NewSessionPicker.module.css';
 import { showsNewSessionView } from '../lib/recentWorkflows';
@@ -166,7 +166,7 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
   // this exists to prevent.
   const access = useStore((s) => s.access);
   const [sharing, setSharing] = useState(false);
-  const [managingConnections, setManagingConnections] = useState(false);
+  const [dialog, setDialog] = useState<'connections' | 'quick-replies' | 'transcript' | null>(null);
   // Conversation mode follows the selected session, unless it is with Lines; its panel stands in for the composer.
   const inConversation = useStore((s) => s.conversation?.sessionId === sessionId);
   const remote = useSessionMachine(sessionId);
@@ -203,7 +203,10 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
   const canPrompt = useCanOnSession(sessionId, 'prompt');
   const promptNeedsApproval = useCanOnSession(sessionId, 'promptNeedsApproval') && guest;
   const suggestedReplies = useStore((s) => s.suggestedReplies);
-  const quickView = useStore((s) => s.quickView);
+  const quickReplies = useStore((s) => s.quickReplies);
+  const onOpenFullReply = useCallback(() => {
+    if (useStore.getState().claimQuickRepliesHint()) setDialog('quick-replies');
+  }, []);
   /** The composer holds nothing to send. Unknown until it says so. */
   const [composerEmpty, setComposerEmpty] = useState(false);
   const sending = useStore((s) => (s.sendingPrompts[sessionId]?.length ?? 0) > 0);
@@ -377,7 +380,6 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
             </UnseenMark>
           </ActionIcon>
         )}
-        {!lines && !showPicker && <QuickButton />}
         {canShare && (
           <Tooltip label="Share this session" withArrow>
             <ActionIcon
@@ -511,7 +513,7 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
       <NewSessionPicker
         session={session}
         onEditWorkflows={onEditWorkflows}
-        onManageConnections={() => setManagingConnections(true)}
+        onManageConnections={() => setDialog('connections')}
       />
     ) : (
       <Transcript
@@ -527,7 +529,8 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
             connected={remote.isRemote ? health.connected : connected}
           />
         ) : undefined}
-        quick={quickView}
+        quick={quickReplies}
+        onOpenFullReply={guest || lines || inConversation ? undefined : onOpenFullReply}
         suggestedReplies={<SuggestedReplies session={session} events={events ?? []} available={canTapReply} />}
       />
     )}
@@ -547,15 +550,6 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
     </>
   );
   const shareModal = sharing && <ShareSessionModal session={session} onClose={() => setSharing(false)} />;
-  // Here rather than in the picker, which unmounts while a reconnect reloads the
-  // session and would take a half-typed token with it.
-  const connectionsModal = (
-    <SettingsModal
-      opened={managingConnections}
-      onClose={() => setManagingConnections(false)}
-      initialSection="connections"
-    />
-  );
 
   const pane = planOpen ? (
     <PlanPane
@@ -600,7 +594,21 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
       <PaneSplit sessionId={sessionId} title={!isPhone && titleRow} conversation={conversation} pane={pane} />
       {isPhone && latestPlan && <PhonePlan session={session} plans={plans} />}
       {shareModal}
-      {connectionsModal}
+      <ConfirmModal
+        opened={dialog === 'quick-replies'}
+        title="Prefer full replies?"
+        message="Turn off Quick replies in Transcript settings."
+        cancelLabel="Got it"
+        confirmLabel="Open settings"
+        onCancel={() => setDialog(null)}
+        onConfirm={() => setDialog('transcript')}
+      />
+      {/* Keep settings mounted outside the picker and transcript during reconnects. */}
+      <SettingsModal
+        opened={dialog === 'connections' || dialog === 'transcript'}
+        onClose={() => setDialog(null)}
+        initialSection={dialog === 'transcript' ? 'transcript' : 'connections'}
+      />
     </>
   );
 }

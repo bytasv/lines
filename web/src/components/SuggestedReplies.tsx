@@ -113,7 +113,7 @@ export function SuggestedReplies({
   available: boolean;
 }) {
   const isPhone = useIsPhone();
-  const quickView = useStore((s) => s.quickView);
+  const quickReplies = useStore((s) => s.quickReplies);
   const row = useRef<HTMLDivElement>(null);
   const flyer = useRef<HTMLDivElement>(null);
   const shownAt = useRef(0);
@@ -323,7 +323,7 @@ export function SuggestedReplies({
         aria-label="Suggested replies"
       >
         {/* In the row, so its height and the pills' places in it stay what the flight measures. */}
-        {quickView && shown.about && <div className={styles.about}>{shown.about}</div>}
+        {quickReplies && shown.about && <div className={styles.about}>{shown.about}</div>}
         {shown.replies.map((reply) => {
           const picked = pick?.reply === reply;
           return (

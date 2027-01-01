@@ -8,7 +8,6 @@ import {
   collectTurns,
   findStepStart,
   planQuick,
-  scanTurnActivity,
   unresolvedPermissionIds,
   withQuick,
 } from './sessions.ts';
@@ -25,8 +24,6 @@ const tool = (name: string, input: unknown) => ({ type: 'tool_use', name, input 
 const subAssistant = (parentId: string, ...content: unknown[]) =>
   ev('sdk', { type: 'assistant', parent_tool_use_id: parentId, message: { content } });
 const idTool = (id: string, name: string, input: unknown = {}) => ({ type: 'tool_use', id, name, input });
-const toolResult = (toolUseId: string, isError = false) =>
-  ev('sdk', { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: toolUseId, is_error: isError }] } });
 const started = (stepIndex: number) => ev('workflow', { event: 'started', stepIndex, stepName: `s${stepIndex}` });
 const askPermission = (requestId: string) => ev('permission', { requestId, toolName: 'Bash', input: {} });
 const resolvePermission = (requestId: string, resolution = 'allow') =>
@@ -130,19 +127,6 @@ test('a step slice containing an interjection is still a single turn', () => {
     assistant(text('b')),
   ];
   assert.equal(collectTurns(events, findStepStart(events, 1)).length, 1);
-});
-
-test('scanTurnActivity is unchanged by an interjection', () => {
-  const withOut = [user('go'), assistant(idTool('t1', 'Bash', { command: 'ls' }))];
-  const withIn = [
-    user('go'),
-    interject('hurry'),
-    assistant(idTool('t2', 'Bash', { command: 'ls' })),
-  ];
-  assert.deepEqual(
-    scanTurnActivity(withIn).toolCalls.map((t) => t.name),
-    scanTurnActivity(withOut).toolCalls.map((t) => t.name),
-  );
 });
 
 test('unresolvedPermissionIds returns requests with no recorded resolution', () => {
@@ -264,24 +248,6 @@ test('a subagent exiting plan mode does not turn the main turn into a plan turn'
     assistant(text('The subagent drafted a plan.')),
   ];
   assert.equal(collectTurns(events, 0).at(-1)?.output, 'The subagent drafted a plan.');
-});
-
-test('scanTurnActivity keeps the Task call but drops the subagent it spawned', () => {
-  const events = [
-    user('map the server'),
-    assistant(idTool('task_1', 'Task', { subagent_type: 'Explore', description: 'map server/src' })),
-    subAssistant('task_1', text('subagent chatter'), idTool('read_1', 'Read', { file_path: '/a.ts' })),
-    assistant(idTool('bash_1', 'Bash', { command: 'npm test' })),
-    toolResult('bash_1', true),
-    assistant(text('Main agent conclusion.')),
-  ];
-  const scan = scanTurnActivity(events);
-  assert.deepEqual(
-    scan.toolCalls.map((t) => t.name),
-    ['Task', 'Bash'],
-  );
-  assert.equal(scan.finalText, 'Main agent conclusion.');
-  assert.ok(scan.toolErrors.has('bash_1'));
 });
 
 test('findStepStart falls back to the newest started marker, then to -1', () => {

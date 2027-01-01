@@ -117,6 +117,7 @@ const settle = () => new Promise((r) => setTimeout(r, 0));
 
 test('a plan that still waits on its card is answered through the card', async () => {
   const h = harness({ events: [], status: 'running' });
+  h.store.saveSettings({ quickReplies: false });
   void h.sessions.handleWorkerRpc({
     id: 'p1',
     sessionId: 's1',

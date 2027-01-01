@@ -225,8 +225,9 @@ function harness(
       opts.events.map((e) => JSON.stringify(e)).join('\n') + '\n',
     );
   }
-  if (opts.settings) fs.writeFileSync(path.join(root, 'settings.json'), JSON.stringify(opts.settings));
   const store = createStore(root);
+  // These fixtures send ExitPlanMode directly, without a preceding short reply.
+  store.saveSettings({ quickReplies: false, ...opts.settings });
   const sessions = new SessionManager(store, new GuardAllowlist(store), () => {});
   const answered: unknown[] = [];
   const pushes: string[] = [];

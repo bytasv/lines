@@ -17,7 +17,6 @@ import type {
   StepPromptInfo,
   TranscriptEvent,
   TurnSource,
-  TurnSummaryData,
   WorkflowMarkerData,
 } from '@lines/shared';
 import {
@@ -110,8 +109,6 @@ export interface ResultItem {
   /** Why the turn failed, kept only for failures so the row can say so — from the
    *  result text, or from `errors[]` when the SDK carried no `result` at all. */
   error?: string;
-  /** 1-2 sentence summary of the turn's tool activity, filled in async by the server. */
-  summary?: string;
 }
 
 /** What the agent is doing right now, derived from unconsumed stream events. */
@@ -365,7 +362,6 @@ export function buildTranscript(
     tool.askRequestId = requestId;
     askTools.set(requestId, tool);
   };
-  const resultItems = new Map<number, ResultItem>();
   // Every cost reading so far. `total_cost_usd` is a running total, so each card
   // shows its growth over the reading it continues — the same rule, over the
   // same results, that `accumulateResultSpend` bills by (shared/resultSpend.ts).
@@ -655,12 +651,6 @@ export function buildTranscript(
         items.push({ kind: 'gen', key: data.clientKey ? genRowKey(data.clientKey) : `gn${event.seq}`, run });
         break;
       }
-      case 'turn-summary': {
-        const data = event.data as TurnSummaryData;
-        const item = resultItems.get(data.resultSeq);
-        if (item) item.summary = data.summary;
-        break;
-      }
       case 'workflow':
         main.openGroup = null;
         main.lastText = '';
@@ -885,9 +875,7 @@ export function buildTranscript(
                   const path = tool.input.file_path;
                   for (const card of permissionItems.values()) if (path && card.data.input?.planPath === path) card.planEdited = true;
                 }
-                // Full level (groupTools=false): each tool is its own 1-tool group,
-                // which ToolGroup renders as a bare card — i.e. ungrouped. A question
-                // takes the same path at every level: never buried in a group.
+                // A question always gets its own card, even when adjacent tools share a group.
                 const isolated = !groupTools || isQuestionTool(tool.name);
                 if (isolated) sink.openGroup = null;
                 if (!sink.openGroup) {
@@ -957,7 +945,7 @@ export function buildTranscript(
               items.pop();
             }
             syntheticError = null;
-            const resultItem: ResultItem = {
+            items.push({
               kind: 'result',
               key: `r${event.seq}`,
               costUsd: resultCostUsd,
@@ -968,9 +956,7 @@ export function buildTranscript(
               // Only on failures: a successful turn's `result` is the assistant's
               // own final text, already rendered above.
               ...(isError && errorText ? { error: errorText } : {}),
-            };
-            resultItems.set(event.seq, resultItem);
-            items.push(resultItem);
+            });
             break;
           }
           case 'stream_event': {
@@ -1071,7 +1057,7 @@ export function buildTranscript(
  *
  * Neither can serve stale content: the equality checks below cover every field
  * buildTranscript writes *after* creating an item (tool `result`/`isError`/
- * `snapshot`/`children`, permission `resolution`/`data`, result `summary`,
+ * `snapshot`/`children`, permission `resolution`/`data`,
  * streaming/assistant text), so a changed item is never reused.
  *
  * Returns `prev` itself when nothing moved, keeping the caller's memo stable too.
@@ -1199,8 +1185,7 @@ function reuseItem(old: TranscriptItem, next: TranscriptItem): TranscriptItem {
         o.isError === next.isError &&
         o.stopped === next.stopped &&
         o.recovering === next.recovering &&
-        o.error === next.error &&
-        o.summary === next.summary
+        o.error === next.error
         ? o
         : next;
     }
@@ -1326,7 +1311,7 @@ export function isTurnBoundary(it: TranscriptItem): boolean {
 }
 
 /**
- * Compact level: fold each agent turn (everything the agent produced between one
+ * Fold each agent turn (everything the agent produced between one
  * user prompt and the next boundary) into a single collapsible `agent-turn` item.
  * User prompts, session-init, and workflow dividers are boundaries that stay visible.
  * A lone agent item passes through un-wrapped (avoids chrome around a single answer),
@@ -1579,11 +1564,9 @@ function turnNarration(items: TranscriptItem[]): string | null {
 
 /** Aggregate summary of what an agent did in a folded turn, for the collapsed header. */
 export function turnToolStats(items: TranscriptItem[]): {
-  /** 1-2 sentence LLM summary, once the server has produced it; null until then. */
-  narrative: string | null;
-  /** The agent's own text from the turn — free fallback when summaries are disabled/pending. */
+  /** The agent's own text from the turn. */
   narration: string | null;
-  /** Action count, e.g. "8 actions" — the headline when neither is available. */
+  /** Action count, e.g. "8 actions", used as the headline without narration. */
   summary: string | null;
   totals: { added: number; removed: number } | null;
   /** Summed over every attempt of a turn the bridge re-sent. `settled` is false
@@ -1596,9 +1579,7 @@ export function turnToolStats(items: TranscriptItem[]): {
   const results = items.filter((i): i is ResultItem => i.kind === 'result');
   const sum = (values: (number | undefined)[]) =>
     values.reduce((a, b) => (a === undefined ? b : a + (b ?? 0)), undefined);
-  const narrative = results.find((r) => r.summary)?.summary ?? null;
   return {
-    narrative,
     narration: turnNarration(items),
     summary: tools.length > 0 ? actionCount(tools) : null,
     totals: groupDiffTotals(tools),

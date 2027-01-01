@@ -164,7 +164,7 @@ const SETTINGS_SECTIONS: SectionMeta[] = [
     label: 'Transcript',
     group: 'App',
     icon: IconListDetails,
-    description: "How much of the agent's activity a session shows.",
+    description: 'How replies appear and when to suggest responses.',
   },
   {
     value: 'notifications',

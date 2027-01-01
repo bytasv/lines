@@ -3,7 +3,6 @@ import { hasUnfinishedWorkflow, isLinesSession, storedQuick, subagentParentId, w
 import type { SessionManager } from './sessions.ts';
 import type { Store } from './store.ts';
 
-/** The same small model the turn summary runs on. */
 const REPLIES_MODEL = 'claude-haiku-5-5';
 /** Later than this the user has started to type. */
 const REPLIES_TIMEOUT_MS = 20_000;

@@ -31,8 +31,8 @@ export function PlanAsk({ sessionId, data }: { sessionId: string; data: Permissi
   const text = String(data.input.plan ?? '');
   const { title, body } = planParts(text);
   const comments = readPlanComments(sessionId, data.requestId);
-  const quickView = useStore((s) => s.quickView);
-  const short = quickView ? storedQuick(data.quick) : undefined;
+  const quickReplies = useStore((s) => s.quickReplies);
+  const short = quickReplies ? storedQuick(data.quick) : undefined;
   // Its title and sentence alone are nothing to approve from.
   const quick = short?.facts && short;
   const [full, setFull] = useState(false);

@@ -114,8 +114,6 @@ import { ActivityRow } from './ActivityRow';
 import { ConfirmModal } from './ConfirmModal';
 import { DesignList } from './DesignPreview';
 import { TurnChecklist } from './TurnChecklist';
-import { Reveal } from './Reveal';
-import { useChangeKey } from '../lib/useChangeKey';
 import { spokenView } from '../lib/speechSelector';
 import { quickTurns, replyText } from '../lib/quickView';
 import { latestDesignTurn, noteDesignTurn } from '../lib/kubiPreview';
@@ -937,11 +935,7 @@ function InterjectionRow({
   );
 }
 
-/**
- * What a successful turn cost, where no turn card carries it: a text-only turn at
- * Compact level, and every turn at Grouped/Full. Trailing and dimmed rather than a
- * centered row of its own — the figure is worth having, not worth announcing.
- */
+/** Cost and time for a successful turn without an activity card. */
 function ResultMeta({ item, sessionId }: { item: ResultItem; sessionId: string }) {
   // A boolean selector, so this row stays out of unrelated store updates and only
   // re-renders when the estimate flag itself flips.
@@ -988,12 +982,12 @@ const Item = memo(function Item({
   retryKey?: string | null;
   /** Key of the tool-group that is the agent's current (live) work — rendered expanded. */
   activeGroupKey?: string | null;
-  /** Key of the agent-turn that is the current (live) turn — rendered expanded (Compact). */
+  /** Key of the current (live) turn, which renders expanded. */
   activeTurnKey?: string | null;
   /** Key of the one compaction marker still entitled to spin. Every other open
    *  marker belongs to a compaction whose turn is gone. */
   liveCompactKey?: string | null;
-  /** This row is a child of an `agent-turn` card (Compact level). A successful
+  /** This row is a child of an `agent-turn` card. A successful
    *  result renders nothing there — the turn header already carries its figures. */
   inTurn?: boolean;
   /** An `agent-turn`'s open tasks carried in from earlier turns (see taskCarries). */
@@ -1271,22 +1265,21 @@ function QuickTurn({
   onToggle?: (key: string) => void;
   reading: boolean;
 }) {
-  const compact = useStore((s) => s.compactionLevel === 'compact');
   const talking = useStore((s) => s.conversation?.sessionId === sessionId);
-  const quickView = useStore((s) => s.quickView);
+  const quickReplies = useStore((s) => s.quickReplies);
   const isPhone = useIsPhone();
   const { items, quick, key, plan } = turn;
   const text = useMemo(() => replyText(items), [items]);
   const settled = !items.some((i) => i.kind === 'streaming');
   const copyText = useMemo(() => (quick.copy ? copyBlock(text) : null), [quick, text]);
   const toggle = useCallback(() => onToggle?.(key), [onToggle, key]);
-  const full = useMemo(() => (open ? (compact ? foldAgentTurns(items) : items) : []), [open, compact, items]);
+  const full = useMemo(() => (open ? foldAgentTurns(items) : []), [open, items]);
   const card = (
     <QuickAnswer
       quick={quick}
       copyText={copyText}
       // A plan says the rest where it is approved. On a phone that is right below (PlanDock), with the title too.
-      only={!plan ? undefined : plan === 'open' && quickView && isPhone ? 'switch' : 'head'}
+      only={!plan ? undefined : plan === 'open' && quickReplies && isPhone ? 'switch' : 'head'}
       fullLabel="Full reply"
       open={open}
       onToggle={toggle}
@@ -1315,7 +1308,7 @@ function QuickTurn({
 const openQuicks = new Map<string, ReadonlySet<string>>();
 const NONE_OPEN: ReadonlySet<string> = new Set();
 
-// Sticky per-turn override (Compact level), keyed `${sessionId}:${turn.key}`. Module scope
+// Sticky per-turn override, keyed `${sessionId}:${turn.key}`. Module scope
 // so it survives Transcript remount and rebuilds; `t*` keys never collide with `g*` groups.
 const turnOverrides = new Map<string, boolean>();
 
@@ -1340,7 +1333,6 @@ const AgentTurn = memo(function AgentTurn({
   taskCarry?: readonly TaskState[];
   atTail: boolean;
 }) {
-  const turnSummariesEnabled = useStore((s) => s.turnSummariesEnabled);
   // A boolean selector, so a memoized turn card only re-renders when the flag flips.
   const estimated = useStore((s) => hasEstimatedSpend(s.sessions[sessionId]?.costByModel));
   // The open turn's live estimate, until its result lands with the billed figure.
@@ -1348,7 +1340,7 @@ const AgentTurn = memo(function AgentTurn({
   // Walks every tool call in the turn (and diffs the edits) — recomputing it on
   // an unrelated re-render is pure waste; `turn.items` is rebuilt only when the
   // transcript itself changes.
-  const { narrative, narration, summary, totals, result } = useMemo(
+  const { narration, summary, totals, result } = useMemo(
     () => turnToolStats(turn.items),
     [turn.items],
   );
@@ -1399,42 +1391,25 @@ const AgentTurn = memo(function AgentTurn({
   const durationText =
     result?.durationMs != null && (result.settled || !active) ? formatDuration(result.durationMs) : null;
 
-  // The AI summary, once the server has written one, says what the turn amounted
-  // to. It lands after the turn ends, so it animates when it arrives (not on mount).
-  const turnSummary = checklist && !active && turnSummariesEnabled ? narrative : null;
-  const summaryKey = useChangeKey(turnSummary ?? '');
-
   if (checklist) {
-    // No header row: the steps are the turn.
     return (
-      <Box>
-        {turnSummary && (
-          // Lands above the rows after the turn ends: grows in, so the rows slide down.
-          <Reveal key={summaryKey} on={summaryKey > 0}>
-            <Text size="xs" c="dimmed" mb={2}>
-              {turnSummary}
+      <TurnChecklist
+        entries={entries}
+        sessionId={sessionId}
+        renderItem={renderItem}
+        live={stepsLive}
+        meta={
+          costText || durationText ? (
+            <Text size="xs" c="dimmed">
+              {[costText, durationText].filter(Boolean).join(' · ')}
             </Text>
-          </Reveal>
-        )}
-        <TurnChecklist
-          entries={entries}
-          sessionId={sessionId}
-          renderItem={renderItem}
-          live={stepsLive}
-          meta={
-            costText || durationText ? (
-              <Text size="xs" c="dimmed">
-                {[costText, durationText].filter(Boolean).join(' · ')}
-              </Text>
-            ) : null
-          }
-        />
-      </Box>
+          ) : null
+        }
+      />
     );
   }
 
-  // AI narrative (if enabled) > the agent's own narration > tool tally > generic fallback.
-  const headline = (turnSummariesEnabled ? narrative : null) ?? narration ?? summary ?? 'response';
+  const headline = narration ?? summary ?? 'response';
   const isHeadlineSentence = headline !== summary || headline === 'response';
 
   return (
@@ -1619,6 +1594,7 @@ export function Transcript({
   renderWorkflowQuestion,
   suggestedReplies,
   quick,
+  onOpenFullReply,
   designs = false,
   empty = 'Send a prompt to start.',
 }: {
@@ -1632,22 +1608,18 @@ export function Transcript({
   suggestedReplies?: ReactNode;
   /** Quick view: replies as their short versions. */
   quick?: boolean;
+  /** Only a manual expansion counts. Search can reveal a reply on its own. */
+  onOpenFullReply?: () => void;
   /** What stands there before anything was said. */
   empty?: string;
   /** Workflow step count — segments the scroll progress bar per step. */
   stepCount?: number;
 }) {
-  const compactionLevel = useStore((s) => s.compactionLevel);
   // Previous built/folded lists, so a rebuild can hand back the objects it didn't
   // change (see reconcileItems). Refs, not state: this is a cache keyed by the
   // very inputs the memo below is keyed on, so writing it during render is idempotent.
   const builtRef = useRef<TranscriptItem[]>([]);
   const foldedRef = useRef<TranscriptItem[]>([]);
-  // Flat item list. Full level ('full') leaves tools ungrouped (1-tool groups render bare);
-  // otherwise consecutive tools fold into tool-groups. Auto-allowed permission one-liners
-  // are redundant (their tool shows in the group card) so drop them; real prompts stay.
-  // Workflow markers the stepper and the approve card already carry are dropped the
-  // same way — see isNoisyWorkflowMarker.
   // Conversation mode on this session: spoken turns show only what was read aloud.
   const conversingSince = useStore((s) =>
     s.conversation && s.conversation.sessionId === sessionId ? s.conversation.since : null,
@@ -1656,7 +1628,7 @@ export function Transcript({
   const genShown = useGenEnabled();
   const presses = usePresses(sessionId);
   const { built, live } = useMemo(() => {
-    const { items: all, live } = buildTranscript(events, compactionLevel !== 'full');
+    const { items: all, live } = buildTranscript(events);
     const items = genShown ? withPresses(all, presses) : withoutGen(all);
     const kept = items.filter(
       (it) =>
@@ -1672,8 +1644,7 @@ export function Transcript({
       conversingSince !== null ? spokenView(kept, conversingSince) : kept,
     );
     return { built: builtRef.current, live };
-  }, [events, compactionLevel, conversingSince, genShown, presses]);
-  // Compact level additionally folds each agent turn into a collapsible super-group.
+  }, [events, conversingSince, genShown, presses]);
   // The fold allocates fresh agent-turn wrappers around already-reused children, so
   // it needs its own reconcile pass.
   const status = useStore((s) => s.sessions[sessionId]?.status);
@@ -1683,36 +1654,36 @@ export function Transcript({
   const turnLive = status === 'running' || status === 'waiting-permission';
   const items = useMemo(() => {
     const short = quickOn ? quickTurns(built, { live: turnLive }) : built;
-    if (compactionLevel !== 'compact' && short === built) return built;
-    foldedRef.current = reconcileItems(
-      foldedRef.current,
-      compactionLevel === 'compact' ? foldAgentTurns(short) : short,
-    );
+    foldedRef.current = reconcileItems(foldedRef.current, foldAgentTurns(short));
     return foldedRef.current;
-  }, [built, compactionLevel, quickOn, turnLive]);
+  }, [built, quickOn, turnLive]);
   const [quicksOpen, setQuicksOpen] = useState<{ sessionId: string; keys: ReadonlySet<string> }>(() => ({
     sessionId,
     keys: openQuicks.get(sessionId) ?? NONE_OPEN,
   }));
   const quickKeys = quicksOpen.sessionId === sessionId ? quicksOpen.keys : (openQuicks.get(sessionId) ?? NONE_OPEN);
   const setQuickOpen = useCallback(
-    (key: string, open?: boolean) => {
+    (key: string, open: boolean) => {
       const keys = new Set(openQuicks.get(sessionId));
-      if (open ?? !keys.has(key)) keys.add(key);
+      if (open) keys.add(key);
       else keys.delete(key);
       openQuicks.set(sessionId, keys);
       setQuicksOpen({ sessionId, keys });
     },
     [sessionId],
   );
-  const toggleQuick = useCallback((key: string) => setQuickOpen(key), [setQuickOpen]);
-  // The agent's open tasks at the start of each folded turn (Compact only). Fed the
+  const toggleQuick = useCallback((key: string) => {
+    const opening = !openQuicks.get(sessionId)?.has(key);
+    setQuickOpen(key, opening);
+    if (opening) onOpenFullReply?.();
+  }, [sessionId, setQuickOpen, onOpenFullReply]);
+  // The agent's open tasks at the start of each folded turn. Fed the
   // previous map so an unchanged turn keeps its array and its memoized row.
   const taskCarryRef = useRef<ReadonlyMap<string, readonly TaskState[]>>(new Map());
   const taskCarry = useMemo(() => {
-    taskCarryRef.current = compactionLevel === 'compact' ? taskCarries(items, taskCarryRef.current) : new Map();
+    taskCarryRef.current = taskCarries(items, taskCarryRef.current);
     return taskCarryRef.current;
-  }, [items, compactionLevel]);
+  }, [items]);
   const turnStartedAt = useStore((s) => s.sessions[sessionId]?.turnStartedAt);
   const lastEventAt = useStore((s) => s.lastEventAt[sessionId]);
   // Why the turn is being re-sent, while it is (a string or null, so the selector is stable).
@@ -1729,7 +1700,7 @@ export function Transcript({
     }
     return null;
   }, [built, status]);
-  // The active turn (Compact level) is the latest agent-turn while the session is live.
+  // The active turn is the latest agent-turn while the session is live.
   const activeTurnKey = useMemo(() => {
     if (status !== 'running' && status !== 'waiting-permission') return null;
     for (let i = items.length - 1; i >= 0; i--) {
