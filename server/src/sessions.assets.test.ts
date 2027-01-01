@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import type { Attachment, PromptAttachment, SessionMeta, SessionStatus } from '@lines/shared';
 import { GuardAllowlist } from './autoGuard.ts';
+import { QUICK_PROMPT } from './quickPrompt.ts';
 import { SessionManager } from './sessions.ts';
 import { createStore } from './store.ts';
 
@@ -37,6 +38,7 @@ const NOTES = [
   'image',
   'Attached from the user\'s asset library: "dogs-running", asset a2 (video/mp4). mcp__lines__asset_get opens it for you; mcp__lines__asset_transcribe says what is said in it, and when.',
   'what do you think?',
+  QUICK_PROMPT,
 ];
 
 test('a picture is seen at once and known by its id, a clip is there to be opened', async () => {

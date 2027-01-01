@@ -12,6 +12,7 @@ import type {
 import { formatPlanComments, KEEP_PLANNING_MESSAGE } from '@lines/shared';
 import { AuthManager, type TokenRejection } from './auth.ts';
 import { GuardAllowlist } from './autoGuard.ts';
+import { QUICK_PROMPT } from './quickPrompt.ts';
 import { SessionManager } from './sessions.ts';
 import { SpendHistory } from './spendHistory.ts';
 import { createStore, type Store, type StoredAuth } from './store.ts';
@@ -397,7 +398,7 @@ test('a refreshed token re-sends the same turn instead of settling it', async ()
   assert.equal(meta.turnSource, 'user', 'the turn was never settled');
 
   assert.equal(h.pushes.length, 1);
-  assert.equal(pushedText(h.pushes[0]!), 'go on');
+  assert.equal(pushedText(h.pushes[0]!), `go on\n${QUICK_PROMPT}`);
   // No second 'user' event: one turn with two attempts, so every turn-scoped scan
   // still slices from the same prompt.
   assert.equal(h.transcript().filter((e) => e.kind === 'user').length, 1);
@@ -491,7 +492,7 @@ test('an overloaded turn is re-sent after a backoff, not immediately', async (t)
   t.mock.timers.tick(2_000);
   await drain();
   assert.equal(h.pushes.length, 1);
-  assert.equal(pushedText(h.pushes[0]!), 'go on');
+  assert.equal(pushedText(h.pushes[0]!), `go on\n${QUICK_PROMPT}`);
 });
 
 test('a third overload settles with the banner that names the wait', async (t) => {
@@ -539,7 +540,7 @@ test('a new prompt supersedes the recovery of the turn before it', async (t) => 
   await drain();
 
   assert.equal(h.pushes.length, 1, 'only the new prompt was sent');
-  assert.equal(pushedText(h.pushes[0]!), 'do this instead');
+  assert.equal(pushedText(h.pushes[0]!), `do this instead\n${QUICK_PROMPT}`);
 });
 
 test('an offline refresh holds the turn rather than spending its attempt', async (t) => {
@@ -560,7 +561,7 @@ test('an offline refresh holds the turn rather than spending its attempt', async
   await drain();
 
   assert.equal(h.pushes.length, 1);
-  assert.equal(pushedText(h.pushes[0]!), 'go on');
+  assert.equal(pushedText(h.pushes[0]!), `go on\n${QUICK_PROMPT}`);
 });
 
 test('a hold that never reconnects fails the turn with the refusal banner', async (t) => {

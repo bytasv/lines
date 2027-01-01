@@ -273,7 +273,7 @@ export const PLAN_DESIGN_SETTLE_PROMPT =
 /**
  * The same two for a codex session, which has no plan tools of its own to call:
  * its mode is fixed per turn by Lines, and its plan is the text its Plan-mode
- * turn ends on (see reviewCompletedPlan).
+ * turn ends on (see reviewCodexPlan).
  */
 export const CODEX_PLAN_DESIGN_PROMPT = `(Lines Design mode: you are designing with the user in Kubi, a sub-mode of Plan.)
 App code is read-only until a plan is approved. Change designs on the canvas, or in .kubi/ design files with apply_patch.
@@ -9076,7 +9076,7 @@ export class SessionManager {
       // the card is raised here and its answer drives the *next* turn. A Design-mode
       // turn ends on a plain reply about the design, which is no plan to approve.
       if (meta?.permissionMode === 'plan' && !designing && plan?.trim() && !this.interrupting.has(sessionId)) {
-        void this.reviewCompletedPlan(sessionId, plan);
+        void this.reviewCodexPlan(sessionId, plan);
       }
       // Last: a plan just put to the user comes first, and its answer carries the reports.
       this.wakeForReports(sessionId);
@@ -9097,7 +9097,7 @@ export class SessionManager {
    * uses for a Claude session whose CLI died mid-approval — the difference is that
    * for codex it is the normal path rather than a recovery.
    */
-  private async reviewCompletedPlan(sessionId: string, plan: string): Promise<void> {
+  private async reviewCodexPlan(sessionId: string, plan: string): Promise<void> {
     const requestId = randomUUID();
     const answer = await this.askPermission(sessionId, requestId, 'ExitPlanMode', { plan });
     if (answer.workflowHandled) return;

@@ -114,7 +114,7 @@ test('a session grant answers its card and lets covered calls run; the rest stil
 });
 
 test('plan approval and questions still ask under a grant', async () => {
-  const h = harness({ planAllowAll: { scope: 'session' } });
+  const h = harness({ planAllowAll: { scope: 'session' } }, { quickReplies: false });
   for (const tool of ['ExitPlanMode', 'AskUserQuestion']) {
     assert.equal(await h.hook(`h-${tool}`, tool, {}), 'ask');
     assert.equal(await h.ask(tool, tool, {}), undefined);

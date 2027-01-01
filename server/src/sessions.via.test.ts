@@ -41,6 +41,7 @@ describe('what becomes of it', () => {
   test('waiting on a card, it is queued and the card is untouched', async () => {
     for (const [tool, input] of [['Bash', { command: 'rm -rf build' }], ['ExitPlanMode', { plan: '# Plan' }], ['AskUserQuestion', { questions: [] }]] as const) {
       const h = one({ permissionMode: tool === 'ExitPlanMode' ? 'plan' : 'default' });
+      h.store.saveSettings({ quickReplies: false });
       h.run('s1');
       await h.ask('s1', 'r1', tool, input);
       assert.deepEqual(send(h), { ok: true, delivered: 'queued' }, tool);
@@ -51,6 +52,7 @@ describe('what becomes of it', () => {
 
   test('“Keep planning” takes the user’s queued words along, not the agent’s', async () => {
     const h = one({ permissionMode: 'plan' });
+    h.store.saveSettings({ quickReplies: false });
     h.run('s1');
     await h.ask('s1', 'r1', 'ExitPlanMode', { plan: '# Plan' });
     send(h, 's1', 'agent words');
