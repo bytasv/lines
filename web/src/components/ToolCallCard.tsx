@@ -244,20 +244,14 @@ export const ToolCallCard = memo(function ToolCallCard({
             <>
               {/* An MCP call reads by provider and tool, not `mcp__server__tool` (that is the tooltip). */}
               {parseMcpToolName(tool.name) ? (
-                <McpToolLabel
-                  tool={tool.name}
-                  color={tool.isError ? 'var(--mantine-color-red-text)' : undefined}
-                />
+                <McpToolLabel tool={tool.name} />
               ) : toolSearch ? (
                 // Reads `Load · Linear · Create issue`, not `ToolSearch select:mcp__linear__…`.
-                <ToolSearchLabel
-                  input={tool.input}
-                  color={tool.isError ? 'var(--mantine-color-red-text)' : undefined}
-                />
+                <ToolSearchLabel input={tool.input} />
               ) : (
                 <Badge
                   variant="light"
-                  color={tool.isError ? 'red' : editTool ? 'teal' : 'blue'}
+                  color={tool.isError ? 'gray' : editTool ? 'teal' : 'blue'}
                   tt="none"
                 >
                   {builtinToolLabel(tool.name)}

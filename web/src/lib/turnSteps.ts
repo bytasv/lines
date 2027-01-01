@@ -17,7 +17,7 @@ export interface TurnStep {
   key: string;
   label: string;
   /** `pending` only for a task the agent has listed but not finished. */
-  status: 'done' | 'active' | 'failed' | 'pending';
+  status: 'done' | 'active' | 'pending';
   /** The step's detail, rendered when the row is expanded. */
   items: TranscriptItem[];
   /** Top-level tool calls in the step, for the action count and the diff totals. */
@@ -390,10 +390,10 @@ function inferSteps(items: TranscriptItem[], live: boolean): TurnEntry[] {
 
   return out.map((entry, i): TurnEntry => {
     if ('kind' in entry) return entry;
-    const failed = entry.tools.some((t) => t.isError);
+    // Tool errors belong to the expanded action. The turn result reports failure.
     // The last step of a live turn stays active even between tool calls: the next
     // call usually lands in it, and a done→active flicker per call reads as noise.
-    const status = failed ? 'failed' : live && i === lastStep ? 'active' : 'done';
+    const status: TurnStep['status'] = live && i === lastStep ? 'active' : 'done';
     const fromTool = entry.narration ? null : toolLabel(entry.tools);
     const label =
       entry.narration ??

@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.129",
+      "date": "2027-01-01",
+      "items": [
+        {
+          "text": "A failed action no longer turns the whole checklist row red, and you can still expand the action to see the error.",
+          "image": "web-0.1.129-neutral-checklist.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.128",
       "date": "2027-01-01",
       "items": [

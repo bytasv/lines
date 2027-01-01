@@ -1,6 +1,6 @@
 import { Fragment, memo, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Box, Collapse, Group, Stack, Text } from '@mantine/core';
-import { IconCheck, IconExclamationMark, type Icon } from '@tabler/icons-react';
+import { IconCheck, type Icon } from '@tabler/icons-react';
 import { activityOnScreen, type ActivityHandoff } from '../lib/activityHandoff';
 import { MAIN_AGENT_META } from '../lib/agents';
 import { actionCount, groupDiffTotals, groupSummary, type TranscriptItem } from '../lib/transcript';
@@ -22,11 +22,6 @@ interface LabelValue {
 }
 
 const sameLabel = (a: LabelValue, b: LabelValue) => a.label === b.label && a.status === b.status;
-
-// Every label is dimmed but a failure's; in progress, dimmed is the shimmer's base
-// colour, so the ellipsis matches the sweep.
-const labelTone = (v: LabelValue) =>
-  v.status === 'failed' ? 'var(--mantine-color-red-text)' : 'var(--mantine-color-dimmed)';
 
 const renderLabel = (v: LabelValue) => (
   <>
@@ -70,13 +65,6 @@ function StepIcon({
   // The label's shimmer is the liveness cue (as in ActivityRow), so no spinner here.
   if (kind === 'active') return <span {...props('active', 'in progress')} />;
   if (kind === 'pending') return <span {...props('pending', 'pending')} />;
-  if (kind === 'failed') {
-    return (
-      <span {...props('failed', 'failed')}>
-        <IconExclamationMark size={12} stroke={3} />
-      </span>
-    );
-  }
   return (
     <span {...props('done', 'done')}>
       <IconCheck size={12} stroke={3} />
@@ -135,7 +123,6 @@ function StepBadge({
       onAnimationEnd={onAnimationEnd}
     >
       {kind === 'done' && <IconCheck size={7} stroke={4} />}
-      {kind === 'failed' && <IconExclamationMark size={7} stroke={4} />}
     </span>
   );
 }
@@ -269,11 +256,10 @@ const StepRow = memo(function StepRow({
             )}
           </ReadingSlot>
           {/* A new label or status crossfades: active → done fades the shimmer out. */}
-          <Text size="sm" component="div" style={{ minWidth: 0, flex: 1 }}>
+          <Text component="div" size="sm" c="dimmed" style={{ minWidth: 0, flex: 1 }}>
             <CrossfadeLine
               value={label}
               same={sameLabel}
-              tone={labelTone}
               render={renderLabel}
               from={intro ? { label: intro.label, status: 'active', suffix: intro.suffix } : null}
             />
