@@ -1,6 +1,14 @@
 {
   "web": [
     {
+      "version": "0.1.130",
+      "date": "2027-01-01",
+      "items": [
+        "Replies and plans now open in Quick view by default, and you can turn it off in Transcript settings.",
+        "ChatGPT usage now shows when credits let you keep working after the five-hour limit."
+      ]
+    },
+    {
       "version": "0.1.129",
       "date": "2027-01-01",
       "items": [
@@ -1159,6 +1167,18 @@
   ],
   "desktop": [
     {
+      "version": "0.2.131",
+      "date": "2027-01-01",
+      "items": [
+        "Approving a GPT workflow plan now moves implementation to the next step, even when you add comments.",
+        "Suggested replies now include questions from GPT’s short answers.",
+        {
+          "text": "In Auto mode, GPT no longer asks before every edit in your project: it asks only for files outside it, or ones that could run code later, and names the file.",
+          "image": "desktop-next-gpt-auto-edits.png"
+        }
+      ]
+    },
+    {
       "version": "0.2.128",
       "date": "2026-12-31",
       "items": [
@@ -1490,10 +1510,5 @@
       ]
     }
   ],
-  "desktopPending": [
-    {
-      "text": "In Auto mode, GPT no longer asks before every edit in your project: it asks only for files outside it, or ones that could run code later, and names the file.",
-      "image": "desktop-next-gpt-auto-edits.png"
-    }
-  ]
+  "desktopPending": []
 }
