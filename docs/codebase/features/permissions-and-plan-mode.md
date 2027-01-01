@@ -835,7 +835,7 @@ button sends that message with no words of the user's, so it also tells the agen
 Normal prompts sent while an answered plan is still open carry `PLAN_TALK_PROMPT`: the same rule, plus that
 "update the plan" means put in what was agreed since and call `ExitPlanMode`. `answeredPlanOpen(meta, events)`
 decides it: the newest plan was answered with a message, and the session is still in plan mode, not designing.
-`SessionManager.hasAnsweredPlan` wraps that check and is false for Codex. The note rides the prompt the way
+`SessionManager.hasAnsweredPlan` wraps that check across providers. The note rides the prompt the way
 the Design note does, so the transcript does not show it, and a slash command gets none.
 
 Two older wordings still count as a keep-planning reason: `LEGACY_KEEP_PLANNING_ANSWER_MESSAGE` (the one before the rule)
@@ -1683,3 +1683,5 @@ and that the user can only see one of. See [openai-codex-sessions](openai-codex-
 A user can now choose plan mode's effort directly, as a global setting distinct from a session's
 own — mirroring codex's own `plan_mode_reasoning_effort` config key, and applying to a Claude
 session's plan turns the same way. See [reasoning-effort-selection](reasoning-effort-selection.md).
+
+See [Antigravity sessions](google-antigravity-sessions.md) for Gemini availability, CLI authentication and capability limits.

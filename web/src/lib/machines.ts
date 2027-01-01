@@ -81,6 +81,8 @@ export interface MachineView {
   usage: UsageSnapshot | null;
   openaiUsage: UsageSnapshot | null;
   auth: AuthStatus | null;
+  agyQuota?: UsageSnapshot;
+  antigravity?: { version: string; reason: string };
   openaiAuth: AuthStatus | null;
   /** Non-null means this machine is somebody else's. */
   access: Access | null;
@@ -107,6 +109,8 @@ export const emptyView = (): MachineView => ({
   models: [],
   usage: null,
   openaiUsage: null,
+  agyQuota: undefined,
+  antigravity: undefined,
   auth: null,
   openaiAuth: null,
   access: null,
@@ -244,6 +248,8 @@ export function machineView(msg: Hello, prev: MachineView): MachineView {
     auth: msg.auth,
     // Absent on a bridge older than this field — degrades to "no OpenAI account",
     // which is exactly what such a bridge can offer.
+    agyQuota: undefined,
+    antigravity: msg.antigravity,
     openaiAuth: msg.openaiAuth ?? { loggedIn: false },
     // Present only from somebody else's machine. Absent means our own, so it
     // must reset rather than persist from a previous connection.

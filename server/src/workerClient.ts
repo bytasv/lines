@@ -362,7 +362,7 @@ export class WorkerClient {
     message: unknown,
     options: Record<string, unknown>,
     tools?: McpToolManifest,
-    engine?: 'codex',
+    engine?: 'codex' | 'antigravity',
   ) {
     this.send({ type: 'push', sessionId, message, options, tools, ...(engine ? { engine } : {}) });
   }

@@ -61,6 +61,23 @@ describe('quickTurns', () => {
     assert.deepEqual(settled(early), early);
   });
 
+  test('turning Quick replies off keeps saved replies in full and activity expandable', () => {
+    const saved = build(user(), says('Looking.'), uses('t1'), says('Long answer.', QUICK), result());
+    for (const items of [saved, spokenView(saved, 0)]) {
+      const full = quickTurns(items, { live: false, enabled: false });
+      assert.equal(full, items);
+      assert.equal(replyText(full), 'Long answer.');
+      assert.ok(foldAgentTurns(full).some((item) => item.kind === 'agent-turn' && item.items.some((i) => i.kind === 'tool-group')));
+      assert.deepEqual(wrapped(settled(items))?.quick, QUICK);
+    }
+  });
+
+  test('an unreadable saved short version leaves the full reply visible', () => {
+    const items = build(user(), says('Answer.', { title: '   ' }), result());
+    assert.equal(settled(items), items);
+    assert.equal(replyText(items), 'Answer.');
+  });
+
   test('a failed or stopped turn stays full', () => {
     for (const end of [result({ is_error: true, subtype: 'error' }), result({ is_error: true, stopped: true })]) {
       const items = build(user(), uses('t1'), says('Answer.', QUICK), end);

@@ -99,6 +99,15 @@ test('no attachments: the reason wraps the keep-planning prefix around the typed
   assert.equal(got?.alsoQueue, false);
 });
 
+test('Claude receives the question unchanged after the discussion instructions', () => {
+  const question = 'Why this approach?';
+  const reply = decide({ permissionMode: 'plan', text: question })!;
+  assert.equal(reply.alsoQueue, false);
+  assert.deepEqual(reply.denyMessage.split(PLAN_REPLY_MARKER), [KEEP_PLANNING_MESSAGE + '\n\n', question]);
+  assert.match(reply.denyMessage, /Discuss by default/);
+  assert.match(reply.denyMessage, /all changes agreed/);
+});
+
 test('a reply after leaving plan mode declines the plan and carries the text', () => {
   const got = decide({ permissionMode: 'auto', text: '  do X instead ' });
   assert.equal(got?.denyMessage, declinePlanReason('do X instead'));
@@ -847,8 +856,8 @@ const keepPlanning = (h: ReturnType<typeof harness>, actor?: Actor) =>
   );
 
 /** The user's words on a kept plan as the agent gets them where Kubi is offered. */
-const keptReason = (words: string) =>
-  keepPlanningReason(words).replace(PLAN_REPLY_MARKER, `${PLAN_TALK_KUBI_RULE}\n\n${PLAN_REPLY_MARKER}`);
+const keptReason = (words: string, refine = false) =>
+  keepPlanningReason(words, refine).replace(PLAN_REPLY_MARKER, `${PLAN_TALK_KUBI_RULE}\n\n${PLAN_REPLY_MARKER}`);
 
 test('Keep planning folds a queued message in, exactly as typing it at the card would', async () => {
   const h = harness({ mode: 'plan' });
@@ -886,7 +895,7 @@ test('comments and a queued message compose into one marker', async () => {
   await settle();
 
   const msg = h.cards().at(-1)!.denyMessage!;
-  assert.equal(msg, keptReason('1. On "step 3": add a rollback\n\nand rename the flag'));
+  assert.equal(msg, keptReason('1. On "step 3": add a rollback\n\nand rename the flag', true));
   assert.equal(msg.split(PLAN_REPLY_MARKER).length, 2, 'one marker, not one per body');
 });
 

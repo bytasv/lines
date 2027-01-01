@@ -244,7 +244,7 @@ ring/warning from `effectiveContextTokens` on every `SessionMeta` update.
   `step-advancing` code instead. Same is true of the CLI's own background auto-compaction, which
   Lines never blocks regardless.
 - A compaction is invisible to every workflow turn scan (`consolidateStepOutput`,
-  `lastAssistantText`, `summarizeTurn`, `retryTurn`) — it carries no `'user'` event of its own,
+  `lastAssistantText`, `retryTurn`) — it carries no `'user'` event of its own,
   so an unstripped span would register as a spurious extra "attempt" whose output is the
   compaction summary, corrupting the `{previous}`/`{outputs.*}` hand-off between steps.
   Permission bookkeeping (`unresolvedPermissionIds`, `expireUnresolvedPermissions`) does not
@@ -266,8 +266,7 @@ ring/warning from `effectiveContextTokens` on every `SessionMeta` update.
 - One shared predicate (`contextCompactBlock`) backs the server-side guard, the button's
   `disabled`, and its tooltip, rather than three independent conditionals that could drift.
 - Naming: transcript event kind `'context-compact'`, its payload `ContextCompactData`,
-  `SessionMeta.contextCompact` — all `contextCompact`-prefixed, distinct from the unrelated
-  `compactionLevel` (transcript display density) already in `UserUiSettings`.
+  `SessionMeta.contextCompact`. Manual compaction is independent of transcript layout.
 - `LiveState.compactResume` (the status a compaction covered) is deliberately not a
   `SessionMeta` field — it is per-process scratch state read back within the same compaction,
   never synced or persisted, so a bridge restart mid-compaction loses it cleanly rather than

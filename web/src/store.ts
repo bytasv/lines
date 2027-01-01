@@ -1555,6 +1555,8 @@ interface UiState {
   loginModalOpen: boolean;
   /** OpenAI (ChatGPT) account state from the bridge; null until the first `hello`,
    *  and on a bridge too old to send it. */
+  agyQuota?: UsageSnapshot;
+  antigravity?: {version:string;reason:string};
   openaiAuth: AuthStatus | null;
   /** Device code of the in-progress OpenAI login, set once the server answers
    *  openaiStartLogin. Null means "not started yet", which is what the modal's
@@ -4024,6 +4026,7 @@ export const useStore = create<UiState>((set, get) => {
               : state.loginModalOpen ||
                 (!msg.auth.loggedIn &&
                   !msg.openaiAuth?.loggedIn &&
+                  (!msg.antigravity || !!msg.antigravity.reason) &&
                   state.auth?.loggedIn !== false),
           // Same "auto-open on genuinely new news" rule as the login modal: a
           // review the user already dismissed must not reopen on every reconnect,
@@ -4661,6 +4664,16 @@ export const useStore = create<UiState>((set, get) => {
       case 'authError':
         set({ authError: msg.message });
         break;
+      case 'agyQuota': {
+        const slice = get().machines[from];
+        if (slice) {
+          set((state) => ({
+            machines: { ...state.machines, [from]: { ...slice, view: { ...slice.view, agyQuota: msg.usage } } },
+          }));
+        }
+        if (fromPrimary) set({ agyQuota: msg.usage });
+        break;
+      }
       case 'openaiAuthStatus':
         // Success closes the modal. A disconnect deliberately does NOT open it —
         // unlike the Claude case, there is no turn this app cannot run without it

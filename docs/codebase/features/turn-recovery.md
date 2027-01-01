@@ -83,7 +83,7 @@ never a fallback — it is a separate token store this app cannot refresh, so in
 one makes every turn 401 forever with no login prompt. Three paths could previously fall
 through to ambient credentials: a turn pushed while the app token was missing or inside its
 refresh margin spawned the CLI child with no `CLAUDE_CODE_OAUTH_TOKEN` at all; the
-bridge-side helper queries (`autoName`, `summarizeTurn`, `consolidateStepOutput`) read a sync
+bridge-side helper queries (`autoName`, `consolidateStepOutput`) read a sync
 token cache and omitted the env key when it was null; and a proactive refresh that failed
 transiently (offline at wake, 5xx) was never retried, so the token rotted until a turn hit a
 401.
@@ -109,7 +109,7 @@ transiently (offline at wake, 5xx) was never retried, so the token rotted until 
   `msg.type === 'result'` branch of `SessionManager.handleWorkerEvent` (error result)
 - Any turn start: `SessionManager.prompt` and `SessionManager.compactContext`, both via
   `pushTurnSafely`
-- Session rename / turn summary / workflow step consolidation: the three bridge-side one-shot
+- Session rename and workflow step consolidation use bridge-side one-shot
   `query()` calls in `sessions.ts`
 - `AuthManager` construction and every `persistTokens`, which (re)arm the proactive timer
 
@@ -448,7 +448,7 @@ would open a new turn boundary and corrupt turn-scoped bookkeeping (`collectTurn
 `permissionWaitMs`) — see
 [permissions-and-plan-mode](permissions-and-plan-mode.md#plan-review-and-comments). "Belongs to
 the failed turn" is approximated by "after the last `'user'` event", the same approximation
-`collectTurns` and `summarizeTurn` already make for permission events, which carry no turn
+`collectTurns` already makes for permission events, which carry no turn
 correlation of their own.
 
 Scope is deliberately narrow: a plain tool **allow** still falls back to the opening prompt,
@@ -527,8 +527,7 @@ non-null verdict stamps `{ ...msg, recovering: true }` at the same `emitEvent` c
 **Deferring the settle.** When the verdict is non-null, the `result` branch does **not** run any
 of its usual settle: no `status`/`errorMessage`/`errorKind` assignment, no clearing
 `turnSource`/`turnStartedAt`, no `classifyFailure`, no `onTurnComplete`, no `maybeFlush`, no
-`summarizeTurn`/`fetchContextBreakdown` (those run once the turn really
-settles, keyed off that attempt's own `resultSeq`). It **does** still run
+`fetchContextBreakdown` (that runs once the turn really settles). It **does** still run
 `accumulateResultSpend` (the failed attempt burned real tokens) and reset
 `LiveState.permissionWaitMs` (or the same wait is subtracted twice from the next attempt's
 `duration_ms`), then calls `beginRecovery` and returns.
@@ -577,7 +576,7 @@ or `AskUserQuestion` answer is re-sent instead of the stale opening prompt — b
 original `'user'` event already owns the on-disk attachment refs) and pushes it directly. No
 `'user'` event is written and no status transition happens — `turnSource`, `turnStartedAt` and
 `status: 'running'` are already correct, because the turn was never settled. Every turn-scoped
-scan (`collectTurns`, `summarizeTurn`, `lastHumanGesture`) therefore reads a multi-attempt turn as
+scan (`collectTurns`, `lastHumanGesture`) therefore reads a multi-attempt turn as
 one turn, the same way it already reads a mid-turn permission answer as belonging to the turn
 before it.
 
@@ -761,7 +760,7 @@ A turn push resolves its own credential before spawning:
   signed in and can Retry once connectivity returns.
 
 The bridge-side helpers take the same path through `ownerToken()`, but a `null` simply skips the
-query: `autoName` keeps the default session name, `summarizeTurn` writes no summary,
+query: `autoName` keeps the default session name and
 `consolidateStepOutput` falls back to `lastAssistantText`. None of them ever spawn a CLI child
 without an explicit app token.
 
@@ -1016,7 +1015,7 @@ message type, no new modal, no new client state, no DB migration.
   invisible to the user as a failure. See [usage-and-cost](usage-and-cost.md).
 - A recovery's re-drive never appends a `'user'` transcript event — the original one already
   represents the human's input for this turn, and a second one would split one turn's bookkeeping
-  (`collectTurns`, `summarizeTurn`, `lastHumanGesture`) into two.
+  (`collectTurns`, `lastHumanGesture`) into two.
 - A transparent recovery holds no query for the length of its backoff/refresh; `reconcileWithWorker`
   must not read that absence as a dead turn (see "Transparent turn recovery" above) or it would
   stamp a Continue banner and possibly auto-continue a turn already resuming on its own.
@@ -1257,3 +1256,5 @@ unchanged — it now simply always describes the primary.
 - [background-tasks](background-tasks.md) — the second `recycleIdleQueries()` exemption, the
   `LiveSessionInfo.backgroundTasks` field, and the `hello`-driven hydration path that reuses the
   same worker-survives-a-bridge-restart asymmetry documented above.
+
+See [Antigravity sessions](google-antigravity-sessions.md) for Gemini availability, CLI authentication and capability limits.

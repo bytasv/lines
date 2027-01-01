@@ -1,3 +1,4 @@
+import { agyTurns, pushAntigravity } from './workerAntigravity.ts';
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional permission under GNU AGPL v3 section 7 — see LICENSE-EXCEPTION.
 
@@ -519,6 +520,18 @@ function handleBridgeMessage(msg: BridgeToWorker) {
   // where the `?.` guards only the map lookup — a codex session reaching one of
   // them would throw a synchronous TypeError past the attached `.catch()`, in the
   // one process whose job is to survive.
+  if (msg.type === 'push' && msg.engine === 'antigravity') {
+    void pushAntigravity(msg.sessionId,msg.options,msg.message,{
+      event: (sessionId,message)=>send({type:'event',sessionId,message}),
+      ended: (sessionId,error)=>send({type:'ended',sessionId,error}),
+      approve: (sessionId,toolName,input)=>rpcCall(sessionId,'canUseTool',{toolName,input}) as Promise<{behavior?:string}>,
+    });
+    return;
+  }
+  if ((msg.type === 'close' || msg.type === 'interrupt') && agyTurns.has(msg.sessionId)) {
+    agyTurns.get(msg.sessionId)?.();
+    return;
+  }
   if (msg.type === 'push' && msg.engine === 'codex') {
     pushCodex(msg.sessionId, msg.options, msg.message, {
       event: (sessionId, message) => send({ type: 'event', sessionId, message }),
@@ -649,6 +662,7 @@ function handleConnection(ws: WebSocket, req: IncomingMessage) {
         // Codex sessions are live too — a bridge that restarted mid-codex-turn
         // must not reconcile one as dead, and repairs its `codexThreadId` here.
         ...codexLiveInfo(),
+        ...Array.from(agyTurns.keys(), sessionId => ({sessionId,busy:true,backgroundTasks:[]})),
       ],
     } satisfies WorkerToBridge),
   );
@@ -711,6 +725,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     for (const session of sessions.values()) {
       try { session.query.close(); } catch { /* already closed */ }
     }
+    for (const stop of agyTurns.values()) stop();
     shutdownCodex();
     process.exit(0);
   });
@@ -721,6 +736,7 @@ devRuntime.configure(() => ({
   ready: !!readinessPort,
   blockers: [
     ...[...sessions].filter(([, s]) => s.busy || s.backgroundTasks?.length).map(([id]) => `Claude ${id}`),
+    ...Array.from(agyTurns.keys(), id => `Antigravity ${id}`),
     ...codexLiveInfo().filter((s) => s.busy || s.backgroundTasks.length).map((s) => `Codex ${s.sessionId}`),
     ...(pendingRpcs.size ? ['pending RPCs'] : []),
     ...(outbox.length ? ['undelivered events'] : []),

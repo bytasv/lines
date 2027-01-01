@@ -203,6 +203,22 @@ export async function runHelperQuery(
     return home ? runCodexHelper(home, request) : null;
   };
   const attempt = async (): Promise<string | null> => {
+    if (request.prefer === 'antigravity') {
+      const {pushAntigravity,agyTurns} = await import('./workerAntigravity.ts');
+      const id = 'helper-'+crypto.randomUUID();
+      let result: string | null = null;
+      const timer = setTimeout(()=>agyTurns.get(id)?.(),request.timeoutMs ?? HELPER_TIMEOUT_MS);
+      try {
+        await pushAntigravity(id,{helper:true,cwd:process.cwd(),model:'agy:gemini-4-hydrogen',effort:'low'},
+          {text:request.systemPrompt+'\n\n'+request.prompt},{
+            approve:async()=>({behavior:'deny'}),ended:()=>{result=null;},
+            event:(_,event)=>{
+              if (event.type==='assistant') result=(event.message as {content:{text:string}[]}).content[0].text;
+            },
+          });
+        return result;
+      } finally {clearTimeout(timer);}
+    }
     const [first, second] =
       request.prefer === 'openai' ? [viaCodex, viaClaude] : [viaClaude, viaCodex];
     // The fallback is the whole point: a codex session whose CLI probe is stale

@@ -1,0 +1,139 @@
+import { compareVersions } from './claudeCli.ts';
+import { execFileSync, execFile } from 'node:child_process';
+import { existsSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, delimiter } from 'node:path';
+
+export function agyPath() {
+  const override = process.env.LINES_AGY_PATH;
+  if (override) return existsSync(override) ? override : undefined;
+  return [join(homedir(), '.local/bin'), ...(process.env.PATH ?? '').split(delimiter)]
+    .filter(Boolean)
+    .map((dir) => join(dir, process.platform === 'win32' ? 'agy.exe' : 'agy'))
+    .find((p) => existsSync(p));
+}
+
+let cached: { version: string; reason: string; path?: string; until: number } | undefined;
+export function agyStatus(model?: string) {
+  if (!model && cached && cached.path === agyPath() && cached.until > Date.now()) return cached;
+  const status = probe(model);
+  if (!model) cached = { ...status, until: Date.now() + 15000 };
+  return status;
+}
+
+function probe(model?: string) {
+  const path = agyPath();
+  const run = (...args: string[]) =>
+    execFileSync(path!, args, {
+      encoding: 'utf8',
+      timeout: 10000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  let version = '';
+  let reason = 'Install Antigravity CLI 1.6.7 or later.';
+  try {
+    if (!path) throw Error();
+    version = run('--version');
+    if (!/^\d+\.\d+\.\d+$/.test(version) || compareVersions(version, '1.6.7') < 0) throw Error();
+    reason = 'Run agy login in Terminal to connect Antigravity.';
+    run('login', '--status');
+    if (model) {
+      reason = 'Antigravity strict approval settings unavailable.';
+      strictProfile();
+      reason = 'Antigravity model unavailable. Check agy models.';
+      const models = knownModels();
+      if (!models?.includes(model)) throw Error();
+    }
+    return { path, version, reason: '' };
+  } catch {
+    return { path, version, reason };
+  }
+}
+
+export function strictProfile() {
+  const dir = join(homedir(), '.gemini', 'lines-agy');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = join(dir, 'settings.json');
+  const expected = '{"toolPermission":"strict","agentMode":""}';
+  if (!existsSync(file)) writeFileSync(file, expected, { flag: 'wx', mode: 0o600 });
+  if (readFileSync(file, 'utf8').trim() !== expected)
+    throw Error('Antigravity strict approval settings changed. Turn refused.');
+  return ['acp', '--app-data-dir', 'lines-agy', '--include-default-customizations=false'];
+}
+
+import { promisify } from 'node:util';
+import type { UsageSnapshot } from '@lines/shared';
+
+export function parseAgyQuota(value: string): UsageSnapshot | undefined {
+  const windows = value
+    .trim()
+    .split('\n')
+    .flatMap((line) => {
+      const [group, period, remaining, reset] = line.split('\t');
+      if (
+        !group ||
+        !period?.endsWith('Limit Remaining') ||
+        !/^\d{1,3}%$/.test(remaining) ||
+        !Number.isFinite(Date.parse(reset))
+      )
+        return [];
+      const utilization = 100 - parseInt(remaining, 10);
+      if (utilization < 0) return [];
+      return [
+        {
+          id: group + period,
+          label: group + ' ' + period.replace(' Limit Remaining', ''),
+          utilization,
+          resetsAt: reset,
+        },
+      ];
+    });
+  return windows.length ? { windows, fetchedAt: Date.now() } : undefined;
+}
+
+let quota: Promise<UsageSnapshot | undefined> | undefined;
+let nextCheck = 0;
+export function agyQuota() {
+  const path = agyPath();
+  if (!path) return Promise.resolve(undefined);
+  if (!quota || Date.now() >= nextCheck) {
+    nextCheck = Date.now() + 120000;
+    quota = promisify(execFile)(path, ['usage', '--json'], { timeout: 10000 })
+      .then(({ stdout }) => parseAgyQuota(JSON.parse(stdout).response))
+      .catch(() => undefined);
+  }
+  return quota;
+}
+
+let discovered: string[] | undefined;
+let discovery: Promise<void> | undefined;
+let lastDiscovery = 0;
+export function knownModels() {
+  return discovered;
+}
+
+export async function discoverAgyModels(force = false) {
+  if (discovery) return discovery;
+  if (!force && Date.now() - lastDiscovery < 60000) return;
+  const path = agyPath();
+  if (!path) return;
+  discovery = promisify(execFile)(path, ['models'], { timeout: 10000 })
+    .then(({ stdout }) => {
+      discovered = [
+        ...new Set(
+          stdout.split('\n').flatMap((line) => {
+            const match = /^(gemini-[\w-]+)-(?:low|medium|high|xhigh)\s/.exec(line);
+            return match ? ['agy:' + match[1]] : [];
+          })
+        ),
+      ];
+      lastDiscovery = Date.now();
+    })
+    .catch(() => {
+      discovered = undefined;
+    })
+    .finally(() => {
+      discovery = undefined;
+    });
+  return discovery;
+}

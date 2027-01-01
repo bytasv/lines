@@ -8,6 +8,7 @@ import { SettingsGroup, SettingsRow } from './SettingsLayout';
  * connected accounts never read as two unlabelled emails.
  */
 export function AccountSection({ onClose }: { onClose: () => void }) {
+  const agy = useStore(s => s.antigravity);
   return (
     <>
       <SettingsGroup title="Claude">
@@ -16,6 +17,9 @@ export function AccountSection({ onClose }: { onClose: () => void }) {
       <SettingsGroup title="OpenAI">
         <OpenaiAccountRow onClose={onClose} />
       </SettingsGroup>
+      {agy && <SettingsGroup title="Antigravity">
+        <SettingsRow label={agy.reason || 'Signed in through agy'} control={<Text size="xs">{agy.version}</Text>} />
+      </SettingsGroup>}
     </>
   );
 }

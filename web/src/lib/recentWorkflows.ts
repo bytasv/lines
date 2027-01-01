@@ -71,6 +71,7 @@ export function isFreshSession(s: SessionMeta): boolean {
     !s.completed &&
     !s.claudeSessionId &&
     !s.codexThreadId &&
+    !s.antigravitySessionId &&
     !s.queued?.length &&
     !s.workflow?.started &&
     !s.goal &&

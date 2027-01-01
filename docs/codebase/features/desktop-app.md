@@ -929,3 +929,5 @@ in `LINES_BRIDGE_DIRECT=token` mode.
 - The five `R2_RELEASE_*`/`R2_ACCOUNT_ID`/etc. credentials now live in two places — the VPS
   `lines.env` (manual release) and GitHub Actions secrets (CI release) — same token, wider blast
   radius; scope it to both R2 buckets and rotate on the usual schedule.
+
+See [Antigravity sessions](google-antigravity-sessions.md) for Gemini availability, CLI authentication and capability limits.

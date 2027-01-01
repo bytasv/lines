@@ -1745,7 +1745,7 @@
   outline-offset: -2px;
 }
 
-/* Turn checklist (Compact level): one row per step of a folded turn. The
+/* Turn checklist: one row per step of a folded turn. The
    activity row ("Thinking…") uses the same slot and metrics in step mode, so the
    row that replaces it changes only its icon and text. */
 .tx-step-slot {
@@ -1800,11 +1800,6 @@
   border: 1px dashed var(--mantine-color-dimmed);
 }
 
-.tx-step-icon-failed {
-  background: var(--mantine-color-red-filled);
-  color: var(--mantine-color-white);
-}
-
 /* An MCP step's slot: the provider logo in the icon's place, its status as a
    corner badge (McpStepSlot). The badge's ring is the page colour, so it reads
    as cut out of the logo. */
@@ -1832,10 +1827,6 @@
 
 .tx-step-badge-done {
   background: var(--mantine-color-dimmed);
-}
-
-.tx-step-badge-failed {
-  background: var(--mantine-color-red-filled);
 }
 
 /* The spinner turns on a pseudo-element, so the crossfade's transform on the

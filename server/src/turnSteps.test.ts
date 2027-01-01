@@ -145,13 +145,16 @@ describe('turnSteps', () => {
     assert.equal(out[0].label, 'Survey the auth code');
   });
 
-  test('a failed action preserves its error while the step follows turn progress', () => {
-    const action = tool('t1', 'Bash', { command: 'x' }, { isError: true, result: 'command failed' });
-    const items = [say('a1', 'Run the unit tests for the server.'), group(action)];
-    assert.equal(steps(items, true)[0].status, 'active');
-    const [finished] = steps(items);
-    assert.equal(finished.status, 'done');
-    assert.deepEqual(finished.tools, [action]);
+  test('tool errors stay on the action while the step follows turn progress', () => {
+    const failed = tool('t1', 'Bash', { command: 'x' }, { isError: true });
+    const retry = tool('t2', 'Bash', { command: 'y' });
+    for (const actions of [group(failed), group(failed, retry)]) {
+      const items = [say('a1', 'Run the unit tests for the server.'), actions];
+      assert.equal(steps(items, true)[0].status, 'active');
+      const [settled] = steps(items, false);
+      assert.equal(settled.status, 'done');
+      assert.equal(settled.tools[0].isError, true);
+    }
   });
 
   test('the last step of a live turn is active; not live, it is done', () => {

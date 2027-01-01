@@ -105,11 +105,21 @@ test('neither is a background task that has not reported', (t) => {
   assert.equal(h.wakes().length, 1);
 });
 
-test('neither is a card that comes up after the result, as a codex plan does', async (t) => {
+test('a completed plan with a short version still waits on its approval card after the result', async (t) => {
   const h = watching(t, ['s1']);
+  const quick = {
+    title: 'Ready for review',
+    text: 'Add a flag.',
+    facts: ['Usage', 'Default', 'Tests'].map((title) => ({ title, text: 'Covered in the plan.' })),
+  };
+  h.sessions.handleWorkerEvent('s1', {
+    type: 'assistant',
+    message: { content: [{ type: 'text', text: '```quick\n' + JSON.stringify(quick) + '\n```\n\nthe plan' }] },
+  });
   h.finish('s1');
   h.pass(LINES_WATCH_DELAY_MS / 2);
-  void (h.sessions as unknown as { reviewCodexPlan: (id: string, plan: string) => Promise<void> }).reviewCodexPlan('s1', 'the plan');
+  await h.ask('s1', 'plan', 'ExitPlanMode', { plan: 'the plan' });
+  assert.deepEqual(h.cards('s1').at(-1)?.quick, quick);
   h.pass(LINES_WATCH_DELAY_MS * 2);
   assert.equal(h.sessions.restState('s1'), null);
   assert.equal(h.wakes().length, 0);

@@ -168,7 +168,7 @@ function GoalEditor({
   );
 }
 
-const PROVIDER_LABEL: Record<ModelProvider, string> = { anthropic: 'Claude', openai: 'OpenAI' };
+const PROVIDER_LABEL: Record<ModelProvider, string> = { antigravity: 'Antigravity', anthropic: 'Claude', openai: 'OpenAI' };
 
 /** A row per step: its model, effort and goal. Locked and unresolved steps render disabled. */
 export function StepOverrideRows({ state }: { state: StepOverrideRowsState }) {

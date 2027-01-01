@@ -29,7 +29,9 @@ export function RoutingSection() {
   const guest = useIsGuest();
   const mode = routing?.mode ?? 'off';
   const rules = routing?.rules ?? {};
+  const agy = useStore(s=>s.antigravity);
   const providers: ModelProvider[] = openaiConnected ? ['anthropic', 'openai'] : ['anthropic'];
+  if (agy && !agy.reason) providers.push('antigravity');
 
   return (
     <>
@@ -156,7 +158,7 @@ function ProviderRoutingRule({
   const issues = validateRoutingRule(draft, provider);
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved ?? emptyRoutingRule());
   return (
-    <SettingsRow label={provider === 'openai' ? 'OpenAI sessions' : 'Claude sessions'}>
+    <SettingsRow label={provider === 'openai' ? 'OpenAI sessions' : provider === 'antigravity' ? 'Antigravity sessions' : 'Claude sessions'}>
       <Stack gap="xs">
         <RoutingRuleFields provider={provider} models={models} value={draft} onChange={setDraft} />
         {dirty && issues.length > 0 && (

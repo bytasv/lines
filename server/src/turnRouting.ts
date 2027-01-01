@@ -102,7 +102,7 @@ export function smartRoutingIssues(routing: UserUiSettings['smartRouting'] | und
   const rules = routing.rules ?? {};
   if (typeof rules !== 'object') return [...issues, 'smartRouting.rules must be an object'];
   for (const [provider, rule] of Object.entries(rules)) {
-    if (provider !== 'anthropic' && provider !== 'openai') {
+    if (provider !== 'anthropic' && provider !== 'openai' && provider !== 'antigravity') {
       issues.push(`Unknown routing provider "${provider}"`);
       continue;
     }

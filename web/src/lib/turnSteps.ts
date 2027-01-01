@@ -4,7 +4,7 @@ import { fileName, firstLine, patchChanges, toolSummary } from './toolFields.ts'
 import { builtinToolLabel, humanizeToolName, mcpProvider, parseMcpToolName, toolSearchServer, toolSearchTitle } from './mcpTools.ts';
 
 /**
- * One row of a folded turn's checklist (Compact level): a stretch of the turn
+ * One row of a folded turn's checklist: a stretch of the turn
  * that began with a piece of narration, or with a tool call when the agent said
  * nothing first. Inferred from the turn's own structure — agents here don't
  * write todo lists by default — so there are no pending future steps, only
@@ -390,10 +390,9 @@ function inferSteps(items: TranscriptItem[], live: boolean): TurnEntry[] {
 
   return out.map((entry, i): TurnEntry => {
     if ('kind' in entry) return entry;
-    // Tool errors belong to the expanded action. The turn result reports failure.
     // The last step of a live turn stays active even between tool calls: the next
     // call usually lands in it, and a done→active flicker per call reads as noise.
-    const status: TurnStep['status'] = live && i === lastStep ? 'active' : 'done';
+    const status = live && i === lastStep ? 'active' : 'done';
     const fromTool = entry.narration ? null : toolLabel(entry.tools);
     const label =
       entry.narration ??

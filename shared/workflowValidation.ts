@@ -109,7 +109,7 @@ export function validateStepContent(c: StepContent, opts: ValidateOptions = {}):
   // is not a level it could use.
   const effort = c.reasoningEffort;
   if (effort !== undefined) {
-    const allowed = capabilitiesFor('anthropic').reasoningEfforts;
+    const allowed = capabilitiesFor(providerForModel(String(c.model ?? ''))).reasoningEfforts;
     if (!allowed.includes(effort)) {
       issues.push({
         field: 'reasoningEffort',
@@ -151,7 +151,7 @@ export function validateRoutingRule(rule: RoutingRule, provider: ModelProvider):
     for (const m of rule.models) {
       if (typeof m !== 'string' || !isKnownModel(m)) issues.push(`Unknown routing model "${String(m)}"`);
       else if (providerForModel(m) !== provider) {
-        issues.push(`Routing model "${m}" is not a ${provider === 'openai' ? 'OpenAI' : 'Claude'} model`);
+        issues.push(`Routing model "${m}" is not a ${provider === 'openai' ? 'OpenAI' : provider === 'antigravity' ? 'Antigravity' : 'Claude'} model`);
       }
     }
   }

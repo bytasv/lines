@@ -199,3 +199,5 @@ flag that loosens the first one.
   in the same development session: the `restart-backend` Tilt resource exists because
   this feature (and the CLI self-heal) needed a way to get a running dev stack onto new
   server code without waiting for every session to go idle.
+
+See [Antigravity sessions](google-antigravity-sessions.md) for Gemini availability, CLI authentication and capability limits.

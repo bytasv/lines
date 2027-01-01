@@ -24,5 +24,5 @@ export function sessionCaps(session: Pick<SessionMeta, 'model'>): ProviderCapabi
  * Claude and nothing else.
  */
 export function agentLabel(session: Pick<SessionMeta, 'model'>): string {
-  return providerForModel(session.model) === 'openai' ? 'Codex' : 'Claude';
+  return { anthropic: 'Claude', openai: 'Codex', antigravity: 'Antigravity' }[providerForModel(session.model)];
 }

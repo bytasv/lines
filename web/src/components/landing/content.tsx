@@ -35,6 +35,7 @@ export interface Agent {
 export const NOW: Required<Agent>[] = [
   { name: 'Claude Code', provider: 'anthropic' },
   { name: 'Codex', provider: 'openai' },
+  { name: 'Antigravity', provider: 'antigravity' },
 ];
 
 /**
@@ -42,7 +43,7 @@ export const NOW: Required<Agent>[] = [
  * (agentclientprotocol.com). By name only: none of their makers' rules clearly lets a product show a
  * mark for something it does not do yet (read 27 December 2026).
  */
-export const NEXT: Agent[] = ['Antigravity', 'Mistral Vibe', 'OpenCode', 'Copilot CLI', 'Cursor', 'Qwen Code'].map((name) => ({ name }));
+export const NEXT: Agent[] = ['Mistral Vibe', 'OpenCode', 'Copilot CLI', 'Cursor', 'Qwen Code'].map((name) => ({ name }));
 
 // --- the story ---------------------------------------------------------------------------
 
@@ -173,8 +174,8 @@ export const GROUPS: { title: string; text: string; features: Feature[] }[] = [
         title: 'Agents change, your desk stays',
         text: (
           <>
-            Claude Code and Codex work today, and more are on the way. Whichever you use, your chat, your steps and your
-            phone stay the same. Missing yours?{' '}
+            Claude Code, Codex and Antigravity work today, and more are on the way. Whichever you use, your chat, your
+            steps and your phone stay the same. Missing yours?{' '}
             <a href={`${REPO}/issues`} target="_blank" rel="noreferrer">
               Ask for it on GitHub
             </a>
@@ -302,9 +303,9 @@ export const DATA = {
   title: 'The agent runs on your machine',
   text: 'With your files, your terminal and your git. This is what leaves it, and where it goes.',
   machine: 'Your machine',
-  stays: { label: 'Stays on it', what: ['Your repos', 'Full transcripts', 'Claude and OpenAI sign-ins'] },
+  stays: { label: 'Stays on it', what: ['Your repos', 'Full transcripts', 'Claude, OpenAI and Google sign-ins'] },
   goes: [
-    { to: 'Your agent’s maker', what: 'Anthropic or OpenAI. Your prompts and the code the agent reads, under your own account.' },
+    { to: 'Your agent’s maker', what: 'Anthropic, OpenAI or Google. Your prompts and the code the agent reads, under your own account.' },
     {
       to: 'Your phone, your browsers, your guests',
       what: 'Live, end-to-end encrypted. Our relay sees which device connects, when and how much.',
@@ -349,7 +350,7 @@ export const COMPARE = {
   ],
   free: {
     title: 'Trying Lines costs nothing',
-    text: 'If you already use Claude Code or Codex, you have all it needs. Lines is free and open source, it runs beside whatever you use now, and nothing has to move.',
+    text: 'If you already use Claude Code, Codex or Antigravity, you have all it needs. Lines is free and open source, it runs beside whatever you use now, and nothing has to move.',
   },
 };
 
@@ -368,8 +369,8 @@ export const MADE = {
 
 type StartStep = [icon: Icon, title: string, text: string];
 const THERE: StartStep[] = [
-  // It brings neither of the two with it (server/src/claudeCli.ts, codexCli.ts), and that has to be said before the download.
-  [IconLink, 'Sign in and connect', 'Confirm the code it shows, then sign in to Claude, OpenAI or both. It runs the Claude Code or Codex you have installed.'],
+  // It brings none of them with it (server/src/claudeCli.ts, codexCli.ts, antigravityCli.ts), and that has to be said before the download.
+  [IconLink, 'Sign in and connect', 'Confirm the code it shows, then sign in to the agents you use. It runs the Claude Code, Codex or Antigravity CLI you have installed.'],
   [IconFolderOpen, 'Open a project', 'Pick a folder on your Mac. That is where your agents get to work.'],
 ];
 
@@ -404,7 +405,7 @@ export const CLOSING = {
   turn: 'Your turn. Say hey.',
   /** Sent, for the moment it takes to open the app. */
   sent: ['On it.', 'Opening Lines.'],
-  price: 'Costs nothing to try, with the Claude or ChatGPT plan you already have.',
+  price: 'Costs nothing to try, with the Claude, ChatGPT or Antigravity plan you already have.',
 };
 
 export const FOOT = {

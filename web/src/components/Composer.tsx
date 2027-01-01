@@ -444,6 +444,7 @@ export function Composer({
   const canInterrupt = useCan('interrupt') && !readOnly;
   const canSetModel = useCan('setModel') && !readOnly;
   const canSetMode = useCan('setPermissionMode') && !readOnly;
+  const agy = useStore(s => s.antigravity);
   const openaiConnected = useStore((s) => s.openaiAuth?.loggedIn === true);
   const claudeCli = useStore((s) => s.claudeCli);
   const codexCli = useStore((s) => s.codexCli);
@@ -458,8 +459,8 @@ export function Composer({
    * other provider is not a plain `setModel` any more — it is the confirmed,
    * conversation-dropping `switchProvider` below.
    */
-  const hasRun = Boolean(session.claudeSessionId || session.codexThreadId);
-  const otherProvider: ModelProvider = provider === 'openai' ? 'anthropic' : 'openai';
+  const hasRun = Boolean(session.claudeSessionId || session.codexThreadId || session.antigravitySessionId);
+  const others: ModelProvider[] = ['anthropic', 'openai', 'antigravity'];
   /**
    * Why that switch can't run right now, if it can't — the same predicate the
    * server guards with, so a blocked option explains itself in the dropdown
@@ -468,7 +469,8 @@ export function Composer({
    */
   const switchBlock = hasRun ? providerSwitchBlock(session) : null;
   const modelUnavailable: Partial<Record<ModelProvider, string>> = {
-    ...(switchBlock ? { [otherProvider]: switchBlock.reason } : {}),
+    ...(!agy || agy.reason ? {antigravity:agy?.reason || 'Antigravity unavailable'} : {}),
+    ...(switchBlock ? Object.fromEntries(others.filter(p => p !== provider).map(p => [p, switchBlock.reason])) : {}),
     ...(openaiConnected || provider === 'openai'
       ? {}
       : { openai: 'Connect an OpenAI account in Settings' }),
@@ -1009,7 +1011,7 @@ export function Composer({
   const kubiOrigin = useKubiOrigin();
   const designing = session.permissionMode === 'plan' && session.planDesign === true;
   const designOffered =
-    canSetMode && session.permissionMode === 'plan' && (designing || kubiOrigin !== null);
+    caps.planMode && canSetMode && session.permissionMode === 'plan' && (designing || kubiOrigin !== null);
   const setPlanDesign = (on: boolean) => send({ type: 'setPlanDesign', sessionId: session.id, on });
   const settle = () => settlePlanDesign(session.id);
   const designControl = !designOffered || (designing && settleBeside) ? null : designing ? (
@@ -1646,7 +1648,7 @@ export function Composer({
               ? isStudio(session.workflow.def)
                 ? 'Describe your video idea. Attach references if you have them…'
                 : 'Describe the task — this kicks off the workflow…'
-              : `Message ${provider === 'openai' ? 'Codex' : 'Claude'}…${
+              : `Message ${provider === 'openai' ? 'Codex' : provider === 'antigravity' ? 'Antigravity' : 'Claude'}…${
                   compact ? '' : ` (↵ to send, ⇧↵ for newline${steers ? ', ⌥↵ to queue' : ''})`
                 }`
           }

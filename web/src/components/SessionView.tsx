@@ -597,9 +597,9 @@ export function SessionView({ sessionId, onEditWorkflows }: { sessionId: string;
       <ConfirmModal
         opened={dialog === 'quick-replies'}
         title="Prefer full replies?"
-        message="Turn off Quick replies in Transcript settings."
+        message="Turn off Quick replies in Transcript settings to see saved and new replies in full."
         cancelLabel="Got it"
-        confirmLabel="Open settings"
+        confirmLabel="Open Transcript settings"
         onCancel={() => setDialog(null)}
         onConfirm={() => setDialog('transcript')}
       />

@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.131",
+      "date": "2027-01-01",
+      "items": [
+        {
+          "text": "You can now run sessions on Google’s Gemini models with your own Antigravity account: sign in to the Antigravity CLI on your computer, then pick Gemini Helium or Gemini Hydrogen like any other model (needs the newest desktop app).",
+          "image": "web-0.1.131-gemini-antigravity.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.130",
       "date": "2027-01-01",
       "items": [
@@ -1510,5 +1520,10 @@
       ]
     }
   ],
-  "desktopPending": []
+  "desktopPending": [
+    {
+      "text": "You can now ask follow-up questions in Plan mode without replacing the plan you’re reviewing.",
+      "image": "desktop-next-plan-follow-ups.png"
+    }
+  ]
 }

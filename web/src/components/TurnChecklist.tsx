@@ -256,7 +256,7 @@ const StepRow = memo(function StepRow({
             )}
           </ReadingSlot>
           {/* A new label or status crossfades: active → done fades the shimmer out. */}
-          <Text component="div" size="sm" c="dimmed" style={{ minWidth: 0, flex: 1 }}>
+          <Text size="sm" c="dimmed" component="div" style={{ minWidth: 0, flex: 1 }}>
             <CrossfadeLine
               value={label}
               same={sameLabel}
@@ -305,7 +305,7 @@ const StepRow = memo(function StepRow({
 });
 
 /**
- * A folded turn's body as a checklist (Compact level). Passthrough items — a
+ * A folded turn's body as a checklist. Passthrough items — a
  * pending permission, a failed result with Retry — render inline between rows,
  * never inside a step.
  */

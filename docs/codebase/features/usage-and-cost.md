@@ -19,8 +19,8 @@ Every place spend is measured and shown, all fed by the same accumulate-on-`resu
 - **Per-workflow-step** — the same three numbers in the workflow stepper, so users can see which
   step of a running workflow is expensive or slow without opening the transcript.
 - **Per-turn (transcript)** — cost + duration for one agent turn, rendered as a chip pair on
-  the turn's Compact-level header card, or a small right-aligned meta line when there is no
-  card (a text-only turn, or Full/Grouped level) — see
+  the turn header or last checklist row, or a small right-aligned meta line for
+  a text-only turn — see
   [transcript-rendering](transcript-rendering.md#noise-reduction).
 - **Usage history** — a day-resolution spend ledger, browsable by day/week/month/year from the
   same hover card, so "what did I spend this month?" has an answer beyond the all-time rollup.
@@ -532,7 +532,7 @@ session-level `hasEstimatedSpend` reading.
 - A result carrying neither `total_cost_usd` nor `usage` opens no row (no zero-cost
   placeholder).
 - Only chat-turn spend is counted. The internal helper queries (step-output consolidation,
-  `autoName`, `summarizeTurn`) hardcode their own cheap model and their `total_cost_usd`/`usage`
+  `autoName`) hardcode their own cheap model and their `total_cost_usd`/`usage`
   is never read, so their spend is excluded — the table under-reports true account spend by
   whatever those helpers cost.
 - `costByModel` is additive; only the repair script rebuilds it.
@@ -730,3 +730,5 @@ not told".
 Each plan wears its provider's mark, **always** — which vendor a number belongs to is part of
 reading it, not a tiebreaker for when two are on screen. See
 [openai-codex-sessions](openai-codex-sessions.md).
+
+See [Antigravity sessions](google-antigravity-sessions.md) for Gemini availability, CLI authentication and capability limits.

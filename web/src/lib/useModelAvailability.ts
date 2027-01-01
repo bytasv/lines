@@ -17,13 +17,14 @@ export function useModelAvailability(): {
   unavailable: Partial<Record<ModelProvider, string>>;
   warn: Partial<Record<ModelProvider, string>>;
 } {
+  const agy = useStore(s=>s.antigravity);
   const openaiConnected = useStore((s) => s.openaiAuth?.loggedIn === true);
   const claudeCli = useStore((s) => s.claudeCli);
   const codexCli = useStore((s) => s.codexCli);
   const claudeWarn = cliWarning(claudeCli, 'Claude Code');
   const codexWarn = cliWarning(codexCli, 'Codex');
   return {
-    unavailable: openaiConnected ? {} : { openai: 'Connect an OpenAI account in Settings' },
+    unavailable: {...(openaiConnected ? {} : { openai: 'Connect an OpenAI account in Settings' }),...(!agy || agy.reason ? {antigravity:agy?.reason || 'Antigravity unavailable'} : {})},
     warn: { ...(claudeWarn ? { anthropic: claudeWarn } : {}), ...(codexWarn ? { openai: codexWarn } : {}) },
   };
 }

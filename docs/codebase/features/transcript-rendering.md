@@ -29,7 +29,7 @@ How everything in the transcript is drawn: text, tool calls, and subagent runs.
   CLI. Every SDK message carries `parent_tool_use_id` when it was produced by such a subagent.
   This nests a subagent's transcript under its spawning card instead of flattening it into the
   main agent's stream, excludes subagent messages from every piece of main-agent state (context
-  usage, workflow step output, turn summaries), and gives the spawning card its own header,
+  usage and workflow step output), and gives the spawning card its own header,
   container, and agent-identity badge — its glyph shared with the live `ActivityRow` via one lookup
   so a running agent and the card that replaces it always match.
 - **Files to the library** — a file named in a reply (its chip or its strip tile) can be dragged
@@ -47,7 +47,7 @@ How everything in the transcript is drawn: text, tool calls, and subagent runs.
 - `web/src/lib/transcript.ts` (`buildTranscript`) — nests rendering; also dedupes the
   per-turn `system`/`init` row and drops noisy workflow markers before render (see
   "Noise reduction" below)
-- `server/src/sessions.ts` (`handleWorkerEvent`, `collectTurns`, `scanTurnActivity`) — excludes
+- `server/src/sessions.ts` (`handleWorkerEvent`, `collectTurns`) — excludes
   subagent messages from main-agent state
 
 ## Files
@@ -80,7 +80,7 @@ How everything in the transcript is drawn: text, tool calls, and subagent runs.
 - `web/src/components/QuestionPrompt.tsx` — `OptionCard`'s `readOnly` mode, `QuestionReview`
 - `shared/types.ts` — `subagentParentId`
 - `server/src/sessions.ts` — `handleWorkerEvent` (context-usage gate), `collectTurns`
-  (turn-output scan), `scanTurnActivity` (turn-summary scan, extracted from `summarizeTurn`)
+  (turn-output scan)
 - `web/src/lib/transcript.ts` — `ToolBlock.children`, `ToolBlock.background`,
   `LiveActivity.subagent` / `subagentType`, `Sink`, `sinkFor`, `buildTranscript`, `isQuestionTool`,
   `reuseTool`'s `background` compare, the `system-init` model-dedup tracker, `ResultItem`
@@ -163,7 +163,7 @@ How everything in the transcript is drawn: text, tool calls, and subagent runs.
   `readOnly` mode: the exact cards the live prompt offered, with what was picked still checked and
   everything else dimmed
 - `isQuestionTool(name)` — true for `'AskUserQuestion'`; used to isolate the call into its own
-  single-tool group at every grouping level and to mark that group a `foldAgentTurns` boundary
+  single-tool group and to mark that group a `foldAgentTurns` boundary
 - `subagentParentId(msg)` — pure predicate; returns the owning spawn call's id, or `null` for
   main-agent messages
 - `Sink` / `sinkFor(parentId)` — per-agent assistant-message accumulator (`items`, `openGroup`,
@@ -177,8 +177,6 @@ How everything in the transcript is drawn: text, tool calls, and subagent runs.
   `taskId`-keyed map that resolves whichever of the two in place when the matching
   `task_notification` lands. See [background-tasks](background-tasks.md), which also covers the
   `Composer`/sidebar/alert surfaces this doc doesn't
-- `scanTurnActivity(events)` — pure; the tool-call/error/final-text scan behind the turn summary,
-  subagent-excluded
 - `isAgentTool(name)` — true for `'Agent'` or `'Task'`; the harness names the spawn tool `Agent`,
   the SDK's own types/docs call it `Task`, and persisted transcripts contain both, so every
   consumer matches on this rather than one literal
@@ -267,10 +265,10 @@ card here would duplicate it), and so does an error (the result text is the poin
 call (nothing to review, so the card stays rather than vanishing).
 
 That bare review also never gets buried: `buildTranscript` isolates every `AskUserQuestion` call
-into its own single-tool group regardless of the session's tool-grouping level (`isolated =
+into its own single-tool group (`isolated =
 !groupTools || isQuestionTool(tool.name)`), which `ToolGroup` renders as an ungrouped card since a
 one-tool group carries no group chrome. `foldAgentTurns` treats that single-tool question group as
-a boundary, the same way it already treats a pending `ExitPlanMode` — so at Compact level the
+a boundary, the same way it already treats a pending `ExitPlanMode` — so the
 question always renders as its own top-level item between two folded turn halves, never hidden
 inside one.
 
@@ -295,10 +293,7 @@ nesting on reload with no migration.
 
 Server (`handleWorkerEvent`): an `assistant` message only updates the live `contextUsage` reading
 when `subagentParentId` is null. `collectTurns` skips any `sdk` event with a non-null
-`subagentParentId` before scanning for turn output. `summarizeTurn` calls `scanTurnActivity`,
-which applies the same skip before building the tool-call list handed to the Haiku summarization
-prompt (the spawn call itself survives — it's a main-agent tool use — so the summary still reads
-as "spawned an Explore subagent").
+`subagentParentId` before scanning for turn output.
 
 Web (`buildTranscript`): one pass over events, routing each `assistant` message through
 `sinkFor(subagentParentId(msg))`. A `null` parent id (or a parent id naming a spawn block no
@@ -347,7 +342,12 @@ letting them through made the row flip between concurrent background agents and 
 (correctly labeled) background card. Full detail, plus the server-side tracking and the
 composer/sidebar/alert surfaces, live in [background-tasks](background-tasks.md).
 
-### Turn checklist (Compact level)
+### Turn checklist
+
+The transcript always groups tools and folds work into expandable turns, including inside
+"Full reply". Older display-density and summary preferences are ignored. The bridge no longer
+requests a separate turn summary, and stored `turn-summary` events have no effect on the display.
+Manual context compaction remains independent.
 
 A folded `agent-turn` card renders its body as a checklist when it has at least one step
 (`web/src/lib/turnSteps.ts`, `TurnChecklist.tsx`). A turn with only passthrough items keeps the
@@ -367,7 +367,8 @@ flat list. Steps come from one of two sources:
   `input.description` by that, file tools by file name, and other tools by a phrase or tool name plus
   input.
 
-Status: `failed` when any tool in the step has `isError`; `active` on the last step while the turn is
+Tool errors appear on the individual actions when expanded. Inferred steps are
+`active` on the last step while the turn is
 live and its card is the transcript's tail (text streaming below the card settles it to done);
 `pending` for a listed task not yet started; otherwise `done`. Each row's action count, with the
 `groupSummary` breakdown as its tooltip, and its `+N −N` totals come from `actionCount`,
@@ -408,10 +409,10 @@ into the turn around it, which is the intended reading.
 
 **Result row becomes a chip, not a row.** A successful (`!isError && !stopped &&
 !recovering`) `result` item renders nothing when it is a child of an `agent-turn` card
-(Compact level) — the turn's cost and duration are carried by the card (header chips, or the last checklist row when a checklist shows), via
+— the card carries cost and duration on its header or the last checklist row via
 `turnToolStats(turn.items).result` and the shared `formatSpendUsd`/`formatDuration`
-(`web/src/lib/format.ts`). At top level (a text-only turn, or Full/Grouped level, where
-nothing folds) it renders a small right-aligned dimmed meta line (`$0.42 · 29s`) instead
+(`web/src/lib/format.ts`). At top level (a text-only turn) it renders a small
+right-aligned dimmed meta line (`$0.42 · 29s`) instead
 of a centered "turn done" row. `Item` learns whether it's inside a card from a new
 `inTurn` prop, passed by `AgentTurn`'s children map — the same prop-threading pattern
 already used for `retryKey`/`activeGroupKey`. A failed or stopped result keeps its centered row
@@ -488,14 +489,13 @@ item of its own, and is shown only while it still applies to the last result. Ol
   context ring, and reload back-compat. For `AskUserQuestion`: confirm an answered question shows
   the option cards already picked with no click needed, no chevron, and no separate "Claude asked"
   card below it (exactly one review on screen); confirm it sits as its own top-level item between
-  two folded turns at Compact level; confirm a still-pending question stays an ordinary collapsed
+  two folded turns. Confirm a still-pending question stays an ordinary collapsed
   card with the live `QuestionPrompt` as the only interactive copy; confirm a denied/expired
   question is unchanged (collapsible card plus the separate "Claude asked" re-send card); confirm
-  the placement and open state survive a tool-grouping-level switch and a page reload.
+  the placement and open state survive a page reload.
 - `server/src/sessions.turns.test.ts` — a subagent's final text landing after the main agent's
   does not become the turn output; a subagent's `ExitPlanMode`/plan-file write does not turn an
-  ordinary turn into a plan turn; `scanTurnActivity` drops a subagent's tool calls while keeping
-  its parent spawn call and the main agent's final text. These build spawn inputs with only
+  ordinary turn into a plan turn. These build spawn inputs with only
   `subagent_type` + `description` — exactly the degraded path `parseTaskInput` must handle.
 - `server/src/sessions.context.test.ts` — `subagentParentId` recognizes a subagent message and
   returns `null` for a main-agent one; documents the gate `handleWorkerEvent` applies (the
@@ -563,14 +563,14 @@ item of its own, and is shown only while it still applies to the last result. Ol
 - An `AskUserQuestion` call's answer is read from its tool result's prose, not from its input —
   the input only ever contains the questions asked.
 - Every `AskUserQuestion` call — pending, answered, or errored — is isolated into its own
-  single-tool group at every tool-grouping level and treated as a `foldAgentTurns` boundary (like
+  single-tool group and treated as a `foldAgentTurns` boundary (like
   a pending `ExitPlanMode`), so the question always renders as its own top-level transcript item:
-  never grouped with neighbouring tool calls, never folded inside a Compact-level agent turn. Only
+  never grouped with neighbouring tool calls, never folded inside an agent turn. Only
   once it settles successfully does the card itself also drop its row (previous rule); while
   pending or on error it is still top-level, just an ordinary collapsible card there.
 - A subagent's assistant text and tool calls are never counted as main-agent output: workflow step
-  output (`collectTurns`), the turn summary (`scanTurnActivity`), and the live context-usage
-  reading (`handleWorkerEvent`) are all derived from main-agent messages only.
+  output (`collectTurns`) and the live context-usage reading (`handleWorkerEvent`) are both
+  derived from main-agent messages only.
 - A subagent's tool calls and text nest under its spawning card (`ToolBlock.children`), never
   inline in the main transcript or folded into the main agent's tool group.
 - A subagent cannot itself spawn another subagent (harness restriction), so nesting is one level
@@ -653,9 +653,8 @@ item of its own, and is shown only while it still applies to the last result. Ol
   That divider sits above the prompt that first ran on the new model, because the switch
   happens before that prompt is sent. A cross-provider switch is a separate marker
   (`ProviderSwitchItem`) and is unaffected.
-- A successful turn's cost and duration render as chips on the turn's header (Compact
-  level) rather than as their own centered row; a turn with no header card (text-only,
-  or Full/Grouped level) shows them as a small right-aligned dimmed line instead. A
+- A successful turn's cost and duration render on the folded turn or, for text-only
+  turns, a small right-aligned dimmed line. A failed
   or stopped turn keeps its centered row, dimmed error text, and Retry affordance; a turn the bridge
   is re-sending draws no row. Only the success case moved.
 - Only three workflow-marker events render in the transcript: `started` (as an invisible
@@ -677,8 +676,7 @@ item of its own, and is shown only while it still applies to the last result. Ol
   server name ends at the first `__`, so a server name containing `__` would split wrongly.
 - A provider with no brand logo in the web table gets a neutral plug, and logos are never fetched
   over the network: a fetch would tell a third party which services the user connects.
-- A checklist turn has no header line: its cost and duration sit on the last row, and the AI turn summary (when
-  summaries are on) shows above the rows once the turn ends.
+- A checklist turn has no header line. Its cost and duration sit on the last row.
 - The activity row ("Thinking…") is hidden once a checklist shows, except while a plan is being written,
   since no step names those yet.
 - A task list is a presentation source only: no event is added, and old transcripts holding task calls reflow on
@@ -777,7 +775,7 @@ item of its own, and is shown only while it still applies to the last result. Ol
 - `reconcileItems` (`transcript.ts`) hands a rebuilt item back its previous object identity
   when every field `buildTranscript` can later mutate in place is unchanged —
   `ToolBlock.result`/`isError`/`snapshot`/`children`, permission `.resolution`/`.data`,
-  `ResultItem.summary`/`stopped`, `system-init`'s `changed` flag, and streaming/assistant
+  `ResultItem.stopped`, `system-init`'s `changed` flag, and streaming/assistant
   text. This is what makes `memo` on
   `Item`/`AgentTurn`/`ToolGroup`/`ToolCallCard` actually skip work (a rebuild recreates every
   item from scratch otherwise) and what lets the `toolDiffCache` `WeakMap` (keyed on the

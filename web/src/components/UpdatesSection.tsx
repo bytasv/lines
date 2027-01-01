@@ -43,6 +43,7 @@ export function UpdatesSection({ onOpenWhatsNew }: { onOpenWhatsNew: () => void 
   const worker = useStore((s) => s.workerStatus);
   const update = useStore((s) => s.updateStatus);
   const claudeCli = useStore((s) => s.claudeCli);
+  const agy = useStore(s => s.antigravity);
   const codexCli = useStore((s) => s.codexCli);
 
   const updateAvailable = update?.state === 'available';
@@ -109,6 +110,8 @@ export function UpdatesSection({ onOpenWhatsNew }: { onOpenWhatsNew: () => void 
             ) : undefined
           }
         />
+
+        {agy && <VersionRow name="Antigravity CLI" version={agy.version || undefined} detail={agy.reason || 'minimum 1.6.7'} />}
 
         {/* The other engine's CLI, on the same terms. Shown even when it is fine,
             like the Claude row: "installed, and this is the version" is what makes

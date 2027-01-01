@@ -24,7 +24,7 @@ import { randomBytes } from 'node:crypto';
 // query with codex thread options as query options, which workerClient.ts only
 // warns about. Failing the handshake is the only way that reads as the mismatch
 // it is.
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 /** Explicit pin for local dev; unset means "bind :0 and let the OS pick", which
  *  is the default so two Lines instances can never fight over a port. */
@@ -410,7 +410,7 @@ export type BridgeToWorker =
        * than SDK query options, and `tools` is ignored — the Codex SDK can host no
        * in-process MCP server.
        */
-      engine?: 'codex';
+      engine?: 'codex' | 'antigravity';
     }
   | { type: 'interrupt'; sessionId: string }
   /** Stop one background task (a backgrounded subagent or Bash command). The CLI

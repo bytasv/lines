@@ -1,3 +1,4 @@
+import { agyStatus, agyQuota, discoverAgyModels, knownModels } from './antigravityCli.ts';
 import http from 'node:http';
 import { devRuntime, DEV_UPDATING } from './devRuntime.ts';
 import fs from 'node:fs';
@@ -1239,6 +1240,15 @@ async function handleConnection(
   ctx.sockets.set(ws, access);
   const hello = JSON.stringify(buildHello(ctx, access, { local, encrypted: !!peerKey }, attested?.grant));
   ws.send(hello);
+  if (access.scope === 'owner' && agyStatus().reason === '') {
+    void discoverAgyModels();
+    const refresh = () => void agyQuota().then(usage=>{
+      if (usage && ws.readyState === 1) ws.send(JSON.stringify({type:'agyQuota',usage}));
+    });
+    refresh();
+    const timer = setInterval(refresh, 125000);
+    ws.on('close',()=>clearInterval(timer));
+  }
   const helloAt = Date.now();
   console.log(
     `[ws] hello → ${connId.slice(0, 8)} user=${userId} ${attested ? 'relayed' : local ? 'local' : 'lan'}` +
@@ -1425,7 +1435,7 @@ function buildHello(
     // From the local cache, so counts render before the first pull lands (and
     // while storage is unreachable) instead of showing blanks.
     recipeStats: ctx.recipes.allStats(),
-    models: DEFAULT_MODELS,
+    models: DEFAULT_MODELS.filter(m=>m.provider!=='antigravity' || (knownModels()?.includes(m.id) ?? true)),
     recentDirs: ctx.store.loadRecentDirs(),
     projects: ctx.store.loadProjects(),
     projectKeys: ctx.projectKeys.all(),
@@ -1436,6 +1446,7 @@ function buildHello(
     spendHistory: ctx.spendHistory.snapshot,
     auth: ctx.auth.getStatus(),
     openaiAuth: ctx.openaiAuth.getStatus(),
+    antigravity: (({version,reason})=>({version,reason}))(agyStatus()),
     storage: ctx.sync.status,
     // So a browser connecting mid-outage learns about it without waiting for
     // the next transition (which may never come).

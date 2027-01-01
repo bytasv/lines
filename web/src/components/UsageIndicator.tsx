@@ -506,7 +506,7 @@ function SpendBlock({
   );
 }
 
-const PLAN_NAMES: Record<ModelProvider, string> = { anthropic: 'Claude', openai: 'ChatGPT' };
+const PLAN_NAMES: Record<ModelProvider, string> = { antigravity: 'Antigravity', anthropic: 'Claude', openai: 'ChatGPT' };
 
 interface Plan {
   notice?: string;
@@ -519,7 +519,7 @@ interface Plan {
   /** The provider's own usage page. */
   manageUrl: string;
   /** Sent by the menu's Disconnect. */
-  signOut: ClientMessage;
+  signOut?: ClientMessage;
   /** What is going on with the provider's connection; absent while all is well. */
   status?: ClaudeConnection;
   /** This provider's reset credits can be redeemed from the card (OpenAI only). */
@@ -599,9 +599,9 @@ function PlanBlock({ plan }: { plan: Plan }) {
                 >
                   <span className={composer.menuItemLabel}>Manage usage</span>
                 </Menu.Item>
-                <Menu.Item onClick={() => send(plan.signOut)}>
+                {plan.signOut && <Menu.Item onClick={() => send(plan.signOut!)}>
                   <span className={composer.menuItemLabel}>Disconnect</span>
-                </Menu.Item>
+                </Menu.Item>}
               </Menu.Dropdown>
             </Menu>
           )}
@@ -762,7 +762,9 @@ export function UsageIndicator({
   const signedOut = connection?.state === 'signed-out';
   const showClaude = isGuest ? claudeData !== null : Boolean(auth?.loggedIn) || signedOut;
   const showOpenai = isGuest ? openaiData !== null : Boolean(openaiAuth?.loggedIn);
-  if (!showClaude && !showOpenai) return null;
+  const agy = useStore(s => s.agyQuota);
+  const showAgy = !isGuest && !!agy;
+  if (!showClaude && !showOpenai && !showAgy) return null;
 
   // Rollup over the sessions the store already holds — deleting a session drops
   // its spend, and a session that hasn't had a turn since `costByModel` existed
@@ -818,6 +820,10 @@ export function UsageIndicator({
     });
   }
 
+  if (showAgy) plans.push({
+    provider:'antigravity',usage:agy,accountLabel:'Antigravity',manageUrl:'https://antigravity.google/',
+    allTimeRows:[],periodRows:[],sessionRows:[],
+  });
   const heading = isGuest ? (hostName ? `${hostName}’s plan` : 'Host’s plan') : 'Plan usage';
   const card: UsageCardProps = { plans, heading, period, onPeriod: setPeriod, tzNote, models };
   if (placement === 'cards') return <UsageCards {...card} />;

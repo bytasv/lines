@@ -248,7 +248,7 @@ guarantees the park stays clean regardless of `failed`'s value.
 
 ### Compacting a parked step
 
-Codex can present a plan card after the planning step has parked.
+Codex and Antigravity can present a plan card after the planning step has parked.
 Approving it restores `waiting-approval` before advancing the workflow. Approval
 comments go through `approveWithNote` so the planning step can incorporate them
 before the implementation step starts.
@@ -969,8 +969,8 @@ is attached to, which is not known until the run. The runner handles it with the
 - `runStep`'s silent early-return paths must call `SessionManager.persistMeta` before
   returning, so a cleared flag and bumped `stepIndex` always reach the client instead of
   relying on a broadcast that never comes.
-- Consolidation reuses the transcript-walking pattern from `lastAssistantText`/`summarizeTurn`
-  and the one-shot non-agentic query shape from `summarizeTurn`/`autoName`, rather than
+- Consolidation reuses the transcript-walking pattern from `lastAssistantText`
+  and the one-shot non-agentic query shape from `autoName`, rather than
   introducing a new query pattern.
 - `advance()` is `async`; callers fire it with `void this.advance(sessionId)` since nothing
   downstream awaits its completion.

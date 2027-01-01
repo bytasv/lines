@@ -7,6 +7,7 @@ import type {
   Actor,
   Attachment,
   MentionRange,
+  PermissionRequestData,
   QueuedPrompt,
   ServerMessage,
   SessionMeta,
@@ -769,6 +770,29 @@ describe('Quick view: the note that asks for a short version', () => {
     off.sessions.handleWorkerEvent(SID, { type: 'result', subtype: 'success' });
     off.sessions.userPrompt(SID, 'again');
     assert.deepEqual(texts(off.pushes.at(-1)), ['again', QUICK_PROMPT]);
+  });
+
+  test('Antigravity gets the same default and opt-out on its flattened prompt', () => {
+    const h = ready({ model: 'agy:gemini-helium' });
+    h.sessions.userPrompt(SID, 'hello');
+    assert.equal(h.pushes.at(-1)?.text, `hello\n\n${QUICK_PROMPT}`);
+    h.sessions.handleWorkerEvent(SID, { type: 'result', subtype: 'success' });
+    h.store.saveSettings({ quickReplies: false });
+    h.sessions.userPrompt(SID, 'again');
+    assert.equal(h.pushes.at(-1)?.text, 'again');
+  });
+
+  test('an Antigravity plan without a chat message keeps its short version on the approval card', () => {
+    const h = ready({ model: 'agy:gemini-helium', permissionMode: 'plan' });
+    h.sessions.userPrompt(SID, 'plan it');
+    assert.equal(h.pushes.at(-1)?.text, `plan it\n\n${QUICK_PLAN_PROMPT}`);
+    h.sessions.handleWorkerEvent(SID, { type: 'result', subtype: 'success' });
+    const short = shortPlan(3);
+    const plan = '```quick\n' + JSON.stringify(short) + '\n```\n\n# A list';
+    h.sessions.handleWorkerEvent(SID, { type: 'agy_plan', plan });
+    const card = h.events().find((e) => e.kind === 'permission')!.data as PermissionRequestData;
+    assert.deepEqual(card.quick, short);
+    assert.equal(card.input.plan, '# A list');
   });
 
   test('settling a tool turn skips the separate summary query and event', async () => {

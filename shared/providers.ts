@@ -149,6 +149,12 @@ const OPENAI: ProviderCapabilities = {
 const TABLE: Record<ModelProvider, ProviderCapabilities> = {
   anthropic: ANTHROPIC,
   openai: OPENAI,
+  antigravity: {
+    streaming: true, approvals: true, planMode: true, interject: false,
+    interjectPdf: false, compact: false, contextWindow: true, rewind: false,
+    linesTools: true, mcpConnections: true, cost: false, planSideChat: false,
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
+  },
 };
 
 export function capabilitiesFor(provider: ModelProvider): ProviderCapabilities {
@@ -206,6 +212,11 @@ const TIER_MAP: Record<string, string> = {
 export function equivalentModel(id: string, provider: ModelProvider): string {
   const resolved = resolveModelId(id);
   if (providerForModel(resolved) === provider) return resolved;
+  if (provider === 'antigravity') return /haiku|luna|terra|sonnet|sol/.test(resolved) ? 'agy:gemini-4-hydrogen' : 'agy:gemini-helium';
+  if (providerForModel(resolved) === 'antigravity') {
+    const fast = resolved.includes('hydrogen');
+    return provider === 'anthropic' ? (fast ? 'claude-sonnet-5-6' : 'claude-opus-5-6') : (fast ? 'gpt-6.2-sol' : 'gpt-6.3-astra');
+  }
   const mapped = TIER_MAP[resolved];
   return mapped && providerForModel(mapped) === provider ? mapped : id;
 }

@@ -214,3 +214,5 @@ version now bumps with each user-facing commit, so the web row moves with the ch
 - [model-selector](model-selector.md) — the picker's `warn` option and its click-through to
   this pane.
 - [whats-new](whats-new.md) — the changelog section beside this pane and the web version bump
+
+See [Antigravity sessions](google-antigravity-sessions.md) for Gemini availability, CLI authentication and capability limits.

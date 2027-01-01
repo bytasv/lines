@@ -1630,7 +1630,7 @@ export class WorkflowEngine {
   private pendingRefusal(meta: SessionMeta): string | undefined {
     if (meta.workflow?.started) return 'This session’s workflow has already started.';
     if (goalDrivesTurns(meta.goal)) return 'A goal is driving this session.';
-    if (meta.claudeSessionId || meta.codexThreadId || meta.queued?.length) {
+    if (meta.claudeSessionId || meta.codexThreadId || meta.antigravitySessionId || meta.queued?.length) {
       return 'A workflow can only be picked before the first prompt.';
     }
     if (this.store.loadTranscriptRaw(meta.id).length > 0) {
@@ -2003,14 +2003,11 @@ export class WorkflowEngine {
     // attaching a workflow writes step 0's model onto the session up front, so by
     // the time the step runs `meta.model` already agrees with it and would report
     // no crossing at all. The resume pointers are the thing that cannot move.
-    const strandedConversation =
-      stepProvider === 'openai' ? meta.claudeSessionId : meta.codexThreadId;
-    const crossesProvider =
-      Boolean(strandedConversation) &&
-      providerSwitchNeedsFreshStart(
-        stepProvider === 'openai' ? 'anthropic' : 'openai',
-        stepProvider,
-      );
+    const crossesProvider = Boolean(
+      (meta.claudeSessionId && providerSwitchNeedsFreshStart('anthropic', stepProvider)) ||
+      (meta.codexThreadId && providerSwitchNeedsFreshStart('openai', stepProvider)) ||
+      (meta.antigravitySessionId && providerSwitchNeedsFreshStart('antigravity', stepProvider))
+    );
     // One crossing is not an authoring mistake: the user switched this session's
     // provider by hand (SessionManager.switchProvider), so the conversation this
     // step would inherit is one the switch already replaced — there is nothing
@@ -2035,6 +2032,15 @@ export class WorkflowEngine {
           'providers — turn on “Fresh start” for this step, then Retry.',
       );
       return;
+    }
+    if (stepProvider === 'antigravity' && content.packageTool?.mode !== 'run') {
+      const problem = this.sessions.modelMissing(effective.model)?.reason;
+      if (problem) {
+        meta.workflow.stepStatuses[i] = 'waiting-approval';
+        meta.workflow.stepFailure = 'pre-run';
+        this.sessions.failTurn(sessionId,problem);
+        return;
+      }
     }
     // Drop the old provider's conversation *before* setModel, which refuses a
     // cross-provider switch on a session that still has one. The hand-off text

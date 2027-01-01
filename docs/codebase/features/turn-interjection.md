@@ -241,7 +241,7 @@ message with the streamed text.
 - `server/src/sessions.compact.test.ts` — refused (`settled`) while a manual compaction's `running`
   status is covering the session
 - `server/src/sessions.turns.test.ts` — an interjection does not split `collectTurns`' turn count;
-  a step slice containing one is still a single turn; `scanTurnActivity` is unchanged by one
+  a step slice containing one is still a single turn
 - `server/src/messageAuthz.test.ts` — `interjectQueued` follows `prompt` (denied at `view`, allowed
   at `prompt`); the `promptNeedsApproval` refusal itself is asserted in the queue test, not here
 - `server/src/queueFold.test.ts` — the fold rule (open up to four, folded from five, the user's choice both ways, never folded while editing) and the wheel boundary at the top, middle and bottom of a list, and for a list shorter than its cap
@@ -289,7 +289,7 @@ message with the streamed text.
 
 - `'interject'` is a separate `TranscriptEvent`/`TranscriptItem` kind, not a flag on `'user'`.
   Every turn-boundary scan keys on `kind === 'user'` — `withoutCompactSpans`, `collectTurns`,
-  `lastPromptForRetry`, `lastAssistantText`, `summarizeTurn`, and
+  `lastPromptForRetry`, `lastAssistantText`, and
   `foldAgentTurns` — and all of them stay correct untouched only because an interjection is a
   different kind.
 - The push reuses `queryTokens.get(sessionId)` instead of resolving a fresh access token, because

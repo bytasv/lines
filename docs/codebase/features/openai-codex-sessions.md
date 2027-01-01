@@ -28,8 +28,7 @@ Two decisions shape the whole feature.
 **Codex events are normalized into Claude SDK message shapes on the bridge**, rather than given
 a transcript kind of their own. The bridge's turn machinery — not just the renderer — is keyed
 to those shapes: the `msg.type === 'result'` settle pass alone drives status, token accounting,
-spend, the queue flush, the workflow advance and the turn summary, and
-`markTurnLive`, `collectTurns`, `scanTurnActivity` and the rewind anchor
+spend, the queue flush and the workflow advance. `markTurnLive`, `collectTurns` and the rewind anchor
 scan all read `assistant`/`user` content blocks. A distinct kind would silently no-op every one
 of them. Normalization also buys streaming for free: a delta wearing the `stream_event`
 envelope is droppable under backpressure and collapsible on the client without a line of new
@@ -65,6 +64,9 @@ scattered `=== 'openai'` checks.
   the app-server child when the `codex` binary on disk changes and no turn is running, so a CLI
   upgrade takes effect without a restart. A steer carries `clientUserMessageId`, echoed back on
   the `userMessage` item the bridge treats as its ack (see [turn-interjection](turn-interjection.md)).
+After a plan is answered, discussion uses Default collaboration with the read-only sandbox.
+Only a dedicated plan item or a complete trailing `<proposed_plan>` block replaces the plan.
+
 - `server/src/codexPlanMode.ts` — the `collaborationMode` a turn runs with; a chosen
   effort rides it verbatim, and `applyModePreset` fills it from codex's own preset only
   when the user chose none. See [reasoning-effort-selection](reasoning-effort-selection.md).
@@ -153,7 +155,7 @@ the transport was.
 - Extra project folders are `writableRoots` of the workspace-write sandbox, next to the working
   directory, so Accept edits writes there without a card.
 - A stopped codex turn settles as stopped, never as a failure with a Retry.
-- A session-scoped helper query (auto-name, turn summary, step consolidation, provider-switch
+- A session-scoped helper query (auto-name, step consolidation, provider-switch
   hand-off) prefers that session's own provider — a codex session is titled by codex, a Claude
   session by Claude — and falls back to the other provider when the preferred one is absent or
   answers null. A helper with no session (the MCP judge) has no provider to prefer and stays
@@ -295,3 +297,5 @@ Intentional differences, not gaps: reported cost, the plan side chat, and Lines 
   this is one code path instead of two dials with no documented precedence. See
   [reasoning-effort-selection](reasoning-effort-selection.md), including the measured fact that
   drove its vocabulary: codex rejects `minimal` outright, despite OpenAI's own docs listing it.
+
+See [Antigravity sessions](google-antigravity-sessions.md) for Gemini availability, CLI authentication and capability limits.

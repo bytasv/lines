@@ -11,7 +11,7 @@ import { kubiHandoverNote } from './kubiAgent.ts';
 import { McpConnections } from './mcpConnections.ts';
 import type { OpenaiAuthManager } from './openaiAuth.ts';
 import { QUICK_PLAN_PROMPT, QUICK_PROMPT } from './quickPrompt.ts';
-import { CODEX_PLAN_DESIGN_PROMPT, PLAN_DESIGN_PROMPT, promptTextOf, SessionManager, VOICE_PROMPT } from './sessions.ts';
+import { ANTIGRAVITY_PLAN_DESIGN_PROMPT, CODEX_PLAN_DESIGN_PROMPT, PLAN_DESIGN_PROMPT, promptTextOf, SessionManager, VOICE_PROMPT } from './sessions.ts';
 import { createStore } from './store.ts';
 import { WorkflowEngine } from './workflows.ts';
 
@@ -202,6 +202,21 @@ test('a session with a design is told on both, with each message, that Kubi work
   const both = await onBoth((h) => h.sessions.prompt('s1', 'add a tree'), { session });
   assert.equal(textOf(both.claude), `add a tree\n\n${QUICK_PROMPT}\n\n${kubiHandoverNote('claude')}`);
   assert.equal(textOf(both.gpt), `add a tree\n\n${QUICK_PROMPT}\n\n${kubiHandoverNote('gpt')}`);
+});
+
+test('Gemini is told neither to use a background agent nor another engine’s plan tools', async () => {
+  const sent = async (session: Partial<SessionMeta>) => {
+    const h = harness('agy:gemini-helium', { session });
+    h.sessions.prompt('s1', 'add a tree');
+    await until(() => h.pushes.length > 0);
+    return textOf(h.pushes[0]!);
+  };
+  const design = { projectId: '3f0c8a52-9d1e-4b6a-8f3c-2a7d5e1b9c04', name: 'Garden' };
+  assert.equal(await sent({ design }), `add a tree\n\n${QUICK_PROMPT}`);
+  assert.equal(
+    await sent({ permissionMode: 'plan', planDesign: true }),
+    `add a tree\n\n${QUICK_PLAN_PROMPT}\n\n${ANTIGRAVITY_PLAN_DESIGN_PROMPT}`,
+  );
 });
 
 test('the project’s other folders ride the push', async () => {

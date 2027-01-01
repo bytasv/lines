@@ -13,7 +13,7 @@ export function recoveryText(reason: RecoveryReason, provider: ModelProvider = '
     case 'auth':
       return 'Renewing Claude login…';
     case 'overloaded':
-      return `${provider === 'openai' ? 'OpenAI' : 'Claude'} is overloaded, retrying…`;
+      return `${provider === 'openai' ? 'OpenAI' : provider === 'antigravity' ? 'Antigravity' : 'Claude'} is overloaded, retrying…`;
     case 'offline':
       return 'Offline, waiting to reconnect…';
   }

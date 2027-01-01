@@ -52,7 +52,6 @@ While a plan the user answered with a message is still open, `Update the plan` c
 
 ## Dependencies
 
-- `turn-summary` path (same helper, same small model, same settle fan-out).
 - `session-goals` and `workflow-step-lifecycle` (the goal and parked-step state that `waitsForUser` reads).
 - `transcript-rendering` (the event kind is a transcript event; older clients ignore unknown kinds).
 - `permissions-and-plan-mode` (the open-plan check, `answeredPlanOpen`, decides the first reply).
@@ -75,7 +74,7 @@ While a plan the user answered with a message is still open, `Update the plan` c
   message proposes or recommends every one of them, then the one that makes sense alone. Open questions, more than
   three decisions, or a message that advises against one of them get no bundled reply.
 - With an open answered plan, `Update the plan` is always the first reply, and the list never has more than three.
-  Nothing is shown for a plan that was approved, declined or replaced.
+  This applies to Claude, GPT and Gemini. Nothing is shown for a plan that was approved, declined or replaced.
 - A tap sends exactly the text shown. Taps in the first 300 ms after arrival, and any second tap, are ignored.
 - Replies are never shown while the composer has text, while the session is read-only, in conversation mode, in
   the workflow concept choice, or for a guest whose prompts need approval.

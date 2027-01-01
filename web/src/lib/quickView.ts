@@ -29,7 +29,11 @@ export function replyText(items: readonly TranscriptItem[]): string {
  * While the turn runs (`live`) only its last reply is wrapped: the work under way shows
  * as always, and the long text never flashes by.
  */
-export function quickTurns(items: TranscriptItem[], { live }: { live: boolean }): TranscriptItem[] {
+export function quickTurns(
+  items: TranscriptItem[],
+  { live, enabled = true }: { live: boolean; enabled?: boolean },
+): TranscriptItem[] {
+  if (!enabled) return items;
   if (!items.some((i) => (i.kind === 'assistant' || i.kind === 'streaming') && i.quick)) return items;
   const out: TranscriptItem[] = [];
   let work: TranscriptItem[] = [];

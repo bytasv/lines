@@ -2,6 +2,52 @@
   "version": 1,
   "features": [
     {
+      "id": "google-antigravity-sessions",
+      "name": "Google Antigravity sessions",
+      "purpose": "Run Gemini sessions through the official agy ACP server.",
+      "doc": "features/google-antigravity-sessions.md",
+      "covers": [
+        "antigravity-turn-engine"
+      ],
+      "entryPoints": [
+        "server/src/workerAntigravity.ts"
+      ],
+      "files": [
+        "server/src/antigravityCli.ts",
+        "server/src/antigravityAcp.ts",
+        "server/src/workerAntigravity.ts",
+        "shared/antigravity.ts",
+        "server/src/sessions.ts",
+        "shared/providers.ts"
+      ],
+      "symbols": [
+        "pushAntigravity",
+        "agyStatus",
+        "acp",
+        "agyUsage"
+      ],
+      "tests": [
+        "server/src/antigravityCli.test.ts",
+        "server/src/antigravityAcp.contract.test.ts",
+        "server/src/antigravityEvents.test.ts",
+        "server/src/workerAntigravity.turn.test.ts",
+        "server/src/sessions.antigravity.test.ts",
+        "server/src/sessions.switchProvider.test.ts",
+        "server/src/workflows.providers.test.ts"
+      ],
+      "businessRules": [
+        "The CLI owns Google authentication.",
+        "A failed or stopped turn keeps the text already streamed.",
+        "A missing saved agy conversation is dropped on failure so the next Retry starts fresh.",
+        "Quota exhaustion is a recoverable failure, not a successful turn.",
+        "Design mode offers no background Kubi agent to Antigravity."
+      ],
+      "architecturalRules": [
+        "Route ACP turns before Claude SDK access."
+      ],
+      "relatedDecisions": []
+    },
+    {
       "id": "openai-codex-sessions",
       "name": "OpenAI Codex sessions",
       "doc": "features/openai-codex-sessions.md",
@@ -88,9 +134,9 @@
         "output_tokens means exactly what the provider called output; reasoning tokens ride beside it and the spend accumulator adds them explicitly",
         "codex reports tokens and never a price; a codex spend row now shows an estimated $ instead, computed from a static price table and always marked with a ~ so it can never look like a provider-reported figure (see usage-and-cost)",
         "a stopped codex turn settles as stopped, never as a failure with a Retry",
-        "a session-scoped helper query (autoName, summarizeTurn, consolidateStepOutput) prefers that session's own provider and falls back to the other when the preferred one is absent or answers null; a helper with no session (the MCP judge) stays Claude-first",
+        "a session-scoped helper query (autoName, consolidateStepOutput) prefers that session's own provider and falls back to the other when the preferred one is absent or answers null; a helper with no session (the MCP judge) stays Claude-first",
         "auto-naming never strands a session on 'New session': a null or thrown helper answer still writes a localSessionName(prompt) fallback title, and the session retries on its next prompt until a real summary lands",
-        "every helper query (auto-name, turn summary, step consolidation, provider-switch hand-off) runs in an empty scratch directory (helperCwd()), never the session's own cwd, so a project's auto-memory or AGENTS.md cannot leak into an answer meant to describe one narrow thing",
+        "every helper query (auto-name, step consolidation, provider-switch hand-off) runs in an empty scratch directory (helperCwd()), never the session's own cwd, so a project's auto-memory or AGENTS.md cannot leak into an answer meant to describe one narrow thing",
         "a changed codex binary on disk replaces the app-server child once no codex turn is running, and the bridge re-probes its version",
         "attachments reach codex as paths: images as localImage input items that codex reads itself, a PDF as a line in the prompt naming its staged file, text files and SVG inlined as text; the SDK-shaped message is unchanged, and the paths are resolved only on the codex branch",
         "sandbox and approval policy are sent on every turn/start, not only when a thread starts or resumes, so a mode change reaches a running thread; networkAccess stays off",
@@ -482,7 +528,7 @@
         "the coordinator’s own work asks for every change, and its cards offer no always-allow; messages it sends into other sessions are never read as the user’s words for the permission judge",
         "plan-mode \"Allow all\" (step or session) covers only guard-clean Bash, Monitor and file calls: never deletes, pushes, non-read gh calls, installs, credential or persistent-file targets, MCP, Lines or always-ask tools; a step grant ends when the next step starts",
         "in plan mode a file write under a temp directory is unknown rather than a write, so the AI judge may approve it; a write into the project stays a write and still asks",
-        "A question about a plan that is not approved yet is answered in chat and leaves the plan file alone; the plan changes only when the user asks, and then ExitPlanMode is called. Normal prompts sent while an answered plan is still open carry the same rule, and never a Codex session or a slash command."
+        "Questions about an unapproved plan stay in chat across providers. Normal follow-ups carry discussion guidance except for slash commands. Claude uses ExitPlanMode for revisions. GPT and Gemini return explicit proposals."
       ],
       "architecturalRules": [
         "single shared PERMISSION_MODES list — no component defines its own label/description array; PERMISSION_MODE_SEGMENTS is a three-item, independently-ordered subset (plan, auto, bypassPermissions) built by mapping over that subset, not by filtering PERMISSION_MODES",
@@ -672,7 +718,7 @@
         "a 429 from the usage endpoint pauses all polling for its retry-after (default: the poll interval) and per-turn refreshSoon calls are suppressed during the pause; other failures are logged once per distinct message",
         "hello may carry usage: null before the poller's first fetch completes (e.g. after a server restart); a logged-in client keeps its previously held snapshot instead of clearing it",
         "rows are keyed by the model that spent the money — resolveModelId of the CLI's canonicalModel or modelUsage key, falling back to meta.model without per-model counters — so subagent and CLI-internal spend sits on its own model's row",
-        "helper-query spend (autoName, summarizeTurn, step-output consolidation) is excluded — the table is chat-turn spend only, not full account spend",
+        "helper-query spend (autoName, step-output consolidation) is excluded — the table is chat-turn spend only, not full account spend",
         "costByModel is additive; only the repair script rebuilds it",
         "the global rollup is derived client-side from the sessions the store already holds, so deleting a session removes its spend",
         "a result carrying neither cost nor usage opens no row",
@@ -1130,7 +1176,7 @@
         "cleared on process restart (constructor load loop) and on hand-off (adoptSynced), never in reconcileWithWorker, which runs far more often and would falsely clear a live advance",
         "runStep's silent early returns now persistMeta before returning, so the cleared flag and bumped stepIndex always reach the client",
         "advance() persists the stepIndex bump immediately rather than letting it ride runStep later broadcast",
-        "reuses the transcript-walking pattern from lastAssistantText/summarizeTurn and the one-shot non-agentic query shape from summarizeTurn/autoName",
+        "reuses the transcript-walking pattern from lastAssistantText and the one-shot non-agentic query shape from autoName",
         "advance() is async; callers fire it with void this.advance(sessionId)",
         "all prompt tokens are filled in one pass over the template (substituteTokens) rather than by chained replaceAll calls; a new token is added to that pass, never appended as another pass",
         "isWorkflowFinished is kept separate from sessionRowMeta's { color, label, actionable } return since projectStatusMeta and alerts.ts consume that shape and workflow-done is not actionable",
@@ -1323,7 +1369,7 @@
         "a clean ended (no error) writes no synthetic result",
         "a signed-in user's turn never runs on ambient ~/.claude credentials; with no app token the turn is refused, since a visible failure with Retry beats a silent 401 loop",
         "a refusal caused by being logged out re-broadcasts the logged-out authStatus so a dismissed login modal reopens; a refusal from a transient refresh failure does not",
-        "the bridge-side helper queries (autoName, summarizeTurn, consolidateStepOutput) are best-effort: no token means skip the query, never fall back and never fail the surrounding turn",
+        "the bridge-side helper queries (autoName, consolidateStepOutput) are best-effort: no token means skip the query, never fall back and never fail the surrounding turn",
         "compactContext still returns a synchronous { ok: true }; an auth refusal after that point surfaces through failTurn, not the { ok: false, code, reason } union",
         "a transiently failed proactive refresh retries on a 60s-doubling ladder capped at 15 minutes; a dead refresh token logs out instead, stopping the chain",
         "accessToken: null in buildQueryOptions is reachable only when no AuthManager is wired at all (tests / embedding), never for a real signed-in user",
@@ -1809,7 +1855,6 @@
         "Sink",
         "sinkFor",
         "ToolBlock.children",
-        "scanTurnActivity",
         "isAgentTool",
         "parseTaskInput",
         "agentMeta",
@@ -1879,9 +1924,9 @@
         "only the user prompt renders as a bubble (right-aligned, capped at 80% column width); agent output is unwrapped and flush-left with nesting shown by order/expand affordance, not indentation",
         "every tool's expanded body shows a structured field list, never raw JSON by default; raw JSON is one toggle away for every tool with no exceptions",
         "a tool call already fully explained elsewhere in the row loses its expand affordance instead of showing an empty/redundant body: a successful edit (diff button covers it) loses only the chevron; a settled (answered, non-error) AskUserQuestion loses the row too and renders as just the always-open review",
-        "every AskUserQuestion call is isolated into its own single-tool group and treated as a foldAgentTurns boundary (like a pending ExitPlanMode), so it always renders as its own top-level transcript item regardless of tool-grouping level or Compact folding",
+        "every AskUserQuestion call is isolated into its own single-tool group and treated as a foldAgentTurns boundary (like a pending ExitPlanMode), so it always renders as its own top-level transcript item",
         "an AskUserQuestion call's answer is read from its tool result's prose, not its input — the input only ever contains the questions asked",
-        "a subagent's assistant text and tool calls are never counted as main-agent output: workflow step output, the turn summary, and the live context-usage reading are all derived from main-agent messages only",
+        "workflow step output and the live context-usage reading are derived from main-agent messages only",
         "a subagent's tool calls and text nest under its spawning card, never inline in the main transcript or folded into the main agent's tool group",
         "a subagent cannot itself spawn another subagent (harness restriction), so nesting is one level deep in practice, though the data model is recursive",
         "a message whose parent_tool_use_id names a spawn block not present in the transcript falls back to the main sink instead of being dropped",
@@ -1901,7 +1946,7 @@
         "the focused option card draws a visible outline from tracked focus state, not the browser's default :focus-visible ring, since a mouse click can also move focus (advancing) and that move must be visible",
         "\"Other…\" never advances on selection (its text input autofocuses instead); a bare Enter inside that input advances once non-empty, and arrow keys keep native caret behaviour there",
         "a system/init row only renders when the model actually differs from the previous init the transcript saw, not once per turn (the CLI process restarts every turn); the first init in a transcript always renders (\"session started · model\"), a later one only on a genuine model change and reads \"model set to model\" instead — a cross-provider switch is a separate ProviderSwitchItem marker and is unaffected",
-        "a successful turn's cost and duration render as chips on the turn's header (Compact level) rather than their own centered row; a turn with no header card (text-only, or Full/Grouped level) shows them as a small right-aligned dimmed meta line instead — a failed, stopped, or recovering turn keeps its centered row, error text, and Retry affordance unchanged",
+        "cost and duration appear on the folded turn or a right-aligned line for text-only turns. Failed and stopped turns keep their centered row and retry actions",
         "only three workflow-marker events render in the transcript: started, a failure park (waiting-approval with failed or missingOutputs), and workflow-done; a clean park, an approve, a retry, and an interrupt leave no transcript trace since the stepper and the approve card already show that state live, and the emitted/stored event set is unchanged",
         "buildTranscript may see a suffix-only event list until paged backfill completes; cross-turn derivations (CostLineage, sessionPlanWrite fallback, lastInitModel de-duplication, background tasks opened in older history) are transient until then",
         "'plan-chat' events attach to the ExitPlanMode permission item they name and never render as rows of their own",
@@ -1909,7 +1954,7 @@
         "Focus keeps every version's frame mounted and stacked, so switching versions never reloads a page or changes the card's height",
         "a pending permission and a failed or stopped result never hide inside a turn checklist step; they render between rows and a failed result keeps its Retry action",
         "a checklist step's open state is sticky per session and every step starts closed, including the live one",
-        "a checklist turn has no header line: its cost and duration sit on the last row, and the AI turn summary shows above the rows once the turn ends",
+        "turns always fold into expandable work. Checklist turns carry cost and duration on the last row. No summary query runs, and legacy turn-summary events are ignored",
         "a checklist row's label keeps its space: the action count is never truncated and hides as the row narrows to 480px or less, judged by the row's own width (not the window's), while diff totals, cost and duration are never cut off",
         "a task list is a presentation source only: no event is added, and old transcripts with task calls reflow on reload",
         "an MCP tool name is never shown raw: it reads as provider and tool (Linear · Create issue) with the provider's logo; the raw mcp__<server>__<tool> name is only the tooltip",
@@ -1937,7 +1982,7 @@
         "agentMeta/MAIN_AGENT_META is the single source of truth for agent icon/color; the settled card uses icon and color, the live ActivityRow uses only the icon (dimmed, no spinner, shimmering phase label) so their glyphs cannot drift apart",
         "parseTaskInput never throws and never assumes a field is present, since AgentInput gains fields the map won't know about (effort is the live example) — this is why the raw-input toggle stays reachable behind every spawn card",
         "nested rendering is threaded down as a renderNested callback rather than a new shared module, since ToolCallCard cannot import Transcript.tsx's Item without an import cycle",
-        "reconcileItems (transcript.ts) hands a rebuilt item back its previous object identity when every field buildTranscript can later mutate in place is unchanged (ToolBlock.result/isError/snapshot/children, permission .resolution/.data, ResultItem.summary, streaming/assistant text) — this is what lets memo on Item/AgentTurn/ToolGroup/ToolCallCard skip work and what lets the toolDiffCache WeakMap survive a rebuild instead of recomputing every whole-file diff per event; missing a mutated field here means a changed row silently keeps rendering its old content",
+        "reconcileItems (transcript.ts) hands a rebuilt item back its previous object identity when every field buildTranscript can later mutate in place is unchanged (ToolBlock.result/isError/snapshot/children, permission .resolution/.data, ResultItem.stopped, streaming/assistant text) — this is what lets memo on Item/AgentTurn/ToolGroup/ToolCallCard skip work and what lets the toolDiffCache WeakMap survive a rebuild instead of recomputing every whole-file diff per event; missing a mutated field here means a changed row silently keeps rendering its old content",
         "the renderNested callback threaded from Transcript into ToolGroup/ToolCallCard must stay referentially stable across renders (a useCallback keyed on sessionId, reached through a ref so it can call itself for a nested subagent transcript) — a fresh closure every render defeats those components' memo silently, with nothing erroring",
         "the workflow progress bar (updateProgress) reads which steps have started from the item list itself (a 'workflow' item with event 'started'), not from rendered [data-workflow-step] DOM marker positions, since the tail window can clip an early marker out of the DOM entirely; a clipped-but-started step's segment reports as fully filled rather than 0% filled; clicking a stepper step whose marker isn't mounted goes through revealWorkflowStep()/REVEAL_STEP_EVENT (web/src/lib/workflowReveal.ts) instead of a direct querySelector",
         "QuestionPrompt's keyboard cursor (activeIdx) trails real DOM focus via onFocus rather than driving it through an effect — an effect keyed on the cursor that called .focus() would re-assert focus on every unrelated transcript re-render",
@@ -2494,7 +2539,7 @@
         "a workflow step parked waiting-approval does not block the manual button — every step hand-off reads the on-disk transcript (withoutCompactSpans), never the CLI's live context; only a live advance (WorkflowState.advancing) blocks, since it is about to prompt the next step",
         "a compaction over a parked or failed step runs as an ordinary 'running' turn, so its status is snapshotted (LiveState.compactResume) and restored on every path that ends the turn — the result settle branch, abandonCompaction (stop, dead query), and reconcileWithWorker re-deriving the park from stepStatuses after a bridge restart — so the session never strands on 'done' or loses a failed step's banner",
         "while a parked step compacts, WorkflowEngine holds approve/force-advance/retry and queues a typed prompt instead of pushing a second turn under the in-flight /compact; a queued prompt drains into the same step (never advances) once the compaction settles",
-        "a compaction is invisible to every workflow turn scan (consolidateStepOutput, lastAssistantText, summarizeTurn, retryTurn) via withoutCompactSpans, but never stripped from permission bookkeeping",
+        "a compaction is invisible to every workflow turn scan (consolidateStepOutput, lastAssistantText, retryTurn) via withoutCompactSpans, but never stripped from permission bookkeeping",
         "MCP usage (calls, errors, access) is derived in the browser from the session's transcript and is never persisted or synced; it is memoized on the transcript's event array",
         "MCP access is attributed per tool name, not per call, since permission events carry no tool-use id; the popover labels it as how access was granted, not a per-call record",
         "MCP server status (the status dots and error text) is owner-only: the browser requests it only for the owner, and a guest sees no status"
@@ -2505,7 +2550,7 @@
         "the existing cumulative fields (lastTokens, totalTokens) are untouched; this feature adds a parallel occupancy reading rather than altering the billing one",
         "compactContext is a dedicated SessionManager method, not a call to prompt() — a compaction carries no 'user' transcript event and must not auto-name the session or touch the queue",
         "one shared predicate (contextCompactBlock) backs the server-side guard, the button's disabled state, and its tooltip",
-        "naming: transcript event kind 'context-compact', payload ContextCompactData, SessionMeta.contextCompact — all contextCompact-prefixed, distinct from the unrelated compactionLevel (transcript display density)",
+        "the context-compact event, ContextCompactData and SessionMeta.contextCompact govern manual context compaction independently of transcript layout",
         "the browser's buildTranscript mirrors withoutCompactSpans: events inside an open compact span are dropped from the rendered transcript, not just hidden by the marker pair — except a failed result, which closes the span like a 'user' event does",
         "LiveState.compactResume (the status a compaction covered) is deliberately not a SessionMeta field — per-process scratch, never synced or persisted, so a bridge restart loses it cleanly and reconcileWithWorker re-derives the park from WorkflowState.stepStatuses instead of trusting a resurrected copy"
       ],
@@ -6606,7 +6651,6 @@
       ],
       "relatedDecisions": [],
       "dependencies": [
-        "turn-summary",
         "session-goals",
         "workflow-step-lifecycle",
         "transcript-rendering",
@@ -6807,14 +6851,15 @@
       "id": "quick-view",
       "name": "Quick view",
       "doc": "features/quick-view.md",
-      "purpose": "Short versions of replies and plans: a title, a sentence and the few things it comes down to, with the full text one press away. Agents write the short version as a fenced quick block the bridge stores beside the text; a per-browser bolt switches the view, and a machine setting makes its agents write them.",
+      "purpose": "Replies and plans open short by default. The first manual Full reply offers a link to the Quick replies switch in Transcript settings.",
       "covers": [],
       "entryPoints": [
         "server/src/quickPrompt.ts",
         "server/src/sessions.ts",
         "web/src/components/Transcript.tsx",
         "web/src/components/PlanPane.tsx",
-        "web/src/components/QuickButton.tsx"
+        "web/src/components/SessionView.tsx",
+        "web/src/components/TranscriptSection.tsx"
       ],
       "files": [
         "shared/quickReply.ts",
@@ -6825,7 +6870,13 @@
         "web/src/lib/sessionPlans.ts",
         "web/src/components/QuickAnswer.tsx",
         "web/src/components/QuickAnswer.module.css",
-        "web/src/components/QuickButton.tsx",
+        "shared/types.ts",
+        "web/src/store.ts",
+        "web/src/components/ConfirmModal.tsx",
+        "web/src/components/SettingsModal.tsx",
+        "web/src/components/TranscriptSection.tsx",
+        "web/src/components/PermissionPrompt.tsx",
+        "web/src/components/PlanAsk.tsx",
         "web/src/components/CopyBlocks.tsx",
         "web/src/lib/rehypeSourceSpans.ts",
         "web/src/components/Transcript.tsx",
@@ -6856,7 +6907,10 @@
         "optionReplies",
         "QuickAnswer",
         "PlanDock",
-        "QuickTurn"
+        "QuickTurn",
+        "quickNoteFor",
+        "claimQuickRepliesHint",
+        "setQuickReplies"
       ],
       "tests": [
         "server/src/quickReply.test.ts",
@@ -6865,6 +6919,9 @@
         "server/src/sessions.queue.test.ts",
         "server/src/sessions.turns.test.ts",
         "server/src/sessions.codex.test.ts",
+        "server/src/providerParity.test.ts",
+        "server/src/sessions.ended.test.ts",
+        "server/src/sessions.assets.test.ts",
         "server/src/replySuggestions.test.ts"
       ],
       "businessRules": [
@@ -6873,9 +6930,10 @@
         "a reply shows at most three facts or numbers; a plan keeps up to eight facts, the rest is counted as more",
         "options are answered with the suggested replies only when there are at most three; with more the user types",
         "round marks carry no action: only the agent's pick is emphasised, yellow signs need the user, nothing in the list is clickable",
-        "a plan without a short version, or with three or fewer facts, is sent back once to a Claude agent; a Codex plan is never sent back",
+        "with Quick replies enabled, a Claude plan with at most three parts (facts plus explanatory text) gets one retry, including when missing. Other providers skip this retry",
         "copy on hover applies to code blocks, quotes and tables only",
-        "the bolt is per browser; the machine's quickReplies setting makes its agents write short versions",
+        "quickReplies defaults on. An explicit false disables short versions for existing replies and plans and future typed prompts. Voice uses its own prompt",
+        "the first manual Full reply in an owner's regular session records quickRepliesHintSeen and opens a ConfirmModal linking to Transcript settings. Search and guests never trigger it",
         "an offer in the full reply is always in the short version, as its question or as options; it is never invented",
         "a question about which or what things gives the short version's answer as a list of names, up to 20, without descriptions",
         "a short version with neither options nor a question gets a line above the reply buttons, shown in Quick view only"

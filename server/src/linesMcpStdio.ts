@@ -203,7 +203,7 @@ async function main() {
 
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const { name, arguments: args, _meta } = request.params;
-    const threadId = callingThreadId(_meta);
+    const threadId = process.env.LINES_AGY_CALLER || callingThreadId(_meta);
     const parent = parentThreadId(_meta);
     try {
       const result = (await callBridge(

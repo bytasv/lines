@@ -4,8 +4,8 @@
 
 The marketing page: shown to signed-out visitors at `/` and to anyone at `/welcome` inside the app,
 and served on its own as a static, keyless build on the apex of a hosted deployment. It sells Lines
-itself: one chat that runs every coding agent on the user's own machine, Claude Code and Codex
-today, more later. A story told by scrolling shows one request starting three sessions, a design
+itself: one chat that runs every coding agent on the user's own machine, Claude Code, Codex and
+Antigravity today, more later. A story told by scrolling shows one request starting three sessions, a design
 drawn in Kubi and clicked through before anyone builds it, a conflict Lines settles, a permission
 answered from a phone, and a finished change. Below it: the features, the small things, where data
 goes, the comparison with other ways to run agents, a short section saying where Lines is made, how to start, and a closing field that asks
@@ -114,10 +114,11 @@ The rest is checked in a browser. The page's own checks live in `.debug-runs/lan
 - Shared links carry `?ref=<channel>`, the only channel attribution (access log). "Send it to my Mac"
   on a phone adds `?ref=phone`.
 - No analytics, tracking script or third-party embed on either build. Measurement is server side only.
-- The page says it works with Claude Code and Codex, and never implies a partnership with or
-  endorsement by Anthropic or OpenAI. Agent marks belong to their makers, and the footer says so.
-- Lines installs neither CLI. The start steps say the reader needs the Claude Code or Codex they
-  have installed, or a plan to sign in with inside Lines.
+- The page says it works with Claude Code, Codex and Antigravity, and never implies a partnership with or
+  endorsement by Anthropic, OpenAI or Google. Agent marks belong to their makers, and the footer says so.
+- Lines installs neither CLI. The start steps say the reader needs the Claude Code, Codex or Antigravity
+  CLI they have installed, or a plan to sign in with inside Lines. "Where your data goes" names Google
+  alongside Anthropic and OpenAI, so `PRIVACY.md` must name it in the same commit.
 
 ## Architectural rules
 

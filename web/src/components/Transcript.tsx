@@ -1648,15 +1648,13 @@ export function Transcript({
   // The fold allocates fresh agent-turn wrappers around already-reused children, so
   // it needs its own reconcile pass.
   const status = useStore((s) => s.sessions[sessionId]?.status);
-  // Quick view wraps each reply that has a short version before that fold, and so
-  // does conversation mode, which reads them out.
-  const quickOn = !!quick || conversingSince !== null;
+  // Speech selection is independent of whether saved replies start collapsed.
   const turnLive = status === 'running' || status === 'waiting-permission';
   const items = useMemo(() => {
-    const short = quickOn ? quickTurns(built, { live: turnLive }) : built;
+    const short = quickTurns(built, { live: turnLive, enabled: !!quick });
     foldedRef.current = reconcileItems(foldedRef.current, foldAgentTurns(short));
     return foldedRef.current;
-  }, [built, quickOn, turnLive]);
+  }, [built, quick, turnLive]);
   const [quicksOpen, setQuicksOpen] = useState<{ sessionId: string; keys: ReadonlySet<string> }>(() => ({
     sessionId,
     keys: openQuicks.get(sessionId) ?? NONE_OPEN,

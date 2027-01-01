@@ -398,7 +398,7 @@ export class GenAi {
     const token = this.deps.token();
     if (!this.deps.base || !token) throw new Error(NO_TOKEN);
     const meta = sessionId ? this.deps.sessions.get(sessionId) : undefined;
-    const about = new URLSearchParams({ name: path.basename(file), path: file, by: meta && providerForModel(meta.model) === 'openai' ? 'codex' : 'claude', ...(meta ? { session: meta.id, sessionName: meta.name ?? '' } : {}) });
+    const about = new URLSearchParams({ name: path.basename(file), path: file, by: meta ? {openai:'codex',anthropic:'claude',antigravity:'agy'}[providerForModel(meta.model)] : 'claude', ...(meta ? { session: meta.id, sessionName: meta.name ?? '' } : {}) });
     const res = await this.fetchFn(`${this.deps.base}/assets/made?${about}`, {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream' },

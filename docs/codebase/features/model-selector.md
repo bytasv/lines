@@ -91,7 +91,7 @@ can't misfire on a valid dated snapshot id.
 
 ## Two providers
 
-`ModelOption.provider` (`'anthropic' | 'openai'`) says which vendor's engine a model runs on.
+`ModelOption.provider` (`'anthropic' | 'openai' | 'antigravity'`) says which vendor's engine a model runs on.
 It is **optional, and absent means `'anthropic'`** — the same convention `resolvedBy` uses — so
 every pre-existing entry, every stored step model and every older client's copy of the list
 means exactly what it meant before. `providerForModel(id)` resolves an id and answers
@@ -185,3 +185,5 @@ individual turn to another model within an allowed list — never across provide
 that list — before the turn is pushed. The composer shows this with a small "auto" badge beside
 the model picker; the picker itself, `modelSelectData()`, and `setModel`'s cross-provider refusal
 are all unchanged.
+
+See [Antigravity sessions](google-antigravity-sessions.md) for Gemini availability, CLI authentication and capability limits.

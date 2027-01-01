@@ -440,3 +440,11 @@ test('a picker attach seeds step 0’s provider, model and effort, as at create'
   assert.equal(m.reasoningEffort, 'high');
   assert.equal(m.permissionMode, 'default');
 });
+
+test('switching to Gemini cannot inherit a Claude conversation', async () => {
+  const h = harness('agy:gemini-helium',false);
+  h.workflows.approve('s1',0);
+  await settle();
+  assert.match(h.s1().errorMessage ?? '', /cannot move between providers/);
+  assert.equal(h.s1().claudeSessionId,'claude-abc');
+});

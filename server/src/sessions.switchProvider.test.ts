@@ -30,6 +30,7 @@ import type { WorkerClient } from './workerClient.ts';
  * node:test gives each file its own process, so the env stays local.
  */
 const CLI_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'lines-switch-cli-'));
+process.env.HOME = CLI_DIR;
 const fakeCli = (name: string, version: string) => {
   const binary = path.join(CLI_DIR, name);
   fs.writeFileSync(binary, `#!/bin/sh\necho "${version}"\n`, { mode: 0o755 });
@@ -583,4 +584,68 @@ test('a guest whose prompts need approval cannot inject the seed turn', async ()
   assert.equal(verdict.ok === false ? verdict.code : '', 'denied');
   assert.equal(h.s1().claudeSessionId, 'claude-abc');
   assert.equal(h.prompts.length, 0);
+});
+
+for (const model of ['gpt-6.1-terra','claude-opus-5-6']) {
+  test('leaving Antigravity clears its resume pointer for '+model, async () => {
+    const h = harness();
+    Object.assign(h.s1(), {model:'agy:gemini-helium',claudeSessionId:undefined,antigravitySessionId:'agy-test'});
+    assert.equal((await h.sessions.switchProvider('s1',model)).ok,true);
+    assert.equal(h.s1().antigravitySessionId,undefined);
+    assert.equal(h.prompts.length,1);
+  });
+}
+
+for (const model of ['agy:gemini-helium', 'agy:gemini-4-hydrogen']) {
+  test('a fresh Plan chat keeps its mode when choosing ' + model, () => {
+    const h = harness();
+    Object.assign(h.s1(), { claudeSessionId: undefined, permissionMode: 'plan' });
+    for (const mode of ['plan', 'auto', 'bypassPermissions'] as const) {
+      h.sessions.setPermissionMode('s1', mode);
+      assert.equal(h.sessions.setModel('s1', model).ok, true);
+      assert.equal(h.s1().model, model);
+      assert.equal(h.s1().permissionMode, mode);
+    }
+    assert.deepEqual(h.prompts, []);
+  });
+}
+
+test('missing Antigravity leaves the old session intact',async()=>{
+  process.env.LINES_AGY_PATH = path.join(CLI_DIR,'absent');
+  const h=harness();
+  const result=await h.sessions.switchProvider('s1','agy:gemini-helium');
+  assert.equal(result.ok,false);
+  assert.equal(h.s1().claudeSessionId,'claude-abc');
+  assert.deepEqual(h.closed,[]);
+});
+
+for (const model of ['claude-opus-5-6','gpt-6.1-terra']) {
+  test('switch into Antigravity from '+model,async()=>{
+    const file=path.join(CLI_DIR,'agy');
+    fs.writeFileSync(file,'#!/bin/sh\ncase "$1" in\n--version) echo 1.6.7;;\nmodels) printf "gemini-helium-high\\tGemini\\n";;\nlogin) exit 0;;\nesac\n',{mode:0o755});
+    process.env.LINES_AGY_PATH=file;
+    const h=harness({model});
+    if (model.startsWith('gpt')) Object.assign(h.s1(),{claudeSessionId:undefined,codexThreadId:'thread'});
+    const result=await h.sessions.switchProvider('s1','agy:gemini-helium');
+    assert.equal(result.ok,true);
+    assert.equal(h.s1().model,'agy:gemini-helium');
+    assert.equal(h.s1().claudeSessionId,undefined);
+    assert.equal(h.s1().codexThreadId,undefined);
+  });
+}
+
+test('Gemini plan approval starts implementation only after user confirmation', async () => {
+  const h = harness({model: 'agy:gemini-helium'});
+  Object.assign(h.s1(), {claudeSessionId: undefined, antigravitySessionId: 'native', permissionMode: 'plan'});
+  h.sessions.handleWorkerEvent('s1', {type:'agy_plan',plan:'Add a README.'});
+  await new Promise(resolve=>setImmediate(resolve));
+  const card = h.store.loadTranscript('s1').find(e=>e.kind==='permission')?.data as {requestId:string;toolName:string;input:{plan:string}};
+  assert.equal(card.toolName,'ExitPlanMode');
+  assert.equal(card.input.plan,'Add a README.');
+  assert.equal(h.prompts.length,0);
+  h.sessions.resolvePermission('s1',card.requestId,true);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(h.prompts.length,1);
+  assert.match(h.prompts[0],/Add a README/);
+  assert.notEqual(h.s1().permissionMode,'plan');
 });

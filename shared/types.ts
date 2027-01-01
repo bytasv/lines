@@ -1650,6 +1650,7 @@ export interface SessionMeta {
    * There is no `provider` field beside it: provider is derived from `model`.
    */
   codexThreadId?: string;
+  antigravitySessionId?: string;
   /**
    * Who sent the prompt driving the current turn. One field on the already-synced
    * blob, changing once per turn — enough for the sidebar to say "your colleague
@@ -1849,7 +1850,7 @@ export interface OnScreen {
 }
 
 /** Which vendor's agent runs a model. Absent on a `ModelOption` means 'anthropic'. */
-export type ModelProvider = 'anthropic' | 'openai';
+export type ModelProvider = 'anthropic' | 'openai' | 'antigravity';
 
 /** Vendor list price in USD per 1,000,000 tokens. `cachedInput` is the rate a
  *  cache *read* bills at; a cache write has no separate rate here and bills at
@@ -2262,9 +2263,11 @@ export interface PermissionRequestData {
  * answer to the plan's card, and with every prompt sent after it (PLAN_TALK_PROMPT).
  */
 export const PLAN_TALK_RULE =
-  'A question gets its answer as text in the chat. Asking whether something is possible, good enough or missing is a question, even when your answer suggests a change: name the change, leave the plan file alone, and end your turn without calling ExitPlanMode. This overrides the plan mode rule on how a turn ends. ' +
-  'Change the plan only when they ask you to, then call ExitPlanMode. ' +
-  'When a message has both a question and a change, change the plan first, then write the answer as your last text, right before calling ExitPlanMode.';
+  'Discuss by default. Answer questions and suggestions in chat, even if you agree on changes. Leave the plan file alone and end without calling ExitPlanMode. This overrides the plan mode rule on how a turn ends. ' +
+  'Only when the user explicitly asks to change the plan, revise it with all changes agreed since the last version, answer any accompanying question, then call ExitPlanMode.';
+
+// Keep this prefix stable so saved replies survive changes to the discussion rules.
+const KEEP_PLANNING_PREFIX = 'The user has not approved the plan yet: stay in plan mode.';
 
 /**
  * Deny reason that keeps a session in plan mode. Sent by the "Keep planning"
@@ -2272,7 +2275,7 @@ export const PLAN_TALK_RULE =
  * gestures read identically to the model. The button sends it with no message.
  */
 export const KEEP_PLANNING_MESSAGE =
-  `The user has not approved the plan yet: stay in plan mode. ${PLAN_TALK_RULE} If no message of theirs is given here, end your turn and wait for it.`;
+  `${KEEP_PLANNING_PREFIX} ${PLAN_TALK_RULE} If no message of theirs is given here, end your turn and wait for it.`;
 
 /** What KEEP_PLANNING_MESSAGE said before: still in saved transcripts, and sent by older clients. */
 export const LEGACY_KEEP_PLANNING_MESSAGE =
@@ -2284,7 +2287,7 @@ export const LEGACY_KEEP_PLANNING_ANSWER_MESSAGE =
 
 /** Whether a deny reason is a "keep planning", in today's wording or one before it. */
 export function isKeepPlanningReason(denyMessage: string): boolean {
-  return [KEEP_PLANNING_MESSAGE, LEGACY_KEEP_PLANNING_ANSWER_MESSAGE, LEGACY_KEEP_PLANNING_MESSAGE].some((message) =>
+  return [KEEP_PLANNING_PREFIX, LEGACY_KEEP_PLANNING_ANSWER_MESSAGE, LEGACY_KEEP_PLANNING_MESSAGE].some((message) =>
     denyMessage.startsWith(message),
   );
 }
@@ -2383,8 +2386,9 @@ export const PLAN_REPLY_MARKER = "The user's message:\n";
  * "Refine with comments", and queued messages folded in at the button all go
  * through here, so the model reads one wording and the client parses one shape.
  */
-export function keepPlanningReason(body: string): string {
-  return `${KEEP_PLANNING_MESSAGE}\n\n${PLAN_REPLY_MARKER}${body}`;
+export function keepPlanningReason(body: string, refine = false): string {
+  const request = refine ? 'The user asked to revise the plan with these comments.\n\n' : '';
+  return `${KEEP_PLANNING_MESSAGE}\n\n${request}${PLAN_REPLY_MARKER}${body}`;
 }
 
 /**
@@ -2421,7 +2425,7 @@ export function formatPlanComments(comments: PlanComment[], mode: 'approve' | 'r
   if (comments.length === 0) return '';
   const body = planCommentsBody(comments);
   if (mode === 'refine') {
-    return keepPlanningReason(body);
+    return keepPlanningReason(body, true);
   }
   const n = comments.length;
   return (
@@ -5296,6 +5300,7 @@ export type ServerMessage =
        *  older than this field; a guest is told `{ loggedIn: false }`, exactly as
        *  they are told nothing about the host's Claude account. */
       openaiAuth?: AuthStatus;
+      antigravity?: {version:string;reason:string};
       storage: StorageStatus;
       worker?: WorkerStatus;
       /**
@@ -5562,6 +5567,7 @@ export type ServerMessage =
    * wired to the Claude login modal — reusing it would force-open that modal
    * whenever the OpenAI account was disconnected.
    */
+  | { type: 'agyQuota'; usage: UsageSnapshot }
   | { type: 'openaiAuthStatus'; auth: AuthStatus }
   /** Device-code login: where to go and what to type. Sent to the requesting
    *  socket only, like `authLoginStarted`. */
@@ -5724,6 +5730,8 @@ export const DEFAULT_MODELS: ModelOption[] = [
   { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', description: 'OpenAI — most capable, for complex reasoning and long agentic work', provider: 'openai', price: { input: 8, cachedInput: 0.4, output: 40 } },
   { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', description: 'OpenAI — for complex coding and agentic work', provider: 'openai', price: { input: 2, cachedInput: 0.1, output: 10 } },
   { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', description: 'OpenAI — balanced for everyday work', provider: 'openai', price: { input: 1, cachedInput: 0.05, output: 5 } },
+  { id: 'agy:gemini-helium', label: 'Gemini Helium', provider: 'antigravity', contextWindow: 1048576, description: 'Google Antigravity' },
+  { id: 'agy:gemini-4-hydrogen', label: 'Gemini Hydrogen', provider: 'antigravity', description: 'Google Antigravity' },
   { id: 'gpt-6-luna', label: 'GPT-6 Luna', description: 'OpenAI — fastest, for focused high-volume tasks', provider: 'openai', price: { input: 0.1, cachedInput: 0.01, output: 0.5 } },
 ];
 

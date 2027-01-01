@@ -655,3 +655,5 @@ connection the user added, and showing it would invite them to remove it.
 `$CODEX_HOME` being Lines-owned also means it **shadows the user's own `~/.codex/config.toml`**
 — servers they configured for their terminal codex do not apply inside Lines. Adding them to
 this pane is how they get in. See [openai-codex-sessions](openai-codex-sessions.md).
+
+See [Antigravity sessions](google-antigravity-sessions.md) for Gemini availability, CLI authentication and capability limits.

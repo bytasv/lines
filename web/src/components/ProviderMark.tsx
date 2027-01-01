@@ -23,6 +23,7 @@ export const ANTHROPIC_CLAY = 'var(--cds-clay, #d97757)';
  * the user.
  */
 export function ProviderMark({ provider, size = 10 }: { provider: ModelProvider; size?: number }) {
+  if (provider === 'antigravity') return <svg width={size} height={size} viewBox="0 0 24 24" aria-label="Antigravity"><path d="M2 19 Q7 18 10 6 Q12 1 14 6 Q17 18 22 19" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"/></svg>;
   if (provider === 'openai') {
     return (
       <svg

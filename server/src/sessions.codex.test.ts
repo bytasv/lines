@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { plansOf } from '../../web/src/lib/sessionPlans.ts';
+import { keepPlanningReason } from '@lines/shared';
 import { currentSuggestions } from '../../web/src/lib/suggestedReplies.ts';
 import { ReplySuggester } from './replySuggestions.ts';
 import { QUICK_PLAN_PROMPT, QUICK_PROMPT } from './quickPrompt.ts';
@@ -1014,6 +1016,103 @@ test('dismissing a plan card starts no turn — the loop that made plan mode unu
 
   assert.equal(h.pushes.length, before, 'no turn was started');
   assert.equal(h.sessions.get('s1')!.status, 'idle', 'and the session is not left parked');
+});
+
+test('a Gemini conversation missing on this machine starts fresh on the next turn', () => {
+  const h = harness({ model: 'agy:gemini-helium' });
+  h.sessions.get('s1')!.antigravitySessionId = 'elsewhere';
+  h.sessions.handleWorkerEnded('s1', 'Antigravity failed');
+  assert.equal(h.sessions.get('s1')!.antigravitySessionId, 'elsewhere', 'another failure keeps it');
+  h.sessions.handleWorkerEnded('s1', 'Failed to read session elsewhere; retry, or load it with session/load');
+  assert.equal(h.sessions.get('s1')!.antigravitySessionId, undefined);
+  const last = h.store.loadTranscript('s1').at(-1)!.data as { result: string };
+  assert.match(last.result, /Antigravity conversation is not on this machine/);
+});
+
+test('a Gemini proposal stays approvable after a typed question', async () => {
+  const h = harness({ model: 'agy:gemini-helium', permissionMode: 'plan' });
+  h.sessions.handleWorkerEvent('s1', { type: 'agy_plan', plan: 'Add tests' });
+  await settle();
+  const card = h.store.loadTranscript('s1').find(event => event.kind === 'permission');
+  const { requestId } = card!.data as { requestId: string };
+  h.sessions.userPrompt('s1', 'Why?');
+  await settle();
+  assert.equal(h.pushes.length, 1);
+  assert.equal(h.pushes[0]!.options.planning, true);
+  assert.equal(h.pushes[0]!.options.discussing, true);
+  assert.match((h.pushes[0]!.message as { text: string }).text, /^Why\?/);
+  h.sessions.handleWorkerEvent('s1', { type: 'result', subtype: 'success', _engine: 'antigravity' });
+  await settle();
+  assert.ok(h.sessions.approvePlan('s1', requestId, []).ok);
+});
+
+test('discussion keeps the original plan until a structured revision arrives', async () => {
+  process.env.LINES_CODEX_PATH = FAKE_CODEX;
+  await refreshCodex();
+  const h = harness();
+  const original = await planCard(h);
+  for (const question of ['Why?', 'What else?', 'Please revise it']) {
+    h.sessions.userPrompt('s1', question);
+    await settle();
+    const push = h.pushes.at(-1)!;
+    assert.equal(push.options.sandboxMode, 'read-only');
+    assert.equal((push.options.collaborationMode as { mode: string }).mode, 'default');
+    const prompt = (push.message as { text: string }).text;
+    assert.ok(prompt.includes(question));
+    assert.doesNotMatch(prompt, /I have not approved|Stay in Plan mode and revise/);
+    assert.match(prompt, /include all agreed changes/);
+    const revise = question === 'Please revise it';
+    const text = revise ? '<proposed_plan>New version</proposed_plan>' : 'Here is why.';
+    h.sessions.handleWorkerEvent('s1', notify('item/completed', { item: { type: 'agentMessage', id: question, text } }));
+    h.sessions.handleWorkerEvent('s1', notify('turn/completed', { turn: { id: question, status: 'completed' } }));
+    await settle();
+    assert.equal(h.sessions.hasAnsweredPlan('s1'), !revise);
+    const sent = h.store.loadTranscript('s1').filter(event => event.kind === 'user');
+    assert.equal((sent.at(-1)!.data as { text: string }).text, question);
+  }
+  assert.equal(h.pushes.length, 4);
+  const versions = plansOf(h.store.loadTranscript('s1'), h.sessions.get('s1'));
+  assert.deepEqual(versions.map(p => [p.text, p.state]), [['1. Do the thing', 'replaced'], ['New version', 'waiting']]);
+  assert.equal(h.sessions.approvePlan('s1', original, []).ok, false);
+});
+
+test('Keep planning sends a folded question without requesting a rewrite', async () => {
+  process.env.LINES_CODEX_PATH = FAKE_CODEX;
+  await refreshCodex();
+  const h = harness();
+  const original = await planCard(h);
+  h.sessions.resolvePermission('s1', original, false, undefined, undefined, keepPlanningReason('Why this approach?'));
+  await settle();
+  const prompt = (h.pushes.at(-1)!.message as { text: string }).text;
+  assert.match(prompt, /^Why this approach\?/);
+  assert.doesNotMatch(prompt, /Update the plan with this feedback/);
+  h.sessions.handleWorkerEvent('s1', notify('item/completed', { item: { type: 'agentMessage', id: 'why', text: 'Because it is simpler.' } }));
+  h.sessions.handleWorkerEvent('s1', notify('turn/completed', { turn: { id: 'why', status: 'completed' } }));
+  await settle();
+  const plans = plansOf(h.store.loadTranscript('s1'), h.sessions.get('s1'));
+  assert.deepEqual(plans.map(p => [p.text, p.approvable]), [['1. Do the thing', true]]);
+  assert.ok(h.sessions.approvePlan('s1', original, []).ok);
+});
+
+test('Refine with comments creates a version from the dedicated plan, ignoring closing text', async () => {
+  process.env.LINES_CODEX_PATH = FAKE_CODEX;
+  await refreshCodex();
+  const h = harness();
+  const original = await planCard(h);
+  h.sessions.resolvePermission('s1', original, false, undefined, undefined, undefined, undefined, 'user', undefined, [
+    { id: 'a', quote: '', note: 'Include rollback' },
+  ]);
+  await settle();
+  const prompt = (h.pushes.at(-1)!.message as { text: string }).text;
+  assert.match(prompt, /^Update the plan with this feedback:[\s\S]*Include rollback/);
+  for (const item of [
+    { type: 'plan', id: 'updated', text: '1. Do the thing\n2. Roll back on failure' },
+    { type: 'agentMessage', id: 'closing', text: 'Updated.' },
+  ]) h.sessions.handleWorkerEvent('s1', notify('item/completed', { item }));
+  h.sessions.handleWorkerEvent('s1', notify('turn/completed', { turn: { id: 'revision', status: 'completed' } }));
+  await settle();
+  const versions = plansOf(h.store.loadTranscript('s1'), h.sessions.get('s1'));
+  assert.deepEqual(versions.map(p => p.text), ['1. Do the thing', '1. Do the thing\n2. Roll back on failure']);
 });
 
 test('rejecting with feedback does send it, and keeps planning', async () => {

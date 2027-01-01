@@ -264,9 +264,10 @@ test('no note without an open plan, on a slash command, or while designing', () 
   assert.ok(!JSON.stringify(push({})).includes(JSON.stringify(PLAN_DESIGN_PROMPT).slice(1, -1)));
 });
 
-test('a codex session has no answered plan to talk about', () => {
+test('answered plans remain open for discussion across providers', () => {
   assert.equal(harness().sessions.hasAnsweredPlan('s1'), true);
-  assert.equal(harness({ model: 'gpt-5.6-sol' }).sessions.hasAnsweredPlan('s1'), false);
+  assert.equal(harness({ model: 'gpt-5.6-sol' }).sessions.hasAnsweredPlan('s1'), true);
+  assert.equal(harness({ model: 'agy:gemini-helium' }).sessions.hasAnsweredPlan('s1'), true);
 });
 
 test('approving a kept plan sends its prompt without the note', () => {
