@@ -13,7 +13,7 @@ import type {
   WorkflowDef,
   WorkflowState,
 } from '@lines/shared';
-import { keepPlanningReason, waitsForUser } from '@lines/shared';
+import { CODEX_NOTIFICATION, keepPlanningReason, waitsForUser } from '@lines/shared';
 import { GuardAllowlist } from './autoGuard.ts';
 import { GoalEngine } from './goals.ts';
 import { lastTurn, parseAbout, parseReplies, replyRequest, ReplySuggester } from './replySuggestions.ts';
@@ -159,6 +159,16 @@ test('replyRequest sends the end of a long message', () => {
   assert.equal(prompt.length, 3_000 + '<message>\n\n</message>'.length);
 });
 
+test('replyRequest keeps the Quick question once within the message limit', () => {
+  const ask = 'Should I push?';
+  const body = 'x'.repeat(4_000);
+  for (const text of [ask + body, body + '\n\n' + ask]) {
+    const { prompt } = replyRequest(text, { laterSteps: false, ask });
+    assert.equal(prompt.split(ask).length, 2);
+    assert.equal(prompt.length, 3_000 + '<message>\n\n</message>'.length);
+  }
+});
+
 test('replyRequest asks what the replies answer only when told to', () => {
   assert.doesNotMatch(replyRequest('x', { laterSteps: false }).systemPrompt, /ABOUT:/);
   assert.match(replyRequest('x', { laterSteps: false, about: true }).systemPrompt, /ABOUT:/);
@@ -248,10 +258,12 @@ function harness(opts: { meta?: Partial<SessionMeta>; steps?: number; autoAdvanc
     next: 'Yes, push' as string | null,
     during: () => {},
     systemPrompts: [] as string[],
+    prompts: [] as string[],
   };
   sessions.helper = (async (request) => {
     if (!request.systemPrompt.includes('reply buttons')) return null;
     replies.systemPrompts.push(request.systemPrompt);
+    replies.prompts.push(request.prompt);
     await Promise.resolve();
     replies.during();
     return replies.next;
@@ -466,6 +478,30 @@ test('an open plan\'s update still comes before the options, and takes the place
 
 const shortReply = (quick: object) => '```quick\n' + JSON.stringify(quick) + '\n```\n\nThe long version.';
 const ABOUT_ANSWER = 'ABOUT: Takes 1 and 3 can be removed.\nYes, remove takes 1 and 3';
+
+test('Codex choices reach the matching result and a Quick-only question reaches the helper', async () => {
+  const h = harness({ meta: { model: 'gpt-6.1-terra' } });
+  const complete = (text: string, id: string) => {
+    h.s1().status = 'running';
+    h.s1().turnSource = 'user';
+    h.sessions.handleWorkerEvent('s1', {
+      type: CODEX_NOTIFICATION, method: 'item/completed',
+      params: { item: { type: 'agentMessage', id, text } },
+    });
+    h.sessions.handleWorkerEvent('s1', {
+      type: CODEX_NOTIFICATION, method: 'turn/completed',
+      params: { turn: { id, status: 'completed' } },
+    });
+  };
+  complete(optionsReply('Push', 'Wait'), 'first');
+  const result = h.events.find((event) => event.kind === 'sdk' && (event.data as { type: string }).type === 'result');
+  assert.ok(result);
+  assert.deepEqual(h.suggested(), [{ resultSeq: result.seq, replies: ['Push', 'Wait'] }]);
+  assert.equal(h.replies.prompts.length, 0);
+
+  complete(shortReply({ title: 'Ready', ask: 'Should I push?' }), 'second');
+  assert.match(h.replies.prompts[0], /Should I push\?/);
+});
 
 test('a short version without a question gets what its replies answer', async () => {
   const h = harness();

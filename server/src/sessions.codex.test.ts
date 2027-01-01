@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { CODEX_NOTIFICATION } from '@lines/shared';
+import { currentSuggestions } from '../../web/src/lib/suggestedReplies.ts';
+import { ReplySuggester } from './replySuggestions.ts';
+import { CODEX_NOTIFICATION, waitsForUser } from '@lines/shared';
 import type { PermissionRequestData, ServerMessage, SessionMeta } from '@lines/shared';
 import type { AuthManager } from './auth.ts';
 import { GuardAllowlist } from './autoGuard.ts';
@@ -131,6 +133,46 @@ async function refreshCodex() {
   const { refreshCodexCli } = await import('./codexCli.ts');
   return refreshCodexCli();
 }
+
+test('Codex Quick questions and choices offer replies only for the current result', async () => {
+  process.env.LINES_CODEX_PATH = FAKE_CODEX;
+  await refreshCodex();
+  const h = harness();
+  const prompts: string[] = [];
+  h.sessions.helper = async ({ prompt, systemPrompt }) => {
+    if (!systemPrompt.includes('reply buttons')) return null;
+    prompts.push(prompt);
+    return 'Yes, push';
+  };
+  new ReplySuggester(h.sessions, h.store);
+  const events = () => h.store.loadTranscript('s1');
+  const complete = async (quick: object, body = 'Ready.') => {
+    h.sessions.userPrompt('s1', 'Continue');
+    await settle();
+    assert.equal(currentSuggestions(events()), null);
+    const id = String(events().length);
+    const text = '```quick\n' + JSON.stringify({ title: 'Ready', ...quick }) + '\n```\n\n' + body;
+    h.sessions.handleWorkerEvent('s1', notify('item/completed', { item: { type: 'agentMessage', id, text } }));
+    h.sessions.handleWorkerEvent('s1', notify('turn/completed', { turn: { id, status: 'completed' } }));
+    await settle();
+    assert.ok(waitsForUser(h.sessions.get('s1')!));
+    return currentSuggestions(events())?.replies;
+  };
+
+  h.store.saveSettings({ quickReplies: false, suggestedReplies: true } as never);
+  const ask = 'Should I push?';
+  assert.deepEqual(await complete({ ask }), ['Yes, push']);
+  assert.deepEqual(await complete({ ask }, 'Ready. ' + ask), ['Yes, push']);
+  assert.deepEqual(prompts.map((prompt) => prompt.split(ask).length - 1), [1, 1]);
+
+  const options = ['Push', 'Wait', 'Push', 'Review'].map((title) => ({ title }));
+  assert.deepEqual(await complete({ options }), ['Push', 'Wait', 'Review']);
+  assert.equal(await complete({ options: [...options, { title: 'Cancel' }] }), undefined);
+  h.store.saveSettings({ quickReplies: true, suggestedReplies: false } as never);
+  assert.equal(await complete({ options }), undefined);
+  assert.equal(await complete({ ask }), undefined);
+  assert.equal(prompts.length, 2);
+});
 
 test('a spoken prompt reaches codex with the voice addendum, the same text Claude gets', async () => {
   process.env.LINES_CODEX_PATH = FAKE_CODEX;

@@ -50,10 +50,18 @@ const systemPrompt = (laterSteps: boolean, planOpen: boolean, about: boolean): s
 /** What the helper is asked about a message's end. `about` also asks what the replies answer (`parseAbout`). */
 export function replyRequest(
   text: string,
-  { laterSteps, planOpen = false, about = false }: { laterSteps: boolean; planOpen?: boolean; about?: boolean },
+  { laterSteps, planOpen = false, about = false, ask }: {
+    laterSteps: boolean;
+    planOpen?: boolean;
+    about?: boolean;
+    ask?: string;
+  },
 ): { prompt: string; systemPrompt: string } {
+  // The full reply may omit the question or put it before the tail we send.
+  const tail = text.trim().slice(-MESSAGE_MAX);
+  const message = ask && !tail.includes(ask) ? `${tail}\n\n${ask}`.slice(-MESSAGE_MAX) : tail;
   return {
-    prompt: `<message>\n${text.trim().slice(-MESSAGE_MAX)}\n</message>`,
+    prompt: `<message>\n${message}\n</message>`,
     systemPrompt: systemPrompt(laterSteps, planOpen, about),
   };
 }
@@ -171,7 +179,7 @@ export class ReplySuggester {
       const options = turn.quick?.options?.length ? optionReplies(turn.quick) : null;
       // The short version is silent on what the replies are for, so they have to say it.
       const wantsAbout = !!turn.quick && !options && !turn.quick.ask;
-      const answer = options ? null : await this.askModel(meta, turn.text, planOpen, wantsAbout);
+      const answer = options ? null : await this.askModel(meta, turn.text, planOpen, wantsAbout, turn.quick?.ask);
       const suggested = options ?? parseReplies(answer);
       // Options are never cut: one left out would hide a choice.
       const room = options ? options.length + 1 : REPLIES_MAX;
@@ -198,11 +206,11 @@ export class ReplySuggester {
     }
   }
 
-  private askModel(meta: SessionMeta, text: string, planOpen: boolean, about: boolean): Promise<string | null> {
+  private askModel(meta: SessionMeta, text: string, planOpen: boolean, about: boolean, ask?: string): Promise<string | null> {
     return this.sessions
       .helper({
         sessionId: meta.id,
-        ...replyRequest(text, { laterSteps: laterStepsOf(meta), planOpen, about }),
+        ...replyRequest(text, { laterSteps: laterStepsOf(meta), planOpen, about, ask }),
         claudeModel: REPLIES_MODEL,
         timeoutMs: REPLIES_TIMEOUT_MS,
       })
