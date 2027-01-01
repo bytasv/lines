@@ -1557,7 +1557,7 @@ interface UiState {
   /** OpenAI (ChatGPT) account state from the bridge; null until the first `hello`,
    *  and on a bridge too old to send it. */
   agyQuota?: UsageSnapshot;
-  antigravity?: {version:string;reason:string};
+  antigravity?: {requestId?: string; version:string;reason:string};
   openaiAuth: AuthStatus | null;
   /** Device code of the in-progress OpenAI login, set once the server answers
    *  openaiStartLogin. Null means "not started yet", which is what the modal's
@@ -4683,6 +4683,20 @@ export const useStore = create<UiState>((set, get) => {
       case 'authError':
         set({ authError: msg.message });
         break;
+      case 'antigravityChecked': {
+        const slice = get().machines[from];
+        if (!slice) break;
+        const { version, reason, requestId } = msg;
+        const patch = {
+          antigravity: { version, reason, requestId },
+          ...(reason ? { agyQuota: undefined } : {}),
+        };
+        set(state => ({
+          machines: { ...state.machines, [from]: { ...slice, view: { ...slice.view, ...patch } } },
+          ...(fromPrimary ? patch : {}),
+        }));
+        break;
+      }
       case 'agyQuota': {
         const slice = get().machines[from];
         if (slice) {

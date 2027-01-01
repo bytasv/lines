@@ -82,7 +82,7 @@ export interface MachineView {
   openaiUsage: UsageSnapshot | null;
   auth: AuthStatus | null;
   agyQuota?: UsageSnapshot;
-  antigravity?: { version: string; reason: string };
+  antigravity?: { requestId?: string; version: string; reason: string };
   openaiAuth: AuthStatus | null;
   /** Non-null means this machine is somebody else's. */
   access: Access | null;

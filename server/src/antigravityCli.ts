@@ -93,10 +93,10 @@ export function parseAgyQuota(value: string): UsageSnapshot | undefined {
 
 let quota: Promise<UsageSnapshot | undefined> | undefined;
 let nextCheck = 0;
-export function agyQuota() {
+export function agyQuota(force = false) {
   const path = agyPath();
   if (!path) return Promise.resolve(undefined);
-  if (!quota || Date.now() >= nextCheck) {
+  if (force || !quota || Date.now() >= nextCheck) {
     nextCheck = Date.now() + 120000;
     quota = promisify(execFile)(path, ['usage', '--json'], { timeout: 10000 })
       .then(({ stdout }) => parseAgyQuota(JSON.parse(stdout).response))
@@ -136,4 +136,34 @@ export async function discoverAgyModels(force = false) {
       discovery = undefined;
     });
   return discovery;
+}
+
+// An explicit check must see a CLI installed or signed in since hello.
+// Keep slow CLI calls off the bridge event loop.
+let checking: Promise<{ version: string; reason: string }> | undefined;
+export function checkAntigravity() {
+  checking ??= freshStatus().finally(() => { checking = undefined; });
+  return checking;
+}
+
+async function freshStatus() {
+  const path = agyPath();
+  let version = '';
+  let reason = 'Install Antigravity CLI 1.6.7 or later.';
+  if (path) {
+    const run = (args: string[]) => promisify(execFile)(path, args, { timeout: 10000 });
+    try {
+      version = (await run(['--version'])).stdout.trim();
+      if (/^\d+\.\d+\.\d+$/.test(version) && compareVersions(version, '1.6.7') >= 0) {
+        reason = 'Run agy login in Terminal to connect Antigravity.';
+        await run(['login', '--status']);
+        reason = '';
+      }
+    } catch {
+      // Keep the instruction for the step that failed.
+    }
+  }
+  lastDiscovery = 0;
+  cached = { path, version, reason, until: Date.now() + 15000 };
+  return { version, reason };
 }

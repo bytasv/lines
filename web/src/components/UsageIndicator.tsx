@@ -1,5 +1,8 @@
+import { disconnectedProviders } from '../lib/disconnectedProviders';
 import { forwardRef, useState, type ComponentPropsWithoutRef, type CSSProperties } from 'react';
-import { ActionIcon, Box, Drawer, HoverCard, Menu, UnstyledButton } from '@mantine/core';
+import { AntigravitySetup } from './AntigravitySetup';
+import { IconGauge } from '@tabler/icons-react';
+import { ActionIcon, Button, Modal, Box, Drawer, HoverCard, Menu, UnstyledButton } from '@mantine/core';
 import {
   IconChevronDown,
   IconChevronLeft,
@@ -533,6 +536,7 @@ interface Plan {
 }
 
 interface UsageCardProps {
+  connections?: React.ReactNode;
   plans: Plan[];
   /** "Plan usage", or whose plan it is for a machine guest. */
   heading: string;
@@ -631,7 +635,7 @@ function PlanBlock({ plan }: { plan: Plan }) {
 }
 
 /** Every plan's limits, then what was spent. A phone's sheet has the heading as its title. */
-function UsageCard({ plans, heading, hideHeading, ...spend }: UsageCardProps & { hideHeading?: boolean }) {
+function UsageCard({ plans, heading, hideHeading, connections, ...spend }: UsageCardProps & { hideHeading?: boolean }) {
   // The older reading of the two: the card is only as fresh as that one.
   const readings = plans.flatMap((plan) => (plan.usage ? [plan.usage.fetchedAt] : []));
   const ago = readings.length > 0 ? formatAgo(Math.min(...readings)) : null;
@@ -650,6 +654,7 @@ function UsageCard({ plans, heading, hideHeading, ...spend }: UsageCardProps & {
         {plans.map((plan) => (
           <PlanBlock key={plan.provider} plan={plan} />
         ))}
+        {connections}
       </div>
       {hasSpend && <SpendBlock plans={plans} {...spend} />}
     </div>
@@ -681,8 +686,9 @@ const UsageTrigger = forwardRef<
       ref={ref}
       className={`${styles.trigger} ${className ?? ''}`}
       data-placement={placement}
-      aria-label={`Plan usage: ${says.join('; ')}`}
+      aria-label={`Plan usage: ${says.join('; ') || 'Connect providers'}`}
     >
+      {!shown.length && <IconGauge size={16} />}
       {shown.map(({ provider, bars }) => (
         // No reading: a dimmed mark over an empty bar, never a `0`, which would
         // read as "0% used".
@@ -760,11 +766,15 @@ export function UsageIndicator({
   const openaiData = openaiUsage && openaiUsage.windows.length > 0 ? openaiUsage : null;
   const connection = claudeConnection({ sessions, sessionMachine, primaryDeviceId, isGuest, loginNeeded });
   const signedOut = connection?.state === 'signed-out';
-  const showClaude = isGuest ? claudeData !== null : Boolean(auth?.loggedIn) || signedOut;
+  const showClaude = isGuest ? claudeData !== null : Boolean(auth?.loggedIn) || !!connection;
   const showOpenai = isGuest ? openaiData !== null : Boolean(openaiAuth?.loggedIn);
   const agy = useStore(s => s.agyQuota);
-  const showAgy = !isGuest && !!agy;
-  if (!showClaude && !showOpenai && !showAgy) return null;
+  const status = useStore(s => s.antigravity);
+  const [setup, setSetup] = useState<{ machine: string | null } | null>(null);
+  const [details, setDetails] = useState(false);
+  const showAgy = !isGuest && status?.reason === '';
+  const missing = isGuest ? [] : disconnectedProviders(auth, openaiAuth, status, !!connection);
+  if (!showClaude && !showOpenai && !showAgy && !missing.length) return null;
 
   // Rollup over the sessions the store already holds — deleting a session drops
   // its spend, and a session that hasn't had a turn since `costByModel` existed
@@ -821,15 +831,35 @@ export function UsageIndicator({
   }
 
   if (showAgy) plans.push({
-    provider:'antigravity',usage:agy,accountLabel:'Antigravity',manageUrl:'https://antigravity.google/',
+    provider:'antigravity',usage:agy ?? null,accountLabel:'Antigravity',manageUrl:'https://antigravity.google/',
     allTimeRows:[],periodRows:[],sessionRows:[],
   });
   const heading = isGuest ? (hostName ? `${hostName}’s plan` : 'Host’s plan') : 'Plan usage';
-  const card: UsageCardProps = { plans, heading, period, onPeriod: setPeriod, tzNote, models };
-  if (placement === 'cards') return <UsageCards {...card} />;
+  const connections = missing.map(provider => (
+    <div key={provider} className={styles.row}>
+      <span className={styles.group}>
+        <ProviderMark provider={provider} size={14} />
+        <span className={styles.name}>{PLAN_NAMES[provider]}</span>
+      </span>
+      <Button className={styles.compact} variant="default" size="compact-xs" onClick={() => {
+        setDetails(false);
+        if (provider === 'anthropic') useStore.getState().openLoginModal();
+        else if (provider === 'openai') useStore.getState().openOpenaiLoginModal();
+        else setSetup({ machine: primaryDeviceId });
+      }}>{provider === 'antigravity' ? 'Set up' : 'Sign in'}</Button>
+    </div>
+  ));
+  const dialog = setup && setup.machine === primaryDeviceId && !isGuest && status &&
+    <AntigravitySetup status={status} onClose={() => {
+      setSetup(null);
+      if (showAgy && placement !== 'cards') setDetails(true);
+    }} />;
+  const card: UsageCardProps = { connections, plans, heading, period, onPeriod: setPeriod, tzNote, models };
+  if (placement === 'cards') return <><UsageCards {...card} />{dialog}</>;
 
   const rail = placement === 'rail';
   return (
+    <>
     <HoverCard
       width="min(360px, calc(100vw - 2rem))"
       position={rail ? 'right-end' : 'bottom-end'}
@@ -840,12 +870,17 @@ export function UsageIndicator({
       classNames={{ dropdown: styles.popover }}
     >
       <HoverCard.Target>
-        <UsageTrigger plans={plans} placement={placement} />
+        <UsageTrigger onClick={() => setDetails(true)} plans={plans} placement={placement} />
       </HoverCard.Target>
       <HoverCard.Dropdown>
         <UsageCard {...card} />
       </HoverCard.Dropdown>
     </HoverCard>
+    <Modal opened={details} onClose={() => setDetails(false)} title={heading} size={360}>
+      <UsageCard {...card} hideHeading />
+    </Modal>
+    {dialog}
+    </>
   );
 }
 
@@ -895,6 +930,7 @@ function UsageCards(card: UsageCardProps) {
           </UnstyledButton>
         ))}
       </div>
+      {card.connections}
       <Drawer
         opened={opened && !!open}
         onClose={() => setOpened(false)}
@@ -905,7 +941,7 @@ function UsageCards(card: UsageCardProps) {
         classNames={{ content: 'lines-mobile-sheet', inner: 'lines-mobile-sheet-inner' }}
       >
         <Box className={`lines-safe-bottom ${styles.sheet}`}>
-          {open && <UsageCard {...card} plans={[open]} hideHeading />}
+          {open && <UsageCard {...card} plans={[open]} connections={null} hideHeading />}
         </Box>
       </Drawer>
     </>

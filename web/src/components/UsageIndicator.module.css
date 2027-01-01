@@ -418,3 +418,18 @@
     transition: none;
   }
 }
+
+.popover {
+  max-height: calc(100dvh - 4rem);
+  overflow-y: auto;
+}
+
+.compact {
+  width: fit-content;
+}
+
+@media (pointer: coarse) {
+  .compact {
+    min-height: 44px;
+  }
+}

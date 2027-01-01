@@ -1,4 +1,4 @@
-import { agyStatus, agyQuota, knownModels } from './antigravityCli.ts';
+import { checkAntigravity, agyStatus, agyQuota, knownModels } from './antigravityCli.ts';
 import http from 'node:http';
 import { devRuntime, DEV_UPDATING } from './devRuntime.ts';
 import fs from 'node:fs';
@@ -1245,14 +1245,10 @@ async function handleConnection(
   ctx.sockets.set(ws, access);
   const hello = JSON.stringify(buildHello(ctx, access, { local, encrypted: !!peerKey }, attested?.grant));
   ws.send(hello);
-  if (access.scope === 'owner') void ctx.sessions.refreshModels(false, true);
-  if (access.scope === 'owner' && agyStatus().reason === '') {
-    const refresh = () => void agyQuota().then(usage=>{
-      if (usage && ws.readyState === 1) ws.send(JSON.stringify({type:'agyQuota',usage}));
-    });
-    refresh();
-    const timer = setInterval(refresh, 125000);
-    ws.on('close',()=>clearInterval(timer));
+  if (access.scope === 'owner') {
+    void ctx.sessions.refreshModels(false, true);
+    ws.on('close', () => stopQuota(ws));
+    if (!agyStatus().reason) startQuota(ws);
   }
   const helloAt = Date.now();
   console.log(
@@ -1900,6 +1896,24 @@ function saveOAuthClient(ws: BrowserLink, change: OAuthClientChange): void {
     const name = (change.next ?? change.previous)?.name ?? '';
     ws.send(JSON.stringify({ type: 'mcpConnectionError', name, error } satisfies ServerMessage));
   });
+}
+
+const quotaTimers = new WeakMap<BrowserLink, ReturnType<typeof setInterval>>();
+
+function stopQuota(ws: BrowserLink) {
+  clearInterval(quotaTimers.get(ws));
+  quotaTimers.delete(ws);
+}
+
+function startQuota(ws: BrowserLink, force = false) {
+  stopQuota(ws);
+  const refresh = (fresh = false) => void agyQuota(fresh).then(usage => {
+    if (usage && ws.readyState === 1 && quotaTimers.get(ws) === timer)
+      ws.send(JSON.stringify({ type: 'agyQuota', usage }));
+  });
+  const timer = setInterval(refresh, 125000);
+  quotaTimers.set(ws, timer);
+  refresh(force);
 }
 
 /** What a read-only session (see `UserContext.lockReason`) still answers: reads only. */
@@ -3003,6 +3017,19 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
     case 'authLogout':
       auth.logout();
       break;
+    case 'checkAntigravity': {
+      const { version, reason } = await checkAntigravity();
+      if (ws.readyState !== 1) break;
+      if (reason) stopQuota(ws);
+      else {
+        startQuota(ws, true);
+        void ctx.sessions.refreshModels(true);
+      }
+      if (ws.readyState === 1) ws.send(JSON.stringify({
+        type: 'antigravityChecked', requestId: msg.requestId, version, reason,
+      } satisfies ServerMessage));
+      break;
+    }
     case 'openaiStartLogin':
       try {
         const { verificationUrl, userCode } = await ctx.openaiAuth.startLogin();

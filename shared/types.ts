@@ -3342,6 +3342,7 @@ export const MESSAGE_AUTHZ: Record<ClientMessage['type'], MessageAuthz> = {
   authCompleteLogin: { needs: 'owner' },
   authLogout: { needs: 'owner' },
   // The host's OpenAI account, exactly as owner-only as their Claude one.
+  checkAntigravity: { needs: 'owner' },
   openaiStartLogin: { needs: 'owner' },
   openaiCancelLogin: { needs: 'owner' },
   openaiLogout: { needs: 'owner' },
@@ -3931,6 +3932,7 @@ export type ClientMessage =
    * with `openaiAuthStatus`. `openaiCancelLogin` stops that polling — without it
    * an abandoned login would keep a poll loop alive until the device code expired.
    */
+  | { type: 'checkAntigravity'; requestId: string }
   | { type: 'openaiStartLogin' }
   | { type: 'openaiCancelLogin' }
   | { type: 'openaiLogout' }
@@ -5574,6 +5576,7 @@ export type ServerMessage =
    * whenever the OpenAI account was disconnected.
    */
   | { type: 'modelCatalog'; models: ModelOption[] }
+  | { type: 'antigravityChecked'; requestId: string; version: string; reason: string }
   | { type: 'agyQuota'; usage: UsageSnapshot }
   | { type: 'openaiAuthStatus'; auth: AuthStatus }
   /** Device-code login: where to go and what to type. Sent to the requesting
