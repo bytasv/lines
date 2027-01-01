@@ -387,3 +387,16 @@ test('only the codex envelope routes to the normalizer', () => {
   assert.equal(isCodexNotification({ type: CODEX_NOTIFICATION, method: 'x' }), false);
   assert.equal(isCodexNotification(null), false);
 });
+
+test('image generation pairs the live id with a saved path or error without retaining base64', () => {
+  const item = { type: 'imageGeneration', id: 'image', result: 'encoded-picture', savedPath: '/tmp/out.png', status: 'completed' };
+  const start = run('item/started', { item }).messages[0];
+  const id = codexToolUseId(item.id);
+  assert.deepEqual(streamOf(start).content_block, { type: 'tool_use', name: 'ImageGeneration', id, input: {} });
+  const done = run('item/completed', { item }).messages;
+  assert.equal(blocks(done[0])[0].id, id);
+  assert.equal(blocks(done[1])[0].content, item.savedPath);
+  assert.ok(!JSON.stringify(done).includes(item.result));
+  const failed = run('item/completed', { item: { ...item, savedPath: undefined, status: 'failed' } }).messages;
+  assert.equal(blocks(failed[1])[0].is_error, true);
+});

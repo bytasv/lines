@@ -86,7 +86,11 @@ function MakingTile({ job }: { job: GenJobInfo }) {
   return (
     <UnstyledButton className="lines-gen-pt" aria-label="Generating" onClick={() => job.sessionId && useStore.getState().showSession(job.sessionId, { asSession: true })}>
       <span className="lines-gen-pt-face" data-sound={sound || undefined}>
-        {sound ? <Waveform played={progress} bars={15} height={30} /> : <MakingFace progress={progress} from={from} />}
+        {sound ? (
+          <Waveform played={progress} bars={15} height={30} />
+        ) : (
+          <MakingFace kind={job.view.kind} progress={progress} from={from} />
+        )}
       </span>
       <span className="lines-gen-pt-name">{job.state === 'running' ? `${Math.round(progress * 100)}%` : 'Queued'}</span>
     </UnstyledButton>

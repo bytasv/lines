@@ -351,7 +351,7 @@ export function GenRunCard({ sessionId, run, actor }: { sessionId: string; run: 
                 {running
                   ? Array.from({ length: view.count }, (_, i) => (
                       <div key={i} className="lines-gen-tile" style={{ cursor: 'default' }}>
-                        <MakingFace progress={queued ? 0 : progress} from={source} />
+                        <MakingFace kind={view.kind} progress={queued ? 0 : progress} from={source} />
                       </div>
                     ))
                   : results.map((r) => (

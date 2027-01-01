@@ -1,3 +1,4 @@
+import { isImageGenerationTool } from '@lines/shared';
 import type {
   LinesEventData,
   MessageVia,
@@ -252,6 +253,14 @@ export interface ContextCompactItem {
   data: ContextCompactData;
 }
 
+function pictureSource(input: Record<string, unknown>): string | undefined {
+  const args = input.arguments && typeof input.arguments === 'object'
+    ? input.arguments as Record<string, unknown> : input;
+  const paths = args.referenced_image_paths;
+  const path = Array.isArray(paths) ? paths[0] : args.image_path;
+  return typeof path === 'string' && !path.includes('://') ? path : undefined;
+}
+
 interface SdkContentBlock {
   type: string;
   text?: string;
@@ -348,7 +357,8 @@ interface Sink {
 export function buildTranscript(
   events: TranscriptEvent[],
   groupTools = true,
-): { items: TranscriptItem[]; live: LiveActivity | null } {
+): { items: TranscriptItem[]; live: LiveActivity | null; pictures: Map<string, string | undefined> } {
+  const pictures = new Map<string, string | undefined>();
   const items: TranscriptItem[] = [];
   const toolBlocks = new Map<string, ToolBlock>();
   const snapshots: FileSnapshotData[] = [];
@@ -476,6 +486,7 @@ export function buildTranscript(
     }
     switch (event.kind) {
       case 'user': {
+        pictures.clear();
         if (openSwitch) {
           // Folded into the marker above instead of becoming a bubble of its own.
           openSwitch.handoff = (event.data as { text?: string }).text ?? '';
@@ -860,6 +871,7 @@ export function buildTranscript(
                   name: block.name,
                   input: block.input ?? {},
                 };
+                if (isImageGenerationTool(tool.name)) pictures.set(tool.id, pictureSource(tool.input));
                 toolBlocks.set(block.id, tool);
                 if (isQuestionTool(tool.name) && unpairedAsks.length) pairAsk(unpairedAsks.pop()!, tool);
                 attachSnapshot(tool);
@@ -906,6 +918,7 @@ export function buildTranscript(
             if (Array.isArray(content)) {
               for (const block of content as SdkContentBlock[]) {
                 if (block.type === 'tool_result' && block.tool_use_id) {
+                  pictures.delete(block.tool_use_id);
                   const tool = toolBlocks.get(block.tool_use_id);
                   if (tool) {
                     tool.result = contentToString(block.content);
@@ -917,6 +930,7 @@ export function buildTranscript(
             break;
           }
           case 'result': {
+            pictures.clear();
             streamingText = '';
             streamingActive = false;
             live = null;
@@ -980,7 +994,7 @@ export function buildTranscript(
               msg as {
                 event?: {
                   type?: string;
-                  content_block?: { type?: string; name?: string };
+                  content_block?: SdkContentBlock;
                   delta?: { type?: string; text?: string; thinking?: string; partial_json?: string };
                 };
               }
@@ -1001,6 +1015,10 @@ export function buildTranscript(
               liveToolName = undefined;
               if (block?.type === 'thinking') live = { phase: 'thinking', ...who };
               else if (block?.type === 'tool_use') {
+                // Codex sends the durable tool pair only on completion.
+                if (block.id && block.name && isImageGenerationTool(block.name) && msg._engine === 'codex') {
+                  pictures.set(block.id, pictureSource(block.input ?? {}));
+                }
                 liveToolName = block.name;
                 live = { phase: 'tool-prep', toolName: liveToolName, ...who };
               } else if (block?.type === 'text') live = { phase: 'writing', ...who };
@@ -1042,7 +1060,7 @@ export function buildTranscript(
     if (Object.keys(answers).length) item.data = { ...item.data, answers };
   }
 
-  return { items, live };
+  return { items, live, pictures };
 }
 
 /**

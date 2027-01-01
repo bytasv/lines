@@ -7,6 +7,7 @@ import { resolveFileLink, useStore } from '../store';
 import { baseName, FileFace } from './FileCard';
 import { fileKind, FileMark, SettledReply } from './FileChip';
 import { useFileDrag } from './gen/AssetDrop';
+import { GenDots } from './gen/GenDots';
 import { Waveform } from './gen/media';
 import classes from './FilePreviews.module.css';
 
@@ -128,6 +129,23 @@ export function FileStrip({ files }: { files: string[] }) {
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+// Keep pending calls visible even when their tool group or turn is folded.
+export function PendingPicture({ source }: { source?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const near = useNear(ref);
+  const path = source && fileKind(source) === 'image' ? resolveFileLink(useStore.getState(), source)?.resolved : undefined;
+  const preview = useFilePreview(near ? path : undefined, useContext(SettledReply) ?? '');
+  const url = preview?.state === 'ready' ? preview.value.url : undefined;
+  return (
+    <div ref={ref} className={classes.tile} role="status" aria-label={source ? 'Editing image' : 'Generating image'}>
+      <div className={classes.face}>
+        {url && <div className="lines-gen-under-dots"><img alt="" src={url} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /></div>}
+        <GenDots overPicture={!!url} />
+      </div>
     </div>
   );
 }

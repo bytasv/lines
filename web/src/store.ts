@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { isImageGenerationTool } from '@lines/shared';
 import type {
   OnScreen,
   AuthStatus,
@@ -2474,9 +2475,27 @@ export const useStore = create<UiState>((set, get) => {
           fresh.push(event);
         }
         if (fresh.length === 0) continue;
-        const base = lastComplete >= 0 ? existing.filter((e) => !isSdkStream(e)) : existing;
+        // A parallel call can finish before the image. Keep its stream start until
+        // the matching durable tool pair arrives or the turn ends.
+        const finished = new Set<string>();
+        let ended = -1;
+        for (const event of fresh) {
+          if (event.kind !== 'sdk') continue;
+          const msg = event.data as { type?: string; message?: { content?: unknown } } | null;
+          if (msg?.type === 'result') ended = event.seq;
+          if (msg?.type === 'assistant' && Array.isArray(msg.message?.content)) {
+            for (const block of msg.message.content) if (block?.type === 'tool_use') finished.add(block.id);
+          }
+        }
+        const keep = (event: TranscriptEvent) => {
+          if (!isSdkStream(event)) return true;
+          const msg = event.data as { _engine?: string; event?: { content_block?: { id?: string; name?: string } } };
+          const block = msg.event?.content_block;
+          return msg._engine === 'codex' && event.seq > ended && !!block?.id && !finished.has(block.id) && isImageGenerationTool(block.name ?? '');
+        };
+        const base = lastComplete >= 0 ? existing.filter(keep) : existing;
         const tail =
-          lastComplete >= 0 ? fresh.filter((e, i) => i >= lastComplete || !isSdkStream(e)) : fresh;
+          lastComplete >= 0 ? fresh.filter((e, i) => i >= lastComplete || keep(e)) : fresh;
         const merged = [...base, ...tail];
         transcripts[sessionId] = fresh.some((e) => e.kind === 'plan-chat')
           ? withoutStalePlanChatPartials(merged)

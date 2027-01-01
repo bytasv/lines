@@ -241,8 +241,18 @@ export async function loadGenLibrary(): Promise<void> {
 
 const noteJob = (job: GenJobInfo) => set((s) => ({ jobs: { ...s.jobs, [job.id]: job } }));
 
-/** Read one run, with its files: a card for one this window knows nothing of. */
-export async function loadGenJob(id: string): Promise<GenJobInfo> {
+// The submit response and the transcript card can ask for the same run at once.
+// Share the read so a late queued response cannot undo a running one.
+const jobReads = new Map<string, Promise<GenJobInfo>>();
+export function loadGenJob(id: string): Promise<GenJobInfo> {
+  const pending = jobReads.get(id);
+  if (pending) return pending;
+  const read = readGenJob(id).finally(() => jobReads.delete(id));
+  jobReads.set(id, read);
+  return read;
+}
+
+async function readGenJob(id: string): Promise<GenJobInfo> {
   const { job, files } = await genApi.job(id);
   noteJob(job);
   if (files.length) set((s) => ({ files: { ...s.files, ...Object.fromEntries(files.map((f) => [f.id, f])) } }));

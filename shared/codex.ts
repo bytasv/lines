@@ -152,6 +152,10 @@ export function codexToolUseId(itemId: string): string {
   return `codex_${itemId}`;
 }
 
+export function isImageGenerationTool(name: string): boolean {
+  return name === 'ImageGeneration' || /^(?:mcp__[^_].*__)?(?:imagegen|image_gen|generate_image|edit_image)$/.test(name);
+}
+
 /** Tool name an item renders under. `ApplyPatch` is deliberately not one of the
  *  Claude edit tools: codex reports no before/after, so pairing it into a diff
  *  card would promise a diff that does not exist. */
@@ -173,6 +177,8 @@ function toolNameFor(item: ThreadItem): string {
     // lands in the Task card the renderer already has.
     case 'subAgentActivity':
       return 'Task';
+    case 'imageGeneration':
+      return 'ImageGeneration';
     case 'imageView':
       return 'ViewImage';
     default:
@@ -268,6 +274,11 @@ function toolResultFor(item: ThreadItem): { text: string; isError: boolean } {
       };
     case 'subAgentActivity':
       return { text: item.kind, isError: item.kind === 'interrupted' };
+    case 'imageGeneration':
+      return {
+        text: item.savedPath ?? item.failure?.type ?? item.status,
+        isError: !!item.failure || item.status === 'failed',
+      };
     case 'imageView':
       return { text: String(item.path), isError: false };
     default:
@@ -339,12 +350,15 @@ function startingBlock(item: ThreadItem): Record<string, unknown> | null {
       return { type: 'thinking' };
     case 'commandExecution':
     case 'fileChange':
-    case 'mcpToolCall':
     case 'webSearch':
     case 'dynamicToolCall':
     case 'functionCallOutput':
     case 'imageView':
       return { type: 'tool_use', name: toolNameFor(item) };
+    case 'imageGeneration':
+    case 'mcpToolCall':
+      if (!isImageGenerationTool(toolNameFor(item))) return { type: 'tool_use', name: toolNameFor(item) };
+      return { type: 'tool_use', id: codexToolUseId(item.id), name: toolNameFor(item), input: toolInputFor(item) };
     case 'subAgentActivity':
       return subAgentNews(item) ? null : { type: 'tool_use', name: toolNameFor(item) };
     default:
@@ -394,8 +408,11 @@ function completedItem(item: ThreadItem, deps: CodexNormalizeDeps): SdkShapedMes
     case 'dynamicToolCall':
     case 'functionCallOutput':
     case 'subAgentActivity':
+    case 'imageGeneration':
     case 'imageView': {
       if (subAgentNews(item)) return [];
+      // Keep the saved path, never duplicate the encoded picture in both transcript events.
+      if (item.type === 'imageGeneration') item = { ...item, result: '' };
       const toolUseId = codexToolUseId(item.id);
       return [
         assistantMessage(

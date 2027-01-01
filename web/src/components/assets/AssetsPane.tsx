@@ -155,7 +155,7 @@ function Making({ job, lit, onMenu, onShow }: { job: GenJobInfo; lit: boolean; o
           <Waveform played={progress} bars={26} />
         </div>
       ) : (
-        <MakingFace progress={progress} from={from} />
+        <MakingFace kind={job.view.kind} progress={progress} from={from} />
       )}
       <span className="lines-gen-tile-badge" data-stays>
         <RunGlyph job={job} size={11} />

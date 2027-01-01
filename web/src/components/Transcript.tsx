@@ -104,6 +104,7 @@ import { SessionChip } from './SessionChip';
 import { LinesEventRow, SortItOut, ViaMessage, WatchRow } from './LinesRows';
 import { readingBlock, VoiceLine } from './ReadAloud';
 import { QuickAnswer } from './QuickAnswer';
+import { PendingPicture } from './FileStrip';
 import { ToolGroup } from './ToolGroup';
 import { PermissionPrompt } from './PermissionPrompt';
 import { GenRunCard } from './gen/GenRunCard';
@@ -1627,8 +1628,8 @@ export function Transcript({
   // Nobody without Gen AI sees any of it, in a session shared with them either.
   const genShown = useGenEnabled();
   const presses = usePresses(sessionId);
-  const { built, live } = useMemo(() => {
-    const { items: all, live } = buildTranscript(events);
+  const { built, live, pictures } = useMemo(() => {
+    const { items: all, live, pictures } = buildTranscript(events);
     const items = genShown ? withPresses(all, presses) : withoutGen(all);
     const kept = items.filter(
       (it) =>
@@ -1643,7 +1644,7 @@ export function Transcript({
       builtRef.current,
       conversingSince !== null ? spokenView(kept, conversingSince) : kept,
     );
-    return { built: builtRef.current, live };
+    return { built: builtRef.current, live, pictures };
   }, [events, conversingSince, genShown, presses]);
   // The fold allocates fresh agent-turn wrappers around already-reused children, so
   // it needs its own reconcile pass.
@@ -2361,6 +2362,11 @@ export function Transcript({
           ))}
           </TappedMessage.Provider>
           {renderWorkflowQuestion?.(built)}
+          {turnLive && pictures.size > 0 && (
+            <Group gap="xs">
+              {Array.from(pictures, ([id, source]) => <PendingPicture key={id} source={source} />)}
+            </Group>
+          )}
           {suggestedReplies}
           {activitySettled && (
             <ActivityRow
