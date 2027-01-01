@@ -138,6 +138,19 @@ test('lastTurn takes the later of two results without a prompt between them', ()
 
 // replyRequest and parseReplies
 
+test('reports can suggest a concrete next step without taking over a plan or later workflow step', () => {
+  const report = 'Changes are ready but uncommitted.';
+  const ordinary = replyRequest(report, { laterSteps: false }).systemPrompt;
+  assert.match(ordinary, /"Commit" and "Commit and push"/);
+  assert.match(ordinary, /no clear next step/);
+  const workflow = replyRequest(report, { laterSteps: true }).systemPrompt;
+  assert.match(workflow, /Run the unit tests/);
+  assert.match(workflow, /Leave commits, pushes and releases/);
+  assert.doesNotMatch(workflow, /"Commit" and "Commit and push"/);
+  const plan = replyRequest(report, { laterSteps: false, planOpen: true }).systemPrompt;
+  assert.doesNotMatch(plan, /Run the unit tests|Changes are ready but uncommitted/);
+});
+
 test('replyRequest leaves the leftover rule out when later steps follow', () => {
   assert.match(replyRequest('x', { laterSteps: false }).systemPrompt, /Push and release/);
   assert.doesNotMatch(replyRequest('x', { laterSteps: true }).systemPrompt, /Push and release/);

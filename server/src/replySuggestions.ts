@@ -16,7 +16,7 @@ const UPDATE_PLAN_REPLY = 'Update the plan';
 
 const LEFTOVER_RULE =
   '- Nothing is asked, but its own work is finished and not committed, not pushed, or a release is due: ' +
-  'the next of those, and the next two together: "Push", then "Push and release".';
+  'offer the next step and, when appropriate, the next two together. "Changes are ready but uncommitted" gives "Commit" and "Commit and push". Only include "Push and release" when a release is due. Respect any stated limits.';
 
 const PLAN_OPEN_RULE =
   'The message is about a plan that is not approved yet. The user already has a button that updates the plan, and one that approves it: never write a reply that does either.';
@@ -38,10 +38,13 @@ const systemPrompt = (laterSteps: boolean, planOpen: boolean, about: boolean): s
     '- It goes on once the user reports back ("tell me when...", "once you\'ve saved, I\'ll check"): "Done". Steps for the user to try, test, open or review something are not this: NONE.',
     // A later step does the committing, and the model suggested it anyway. Under an
     // open plan nothing is built yet.
-    ...(laterSteps || planOpen ? [] : [LEFTOVER_RULE]),
+    ...(planOpen ? [] : [
+      '- Even without a question or offer, suggest one concrete next step the agent can take now when the message clearly identifies unfinished work. "The fix is in place. Unit tests still need to run." gives "Run the unit tests". Skip work already underway, blocked, reserved for the user or a later workflow step. Never infer destructive actions. Only suggest publishing under the specific rules below.',
+      ...(laterSteps ? ['- Leave commits, pushes and releases to the remaining workflow steps unless explicitly offered.'] : [LEFTOVER_RULE]),
+    ]),
     '- It was blocked and asks to be told to try again: "Retry".',
     '',
-    "At most 40 characters each, in the language of the message, without quotes or bullets. Never write a refusal, a question, a thank-you, or anything the message does not mention. NONE when the answer needs the user's own words, when it asks open questions that a plain yes does not answer, when it asks for more than three decisions, or when it only reports.",
+    "At most 40 characters each, in the language of the message, without quotes or bullets. Never write a refusal, a question, a thank-you, or invent extra work. NONE when the answer needs the user's own words, when it asks open questions that a plain yes does not answer, when it asks for more than three decisions, or when a report has no clear next step.",
     ...(planOpen ? ['', PLAN_OPEN_RULE] : []),
     ...(about ? ['', ABOUT_RULE] : []),
   ].join('\n');
