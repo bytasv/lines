@@ -87,7 +87,11 @@ export const CODEX_KUBI_CONTEXT =
   'a sub-agent" included: that no longer holds, Lines knows which session a sub-agent draws for. The user has explicitly asked for this ' +
   `delegation. The main agent (/root) makes no change in Kubi itself, and its calls that try are refused. It starts a sub-agent for ${KUBI_HANDED_OVER}: ` +
   `${START.gpt}, before it reads or builds anything for it. It says in one line what is being made and ends its turn, with no wait_agent. ` +
-  `Lines tells it when the sub-agent is done. A ${CODEX_KUBI_TASK} sub-agent does the work itself and starts no agents.`;
+  `Lines tells it when the sub-agent is done. A ${CODEX_KUBI_TASK} sub-agent does the work itself and starts no agents. ` +
+  'When the user asks for an interactive prototype, explicitly include creating and registering local .kubi/proposals/ files in the helper brief. ' +
+  'Those design files are in scope for the helper. Use a stateful proposal and the Proposal island when available. ' +
+  'Even with a read-only workspace, submit the design-only changes with apply_patch for Lines to review. ' +
+  'Keep app files untouched. If denied, report the actual refusal.';
 
 /** What the main agent hears when it draws all the same. */
 export const kubiRefusal = (engine: keyof typeof START): string =>

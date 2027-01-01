@@ -1633,16 +1633,16 @@ function openRequestId(events: TranscriptEvent[], livePendingIds: string[], tool
 }
 
 /**
- * Why a plan whose card was already answered cannot be approved now, or null when it
- * can: the newest plan, answered with a message, in a session still planning with it.
+ * Check whether this plan still belongs to the current step and can be approved.
+ * Omit the answer only when checking a pending card before a workflow reply.
  */
 function planApprovalRefusal(
   meta: SessionMeta,
   events: TranscriptEvent[],
   requestId: string,
-  answer: PermissionRequestData,
+  answer?: PermissionRequestData,
 ): string | null {
-  if (answer.resolution === 'allow') return 'That plan is already approved.';
+  if (answer?.resolution === 'allow') return 'That plan is already approved.';
   let at = -1;
   for (let i = events.length - 1; i >= 0 && at < 0; i--) {
     const event = events[i];
@@ -1662,7 +1662,7 @@ function planApprovalRefusal(
     }
   }
   if (at < 0) return 'That plan is no longer there.';
-  if (answer.resolution !== 'deny' || answer.denyMessage?.startsWith(DECLINE_PLAN_MESSAGE)) {
+  if (answer && (answer.resolution !== 'deny' || answer.denyMessage?.startsWith(DECLINE_PLAN_MESSAGE))) {
     return 'That plan was declined or has expired. Ask for it again.';
   }
   if (meta.permissionMode !== 'plan') return 'This session has left plan mode. Ask for the plan again.';
@@ -7450,6 +7450,25 @@ export class SessionManager {
       return;
     }
     for (const id of live) this.modeAfterAnswer.set(id, { sessionId });
+  }
+
+  /** Workflow replies skip userPrompt. Close only this step's settled card before opening the next turn. */
+  keepWorkflowPlan(meta: SessionMeta, actor?: Actor) {
+    if (planStepState(meta) !== 'parked' || meta.permissionMode !== 'plan' ||
+        planDesignActive(meta) || engineFor(meta) === 'anthropic') return;
+    const events = this.store.loadTranscript(meta.id);
+    for (let i = events.length - 1; i >= 0; i--) {
+      const event = events[i];
+      if (event.kind !== 'permission') continue;
+      const card = event.data as PermissionRequestData;
+      if (card.toolName !== 'ExitPlanMode') continue;
+      if (!this.findPermissionResolution(meta.id, card.requestId) &&
+          !planApprovalRefusal(meta, events, card.requestId)) {
+        this.resolvePermission(meta.id, card.requestId, false, undefined, undefined,
+          KEEP_PLANNING_MESSAGE, undefined, 'plan-reply', actor);
+      }
+      return;
+    }
   }
 
   /**

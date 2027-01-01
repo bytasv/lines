@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { WorkflowEngine } from './workflows.ts';
 import { plansOf } from '../../web/src/lib/sessionPlans.ts';
 import { keepPlanningReason } from '@lines/shared';
 import { currentSuggestions } from '../../web/src/lib/suggestedReplies.ts';
@@ -1044,6 +1045,44 @@ test('a Gemini proposal stays approvable after a typed question', async () => {
   h.sessions.handleWorkerEvent('s1', { type: 'result', subtype: 'success', _engine: 'antigravity' });
   await settle();
   assert.ok(h.sessions.approvePlan('s1', requestId, []).ok);
+});
+
+test('a parked plan survives an attached design request and a follow-up question', async () => {
+  process.env.LINES_CODEX_PATH = FAKE_CODEX;
+  await refreshCodex();
+  const h = harness();
+  const engine = new WorkflowEngine(h.store, h.sessions, () => {}, 'owner');
+  const meta = h.sessions.get('s1')!;
+  meta.workflow = {
+    workflowId: 'feature', started: true, stepIndex: 0,
+    stepStatuses: ['waiting-approval'], stepPermissionMode: 'plan',
+    def: { id: 'feature', name: 'Feature', steps: [
+      { name: 'Plan', promptTemplate: 'Plan', model: meta.model, permissionMode: 'plan', autoAdvance: false, freshStart: false },
+    ] },
+  };
+  const id = await planCard(h);
+  for (const question of ['Make it interactive', 'Why this dropdown?']) {
+    meta.workflow.stepStatuses[0] = 'waiting-approval';
+    h.sessions.setStatus('s1', 'waiting-approval');
+    const before = h.pushes.length;
+    assert.ok(engine.iterateIfWaiting('s1', question, question.startsWith('Make') ? [SHOT] : []));
+    await settle();
+    assert.equal(h.pushes.length, before + 1);
+    const push = h.pushes.at(-1)!;
+    assert.equal(push.options.sandboxMode, 'read-only');
+    assert.equal((push.options.collaborationMode as { mode: string }).mode, 'default');
+    h.sessions.handleWorkerEvent('s1', notify('item/completed', {
+      item: { type: 'agentMessage', id: question, text: 'Preparing a clickable prototype.' },
+    }));
+    h.sessions.handleWorkerEvent('s1', notify('turn/completed', { turn: { id: question, status: 'completed' } }));
+    await settle();
+    const plans = plansOf(h.store.loadTranscript('s1'), meta);
+    assert.deepEqual(plans.map(p => [p.requestId, p.approvable]), [[id, true]]);
+  }
+  meta.workflow.stepStatuses[0] = 'waiting-approval';
+  h.sessions.setStatus('s1', 'waiting-approval');
+  h.sessions.onPlanApproved = () => {};
+  assert.ok(h.sessions.approvePlan('s1', id, []).ok);
 });
 
 test('discussion keeps the original plan until a structured revision arrives', async () => {

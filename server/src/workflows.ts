@@ -2827,6 +2827,7 @@ export class WorkflowEngine {
           studioDirection(meta.workflow.packageRun);
       }
     }
+    if (source === 'workflow' && !via?.via) this.sessions.keepWorkflowPlan(meta, actor);
     meta.workflow.stepStatuses[i] = 'running';
     // A reply into a clean park makes this step an iteration: its later parks stay
     // silent. A Retry of a failed turn doesn't count — its first good park alerts.
