@@ -832,6 +832,58 @@ export const TogetherArt = () => (
   />
 );
 
+// --- where it is made ---------------------------------------------------------------------------
+
+/** Twelve stars in a ring `away` from its middle, each pointing outwards: `r` to its points, `inner` to between them. */
+const ringOfStars = (x: number, y: number, away: number, r: number, inner: number) =>
+  Array.from({ length: 12 }, (_, i) => {
+    const turn = (i * Math.PI) / 6;
+    const [cx, cy] = [x + away * Math.sin(turn), y - away * Math.cos(turn)];
+    const corners = Array.from({ length: 10 }, (_, n) => {
+      const [out, at] = [n % 2 ? inner : r, turn + (n * Math.PI) / 5];
+      return `${(cx + out * Math.sin(at)).toFixed(1)} ${(cy - out * Math.cos(at)).toFixed(1)}`;
+    });
+    return `M${corners.join('L')}Z`;
+  }).join('');
+
+/** Lines in a ring of stars. On a computer its three lines go on to the three things said beside it (SectionsWide). */
+export const MadeArt = ({ phone }: { phone?: boolean }) => {
+  const [w, h] = phone ? [350, 172] : [640, 232];
+  const [x, y] = [w / 2, h / 2];
+  const lines = phone
+    ? ['M 0 76 H 102', 'M 0 86 H 101', 'M 0 96 H 102', 'M 248 76 H 350', 'M 249 86 H 350', 'M 248 96 H 350']
+    : ['M 0 102 H 225', 'M 0 116 H 224', 'M 0 130 H 225', bend(415, 102, w, 50, 16, 524), 'M 416 116 H 640', bend(415, 130, w, 182, 16, 524)];
+  return (
+    <div className={css.made} data-phone={phone || undefined}>
+      <Art
+        w={w}
+        h={h}
+        lines={
+          <>
+            {lines.map((d) => (
+              <Line key={d} d={d} ink />
+            ))}
+            <circle cx={x} cy={y} r={phone ? 74 : 96} />
+            <circle cx={x} cy={y} r={phone ? 41 : 52} />
+            <path className={css.stars} d={phone ? ringOfStars(x, y, 58, 7.4, 3.1) : ringOfStars(x, y, 74, 9, 3.8)} />
+          </>
+        }
+      >
+        <At x={x} y={y} middle>
+          <Mark size={phone ? 26 : 32} />
+        </At>
+      </Art>
+    </div>
+  );
+};
+
+/** The same ring as small as a word, for the badge at the top of the page and its foot. */
+export const Stars = () => (
+  <svg width={16} height={16} viewBox="0 0 20 20" aria-hidden="true">
+    <path className={css.stars} d={ringOfStars(10, 10, 7.9, 1.9, 0.85)} />
+  </svg>
+);
+
 // --- behind the rest ------------------------------------------------------------------------------------------------
 
 interface ThreadProps {

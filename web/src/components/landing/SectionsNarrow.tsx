@@ -3,7 +3,7 @@ import { IconLock } from '@tabler/icons-react';
 import { ProviderMark } from '../ProviderMark';
 import { GetTheApp, Site } from './buttons';
 import { Closing } from './Closing';
-import { COMPARE, DATA, FOOT, GROUPS, NOW, SMALL, START, type Part } from './content';
+import { COMPARE, DATA, FOOT, GROUPS, MADE, NOW, SMALL, START, type Part } from './content';
 import {
   AgentsPhone,
   BranchArt,
@@ -11,11 +11,13 @@ import {
   DevicesArt,
   GoalArt,
   InboxArt,
+  MadeArt,
   NotesArt,
   PlanArt,
   PushArt,
   RewindArt,
   SameArt,
+  Stars,
   StepsArt,
   SwitchArt,
   TunnelArt,
@@ -215,6 +217,20 @@ function Compare() {
   );
 }
 
+const Made = () => (
+  <section id={MADE.id}>
+    <Head title={MADE.title} text={MADE.text} />
+    <div className={css.made}>
+      <MadeArt phone />
+      <ul>
+        {MADE.facts.map((fact) => (
+          <li key={fact}>{fact}</li>
+        ))}
+      </ul>
+    </div>
+  </section>
+);
+
 /** Whoever reads this on a phone has to get to a computer first. In a narrow window they are at one. */
 function Start() {
   const { title, steps } = useContext(Site).handheld ? START.phone : START.computer;
@@ -246,6 +262,10 @@ const Foot = () => (
       ))}
     </p>
     <small>{FOOT.marks}</small>
+    <small>
+      <Stars />
+      {MADE.title}
+    </small>
   </footer>
 );
 
@@ -261,6 +281,7 @@ export const SectionsNarrow = memo(function SectionsNarrow({ w }: { w: number })
       <Small />
       <Data />
       <Compare />
+      <Made />
       <Start />
       <Closing phone />
       <Foot />

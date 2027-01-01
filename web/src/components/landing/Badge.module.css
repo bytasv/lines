@@ -1,0 +1,37 @@
+/* The badge over the landing page's first words (Badge.tsx). Its colours are the page's (site.module.css). */
+
+.badge {
+  position: relative;
+  width: max-content;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 12px 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--rim);
+  border-radius: 14px;
+  background: var(--chip);
+  color: var(--text);
+  font-size: var(--mantine-font-size-sm);
+  text-decoration: none;
+}
+
+.badge:hover {
+  border-color: var(--line);
+  color: var(--bright);
+}
+
+.badge:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+/* As tall as a finger needs, which is more than it looks. */
+@media (pointer: coarse) {
+  .badge::after {
+    content: '';
+    position: absolute;
+    inset: -9px;
+  }
+}

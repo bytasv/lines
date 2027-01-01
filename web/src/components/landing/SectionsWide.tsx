@@ -3,7 +3,7 @@ import { IconLock } from '@tabler/icons-react';
 import { ProviderMark } from '../ProviderMark';
 import { GetTheApp, Site } from './buttons';
 import { Closing } from './Closing';
-import { COMPARE, DATA, FOOT, GROUPS, NOW, SMALL, START, type Feature, type Part } from './content';
+import { COMPARE, DATA, FOOT, GROUPS, MADE, NOW, SMALL, START, type Feature, type Part } from './content';
 import {
   AgentsArt,
   BranchArt,
@@ -11,11 +11,13 @@ import {
   GoalArt,
   InboxArt,
   LogoArt,
+  MadeArt,
   NotesArt,
   PlanArt,
   PushArt,
   RewindArt,
   SameArt,
+  Stars,
   StepsArt,
   SwitchArt,
   TerminalsArt,
@@ -34,8 +36,8 @@ import css from './SectionsWide.module.css';
 /*
  * The landing page after its story, on a computer, on the same two columns: what the clock was in says
  * what each part is about, and what the story was told in shows it. First what else there is, by what it
- * does for you, each with a drawing (drawings.tsx). Then where your data goes, how it compares, how to
- * start, and the logo.
+ * does for you, each with a drawing (drawings.tsx). Then where your data goes, how it compares, where
+ * it is made, how to start, and the logo.
  */
 
 /** Each feature's drawing. */
@@ -58,7 +60,7 @@ const ART: Record<string, ReactNode> = {
 };
 
 /** A part of the page: what it is about on the left, and it. */
-const Section = ({ id, title, text, children }: { id?: Part; title: string; text: ReactNode; children: ReactNode }) => (
+const Section = ({ id, title, text, children }: { id?: Part | typeof MADE.id; title: string; text: ReactNode; children: ReactNode }) => (
   <section id={id}>
     <div className={css.about}>
       <h2>{title}</h2>
@@ -198,6 +200,19 @@ const Compare = () => (
   </Section>
 );
 
+const Made = () => (
+  <Section id={MADE.id} title={MADE.title} text={MADE.text}>
+    <div className={css.made}>
+      <MadeArt />
+      <ul>
+        {MADE.facts.map((fact) => (
+          <li key={fact}>{fact}</li>
+        ))}
+      </ul>
+    </div>
+  </Section>
+);
+
 /** A tablet on its side is as wide as a computer, and still has to get to one first. */
 function Start() {
   const { title, steps } = useContext(Site).handheld ? START.phone : START.computer;
@@ -221,6 +236,10 @@ function Start() {
 const Foot = () => (
   <footer className={css.foot}>
     <span>{FOOT.marks}</span>
+    <p>
+      <Stars />
+      {MADE.title}
+    </p>
     {FOOT.links.map(([name, href]) => (
       <a key={name} href={href} target="_blank" rel="noreferrer">
         {name}
@@ -241,6 +260,7 @@ export const SectionsWide = memo(function SectionsWide() {
       <Small />
       <Data />
       <Compare />
+      <Made />
       <Start />
       <div className={css.last}>
         <LogoArt w={1312} h={452} />

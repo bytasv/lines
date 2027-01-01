@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, type CSSProperties, type RefObject } 
 import { VisuallyHidden } from '@mantine/core';
 import { IconArrowDown, IconDeviceLaptop } from '@tabler/icons-react';
 import { AgentRow } from './agents';
+import { MadeBadge } from './Badge';
 import { GetStarted, GetTheApp } from './buttons';
 import { DAY, HERO, LINKS, SCROLL_HINT } from './content';
 import { CREWMEN, PROMPT, type Crewman, type Step } from './crew';
@@ -47,7 +48,7 @@ const STRIP = { y: 84, least: 80 };
 const SAID_IN = { column: 1076, longest: 900 };
 /** The header itself (Head.module.css), and what the page opens with under it: the room over each part, and how tall it is. */
 const HEAD = 56;
-const OPENS = { title: [104, 255], field: [133, 86], agents: [88, 22], hint: [108, 18] } as const;
+const OPENS = { title: [54, 305], field: [133, 86], agents: [88, 22], hint: [108, 18] } as const;
 /** And the room under the last. */
 const FOOT = 30;
 /** How far the page scrolls in one beat of the story. */
@@ -481,7 +482,7 @@ function Ground({ p, scrolled, at }: { p: number; scrolled: number; at: Layout }
         {
           '--above': `${at.above}px`,
           '--below': `${at.below}px`,
-          '--words-y': `${at.opens.title + 130 * at.opens.s}px`,
+          '--words-y': `${at.opens.title + 180 * at.opens.s}px`,
           '--words': at.opens.s,
           '--x': `${-asideAt(p)}px`,
           '--y': `${scrolled * -96}px`,
@@ -496,6 +497,7 @@ function Ground({ p, scrolled, at }: { p: number; scrolled: number; at: Layout }
 /** What the page opens with. */
 const Hero = () => (
   <div className={css.hero}>
+    <MadeBadge />
     <h1>{HERO.title}</h1>
     <p>{HERO.text}</p>
     <div>

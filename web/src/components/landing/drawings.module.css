@@ -703,6 +703,22 @@
   opacity: 0.45;
 }
 
+/* ── Where it is made ─────────────────────────────────────────────────────── */
+
+.stars {
+  fill: var(--ink);
+  stroke: none;
+}
+
+/* Its lines come out of nowhere on the left, and go all the way to what is beside it. */
+.made > .art > svg {
+  mask-image: linear-gradient(to right, transparent, #000 134px);
+}
+
+.made[data-phone] > .art > svg {
+  mask-image: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   :is(.art > svg, .logo, .thread) .beam {
     animation: none;

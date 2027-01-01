@@ -5762,6 +5762,7 @@
         "DAY",
         "POCKET_DAY",
         "TALK",
+        "MADE",
         "Site",
         "signInHref",
         "readAsked",
@@ -5785,7 +5786,8 @@
         "the comparison facts are read again on the makers' pages before each release",
         "the data section follows PRIVACY.md; a change to what is stored or sent changes both in the same commit",
         "no analytics or third-party script on either build; ?ref= is the only channel attribution",
-        "the standalone build fails if the word clerk appears in its JavaScript"
+        "the standalone build fails if the word clerk appears in its JavaScript",
+        "the page claims only that Lines is made in the EU, never that data is hosted or stays there; the ring is our own drawing, not the EU emblem"
       ],
       "architecturalRules": [
         "the standalone build mounts only Mantine and the page; every call to action is a plain link to <appUrl>/sign-in, so the apex never loads Clerk",

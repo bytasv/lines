@@ -1,6 +1,7 @@
 import { memo, useLayoutEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { IconHandFinger, IconLock, IconPlayerPlay } from '@tabler/icons-react';
 import { AgentList } from './agents';
+import { MadeBadge } from './Badge';
 import { GetStarted, GetTheApp } from './buttons';
 import { HERO, POCKET_DAY } from './content';
 import { CREWMEN, JOBS, PROMPT, doing, type Crewman, type Step } from './crew';
@@ -421,6 +422,7 @@ function Stage({ p, h, calm }: { p: number; h: number; calm: boolean }) {
 export const HeroNarrow = memo(function HeroNarrow() {
   return (
     <div className={css.hello}>
+      <MadeBadge />
       <h1>{HERO.title}</h1>
       <p>{HERO.text}</p>
       <div>

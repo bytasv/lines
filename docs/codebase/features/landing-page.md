@@ -8,7 +8,7 @@ itself: one chat that runs every coding agent on the user's own machine, Claude 
 today, more later. A story told by scrolling shows one request starting three sessions, a design
 drawn in Kubi and clicked through before anyone builds it, a conflict Lines settles, a permission
 answered from a phone, and a finished change. Below it: the features, the small things, where data
-goes, the comparison with other ways to run agents, how to start, and a closing field that asks
+goes, the comparison with other ways to run agents, a short section saying where Lines is made, how to start, and a closing field that asks
 what to work on by the reader's own clock.
 
 Every way into the app leads to `/sign-in`, where whatever was asked on the page waits in the field.
@@ -27,8 +27,8 @@ Every way into the app leads to `/sign-in`, where whatever was asked on the page
 ## Important files
 
 - `web/src/components/landing/content.tsx` — every text of the page, once, for both layouts. The
-  list of agents (`NOW`, `NEXT`), the story's beats, the features, the comparison and the start steps
-  all live here
+  list of agents (`NOW`, `NEXT`), the story's beats, the features, the comparison, the "where it is
+  made" text (`MADE`) and the start steps all live here
 - `web/src/components/landing/DayWide.tsx`, `DayNarrow.tsx` — the story on a computer and on a phone
   (the phone is a separate layout, not the computer's shrunk)
 - `web/src/components/landing/crew.ts` — the three sessions and what each says at every step of the
@@ -41,6 +41,7 @@ Every way into the app leads to `/sign-in`, where whatever was asked on the page
 - `web/src/components/landing/pictures.tsx`, `drawings.tsx`, `Shown.tsx` — the app's pictures and
   the drawings; pictures are WebP files in `web/src/assets/landing/`, exported by
   `node .kubi/landing/export.mjs` from the scenes in `.kubi/landing/`
+- `web/src/components/landing/Badge.tsx` — the "Made in the EU" badge over the first words, for both layouts
 - `web/src/components/landing/buttons.tsx` — the download and sign-in buttons, by device
 - `web/src/components/SendToMac.tsx` — "Send it to my Mac" on a phone (share sheet, or the link copied)
 - `web/src/components/landing/site.module.css` — colours and resets shared by the page and the sign-in page
@@ -102,6 +103,10 @@ The rest is checked in a browser. The page's own checks live in `.debug-runs/lan
   named under "Coming soon" with no logo, in one list (`NEXT`), and nowhere else.
 - The comparison facts were read on the makers' own pages on 27 December 2026 and are read again
   before each release of the page.
+- "Made in the EU" (`MADE`: the badge over the first words, the section above the start steps, and the
+  footer's small mark) claims only where Lines is made. The badge links to the section (`#made`), which
+  is not among the header's links. It never says that data is hosted or stays in the EU. The ring of stars is
+  our own drawing, not the EU emblem, and uses no flag colours or certificate wording.
 - "Where your data goes" follows `PRIVACY.md` line for line. A change to what is stored, relayed or
   sent changes both in the same commit. Banned: "your code never leaves your machine", "zero-knowledge",
   "we can't see anything". Storage holds session metadata, queued prompts and workflow outputs in

@@ -353,6 +353,17 @@ export const COMPARE = {
   },
 };
 
+// --- where it is made ---------------------------------------------------------------------------
+
+/** Where Lines is made, and nothing more: never that data is kept in the EU, or stays there (PRIVACY.md). */
+export const MADE = {
+  /** Its part of the page, which the badge at the top links to. */
+  id: 'made' as const,
+  title: 'Made in the EU',
+  text: 'Lines is made in the European Union, in the open. What it is made of is yours to read, run and change.',
+  facts: ['Open source, AGPL-3.0', 'Can be self-hosted', 'Agents run on your own machine'],
+};
+
 // --- how to start --------------------------------------------------------------------------------
 
 type StartStep = [icon: Icon, title: string, text: string];
