@@ -37,6 +37,22 @@ Generate pictures, clips, sounds and 3D (models from wiro.ai and fal.ai) from in
 - `web/src/components/assets/PhoneAssetViewer.tsx` — an asset full screen on a phone: a picture is zoomed by pinch or double tap (`web/src/lib/usePictureZoom.ts`)
 - `web/src/components/assets/SidebarTags.tsx`, `ManageTags.tsx`, `ResultsBar.tsx`, `TagPicker.tsx` — tags in the library
 
+## Pictures in progress
+
+`MakingFace` in `web/src/components/gen/media.tsx` shows Kubi's working dots on picture tiles in the
+transcript and Assets, including folder tabs, hover previews and phones. An edit shows its first visual
+reference blurred behind the dots. Dots move from submission through queuing and generation, even
+while the queue state or estimated progress is unchanged. Queue labels and progress remain accurate.
+Dots stop when the run ends and completed results return to their settled previews. Native Codex and
+MCP image-generation calls can show pending previews together. A native Codex edit shows dots without
+the source image when its event does not expose a source path.
+
+`GenDots.tsx` shares a clock capped at 30 frames per second and reuses a frame across matching tiles.
+Only visible tiles in the active window animate. Reduced motion uses a still frame.
+`web/src/lib/genDots.ts` holds the flat grid, wave and entrance used for pictures.
+Large Kubi design areas use the optimized dotted wrap painter to reduce main-thread paint work while
+preserving the effect.
+
 ## Pictures with annotations
 
 - A picture attached to a generation can be annotated in the Gen AI tab: the marks go to the model as a marked
@@ -91,6 +107,8 @@ A run is submitted by the bridge to storage, which sends it to its model's provi
 Files the user uploads go from the browser straight to storage. A window with no storage address of its own (local development, the desktop app's local window) sends them through the bridge instead: `genUpload` carries one base64 file, and the bridge forwards it to storage's upload route. That path is owner-only and capped at 45 MB per file; hosted windows keep the 100 MB storage limit.
 
 ## Tests
+
+- `server/src/genDots.test.ts` — grid spacing, Kubi's still pose, wave and entrance
 
 - `storage/src/gen/*.test.ts` — library, tags, folders, catalogue, runs, both providers (`provider.test.ts`, `fal.test.ts`), prices (`pricing.test.ts`); runs need `STORAGE_TEST_DATABASE_URL`
 - `server/src/genAi.test.ts`, `server/src/genTags.test.ts`, `server/src/assets.test.ts` — bridge runs, tag suggestions, client helpers
