@@ -133,25 +133,27 @@ describe('voice pipeline: when a turn is over', () => {
     h.pipeline.shutdown();
   });
 
-  test('an unfinished turn waits, then goes anyway when the speaker stays quiet', async () => {
+  test('an unfinished turn waits, then goes anyway when the speaker stays quiet', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     const h = await harness({ asr: ['So I want to see if the'], turn: [0.05] });
     h.speech(0.5);
     h.segment(0.5, 2);
     await h.settle();
     // While it waits, all that was heard is shown: the speaker sees their last words too.
     assert.deepEqual(kinds(h.events), ['speech', 'partial:So I want to see if the']);
-    await wait(60);
+    t.mock.timers.tick(60);
     assert.deepEqual(kinds(h.events), ['speech', 'partial:So I want to see if the', 'utterance:So I want to see if the']);
     h.pipeline.shutdown();
   });
 
-  test('speech that resumes joins the same turn', async () => {
+  test('speech that resumes joins the same turn', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     const h = await harness({ asr: ['So I want to see if the', 'So I want to see if the conversation works.'], turn: [0.05, 0.95] });
     h.speech(0.5);
     h.segment(0.5, 2);
     await h.settle();
     h.speech(3);
-    await wait(60);
+    t.mock.timers.tick(60);
     assert.deepEqual(kinds(h.events), ['speech', 'partial:So I want to see if the'], 'resuming cancels the wait');
     h.segment(3, 4.2);
     await h.settle();
@@ -188,7 +190,8 @@ describe('voice pipeline: when a turn is over', () => {
     p.shutdown();
   });
 
-  test('an announced list waits even when it sounds finished', async () => {
+  test('an announced list waits even when it sounds finished', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     const h = await harness({ asr: ["Okay, so let's do three things."], turn: [0.9] });
     h.speech(0.2);
     h.segment(0.2, 2);
