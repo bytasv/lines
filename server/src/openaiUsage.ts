@@ -189,6 +189,7 @@ export function parseOpenaiUsage(body: unknown): UsageSnapshot {
   const credits = parseCredits(payload.credits);
   if (credits) snapshot.credits = credits;
   if (limit?.limit_reached === true || limit?.allowed === false) snapshot.limitReached = true;
+  if (typeof limit?.allowed === 'boolean') snapshot.allowed = limit.allowed;
   const resets = payload.rate_limit_reset_credits as
     | { available_count?: unknown; applicable_available_count?: unknown }
     | null
@@ -219,6 +220,8 @@ export function parseOpenaiUsage(body: unknown): UsageSnapshot {
 export function nextSoftPrimary(previous: boolean, snapshot: UsageSnapshot): boolean {
   const primary = snapshot.windows.find((w) => w.id === 'openai_primary');
   if (!primary || primary.utilization < 100) return previous;
+  // Temporary overage access says nothing about the next five-hour window.
+  if (snapshot.limitReached && snapshot.allowed === true) return previous;
   if (!snapshot.limitReached) return true;
   const secondary = snapshot.windows.find((w) => w.id === 'openai_secondary');
   if (!secondary || secondary.utilization < 100) return false;

@@ -153,6 +153,7 @@ describe('guest plan usage', () => {
     fetchedAt: 1000,
     plan: 'Max 20x',
     limitReached: false,
+    allowed: true,
     credits: { enabled: true, usedMinor: 500, limitMinor: 10000, currency: 'USD' },
     resetCreditsAvailable: 2,
     resetCreditsApplicable: 1,
@@ -164,6 +165,7 @@ describe('guest plan usage', () => {
       fetchedAt: 1000,
       plan: 'Max 20x',
       limitReached: false,
+      allowed: true,
     });
   });
 

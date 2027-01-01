@@ -8,6 +8,27 @@ import type { ModelProvider, UsageSnapshot, UsageWindow } from '@lines/shared';
 /** Hue is for attention only: no tone means there is nothing to look at. */
 export type UsageTone = 'yellow' | 'red';
 
+/** Project a reading for all three displays without changing the saved account verdict. */
+export function openaiDisplay(usage: UsageSnapshot | null) {
+  if (!usage || usage.allowed === false) return { usage };
+  const primary = usage.windows.find(w => w.id === 'openai_primary');
+  const week = usage.windows.find(w => w.id === 'openai_secondary' && !windowElapsed(w));
+  const full = primary && primary.utilization >= 100 && !windowElapsed(primary);
+  const credits = usage.credits?.enabled && !usage.credits.exhausted;
+  const overage = full && credits && week && week.utilization < 100;
+  const continuing = usage.allowed === true || !usage.limitReached || overage;
+  if (!continuing) return { usage };
+
+  const notice = full && credits && usage.limitReached ? 'Using credits' : undefined;
+  const current = usage.limitReached ? { ...usage, limitReached: false } : usage;
+  if (!week || !primary || !(primary.soft || full)) return { usage: current, notice };
+  const others = usage.windows.filter(w => w !== primary && w !== week);
+  return {
+    usage: { ...current, windows: [week, { ...primary, soft: true }, ...others] },
+    notice,
+  };
+}
+
 /** Yellow from 85% used, red at 100%. */
 export function percentTone(percent: number): UsageTone | null {
   return percent >= 100 ? 'red' : percent >= 85 ? 'yellow' : null;

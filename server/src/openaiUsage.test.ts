@@ -164,6 +164,18 @@ test('limitReached follows either limit_reached or allowed:false', () => {
   assert.equal(parseOpenaiUsage(body({ rate_limit: { allowed: false, primary_window: win } })).limitReached, true);
 });
 
+test('plan exhaustion preserves explicit permission and does not teach a permanent exemption', () => {
+  for (const allowed of [true, false]) {
+    const snapshot = parseOpenaiUsage(body({
+      rate_limit: { allowed, limit_reached: true, primary_window: { used_percent: 100 } },
+    }));
+    assert.equal(snapshot.allowed, allowed);
+    assert.equal(snapshot.limitReached, true);
+    assert.equal(nextSoftPrimary(false, snapshot), false);
+    assert.equal(nextSoftPrimary(true, snapshot), allowed);
+  }
+});
+
 test('reset credits are counted only when positive', () => {
   assert.equal(parseOpenaiUsage(body()).resetCreditsAvailable, 2);
   assert.equal(parseOpenaiUsage(body()).resetCreditsApplicable, undefined);

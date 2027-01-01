@@ -45,6 +45,7 @@ import { claudeConnection, type ClaudeConnection } from '../lib/recoveryStatus';
 import {
   barWindows,
   bindingWindows,
+  openaiDisplay,
   overButAllowed,
   percentTone,
   windowElapsed,
@@ -94,7 +95,6 @@ function timeUntil(iso: string | null): string | null {
 /** What happens now that the limit is reached: credits take over, or the earliest
  *  reset among the windows that are full. */
 function limitReachedDetail(usage: UsageSnapshot): string | null {
-  if (usage.credits?.enabled && !usage.credits.exhausted) return 'Using credits';
   const full = usage.windows
     .filter((w) => w.utilization >= 100 && w.resetsAt)
     .sort((a, b) => new Date(a.resetsAt!).getTime() - new Date(b.resetsAt!).getTime());
@@ -148,7 +148,7 @@ function WindowRow({ window: w, provider, usage }: { window: UsageWindow; provid
   const note = elapsed
     ? 'Window reset — waiting for a fresh reading'
     : w.soft
-      ? 'Not enforced on this account — the weekly limit applies'
+      ? 'Weekly usage applies'
       : overButAllowed(w, provider, usage) && usage.credits?.enabled && !usage.credits.exhausted
         ? 'Over the limit — continuing on credits'
         : w.resetsAt === null
@@ -509,6 +509,7 @@ function SpendBlock({
 const PLAN_NAMES: Record<ModelProvider, string> = { anthropic: 'Claude', openai: 'ChatGPT' };
 
 interface Plan {
+  notice?: string;
   provider: ModelProvider;
   /** Null while the provider is connected but no reading has arrived (or the last
    *  one was dropped) — the plan still renders, empty, rather than vanishing. */
@@ -576,6 +577,7 @@ function PlanBlock({ plan }: { plan: Plan }) {
         </span>
         <span className={styles.group}>
           {usage?.limitReached && <span className={styles.reached}>Limit reached</span>}
+          {plan.notice && <span className={styles.muted}>{plan.notice}</span>}
           {accountLabel && (
             // Inside the card, as the period menu is (see SpendBlock).
             <Menu position="bottom-end" offset={4} width={190} withinPortal={false} classNames={MENU}>
@@ -804,7 +806,7 @@ export function UsageIndicator({
   if (showOpenai) {
     plans.push({
       provider: 'openai',
-      usage: openaiData,
+      ...openaiDisplay(openaiData),
       accountLabel: openaiAuth?.account?.email ?? 'Connected to OpenAI',
       signOut: { type: 'openaiLogout' },
       manageUrl: 'https://chatgpt.com/codex/settings/usage',

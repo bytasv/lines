@@ -470,7 +470,11 @@ session-level `hasEstimatedSpend` reading.
   seen at or past 100% while usage is still allowed, the window is marked `soft` and remembered in
   the OpenAI account file until the next login; seen at 100% while blocked with the weekly window
   not full, it is enforced again. A soft window is shown dimmed with a note and draws no fill in the
-  bar, so the bar shows the week.
+  bar, so the bar shows the week. ChatGPT also puts the week first in the card and on phones.
+  Explicit denial takes precedence over available credits. When access is allowed, or unexhausted
+  credits cover a full five-hour window with weekly capacity and access is unspecified, the card
+  shows a neutral credit notice instead of a block. Temporary overage grants no permanent exemption.
+  Guests receive the optional `allowed` flag without credit details.
 - The reset button appears only when a reset is spendable now (`applicable_available_count`);
   resets held while no limit needs one are shown as saved.
 - OpenAI's live `plan_type` wins over the plan stored at login. Window labels are derived from the
@@ -512,7 +516,7 @@ session-level `hasEstimatedSpend` reading.
   their colours cannot disagree: yellow from 85% used, red at 100%. An elapsed, soft or
   over-but-allowed window stays neutral. The trigger draws the 5-hour window in front and the week muted
   behind it; a fuller binding weekly limit with a tone takes the week's place. A week less
-  used than the 5-hour window is hidden behind it. A reached limit always shows red: on the window
+  used than the 5-hour window is hidden behind it. A blocking limit shows red on the window
   that is full, else on the front one drawn.
 - A 429 from the usage endpoint pauses polling until its `retry-after` (or the poll interval when
   absent). While paused, neither the interval poll nor the per-turn refresh makes a request, so

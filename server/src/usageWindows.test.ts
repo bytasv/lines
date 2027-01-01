@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import type { ModelOption, ModelProvider, UsageSnapshot, UsageWindow } from '@lines/shared';
 import { formatSpendUsd, formatTimeLeft, formatTokens, modelName } from '../../web/src/lib/format.ts';
-import { barWindows, bindingWindows, windowTone } from '../../web/src/lib/usageWindows.ts';
+import { barWindows, bindingWindows, openaiDisplay, windowTone } from '../../web/src/lib/usageWindows.ts';
 
 /** How the web UI reads plan limits: which ones get a bar, and when they get a colour. */
 
@@ -43,6 +43,45 @@ describe('windowTone', () => {
     const w = window('primary', 100);
     assert.equal(windowTone(w, 'openai', usage([w])), null);
     assert.equal(windowTone(w, 'openai', usage([w], { limitReached: true })), 'red');
+  });
+});
+
+describe('openaiDisplay', () => {
+  const primary = window('openai_primary', 100);
+  const week = window('openai_secondary', 16);
+  const snapshot = usage([primary, week], { limitReached: true, credits: { enabled: true } });
+
+  test('credit-backed usage puts the week first on the card, phone and trigger', () => {
+    for (const allowed of [true, undefined]) {
+      const display = openaiDisplay({ ...snapshot, allowed });
+      assert.equal(display.notice, 'Using credits');
+      const reading = display.usage!;
+      assert.equal(reading.limitReached, false);
+      assert.equal(reading.windows[0], week);
+      assert.equal(reading.windows[1].soft, true);
+      assert.equal(windowTone(reading.windows[1], 'openai', reading), null);
+      assert.deepEqual(bindingWindows(reading), [week]);
+      assert.deepEqual(barWindows(reading, 'openai'), [{ window: week, tone: null, current: true }]);
+      assert.equal(primary.soft, undefined);
+    }
+  });
+
+  test('preserves actual blocks and missing or stale weekly readings', () => {
+    for (const reading of [
+      { ...snapshot, allowed: false },
+      { ...snapshot, credits: { enabled: true, exhausted: true } },
+      { ...snapshot, windows: [primary, { ...week, utilization: 100 }] },
+      { ...snapshot, windows: [primary] },
+      { ...snapshot, windows: [primary, { ...week, resetsAt: inHours(-1) }] },
+    ]) {
+      assert.equal(openaiDisplay(reading).usage, reading);
+      assert.ok(barWindows(reading, 'openai')?.some(bar => bar.tone === 'red'));
+    }
+  });
+
+  test('a learned soft window moves behind the week even after reset', () => {
+    const reading = usage([{ ...primary, utilization: 10, soft: true }, week]);
+    assert.equal(openaiDisplay(reading).usage?.windows[0], week);
   });
 });
 

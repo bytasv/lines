@@ -4108,6 +4108,8 @@ export interface UsageSnapshot {
   credits?: UsageCredits;
   /** Provider says the plan limit is hit right now (OpenAI `limit_reached`/`allowed:false`). */
   limitReached?: boolean;
+  /** Explicit OpenAI rate_limit.allowed, independent of plan exhaustion. */
+  allowed?: boolean;
   /** OpenAI rate-limit reset credits the user holds; absent/0 = none. */
   resetCreditsAvailable?: number;
   /** How many of those can be spent right now — 0 while no limit needs resetting.

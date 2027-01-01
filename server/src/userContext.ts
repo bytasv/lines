@@ -254,7 +254,7 @@ export function guestSessionLayout(settings: UserUiSettings | null | undefined):
 export function guestUsage(snapshot: UsageSnapshot | null): UsageSnapshot | null {
   if (!snapshot) return null;
   const { windows, fetchedAt, plan, limitReached } = snapshot;
-  return { windows, fetchedAt, plan, limitReached };
+  return { windows, fetchedAt, plan, limitReached, allowed: snapshot.allowed };
 }
 
 /**
