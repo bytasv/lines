@@ -198,3 +198,38 @@ test('entering plan mode rebuilds the query when a plan effort is set', async ()
   assert.equal(h.closes.length, baseline + 1);
   assert.equal(h.pushes.at(-1)!.effort, 'max');
 });
+
+test('Claude resolves old saves but keeps a deliberate version on live and resumed queries', async () => {
+  const { refreshClaudeCli } = await import('./claudeCli.ts');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lines-historical-'));
+  process.env.LINES_CLAUDE_PATH = path.join(root, 'claude');
+  process.env.LINES_AGY_PATH = path.join(root, 'missing');
+  fs.writeFileSync(process.env.LINES_CLAUDE_PATH, '#!/bin/sh\necho "9.9.9 (Claude Code)"\n', { mode: 0o755 });
+  refreshClaudeCli();
+  fs.writeFileSync(path.join(root, 'sessions.json'), JSON.stringify([meta('s1')]));
+  const store = createStore(root);
+  const auth = { isLoggedIn: () => true, ensureFreshToken: async () => 'test' };
+  const sessions = new SessionManager(store, new GuardAllowlist(store), () => {}, auth as never);
+  const pushes: Record<string, unknown>[] = [];
+  const changes: string[] = [];
+  sessions.attachWorker({
+    modelList: async () => [{ id: 'claude-opus-5-5', reasoningEfforts: ['low'] }],
+    push: (_id: string, _message: unknown, options: Record<string, unknown>) => pushes.push(options),
+    close() {},
+    setModel: (_id: string, model: string) => changes.push(model),
+  } as never);
+  sessions.prompt('s1', 'legacy');
+  await settle();
+  assert.equal(pushes[0].model, 'claude-opus-5-6');
+  sessions.setStatus('s1', 'idle');
+  sessions.get('s1')!.claudeSessionId = 'prior';
+  await sessions.refreshModels();
+  assert.equal(sessions.setModel('s1', 'claude-opus-5-6', 'claude-opus-5-5').ok, true);
+  assert.deepEqual(changes, ['claude-opus-5-5']);
+  sessions.setReasoningEffort('s1', 'max');
+  sessions.prompt('s1', 'historical');
+  await settle();
+  assert.equal(pushes[1].model, 'claude-opus-5-5');
+  assert.equal(pushes[1].resume, 'prior');
+  assert.equal(pushes[1].effort, undefined);
+});

@@ -90,6 +90,7 @@ function harness(opts: HarnessOptions = {}) {
   const closed: string[] = [];
   const interrupts: string[] = [];
   sessions.attachWorker({
+    modelList: async () => [{ id: 'gpt-5.6-terra' }],
     push: () => {},
     // A real worker answers a stop with the turn's `result`, which is what clears
     // `interrupting` and settles the turn. `workerStops: false` is the CLI that
@@ -648,4 +649,28 @@ test('Gemini plan approval starts implementation only after user confirmation', 
   assert.equal(h.prompts.length,1);
   assert.match(h.prompts[0],/Add a README/);
   assert.notEqual(h.s1().permissionMode,'plan');
+});
+
+test('an unavailable version cannot abandon the running conversation', async () => {
+  const h = harness({ status: 'running' });
+  const result = await h.sessions.switchProvider('s1', 'gpt-6.1-terra', { modelVersion: 'gpt-5.6-terra' });
+  assert.equal(result.ok, false);
+  assert.equal(h.s1().claudeSessionId, 'claude-abc');
+  assert.equal(h.s1().status, 'running');
+  assert.deepEqual(h.prompts, []);
+});
+
+test('confirmed historical switch records both pins and pauses manual routing', async () => {
+  const h = harness();
+  h.store.saveSettings({ smartRouting: { mode: 'ask' } } as never);
+  h.s1().modelVersion = 'claude-sonnet-5-5';
+  await h.sessions.refreshModels();
+  const modelVersion = 'gpt-5.6-terra';
+  const result = await h.sessions.switchProvider('s1', 'gpt-6.1-terra', { modelVersion });
+  assert.equal(result.ok, true);
+  assert.equal(h.s1().modelVersion, modelVersion);
+  assert.equal(h.s1().routingPaused, true);
+  const marker = h.store.loadTranscript('s1').find(e => e.kind === 'provider-switch')!.data as Record<string, unknown>;
+  assert.equal(marker.fromVersion, 'claude-sonnet-5-5');
+  assert.equal(marker.toVersion, modelVersion);
 });

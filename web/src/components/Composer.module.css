@@ -1606,3 +1606,60 @@
   }
 
 }
+
+.chatModels {
+  position: relative;
+  color: var(--composer-menu-text);
+  font-size: 12.5px;
+}
+.chatModels :global(.lines-gen-picker) {
+  width: min(372px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+}
+.chatModels :global(.lines-gen-picker-list) {
+  min-height: 0;
+}
+
+.chatModels :global(.lines-gen-row) {
+  width: 100%;
+  text-align: left;
+  color: inherit;
+  border: 0;
+  font: inherit;
+}
+.chatModels button:global(.lines-gen-row):not([data-active]) {
+  background: transparent;
+}
+.chatModels :global(.lines-gen-row):focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: -1px;
+}
+.chatModels :global(.lines-gen-picker-foot) {
+  height: 20px;
+  align-items: center;
+  justify-content: start;
+  padding: 2px 9px 0;
+  gap: 3px;
+  font-size: 10px;
+}
+.chatModels kbd {
+  display: grid;
+  place-items: center;
+  min-width: 16px;
+  height: 14px;
+  border: 1px solid var(--composer-glass-border);
+  border-radius: 3px;
+  font: inherit;
+}
+.chatModels :global(.version) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 9px;
+}
+.chatModels :global(.version) small {
+  margin-left: auto;
+  color: var(--composer-menu-hint);
+  font-size: 11px;
+}

@@ -31,6 +31,8 @@ import {
   contextCompactBlock,
   contextDenominator,
   effectiveContextTokens,
+  effectiveModel,
+  historicalModel,
   hasEstimatedSpend,
   preferContextSummary,
 } from '@lines/shared';
@@ -735,7 +737,7 @@ export function ContextWindowIndicator({
     }
   }, [
     inline, hasReading, health.connected, health.bridgeAttached,
-    session.id, session.model, requestContextBreakdown, isGuest, requestMcpStatus,
+    session.id, effectiveModel(session), requestContextBreakdown, isGuest, requestMcpStatus,
   ]);
   // Expansion state must live here, not in the dropdown: the Popover unmounts its
   // dropdown on close, which would reset it every time the pointer leaves.
@@ -771,10 +773,10 @@ export function ContextWindowIndicator({
   // reading describes something that no longer exists.
   const readingAt = view?.at ?? usage?.at ?? 0;
   const stale = session.contextResetAt != null && readingAt < session.contextResetAt;
-  const model = view?.model ?? usage?.model ?? session.model;
+  const model = view?.model ?? usage?.model ?? effectiveModel(session);
   // `usage` is passed so a window the provider reported wins over our table —
   // codex names its own per thread, and it is the one the numerator came from.
-  const denominator = contextDenominator(sdkMode ? summary : undefined, model, models, usage);
+  const denominator = contextDenominator(sdkMode ? summary : undefined, model, models, usage, session.modelVersion);
   const fallbackUsed = usage
     ? usage.inputTokens + usage.cacheReadTokens + usage.cacheCreationTokens + usage.outputTokens
     : 0;
@@ -784,7 +786,7 @@ export function ContextWindowIndicator({
   const compacted = effective?.fromCompaction ? effective.used : null;
   // The CLI's real window when we have ever seen one, even in fallback mode —
   // a compaction reports raw tokens, so it needs a denominator of its own.
-  const windowTokens = contextDenominator(summary, model, models, usage);
+  const windowTokens = contextDenominator(summary, model, models, usage, session.modelVersion);
   const pct =
     compacted != null
       ? windowTokens
@@ -796,7 +798,7 @@ export function ContextWindowIndicator({
           ? Math.min(100, (fallbackUsed / denominator) * 100)
           : null;
   const nearLimit = !stale && pct != null && pct >= CONTEXT_WARN_PCT;
-  const modelLabel = models.find((m) => m.id === model)?.label ?? model;
+  const modelLabel = models.find((m) => m.id === model)?.label ?? historicalModel(model)?.label ?? model;
 
   const content = (
     <Stack gap="xs">

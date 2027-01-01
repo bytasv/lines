@@ -1494,6 +1494,8 @@ export interface ContextCompactData {
  * the line is invisible to the model below it.
  */
 export interface ProviderSwitchData {
+  fromVersion?: string;
+  toVersion?: string;
   /** Model the session ran on, and the one it moved to. */
   from: string;
   to: string;
@@ -1589,6 +1591,8 @@ export interface SessionMeta {
    */
   readOnly?: boolean;
   model: string;
+  /** Deliberately pinned historical ID. Absent for defaults and legacy saves. */
+  modelVersion?: string;
   /**
    * How hard this session's ordinary turns think. Absent = the provider's own
    * default. Plan-mode turns read the global `planReasoningEffort` first — see
@@ -1862,6 +1866,8 @@ export interface ModelPrice {
 }
 
 export interface ModelOption {
+  /** Only versions advertised by this machine, newest first. */
+  versions?: ModelVersion[];
   id: string;
   label: string;
   /** One-line summary shown under the label in model dropdowns. */
@@ -3574,7 +3580,7 @@ export type ClientMessage =
   /** Replace the machine's sidebar layout (see `SessionLayout`); each field present replaces that map. */
   | { type: 'saveSessionLayout'; layout: SessionLayout }
   | { type: 'completeSession'; sessionId: string }
-  | { type: 'setModel'; sessionId: string; model: string }
+  | { type: 'setModel'; sessionId: string; model: string; modelVersion?: string }
   /**
    * The deliberate way past `setModel`'s cross-provider refusal: drop the
    * conversation this session cannot carry across, then run the new model seeded
@@ -3584,7 +3590,7 @@ export type ClientMessage =
    * decision stays something only a deliberate caller makes: every other
    * `setModel` call site (notably WorkflowEngine.runStep) relies on that refusal.
    */
-  | { type: 'switchProvider'; sessionId: string; model: string }
+  | { type: 'switchProvider'; sessionId: string; model: string; modelVersion?: string }
   /** `null` clears back to the provider's own default. A separate message from
    *  `setModel` because that one carries a cross-provider refusal effort has no
    *  analogue for; it reuses the `setModel` *capability*, since choosing how hard
@@ -5567,6 +5573,7 @@ export type ServerMessage =
    * wired to the Claude login modal — reusing it would force-open that modal
    * whenever the OpenAI account was disconnected.
    */
+  | { type: 'modelCatalog'; models: ModelOption[] }
   | { type: 'agyQuota'; usage: UsageSnapshot }
   | { type: 'openaiAuthStatus'; auth: AuthStatus }
   /** Device-code login: where to go and what to type. Sent to the requesting
@@ -5735,6 +5742,51 @@ export const DEFAULT_MODELS: ModelOption[] = [
   { id: 'gpt-6-luna', label: 'GPT-6 Luna', description: 'OpenAI — fastest, for focused high-volume tasks', provider: 'openai', price: { input: 0.1, cachedInput: 0.01, output: 0.5 } },
 ];
 
+export interface ModelVersion {
+  id: string;
+  label: string;
+  price?: ModelPrice;
+  contextWindow?: number;
+  reasoningEfforts?: ReasoningEffort[];
+}
+
+// Previous catalog rates only. Absence of a rate means no estimate.
+export const MODEL_HISTORY: Record<string, ModelVersion[]> = {
+  'claude-opus-5-6': [
+    { id: 'claude-opus-5-5', label: 'Opus 5.5', contextWindow: 1_000_000, price: { input: 4, cachedInput: 0.2, output: 20 } },
+  ],
+  'claude-fable-5-2': [
+    { id: 'claude-fable-5-1', label: 'Fable 5.1', contextWindow: 1_000_000, price: { input: 10, cachedInput: 0.25, output: 50 } },
+  ],
+  'claude-sonnet-5-6': [
+    { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', contextWindow: 1_000_000, price: { input: 2, cachedInput: 0.1, output: 10 } },
+  ],
+  'gpt-6.3-astra': [
+    { id: 'gpt-6.2-astra', label: 'GPT-6.2 Astra' },
+    { id: 'gpt-6-astra', label: 'GPT-6 Astra', price: { input: 10, cachedInput: 1, output: 50 } },
+  ],
+  'gpt-6.2-sol': [
+    { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol' },
+    { id: 'gpt-6-sol', label: 'GPT-6 Sol', price: { input: 2, cachedInput: 0.2, output: 10 } },
+  ],
+  'gpt-6.1-terra': [
+    { id: 'gpt-5.6-terra', label: 'GPT-5.6 Terra', price: { input: 2, cachedInput: 0.2, output: 12 } },
+  ],
+  'gpt-6-luna': [
+    { id: 'gpt-5.6-luna', label: 'GPT-5.6 Luna', price: { input: 0.2, cachedInput: 0.02, output: 1.2 } },
+  ],
+};
+
+export function effectiveModel(meta: Pick<SessionMeta, 'model' | 'modelVersion'>): string {
+  return meta.modelVersion ?? resolveModelId(meta.model);
+}
+
+const historicalVersions = new Map(Object.values(MODEL_HISTORY).flat().map(version => [version.id, version]));
+
+export function historicalModel(id: string): ModelVersion | undefined {
+  return historicalVersions.get(id);
+}
+
 export const DEFAULT_MODEL = 'claude-opus-5-6';
 
 /**
@@ -5794,7 +5846,7 @@ export function resolveModelId(id: string): string {
  */
 export function providerForModel(id: string): ModelProvider {
   const resolved = resolveModelId(id);
-  return DEFAULT_MODELS.find((m) => m.id === resolved)?.provider ?? 'anthropic';
+  return DEFAULT_MODELS.find((m) => m.id === resolved || MODEL_HISTORY[m.id]?.some(v => v.id === id))?.provider ?? 'anthropic';
 }
 
 /**
@@ -5841,10 +5893,13 @@ export function contextDenominator(
   models: ModelOption[],
   /** The last measured reading, which may carry a provider-reported window. */
   usage?: ContextUsage,
+  modelVersion?: string,
 ): number | undefined {
   // A window the provider reported beats one from our own table: it came from the
   // engine that produced the numerator.
-  return summary?.maxTokens ?? usage?.maxTokens ?? contextWindowFor(modelId, models);
+  return summary?.maxTokens ?? usage?.maxTokens ?? (modelId === modelVersion
+    ? historicalModel(modelId)?.contextWindow
+    : contextWindowFor(modelId, models));
 }
 
 /** Percent of the window at which the UI starts warning about the context filling up. */

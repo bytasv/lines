@@ -804,6 +804,7 @@ export function buildUserContext(
   // Login/logout: tell this user's browsers, restart idle queries so their next
   // turn uses (or drops) the app-managed token, and re-check plan usage.
   auth.onChange = (status) => {
+    void sessions.refreshModels(true);
     broadcast({ type: 'authStatus', auth: status });
     sessions.recycleIdleQueries();
     usage.refreshSoon();
@@ -816,6 +817,7 @@ export function buildUserContext(
   // (it reads `$CODEX_HOME/auth.json` per child), and the plan-usage poller is
   // Claude's.
   openaiAuth.onChange = (status) => {
+    void sessions.refreshModels(true);
     broadcast({ type: 'openaiAuthStatus', auth: status });
     // A connect makes a reading possible for the first time; a disconnect has to
     // clear the one on screen.

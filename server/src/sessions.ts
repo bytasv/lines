@@ -1,4 +1,4 @@
-import { agyStatus, discoverAgyModels } from './antigravityCli.ts';
+import { agyStatus, discoverAgyModels, knownModels } from './antigravityCli.ts';
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional permission under GNU AGPL v3 section 7 — see LICENSE-EXCEPTION.
 
@@ -103,6 +103,11 @@ import {
   providerSwitchBlock,
   providerSwitchNeedsFreshStart,
   resolveModelId,
+  effectiveModel,
+  historicalModel,
+  DEFAULT_MODELS,
+  MODEL_HISTORY,
+  type ModelOption,
   isRecoveringResult,
   resultErrorText,
   resultUsage,
@@ -3254,6 +3259,7 @@ export class SessionManager {
       name: `${src.name} (dev)`,
       cwd: src.cwd,
       model: src.model,
+      ...(src.modelVersion ? { modelVersion: src.modelVersion } : {}),
       ...(src.reasoningEffort ? { reasoningEffort: src.reasoningEffort } : {}),
       permissionMode: src.permissionMode,
       ...(src.permissionCeiling ? { permissionCeiling: src.permissionCeiling } : {}),
@@ -3347,7 +3353,7 @@ export class SessionManager {
     const effort = resolveReasoningEffort(
       meta,
       settings,
-      capabilitiesFor('anthropic').reasoningEfforts,
+      this.versionEfforts(meta) ?? capabilitiesFor('anthropic').reasoningEfforts,
     );
 
     // cwd stays this session's own root so settingSources and CLAUDE.md
@@ -3381,7 +3387,7 @@ export class SessionManager {
       cwd: meta.cwd,
       ...(Object.keys(mcpServers).length ? { mcpServers } : {}),
       ...(extraRoots.length ? { additionalDirectories: extraRoots } : {}),
-      model: resolveModelId(meta.model),
+      model: effectiveModel(meta),
       // Absent, not null, when unset: an untouched session's serialized options
       // stay byte-identical to what they were before effort existed.
       ...(effort ? { effort } : {}),
@@ -3444,7 +3450,8 @@ export class SessionManager {
     // an OpenAI session while claiming to apply to every session.
     const settings = this.store.loadSettings();
     const compress = settings?.compressResponses !== false;
-    const effort = resolveReasoningEffort(meta, settings, capabilitiesFor('openai').reasoningEfforts);
+    const efforts = this.versionEfforts(meta) ?? capabilitiesFor('openai').reasoningEfforts;
+    const effort = resolveReasoningEffort(meta, settings, efforts);
     const codexMcp = this.mcp?.codexServerConfigs();
     // Kubi's rules ride here because codex cuts an MCP server's own instructions
     // short (see CODEX_KUBI_INSTRUCTION). Bound when the thread starts or resumes.
@@ -3463,7 +3470,7 @@ export class SessionManager {
         coordinator: [...this.sessions.values()].some((s) => isLinesSession(s) && isCodexSession(s)),
       }),
     );
-    const model = resolveModelId(meta.model);
+    const model = effectiveModel(meta);
     return {
       model,
       workingDirectory: meta.cwd,
@@ -3716,6 +3723,14 @@ export class SessionManager {
     message: Record<string, unknown>,
     opts: { intoLiveTurn?: boolean; route?: TurnRouteHint; attachments?: Attachment[] } = {},
   ) {
+    if (meta.modelVersion !== undefined) {
+      if (this.catalogRead || Date.now() - this.catalogTime >= 60000) await this.refreshModels();
+      const invalid = this.versionError(meta.model, meta.modelVersion);
+      if (invalid) {
+        this.failTurn(meta.id, invalid);
+        return;
+      }
+    }
     // Smart routing, before either engine's push: an interjection joins a turn
     // already running and is never routed. Resolved synchronously, so a session
     // with no rule reaches the push exactly as before — no await in between.
@@ -3748,7 +3763,7 @@ export class SessionManager {
       const lines = linesMcpServerConfig(this.userId);
       lines.env = {...(lines.env as Record<string,string>), LINES_AGY_CALLER:'agy:'+meta.id};
       this.worker.push(meta.id,{text:text.join('\n'),images},{
-        cwd:meta.cwd,model:meta.model,resume:meta.antigravitySessionId,
+        cwd:meta.cwd,model:effectiveModel(meta),resume:meta.antigravitySessionId,
         planning: meta.permissionMode === 'plan', designing: planDesignActive(meta),
         discussing: this.hasAnsweredPlan(meta.id),
         mcpServers: {...this.mcp?.serverConfigs(),[LINES_MCP_SERVER]:lines},
@@ -5607,14 +5622,14 @@ export class SessionManager {
     // target), so an anchor scan cannot walk back into a conversation older
     // still. Without it, two switches would let a fork anchor on a message the
     // forked session has never seen.
-    let era: { model: string; sessionId?: string } | null = null;
+    let era: { model: string; modelVersion?: string; sessionId?: string } | null = null;
     let floor = -1;
     for (let i = 0; i < events.length; i++) {
       if (events[i].kind !== 'provider-switch') continue;
       const d = events[i].data as ProviderSwitchData;
       if (i > index) {
         // The first switch *after* the target: it names what was live at it.
-        era = { model: d.from, ...(d.fromSessionId ? { sessionId: d.fromSessionId } : {}) };
+        era = { model: d.from, modelVersion: d.fromVersion, ...(d.fromSessionId ? { sessionId: d.fromSessionId } : {}) };
         break;
       }
       // A switch before the target only sets the floor. Deliberately not the era:
@@ -5624,6 +5639,7 @@ export class SessionManager {
       floor = i;
     }
     const eraModel = era?.model ?? meta.model;
+    const eraVersion = era ? era.modelVersion : meta.modelVersion;
     if (providerForModel(eraModel) === 'antigravity') {
       return {ok:false,code:'fork-failed',reason:'Antigravity cannot rewind to an earlier turn.'};
     }
@@ -5667,12 +5683,12 @@ export class SessionManager {
           if (!forked) {
             return { ok: false, code: 'fork-failed', reason: 'Codex could not rewind this session.' };
           }
-          this.restoreEra(sessionId, eraModel, { codexThreadId: forked });
+          this.restoreEra(sessionId, eraModel, eraVersion, { codexThreadId: forked });
         } else {
           // Nothing before this prompt to keep. Same blunt outcome the Claude path
           // takes, and the confirm dialog has already said so.
           this.resetClaudeSession(sessionId);
-          this.restoreEra(sessionId, eraModel, {});
+          this.restoreEra(sessionId, eraModel, eraVersion, {});
         }
       } else if (anchor && eraSessionId) {
         const fork = await this.forkSession(eraSessionId, {
@@ -5684,7 +5700,7 @@ export class SessionManager {
         if (!live) {
           return { ok: false, code: 'no-session', reason: 'That session is gone.' };
         }
-        this.restoreEra(sessionId, eraModel, { claudeSessionId: fork.sessionId });
+        this.restoreEra(sessionId, eraModel, eraVersion, { claudeSessionId: fork.sessionId });
         this.closeQuery(sessionId);
       } else {
         // Nothing before this prompt to keep — the blunter reset is the honest
@@ -5693,7 +5709,7 @@ export class SessionManager {
         // the era is known but its conversation is not, so it starts fresh on the
         // right model rather than continuing on the wrong one.
         this.resetClaudeSession(sessionId);
-        this.restoreEra(sessionId, eraModel, {});
+        this.restoreEra(sessionId, eraModel, eraVersion, {});
       }
     } catch (err) {
       console.warn('[rewind]', err);
@@ -6161,14 +6177,16 @@ export class SessionManager {
   private restoreEra(
     sessionId: string,
     model: string,
+    modelVersion: string | undefined,
     pointers: { claudeSessionId?: string; codexThreadId?: string },
   ) {
     const meta = this.sessions.get(sessionId);
     if (!meta) return;
     const resolved = resolveModelId(model);
     const movedProvider = providerForModel(meta.model) !== providerForModel(resolved);
-    const movedModel = meta.model !== resolved;
+    const movedModel = meta.model !== resolved || meta.modelVersion !== modelVersion;
     meta.model = resolved;
+    meta.modelVersion = modelVersion;
     // Exactly one of the two, always: the other names a conversation this session
     // is no longer on.
     meta.claudeSessionId = pointers.claudeSessionId;
@@ -6186,7 +6204,7 @@ export class SessionManager {
     // Only when it actually moved. Codex binds its model at thread creation, so
     // there is nothing live to tell there either — the same split setModel makes.
     if (movedModel && providerForModel(resolved) === 'anthropic') {
-      this.worker.setModel(sessionId, resolved);
+      this.worker.setModel(sessionId, effectiveModel(meta));
     }
   }
 
@@ -6775,7 +6793,7 @@ export class SessionManager {
           prompt,
           cwd: meta.cwd,
           roots,
-          model: resolveModelId(meta.model),
+          model: effectiveModel(meta),
           token: await this.ownerToken(),
           allowlist: () => this.guard.list(),
           ...(planPath ? { planPath } : {}),
@@ -6990,6 +7008,75 @@ export class SessionManager {
     this.prompt(sessionId, text, wfRunning ? 'workflow' : 'user');
   }
 
+  private catalog: ModelOption[] = DEFAULT_MODELS;
+  private catalogRead?: Promise<void>;
+  private catalogTime = 0;
+
+  /** One cache per user context on this bridge. Account and CLI changes invalidate in-flight reads. */
+  async refreshModels(invalidate = false, notify = false) {
+    if (invalidate) {
+      this.catalogRead = undefined;
+      this.catalogTime = 0;
+      this.catalog = DEFAULT_MODELS;
+      this.broadcast({ type: 'modelCatalog', models: this.catalog });
+    }
+    if (this.catalogRead) return this.catalogRead;
+    if (Date.now() - this.catalogTime < 60000) {
+      if (notify) this.broadcast({ type: 'modelCatalog', models: this.catalog });
+      return;
+    }
+    const read = this.discoverModels().then(models => {
+      if (this.catalogRead !== read) return;
+      this.catalog = models;
+      this.catalogTime = Date.now();
+      this.broadcast({ type: 'modelCatalog', models });
+    }).catch(() => {
+      if (this.catalogRead === read) this.catalog = DEFAULT_MODELS;
+    }).finally(() => {
+      if (this.catalogRead === read) this.catalogRead = undefined;
+    });
+    this.catalogRead = read;
+    return read;
+  }
+
+  private async discoverModels(): Promise<ModelOption[]> {
+    const claudePath = claudeCliStatus().path;
+    const codexPath = codexCliStatus().path;
+    const claude = async () => {
+      const token = claudePath && this.auth?.isLoggedIn() && await this.ownerToken();
+      return token ? this.worker.modelList({ claudePath, token }) : [];
+    };
+    const codex = async () => codexPath && this.openaiAuth?.isLoggedIn()
+      ? this.worker.modelList({ codexPath, codexHome: this.store.codexHome() }) : [];
+    const [anthropic, openai] = await Promise.all([
+      claude().catch(() => []), codex().catch(() => []), discoverAgyModels(),
+    ]);
+    const agy = knownModels();
+    const available = { anthropic, openai, antigravity: agy?.map(id => ({ id, reasoningEfforts: undefined })) };
+    return DEFAULT_MODELS.filter(m => m.provider !== 'antigravity' || (agy?.includes(m.id) ?? true))
+      .map(m => {
+        const rows = available[m.provider ?? 'anthropic'];
+        const versions = MODEL_HISTORY[m.id]?.flatMap(version => {
+          const row = rows?.find(candidate => candidate.id === version.id);
+          return row ? [{ ...version, reasoningEfforts: row.reasoningEfforts }] : [];
+        });
+        return versions?.length ? { ...m, versions } : m;
+      });
+  }
+
+  private versionEfforts(meta: SessionMeta) {
+    return this.catalog.find(m => m.id === meta.model)?.versions?.find(v => v.id === meta.modelVersion)?.reasoningEfforts;
+  }
+
+  private versionError(model: string, version?: string) {
+    if (historicalModel(model)) return 'Choose the model family and its version together.';
+    if (version === undefined) return;
+    if (!this.catalog.find(m => m.id === model)?.versions?.some(v => v.id === version)) {
+      return 'That model version is unavailable on this machine. Choose another version or the default.';
+    }
+    return this.modelMissing(model)?.reason;
+  }
+
   /**
    * Switch the session's model.
    *
@@ -6999,10 +7086,12 @@ export class SessionManager {
    * model that knows none of it. Same shape as the other server-side gates
    * (`canInterject`, `rewindBlock`) — a reason the caller can show.
    */
-  setModel(sessionId: string, model: string): { ok: true } | { ok: false; reason: string } {
+  setModel(sessionId: string, model: string, modelVersion?: string): { ok: true } | { ok: false; reason: string } {
     const meta = this.sessions.get(sessionId);
     if (!meta) return { ok: false, reason: 'That session no longer exists.' };
     const resolved = resolveModelId(model);
+    const invalid = this.versionError(resolved, modelVersion);
+    if (invalid) return { ok: false, reason: invalid };
     if (resolved !== model) {
       console.warn(`legacy model "${model}" resolved to "${resolved}"`);
     }
@@ -7025,11 +7114,17 @@ export class SessionManager {
           ' model.',
       };
     }
+    const previousVersion = meta.modelVersion;
     meta.model = resolved;
+    meta.modelVersion = modelVersion;
     this.upsert(meta);
     // Codex binds its model at thread creation, so there is nothing live to tell:
     // the next push carries the new model in its thread options.
-    if (to === 'anthropic') this.worker.setModel(sessionId, resolved);
+    if (to === 'anthropic') {
+      this.worker.setModel(sessionId, effectiveModel(meta));
+      // Effort support is model-specific and can only be changed at query creation.
+      if (previousVersion !== modelVersion) this.markQueryStale(sessionId);
+    }
     return { ok: true };
   }
 
@@ -7077,17 +7172,21 @@ export class SessionManager {
   async switchProvider(
     sessionId: string,
     model: string,
-    by: { actor?: Actor; canSetModel?: boolean; needsApproval?: boolean } = {},
+    by: { modelVersion?: string; actor?: Actor; canSetModel?: boolean; needsApproval?: boolean } = {},
   ): Promise<{ ok: true } | ({ ok: false } & ProviderSwitchBlockInfo)> {
     const meta = this.sessions.get(sessionId);
     if (!meta) return { ok: false, code: 'no-session', reason: 'That session no longer exists.' };
     const resolved = resolveModelId(model);
     const fromModel = meta.model;
+    const fromVersion = meta.modelVersion;
+    const invalid = this.versionError(resolved, by.modelVersion);
+    if (invalid) return { ok: false, code: 'denied', reason: invalid };
     const from = providerForModel(fromModel);
     const to = providerForModel(resolved);
     // Not a provider switch at all: the ordinary path, with its own refusals.
     if (!providerSwitchNeedsFreshStart(from, to)) {
-      const verdict = this.setModel(sessionId, resolved);
+      const verdict = this.setModel(sessionId, resolved, by.modelVersion);
+      if (verdict.ok) this.pauseRoutingForManualChange(sessionId);
       return verdict.ok ? { ok: true } : { ok: false, code: 'denied', reason: verdict.reason };
     }
 
@@ -7185,14 +7284,19 @@ export class SessionManager {
           ? this.sessions.get(sessionId)?.codexThreadId
           : this.sessions.get(sessionId)?.claudeSessionId;
 
+      const unavailable = this.versionError(resolved, by.modelVersion) ?? this.modelMissing(resolved)?.reason;
+      if (unavailable) return { ok: false, code: 'denied', reason: unavailable };
       this.resetClaudeSession(sessionId);
       // Passes now, and only now: the two resume pointers it refuses on are both
       // cleared. The same two-step WorkflowEngine.runStep performs for a crossing
       // step.
-      const verdict = this.setModel(sessionId, resolved);
+      const verdict = this.setModel(sessionId, resolved, by.modelVersion);
       if (!verdict.ok) return { ok: false, code: 'denied', reason: verdict.reason };
 
+      this.pauseRoutingForManualChange(sessionId);
       this.emitEvent(sessionId, 'provider-switch', {
+        ...(fromVersion ? { fromVersion } : {}),
+        ...(by.modelVersion ? { toVersion: by.modelVersion } : {}),
         from: fromModel,
         to: resolved,
         summarized: summary.ok,
@@ -8730,7 +8834,7 @@ export class SessionManager {
       meta &&
       !this.liveState(sessionId).compactedInTurn
     ) {
-      const reading = extractContextUsage(msg, meta.model, Date.now());
+      const reading = extractContextUsage(msg, effectiveModel(meta), Date.now());
       if (reading) this.liveState(sessionId).contextUsage = reading;
     }
 
@@ -9010,7 +9114,7 @@ export class SessionManager {
     this.trackCodexFileChanges(sessionId, method, params);
     const { messages, usage, usageTotal } = normalizeCodexNotification(method, params, {
       newId: () => randomUUID(),
-      model: meta ? resolveModelId(meta.model) : '',
+      model: meta ? effectiveModel(meta) : '',
     });
     if (usage || usageTotal) {
       const totals = (live.codexChildTotals ??= new Map());
@@ -9065,7 +9169,7 @@ export class SessionManager {
     const { messages } = normalizeCodexNotification(
       'item/completed',
       { item: { type: 'agentMessage', id: open.id, text: open.text } },
-      { newId: () => randomUUID(), model: meta ? resolveModelId(meta.model) : '' },
+      { newId: () => randomUUID(), model: meta ? effectiveModel(meta) : '' },
     );
     for (const message of messages.map(withQuick)) {
       live.codexLastText = assistantTextOf(message) || live.codexLastText;
@@ -9110,7 +9214,7 @@ export class SessionManager {
       params,
       {
         newId: () => randomUUID(),
-        model: meta ? resolveModelId(meta.model) : '',
+        model: meta ? effectiveModel(meta) : '',
         turnUsage: live.codexTurnUsage,
         turnId: live.codexTurnId,
       },
@@ -9331,7 +9435,7 @@ export class SessionManager {
    * the failed one burned tokens — while settling only on the last.
    */
   private accumulateResultSpend(meta: SessionMeta, msg: Record<string, unknown>, resultSeq: number) {
-    const sessionModel = resolveModelId(meta.model);
+    const sessionModel = effectiveModel(meta);
     const spend = this.costLineage(meta.id, resultSeq).bill(msg as ResultSpendPayload);
     const usage = (msg as {
       usage?: {
@@ -9361,7 +9465,7 @@ export class SessionManager {
     // would silently be part-reported and part-estimated.
     let costUsd = spend?.billed;
     if (!spend && usage && !capabilitiesFor(providerForModel(sessionModel)).cost) {
-      costUsd = estimateSpendUsd(sessionModel, usage);
+      costUsd = estimateSpendUsd(sessionModel, usage, !!meta.modelVersion);
     }
     // Added, not assigned: a turn's figures start empty (resetTurnFigures) and
     // every result it settles — each attempt of a re-driven one — is its spend.
@@ -9385,7 +9489,8 @@ export class SessionManager {
     const shares = spend?.models && Object.entries(spend.models);
     if (shares?.length) {
       for (const [key, share] of shares) {
-        const modelId = resolveModelId(share.canonical ?? key);
+        const raw = share.canonical ?? key;
+        const modelId = raw === meta.modelVersion ? raw : resolveModelId(raw);
         addSpend(meta.costByModel, modelId, share.costUsd, share.tokens);
         this.spendHistory?.record(modelId, share.costUsd, share.tokens, now);
       }
@@ -9509,11 +9614,11 @@ export class SessionManager {
     const meta = this.sessions.get(sessionId);
     const live = this.live.get(sessionId);
     if (!meta || !live) return undefined;
-    const sessionModel = resolveModelId(meta.model);
+    const sessionModel = effectiveModel(meta);
     if (isCodexSession(meta)) {
       if (!live.codexTurnUsage) return undefined;
       const usage = resultUsage(live.codexTurnUsage);
-      const costUsd = estimateSpendUsd(sessionModel, usage);
+      const costUsd = estimateSpendUsd(sessionModel, usage, !!meta.modelVersion);
       if (costUsd == null) return undefined;
       const tokens =
         usage.input_tokens +
@@ -9536,7 +9641,7 @@ export class SessionManager {
       // A call that spent nothing — the SDK's synthetic error message, model
       // `<synthetic>` — has nothing to price and no price to find.
       if (callTokens === 0) continue;
-      const usd = estimateClaudeCallUsd(call.model ?? sessionModel, u);
+      const usd = estimateClaudeCallUsd(call.model ?? sessionModel, u, meta.modelVersion);
       if (usd == null) return undefined;
       costUsd += usd;
       tokens += callTokens;

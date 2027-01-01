@@ -55,6 +55,9 @@ import {
   planAllowAllActive,
   providerForModel,
   providerSwitchBlock,
+  historicalModel,
+  effectiveModel,
+  resolveModelId,
   rootsForCwd,
 } from '@lines/shared';
 import { formatSpendUsd, isWorkflowFinished, stepAfterProviderSwitch, withLiveSpend } from '../lib/format';
@@ -70,8 +73,6 @@ import {
 } from '../store';
 import {
   AUTO_EFFORT,
-  describedOptionRenderer,
-  describedOptionStyles,
   effortSelectData,
   modelSelectData,
   renderOptionWithDescription,
@@ -97,7 +98,7 @@ import { useAssetDrop } from './gen/AssetDrop';
 import { AssetFace } from './gen/media';
 import { ConfirmModal } from './ConfirmModal';
 import { EffortMenu } from './EffortMenu';
-import { ModelMenu } from './ModelMenu';
+import { ChatModelMenu } from './ChatModelMenu';
 import { GoalModal } from './GoalModal';
 import { GoalChip } from './GoalChip';
 import { BackgroundTasks } from './BackgroundTasks';
@@ -397,7 +398,10 @@ export function Composer({
   const canUpload = useCanUpload();
   const genLoaded = useGenStore((s) => s.models.length > 0);
   const tab = genOffered ? chosenTab : 'chat';
-  const models = useStore((s) => s.models);
+  const machine = useStore(s => s.machines[s.sessionMachine[session.id] ?? s.primaryDeviceId ?? '']);
+  const models = useStore(s => machine?.view.models ?? s.models);
+  const family = resolveModelId(session.model);
+  const selectedModel = effectiveModel(session);
   // Settled total plus the in-flight turn's live estimate, while one runs.
   const liveSpend = useStore((s) => s.turnSpend[session.id]);
   const sessionCost = withLiveSpend(
@@ -444,15 +448,17 @@ export function Composer({
   const canInterrupt = useCan('interrupt') && !readOnly;
   const canSetModel = useCan('setModel') && !readOnly;
   const canSetMode = useCan('setPermissionMode') && !readOnly;
-  const agy = useStore(s => s.antigravity);
-  const openaiConnected = useStore((s) => s.openaiAuth?.loggedIn === true);
-  const claudeCli = useStore((s) => s.claudeCli);
-  const codexCli = useStore((s) => s.codexCli);
+  const agy = useStore(s => machine ? machine.view.antigravity : s.antigravity);
+  const openaiConnected = useStore(s => (machine ? machine.view.openaiAuth : s.openaiAuth)?.loggedIn === true);
+  const claudeCli = useStore(s => machine ? machine.claudeCli : s.claudeCli);
+  const codexCli = useStore(s => machine ? machine.codexCli : s.codexCli);
   /** This session's provider, derived from its model — there is no stored field. */
   const provider: ModelProvider = providerForModel(session.model);
   /** What this session's engine can do. Asked as capabilities rather than as
    *  "is it codex", so a control comes back on its own when the engine gains it. */
   const caps = sessionCaps(session);
+  const efforts = models.find(m => m.id === family)?.versions?.find(v => v.id === selectedModel)?.reasoningEfforts
+    ?? caps.reasoningEfforts;
   /**
    * The session has a conversation that a provider switch would leave behind.
    * Nothing carries context between a Claude session and a codex thread, so the
@@ -494,22 +500,9 @@ export function Composer({
     ...(cliWarning(claudeCli, 'Claude Code') ? { anthropic: cliWarning(claudeCli, 'Claude Code')! } : {}),
     ...(cliWarning(codexCli, 'Codex') ? { openai: cliWarning(codexCli, 'Codex')! } : {}),
   };
-  /** Opened from a model's warning icon — see describedOptionRenderer. */
-  /** Which settings pane that icon (or the mic's warning) opened, if any. */
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
-  /**
-   * The picker's dropdown, controlled only so the warning icon can close it on
-   * the way to Settings — otherwise the option list stays open around a modal
-   * nobody opened from it.
-   *
-   * Through `dropdownOpened` + the two callbacks, NOT by handing `Select` a
-   * `store` via comboboxProps: Select builds its own store from this prop and
-   * drives every interaction through that one, so an injected store only
-   * replaces what the dropdown renders with and the picker stops opening.
-   */
-  const [modelDropdownOpen, setModelDropdownOpen] = useState(false);
   /** A model's display label, falling back to its id for one no longer offered. */
-  const modelLabel = (id: string): string => models.find((m) => m.id === id)?.label ?? id;
+  const modelLabel = (id: string): string => models.find((m) => m.id === id)?.label ?? historicalModel(id)?.label ?? id;
   /**
    * The step the workflow would take its own model back at, if this session is
    * mid-workflow. Resolved here rather than server-side because the dialog has to
@@ -523,7 +516,7 @@ export function Composer({
     : undefined;
   const nextStep = workflowDef ? stepAfterProviderSwitch(session, workflowDef, lookupStep) : null;
   /** The model a provider switch is being confirmed for, or null. */
-  const [switchTo, setSwitchTo] = useState<string | null>(null);
+  const [switchTo, setSwitchTo] = useState<{ model: string; modelVersion?: string } | null>(null);
   /** …and whether that switch has been sent and is still in flight. */
   const [switching, setSwitching] = useState(false);
   const actionError = useStore((s) => s.actionError);
@@ -533,7 +526,7 @@ export function Composer({
   useEffect(() => {
     setSwitching(false);
     setSwitchTo(null);
-  }, [session.model, actionError]);
+  }, [session.model, session.modelVersion, actionError]);
   // Safety net for the one case that clears nothing: the same refusal twice in a
   // row is the same string in the store, so there is no change to react to. The
   // server's own summary bound is a minute; this sits past it.
@@ -1143,16 +1136,16 @@ export function Composer({
           session.lastRouting.effort ?? 'default'
         } (confidence ${session.lastRouting.confidence.toFixed(2)}). Click to pause.`
       : 'Smart routing is on: each turn may move to another allowed model or effort. Click to pause.';
-  const chooseModel = (v: string | null) => {
-    if (!v || v === session.model) return;
+  const chooseModel = (v: string, modelVersion?: string) => {
+    if (v === family && modelVersion === session.modelVersion) return;
     // Crossing providers on a session that has run drops its
     // conversation, so it is confirmed rather than dispatched.
     if (hasRun && providerForModel(v) !== provider) {
       setOptionsOpen(false);
-      setSwitchTo(v);
+      setSwitchTo({ model: v, modelVersion });
       return;
     }
-    send({ type: 'setModel', sessionId: session.id, model: v });
+    send({ type: 'setModel', sessionId: session.id, model: v, modelVersion });
   };
   const chooseEffort = (v: string | null) =>
     v &&
@@ -1179,41 +1172,32 @@ export function Composer({
       </Badge>
     </Tooltip>
   );
-  // The phone's Options sheet. A desktop has its own menus for these, below.
+  const chatPicker = (touch = false) => (
+    <ChatModelMenu
+      options={modelSelectData(models, family, { unavailable: modelUnavailable, warn: modelWarn })}
+      models={models}
+      value={family}
+      selected={selectedModel}
+      text={modelLabel(selectedModel)}
+      onChange={chooseModel}
+      onFix={() => {
+        setOptionsOpen(false);
+        setSettingsSection('updates');
+      }}
+      disabled={!canSetModel}
+      compact={compact}
+      touch={touch}
+    />
+  );
   const modelControls = (
     <>
-      <Select
-        w="100%"
-        label="Model"
-        disabled={!canSetModel}
-        comboboxProps={SHEET_COMBOBOX}
-        dropdownOpened={modelDropdownOpen}
-        onDropdownOpen={() => setModelDropdownOpen(true)}
-        onDropdownClose={() => setModelDropdownOpen(false)}
-        // Both providers, with every model this machine or this session cannot
-        // take rendered disabled. The reason sits on the models it applies to
-        // rather than beside the control, and where the fix is a CLI install
-        // the icon opens the pane that carries it.
-        data={modelSelectData(models, session.model, {
-          unavailable: modelUnavailable,
-          warn: modelWarn,
-        })}
-        renderOption={describedOptionRenderer(() => {
-          setModelDropdownOpen(false);
-          setOptionsOpen(false);
-          setSettingsSection('updates');
-        })}
-        styles={describedOptionStyles}
-        value={session.model}
-        onChange={chooseModel}
-        allowDeselect={false}
-      />
+      {chatPicker(true)}
       {/* Disabled rather than hidden on an engine with no effort control, for
               the same reason the permission segments above are, and inside a span
               so the tooltip fires over it. */}
       <Tooltip
         label={
-          caps.reasoningEfforts.length
+          efforts.length
             ? 'How hard the model thinks. Takes effect on the next turn.'
             : 'This engine does not expose a reasoning-effort control.'
         }
@@ -1229,9 +1213,9 @@ export function Composer({
           <Select
             w="100%"
             label="Reasoning effort"
-            disabled={!canSetModel || caps.reasoningEfforts.length === 0}
+            disabled={!canSetModel || efforts.length === 0}
             comboboxProps={SHEET_COMBOBOX}
-            data={effortSelectData(caps.reasoningEfforts, session.reasoningEffort)}
+            data={effortSelectData(efforts, session.reasoningEffort)}
             renderOption={renderOptionWithDescription}
             value={session.reasoningEffort ?? AUTO_EFFORT}
             onChange={chooseEffort}
@@ -1247,11 +1231,7 @@ export function Composer({
   const borderColor = remote.isRemote ? 'var(--mantine-color-grape-5)' : undefined;
 
   // Desktop toolbar pieces.
-  const modelData = modelSelectData(models, session.model, {
-    unavailable: modelUnavailable,
-    warn: modelWarn,
-  });
-  const effortData = effortSelectData(caps.reasoningEfforts, session.reasoningEffort);
+  const effortData = effortSelectData(efforts, session.reasoningEffort);
   const effortValue = session.reasoningEffort ?? AUTO_EFFORT;
   const modeSwitch = (
     <PillSwitch
@@ -1266,27 +1246,16 @@ export function Composer({
       tooltipsDisabled={!caps.approvals}
     />
   );
-  const modelMenu = (
-    <ModelMenu
-      options={modelData}
-      text={modelLabel(session.model)}
-      onChange={chooseModel}
-      onFix={() => setSettingsSection('updates')}
-      disabled={!canSetModel}
-      position={compact ? 'top-end' : 'top-start'}
-      // In the Options popover, whose outside a portal would be.
-      inline={compact}
-    />
-  );
+  const modelMenu = chatPicker();
   const effortMenu = (
     <EffortMenu
       label="Reasoning effort"
       options={effortData}
       value={effortValue}
       onChange={chooseEffort}
-      disabled={!canSetModel || caps.reasoningEfforts.length === 0}
+      disabled={!canSetModel || efforts.length === 0}
       tooltip={
-        caps.reasoningEfforts.length
+        efforts.length
           ? 'How hard the model thinks. Takes effect on the next turn.'
           : 'This engine does not expose a reasoning-effort control.'
       }
@@ -1868,7 +1837,7 @@ export function Composer({
               Your access does not allow changing the model or reasoning effort.
             </Text>
           )}
-          {caps.reasoningEfforts.length === 0 && (
+          {efforts.length === 0 && (
             <Text size="xs" c="dimmed">
               This engine does not expose a reasoning-effort control.
             </Text>
@@ -1899,7 +1868,7 @@ export function Composer({
         message={
           [
             `This session has been running on ${agentLabel(session)}. ` +
-              `Moving it to ${modelLabel(switchTo ?? '')} starts a brand-new conversation: ` +
+              `Moving it to ${modelLabel(switchTo?.modelVersion ?? switchTo?.model ?? '')} starts a brand-new conversation: ` +
               'everything said so far is dropped, and a summary of it is sent as the first ' +
               'message instead. The transcript here is kept — but the summary is lossy, so ' +
               'anything it misses is gone from the new model’s view.',
@@ -1928,7 +1897,7 @@ export function Composer({
           send({
             type: 'switchProvider',
             sessionId: session.id,
-            model: switchTo,
+            ...switchTo,
           });
         }}
         onCancel={() => setSwitchTo(null)}

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { devRuntime, DEV_UPDATING } from './devRuntime.ts';
-import type { WorkerStatus } from '@lines/shared';
+import { isReasoningEffort, type ModelVersion, type WorkerStatus } from '@lines/shared';
 import { WebSocket } from 'ws';
 import {
   PROTOCOL_VERSION,
@@ -392,6 +392,15 @@ export class WorkerClient {
 
   rpcResult(id: string, result: unknown) {
     this.send({ type: 'rpcResult', id, result });
+  }
+
+  async modelList(params: Record<string, unknown>): Promise<Pick<ModelVersion, 'id' | 'reasoningEfforts'>[]> {
+    const result = await this.ask('', 'modelList', params);
+    if (!Array.isArray(result)) return [];
+    return result.filter(row => typeof row?.id === 'string').map(row => ({
+      id: row.id,
+      reasoningEfforts: row.reasoningEfforts?.filter(isReasoningEffort),
+    }));
   }
 
   /**

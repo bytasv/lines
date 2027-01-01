@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.132",
+      "date": "2027-01-01",
+      "items": [
+        {
+          "text": "In chat, hold ⌘ or Ctrl in the model picker or long-press a model to see available older Claude or GPT versions.",
+          "image": "web-0.1.132-chat-model-versions.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.131",
       "date": "2027-01-01",
       "items": [

@@ -45,6 +45,8 @@ test('Gemini Design uses the same safe proposal boundary as Claude', async () =>
   );
   const store = createStore(root);
   const sessions = new SessionManager(store, new GuardAllowlist(store), () => {});
+  assert.equal(sessions.setModel('design', 'agy:gemini-4-hydrogen', 'claude-opus-5-5').ok, false);
+  assert.equal(sessions.get('design')?.modelVersion, undefined);
   let answer = '';
   sessions.attachWorker({
     rpcResult: (_id: string, result: { behavior: string }) => {

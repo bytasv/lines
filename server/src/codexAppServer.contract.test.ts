@@ -32,6 +32,7 @@ const read = (file: string) => fs.readFileSync(path.join(PROTOCOL_DIR, file), 'u
 /** Methods Lines calls today. Losing one breaks turns outright. */
 const CLIENT_REQUESTS = [
   'initialize',
+  'model/list',
   'thread/start',
   'thread/resume',
   'turn/start',
@@ -204,4 +205,19 @@ test('a turn still takes its own sandbox and approval policy', () => {
   for (const field of ['writableRoots', 'networkAccess', 'excludeTmpdirEnvVar', 'excludeSlashTmp']) {
     assert.ok(policy.includes(field), `SandboxPolicy no longer carries ${field}`);
   }
+});
+
+test('model discovery includes hidden rows and follows pagination', async () => {
+  const { listCodexModels } = await import('./workerCodex.ts');
+  const calls: unknown[] = [];
+  const models = await listCodexModels({
+    async request(method, params) {
+      assert.equal(method, 'model/list');
+      calls.push(params);
+      return params.cursor ? { data: [{ id: 'gpt-6-astra' }] }
+        : { data: [{ id: 'alias', model: 'gpt-6.2-astra' }], nextCursor: 'next' };
+    },
+  });
+  assert.deepEqual(calls, [{ includeHidden: true }, { includeHidden: true, cursor: 'next' }]);
+  assert.deepEqual(models.map(m => m.id), ['gpt-6.2-astra', 'gpt-6-astra']);
 });

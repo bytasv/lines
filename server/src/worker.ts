@@ -51,6 +51,7 @@ import {
   shutdownCodex,
   stopCodexTask,
   codexLiveInfo,
+  discoverCodexModels,
   codexMcpStatus,
   forkCodex,
   hasCodexSession,
@@ -252,6 +253,40 @@ async function handleAsk(msg: Extract<BridgeToWorker, { type: 'ask' }>) {
   const reply = (result: WorkerToBridge) => {
     if (bridge?.readyState === WebSocket.OPEN) bridge.send(JSON.stringify(result));
   };
+  if (msg.method === 'modelList') {
+    const { codexPath, codexHome, token, claudePath } = msg.params ?? {};
+    try {
+      if (typeof codexPath === 'string' && typeof codexHome === 'string') {
+        const value = await discoverCodexModels(codexPath, codexHome);
+        reply({ type: 'askResult', id: msg.id, ok: true, value });
+      } else if (typeof token === 'string' && typeof claudePath === 'string') {
+        const input = new AsyncQueue<SDKUserMessage>();
+        const probe = query({
+          prompt: input,
+          options: {
+            pathToClaudeCodeExecutable: claudePath,
+            env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: token },
+            persistSession: false,
+          },
+        });
+        const timer = setTimeout(() => probe.close(), 10000);
+        try {
+          const value = (await probe.supportedModels()).map(row => ({
+            id: row.resolvedModel || row.value,
+            reasoningEfforts: row.supportsEffort === false ? [] : row.supportedEffortLevels,
+          }));
+          reply({ type: 'askResult', id: msg.id, ok: true, value });
+        } finally {
+          clearTimeout(timer);
+          input.close();
+          probe.close();
+        }
+      } else throw new Error('Missing model discovery parameters');
+    } catch {
+      reply({ type: 'askResult', id: msg.id, ok: false, error: 'Model discovery failed' });
+    }
+    return;
+  }
   // The one ask allowed to run without a live query, because creating one is what
   // it does — hence handled here rather than in runAsk, ahead of the check below.
   // No `busy` flag is set: nothing is pushed, so no turn is running.

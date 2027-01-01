@@ -930,6 +930,7 @@ async function runTurn(
     }
 
     await app.request('turn/start', {
+      ...(options.model ? { model: options.model } : {}),
       threadId: state.threadId,
       input: turnInput(input, images),
       ...(options.currentRules
@@ -1003,4 +1004,43 @@ async function bindThread(app: CodexAppServer, options: CodexPushOptions): Promi
   const id = started?.thread?.id;
   if (typeof id !== 'string') throw new Error('codex thread/start returned no thread id');
   return id;
+}
+
+/** Isolated from the turn server so discovery cannot replace a live child. */
+export async function discoverCodexModels(codexPath: string, codexHome: string) {
+  const app = new CodexAppServer({
+    codexPath, codexHome,
+    onNotification() {},
+    onServerRequest() {},
+    onExit() {},
+  });
+  const timer = setTimeout(() => app.close(), 10000);
+  try {
+    return await listCodexModels(app);
+  } finally {
+    clearTimeout(timer);
+    app.close();
+  }
+}
+
+export async function listCodexModels(app: Pick<CodexAppServer, 'request'>) {
+  const models = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const page = await app.request('model/list', { includeHidden: true, ...(cursor ? { cursor } : {}) }) as {
+      data: { id: string; model?: string; supportedReasoningEfforts?: { reasoningEffort: string }[] }[];
+      nextCursor?: string;
+    };
+    for (const row of page.data) {
+      models.push({
+        id: row.model || row.id,
+        reasoningEfforts: row.supportedReasoningEfforts?.map(option => option.reasoningEffort),
+      });
+    }
+    cursor = page.nextCursor;
+    if (cursor && seen.has(cursor)) throw new Error('Repeated model/list cursor');
+    if (cursor) seen.add(cursor);
+  } while (cursor);
+  return models;
 }

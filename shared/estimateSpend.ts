@@ -23,7 +23,7 @@
  * alternately over- and under-count against its whole-reading guard.
  */
 import { capabilitiesFor } from './providers.ts';
-import { priceFor, providerForModel } from './types.ts';
+import { historicalModel, priceFor, providerForModel } from './types.ts';
 import type { ModelSpendMap } from './types.ts';
 
 /** The usage fields an estimate is computed from — the SDK `result` shape, with
@@ -57,8 +57,9 @@ export interface EstimateUsage {
 export function estimateSpendUsd(
   modelId: string,
   usage: EstimateUsage | undefined,
+  explicit = false,
 ): number | undefined {
-  const price = priceFor(modelId);
+  const price = explicit ? historicalModel(modelId)?.price : priceFor(modelId);
   if (!price) return undefined;
   const cacheRead = usage?.cache_read_input_tokens ?? 0;
   const uncachedInput = Math.max(0, (usage?.input_tokens ?? 0) - cacheRead);
@@ -114,8 +115,10 @@ export interface ClaudeCallUsage {
 
 /** The price of an API model id, which may name a dated snapshot of a listed
  *  or legacy-mapped model (`claude-haiku-4-5-20251001`). */
-function priceForApiModel(modelId: string) {
-  return priceFor(modelId) ?? priceFor(modelId.replace(/-\d{8}$/, ''));
+function priceForApiModel(modelId: string, explicitVersion?: string) {
+  const plain = modelId.replace(/-\d{8}$/, '');
+  if (plain === explicitVersion) return historicalModel(plain)?.price;
+  return priceFor(modelId) ?? priceFor(plain);
 }
 
 /**
@@ -137,8 +140,9 @@ function priceForApiModel(modelId: string) {
 export function estimateClaudeCallUsd(
   modelId: string,
   usage: ClaudeCallUsage | undefined,
+  explicitVersion?: string,
 ): number | undefined {
-  const price = priceForApiModel(modelId);
+  const price = priceForApiModel(modelId, explicitVersion);
   if (!price) return undefined;
   const write = usage?.cache_creation_input_tokens ?? 0;
   const write5m = usage?.cache_creation?.ephemeral_5m_input_tokens ?? 0;

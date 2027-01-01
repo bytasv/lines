@@ -427,7 +427,7 @@ export class WorkflowEngine {
    */
   private preAttach = new Map<
     string,
-    { model: string; permissionMode: PermissionMode; reasoningEffort?: ReasoningEffort }
+    { model: string; modelVersion?: string; permissionMode: PermissionMode; reasoningEffort?: ReasoningEffort }
   >();
   /** Other users' published workflows — read-only, never persisted or pushed. */
   private shared = new Map<string, WorkflowDef>();
@@ -1670,6 +1670,7 @@ export class WorkflowEngine {
     // already carries the previous workflow's step 0.
     if (!meta.workflow && !this.preAttach.has(sessionId)) {
       this.preAttach.set(sessionId, {
+        modelVersion: meta.modelVersion,
         model: meta.model,
         permissionMode: meta.permissionMode,
         ...(meta.reasoningEffort !== undefined ? { reasoningEffort: meta.reasoningEffort } : {}),
@@ -1688,6 +1689,7 @@ export class WorkflowEngine {
     this.preAttach.delete(sessionId);
     if (before) {
       meta.model = before.model;
+      meta.modelVersion = before.modelVersion;
       meta.permissionMode = before.permissionMode;
       meta.reasoningEffort = before.reasoningEffort;
     }
@@ -1709,6 +1711,7 @@ export class WorkflowEngine {
     const effective = this.effectiveContent(meta.workflow, 0, step0);
     meta.permissionMode = step0.permissionMode;
     meta.model = effective.model;
+    delete meta.modelVersion;
     meta.reasoningEffort = effective.reasoningEffort;
     meta.workflow.stepPermissionMode = step0.permissionMode;
   }

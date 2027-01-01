@@ -375,6 +375,7 @@ export type AskMethod =
    * warming — the app-server holds the servers for the whole CODEX_HOME, not per
    * thread, so it can answer for a session that has never run a turn.
    */
+  | 'modelList'
   | 'codexMcpStatus'
   /**
    * Fork a codex thread at a turn, for a rewind. An `ask` rather than its own

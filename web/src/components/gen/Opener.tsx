@@ -6,6 +6,7 @@ import './gen.css';
 /** What a control of the Gen AI card opens, as the composer's own Options: a frosted popover on a desktop, a sheet from the bottom on a phone. */
 export function Opener({
   phone,
+  chat,
   title,
   opened,
   onChange,
@@ -15,6 +16,7 @@ export function Opener({
   children,
 }: {
   phone?: boolean;
+  chat?: { inline: boolean; end: boolean };
   /** The sheet's. */
   title: string;
   opened: boolean;
@@ -47,7 +49,9 @@ export function Opener({
     <Popover
       opened={opened}
       onChange={onChange}
-      position="top-start"
+      position={chat?.end ? 'top-end' : 'top-start'}
+      withinPortal={!chat?.inline}
+      closeOnEscape={!chat}
       offset={8}
       width={width}
       classNames={{ dropdown: `${styles.palette} ${styles.menu}` }}

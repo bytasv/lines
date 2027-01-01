@@ -47,6 +47,7 @@ const meta = (id: string, model: string): SessionMeta =>
   }) as SessionMeta;
 
 interface HarnessOptions {
+  discoveryFailure?: boolean;
   model?: string;
   permissionMode?: SessionMeta['permissionMode'];
   openaiConnected?: boolean;
@@ -100,6 +101,10 @@ function harness(opts: HarnessOptions = {}) {
   }[] = [];
   const answers: unknown[] = [];
   sessions.attachWorker({
+    modelList: async () => {
+      if (opts.discoveryFailure) throw new Error('unavailable');
+      return [{ id: 'gpt-5.6-terra', reasoningEfforts: ['low', 'high'] }];
+    },
     rpcResult: (_id: string, result: unknown) => answers.push(result),
     push: (
       _sessionId: string,
@@ -1613,4 +1618,46 @@ test('auto allows Codex patches only when every open patch is known and safe', a
 
 test('default mode still asks for an in-project Codex patch', async () => {
   assert.equal((await requestPatch([['a.ts']], 'default')).cards.length, 1);
+});
+
+test('only advertised versions in this family reach a resumed Codex turn', async () => {
+  process.env.LINES_CODEX_PATH = FAKE_CODEX;
+  process.env.LINES_AGY_PATH = path.join(TMP, 'absent');
+  await refreshCodex();
+  const h = harness();
+  const family = 'gpt-6.1-terra';
+  const version = 'gpt-5.6-terra';
+  const meta = h.sessions.get('s1')!;
+  meta.codexThreadId = 'existing';
+  meta.reasoningEffort = 'max';
+  await h.sessions.refreshModels();
+  assert.equal(h.sessions.setModel('s1', 'gpt-6.2-astra').ok, false);
+  assert.equal(h.sessions.setModel('s1', 'gpt-6-luna', version).ok, false);
+  assert.equal(h.sessions.setModel('s1', family, 'gpt-6-astra').ok, false);
+  assert.equal(h.sessions.setModel('s1', family, version).ok, true);
+  assert.equal(meta.model, family);
+  assert.equal(meta.modelVersion, version);
+  h.sessions.prompt('s1', 'continue');
+  await settle();
+  const options = h.pushes[0]!.options;
+  assert.equal(options.model, version);
+  assert.equal(options.threadId, 'existing');
+  assert.equal((options.collaborationMode as { settings: { reasoning_effort: unknown } }).settings.reasoning_effort, null);
+  assert.equal(h.sessions.setModel('s1', family).ok, true);
+  assert.equal(meta.modelVersion, undefined);
+});
+
+test('failed discovery leaves default usable and rejects an unavailable explicit choice', async () => {
+  process.env.LINES_CODEX_PATH = FAKE_CODEX;
+  await refreshCodex();
+  const h = harness({ discoveryFailure: true });
+  await h.sessions.refreshModels();
+  const family = 'gpt-6.1-terra';
+  assert.equal(h.sessions.setModel('s1', family, 'gpt-5.6-terra').ok, false);
+  assert.equal(h.sessions.setModel('s1', family).ok, true);
+  h.sessions.get('s1')!.modelVersion = 'gpt-5.6-terra';
+  h.sessions.prompt('s1', 'go');
+  await settle();
+  assert.equal(h.pushes.length, 0);
+  assert.equal(h.sessions.get('s1')!.modelVersion, 'gpt-5.6-terra');
 });

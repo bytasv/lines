@@ -1417,6 +1417,20 @@ function handleServerMessage(link: MachineLink, msg: ServerMessage | RelayContro
     useStore.getState().setMachineOffline(link.away, link.deviceId);
     return;
   }
+  if (msg.type === 'modelCatalog') {
+    // Keep catalog updates on the machine that discovered them.
+    useStore.setState(state => {
+      const id = link.deviceId;
+      const slice = state.machines[id];
+      if (!slice) return state;
+      const view = { ...slice.view, models: msg.models };
+      return {
+        machines: { ...state.machines, [id]: { ...slice, view } },
+        ...(id === (state.primaryDeviceId ?? '') ? { models: msg.models } : {}),
+      };
+    });
+    return;
+  }
   if (msg.type === 'pong') {
     link.lastPongAt = Date.now();
     return;

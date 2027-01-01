@@ -471,3 +471,12 @@ test('a switch recorded without its pointer degrades to a fresh start on the old
   assert.equal(m.claudeSessionId, undefined);
   assert.equal(m.codexThreadId, undefined);
 });
+
+test('an explicit version survives a shared fork and rewind', async () => {
+  const modelVersion = 'claude-opus-5-5';
+  const { sessions, store } = harness({ modelVersion });
+  assert.equal((await sessions.forkFromShared('s')).modelVersion, modelVersion);
+  assert.equal((await sessions.rewindSession('s', 2)).ok, true);
+  assert.equal(sessions.get('s')!.modelVersion, modelVersion);
+  assert.equal(store.loadSessions().find(m => m.id === 's')?.modelVersion, modelVersion);
+});

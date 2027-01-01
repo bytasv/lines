@@ -24,6 +24,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
   const { id, method, params } = JSON.parse(line);
   if (id === undefined) return;
   fs.appendFileSync(${JSON.stringify(LOG)}, JSON.stringify({ method, params }) + '\\n');
+  if (method === 'thread/resume') return send({ id, result: { thread: { id: params.threadId } } });
   if (method === 'thread/start') return send({ id, result: { thread: { id: 'thread-' + ++threads } } });
   if (method !== 'turn/start') return send({ id, result: {} });
   send({ id, result: { turn: { id: 'turn' } } });
@@ -228,4 +229,15 @@ test('it counts from the moment it is started: the main turn can end before its 
   while (!stops().length) await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(stops(), [{ threadId: id, turnId: 'kid-turn' }]);
   closeCodex('late');
+});
+
+test('historical IDs reach thread creation, resume and subsequent turns', async () => {
+  const model = 'gpt-6-astra';
+  const first = await turn('historical', { text: 'first' }, { model });
+  assert.equal(requests('thread/start').at(-1)?.model, model);
+  assert.equal(first.model, model);
+  const resumed = await turn('resumed', { text: 'continue' }, { model, threadId: 'old-thread' });
+  assert.equal(requests('thread/resume').at(-1)?.model, model);
+  assert.equal(resumed.threadId, 'old-thread');
+  assert.equal((await turn('resumed', { text: 'next' }, { model: 'gpt-6.2-astra' })).model, 'gpt-6.2-astra');
 });

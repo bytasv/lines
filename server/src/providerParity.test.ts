@@ -270,3 +270,15 @@ test.todo('GPT: images returned by MCP tools are shown, not stored as JSON text 
 test.todo('GPT: turn/plan/updated is drawn as the turn’s task checklist');
 test.todo('GPT: a project’s CLAUDE.md is read; Lines does not configure codex for it (confirm it reads only AGENTS.md)');
 test.todo('GPT: a changed "Compress responses" setting reaches a thread that is already running');
+
+test('saved legacy IDs upgrade, explicit versions keep routing and historical prices', async () => {
+  const { effectiveModel, estimateSpendUsd, providerForModel } = await import('@lines/shared');
+  const modelVersion = 'claude-opus-5-5';
+  assert.equal(effectiveModel({ model: modelVersion }), 'claude-opus-5-6');
+  assert.equal(effectiveModel({ model: 'claude-opus-5-6', modelVersion }), modelVersion);
+  assert.equal(providerForModel('gpt-6.2-astra'), 'openai');
+  assert.equal(providerForModel('gpt-6.1-sol'), 'openai');
+  assert.equal(estimateSpendUsd('gpt-6.2-astra', { input_tokens: 1000000 }, true), undefined);
+  assert.equal(estimateSpendUsd('gpt-5.6-terra', { input_tokens: 1000000 }, true), 2);
+  assert.equal(estimateSpendUsd('gpt-5.6-terra', { input_tokens: 1000000 }), 1);
+});

@@ -181,3 +181,14 @@ test('refused while a goal drives the session', () => {
   assert.throws(() => h.workflows.attachPending(meta.id, { workflowId: 'w1' }), /goal/);
   assert.equal(h.sessions.get(meta.id)!.workflow, undefined);
 });
+
+test('step settings clear the manual version and detach restores it', () => {
+  const h = harness();
+  const meta = h.fresh();
+  meta.model = 'claude-opus-5-6';
+  meta.modelVersion = 'claude-opus-5-5';
+  h.workflows.attachPending(meta.id, { workflowId: 'w1' });
+  assert.equal(h.sessions.get(meta.id)?.modelVersion, undefined);
+  h.workflows.detachPending(meta.id);
+  assert.equal(h.sessions.get(meta.id)?.modelVersion, 'claude-opus-5-5');
+});

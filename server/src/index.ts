@@ -1,4 +1,4 @@
-import { agyStatus, agyQuota, discoverAgyModels, knownModels } from './antigravityCli.ts';
+import { agyStatus, agyQuota, knownModels } from './antigravityCli.ts';
 import http from 'node:http';
 import { devRuntime, DEV_UPDATING } from './devRuntime.ts';
 import fs from 'node:fs';
@@ -331,7 +331,12 @@ let devRelayConnected = false;
  *  that took this machine over — it has no IPC channel to that process. */
 let relayLink: RelayLinkStatus | null = null;
 const worker = new WorkerClient({
-  onHello: (live) => devRuntime.whenActive(() => registry.onWorkerLive(live)),
+  onHello: (live) => devRuntime.whenActive(() => {
+    registry.onWorkerLive(live);
+    for (const ctx of registry.all()) {
+      if (ctx.sockets.size) void ctx.sessions.refreshModels(true);
+    }
+  }),
   onEvent: (sessionId, message) =>
     devRuntime.whenActive(() => registry.forSession(sessionId).sessions.handleWorkerEvent(sessionId, message)),
   onEnded: (sessionId, error) => devRuntime.whenActive(() => {
@@ -1240,8 +1245,8 @@ async function handleConnection(
   ctx.sockets.set(ws, access);
   const hello = JSON.stringify(buildHello(ctx, access, { local, encrypted: !!peerKey }, attested?.grant));
   ws.send(hello);
+  if (access.scope === 'owner') void ctx.sessions.refreshModels(false, true);
   if (access.scope === 'owner' && agyStatus().reason === '') {
-    void discoverAgyModels();
     const refresh = () => void agyQuota().then(usage=>{
       if (usage && ws.readyState === 1) ws.send(JSON.stringify({type:'agyQuota',usage}));
     });
@@ -2312,7 +2317,8 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
     case 'setModel': {
       // A cross-provider switch on a session that has already run is refused —
       // nothing carries the conversation across, so the user has to hear why.
-      const verdict = sessions.setModel(msg.sessionId, msg.model);
+      if (msg.modelVersion !== undefined) await sessions.refreshModels();
+      const verdict = sessions.setModel(msg.sessionId, msg.model, msg.modelVersion);
       // A person chose this model: routing stops overriding it (see
       // pauseRoutingForManualChange — never set by routing's own setModel).
       if (verdict.ok) sessions.pauseRoutingForManualChange(msg.sessionId);
@@ -2332,7 +2338,9 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
       // new model is seeded with a summary of it. The cap gate already ran for
       // `interrupt`; the `setModel` half and the held-guest case are decided
       // inside, since the table carries only one cap.
+      if (msg.modelVersion !== undefined) await sessions.refreshModels();
       const verdict = await sessions.switchProvider(msg.sessionId, msg.model, {
+        modelVersion: msg.modelVersion,
         actor,
         canSetModel: access.caps.setModel,
         needsApproval: access.caps.promptNeedsApproval,
@@ -3504,6 +3512,7 @@ function publishCliStatus(): void {
   lastCliSignature = signature;
   if (first) return;
   for (const ctx of registry.all()) {
+    void ctx.sessions.refreshModels(true);
     ctx.broadcast({ type: 'cliStatus', claudeCli: claude, codexCli: codex, whisper });
   }
 }
