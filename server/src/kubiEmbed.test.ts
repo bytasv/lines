@@ -338,6 +338,8 @@ describe('live components on another computer', () => {
     assert.equal(parseKubiMessage(frame({ type: 'looksWanted' })), null);
   });
   test('a Kubi that saves their looks announces it, and is asked for a page', () => {
+    const marks = parseKubiMessage(ready({ features: ['working', 'unseen'] }));
+    assert.deepEqual(marks?.type === 'ready' && marks.features, ['unseen', 'working']);
     const msg = parseKubiMessage(ready({ features: ['looks', 'members', 'flying'] }));
     assert.deepEqual(msg?.type === 'ready' && msg.features, ['members', 'looks']);
     assert.deepEqual(kubiFrame({ type: 'saveLooks', requestId: 'r1', pageId: 'page-2' }), {

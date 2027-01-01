@@ -133,6 +133,15 @@ export function kubiSelectionMention(s: KubiSelection): MentionCandidate {
   };
 }
 
+/** What one block of a sent message (shared/promptText.ts › referencesOf) says was selected: what `kubiSelectionMention` wrote. */
+export function readKubiSelection(block: string): { pageId: string; drawing?: string; ids: string[] } | null {
+  const [head, ...rest] = block.split('\n');
+  const page = /^- Selected on the Kubi canvas \(page ([^\s,)]+)(?:, the drawing #([^)]+))?\):/.exec(head);
+  if (!page) return null;
+  const ids = rest.flatMap((line) => /^ {2}- #(.+?) "/.exec(line)?.[1] ?? []);
+  return { pageId: page[1], ...(page[2] ? { drawing: page[2] } : {}), ids };
+}
+
 /**
  * Select these layers in the pane again, page first (set by the pane while it
  * is open): what a click on an annotation's number does. No items: the page alone.

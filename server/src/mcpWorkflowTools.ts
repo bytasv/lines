@@ -39,6 +39,7 @@ import {
   checkReadInput,
   checkRenderBatch,
   checkSceneInput,
+  checkWorkMarks,
   CODEX_KUBI_TASK,
   KUBI_AGENT_NAME,
   KUBI_FRAMES_MAX,
@@ -52,6 +53,7 @@ import {
   KUBI_DESIGN_LABEL,
   KUBI_FEW_LABEL,
   KUBI_HTML_MAX,
+  KUBI_MARKS_MAX,
   KUBI_ONE_LABEL,
   KUBI_OPENINGS,
   KUBI_PLAN_UNITS,
@@ -658,6 +660,36 @@ const KUBI_TOOLS: McpToolSpec[] = [
       'It only reads. edit_3d with the same arguments as `plan` builds the drawing, without copying a number.',
     readOnly: true,
     inputSchema: { type: 'object', properties: PLAN_SOURCE },
+  },
+  {
+    name: 'mark_work',
+    description:
+      'Show the user on the Kubi canvas what you are about to work on. Call it as the very first thing of every job that changes something in Kubi, 2D or 3D, before you read or build anything, ' +
+      'with what the brief already tells you; call it again as soon as you know better, or go on to another part. Each call replaces the one before. ' +
+      'It changes nothing in the document and answers at once. The marks go away by themselves when your changes land and when the job ends.\n\n' +
+      'Name the smallest layer that holds the whole change, not the page around it. A job that only adds something names nothing in `change`: what is there stays as it is.',
+    readOnly: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        drawing: { type: 'string', description: 'The id of the drawing, when the ids below are things in one. Leave out for layers of a page, a 3D picture among them.' },
+        change: { type: 'array', items: { type: 'string' }, description: `Ids of what you will change or draw again, at most ${KUBI_MARKS_MAX}.` },
+        remove: { type: 'array', items: { type: 'string' }, description: `Ids of what you will delete, at most ${KUBI_MARKS_MAX}.` },
+        add: {
+          type: 'array',
+          description: `One entry for each new thing, at most ${KUBI_MARKS_MAX}. {} is a new frame beside what is on the page; give its \`size\` if you can.`,
+          items: {
+            type: 'object',
+            properties: {
+              in: { type: 'string', description: 'On a page: the layer it goes into.' },
+              at: { type: 'array', items: { type: 'number' }, description: 'Where, roughly. On a page [x, y] px from the top left corner of `in`. In a drawing, where it is required, [x, y, z] metres of the middle of its underside.' },
+              size: { type: 'array', items: { type: 'number' }, description: 'How large, roughly. On a page [width, height] px, in a drawing [width, height, depth] metres.' },
+              id: { type: 'string', description: 'In a drawing: the id you will give the new object.' },
+            },
+          },
+        },
+      },
+    },
   },
   {
     name: 'edit_3d',
@@ -1688,6 +1720,13 @@ export function createMcpDispatcher(
         if (!session) return fail(PLAN_NO_SESSION);
         const plan = await readPlan(checked.source, planPlaces(ctx, session.sessionId), session.signal);
         return 'error' in plan ? fail(plan.error) : { content: [{ type: 'text', text: planText(plan.reading, plan.name, plan.source, plan.at) }] };
+      }
+
+      case 'mark_work': {
+        // Nothing to relay: the Design pane reads the call itself off the transcript.
+        const checked = checkWorkMarks(args);
+        if ('error' in checked) return fail(checked.error);
+        return { content: [{ type: 'text', text: 'Marked. Now do the work.' }] };
       }
 
       case 'edit_3d': {

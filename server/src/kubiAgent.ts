@@ -29,6 +29,8 @@ export const kubiDrawingRules = (w: {
   /** Who draws, after a space; empty for a helper, which is told so on its own. */
   drawing: string;
 }): string =>
+  'First call of every job: mcp__lines__mark_work, with the layers you will change or remove and where new ones go, so the user sees it on ' +
+  'the canvas; again when you know better. ' +
   "How: (1) mcp__lines__list_components shows the islands, the repo's real components. (2) If one the task needs, its nested parts or " +
   'its siblings have no definition, write .kubi/components/<Name>.kubi.tsx like the existing ones (read two or three first; one per component; touch only ' +
   `.kubi/** while designing; ${w.write}: no require, Node modules, process, network or eval), ` +

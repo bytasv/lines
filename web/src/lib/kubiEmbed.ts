@@ -24,6 +24,7 @@ import {
   type AnnotationDrawn,
   type KubiDesignTarget,
   type KubiSceneInput,
+  type KubiWorkPlace,
   type SessionMeta,
 } from '@lines/shared';
 import { parseViewThings, type KubiViewThing } from './renderView.ts';
@@ -40,8 +41,8 @@ export type KubiErrorCode = 'forbidden' | 'not-found' | 'load-failed';
 export type KubiErrorReason = 'timeout' | 'network' | `http-${number}`;
 const KUBI_ERROR_REASON = /^(?:timeout|network|http-[1-5]\d\d)$/;
 /** Protocol additions a Kubi announces in `ready.features`. */
-export type KubiFeature = 'members' | 'preview' | 'unseen' | 'scene3d' | 'looks' | 'drawing' | 'annotate';
-const KUBI_FEATURES: readonly KubiFeature[] = ['members', 'preview', 'unseen', 'scene3d', 'looks', 'drawing', 'annotate'];
+export type KubiFeature = 'members' | 'preview' | 'unseen' | 'scene3d' | 'looks' | 'drawing' | 'annotate' | 'working';
+const KUBI_FEATURES: readonly KubiFeature[] = ['members', 'preview', 'unseen', 'scene3d', 'looks', 'drawing', 'annotate', 'working'];
 
 /**
  * One email a `members` could not apply: `no-account` (no Kubi account with that verified email
@@ -195,6 +196,24 @@ export interface KubiThemeTokens {
   radius: string;
 }
 
+/** A spot the user pointed at: px from the top left of `frame`, else of the canvas; metres in a `drawing`. */
+export interface KubiSpot {
+  at: number[];
+  frame?: string;
+  drawing?: string;
+}
+
+/** One thing the agent is working on (lib/kubiWorking.ts). The same `key` is the same mark from one message to the next. */
+export type KubiWorkMark = { key: string; drawing?: string; spot?: KubiSpot } & (
+  | {
+      /** `pointed`: the user pointed at it, and the agent has not said yet what it will do. */
+      kind: 'pointed' | 'change' | 'remove';
+      nodeId: string;
+    }
+  /** Something new, where the agent said it will be. `page`: only on that one. */
+  | ({ kind: 'add'; page?: string } & KubiWorkPlace)
+);
+
 /** Lines to Kubi. */
 export type LinesToKubi =
   | { type: 'theme'; scheme: 'light' | 'dark'; tokens: KubiThemeTokens }
@@ -257,6 +276,11 @@ export type LinesToKubi =
    * `watching`: the canvas is on screen with nothing over it, which its frame cannot tell.
    */
   | { type: 'unseen'; nodeIds: string[]; watching: boolean }
+  /**
+   * What the agent is working on, all of it, where `ready.features` has `working`: Kubi draws it over the
+   * canvas and never into the document. `watching` as for `unseen`: nothing moves while nobody looks.
+   */
+  | { type: 'working'; marks: readonly KubiWorkMark[]; watching: boolean }
   /**
    * What to draw over the canvas, all of it: the open document's annotations with their numbers.
    * `next`: the number a new one gets. `peek`: a sent message's, only to be looked at. The first one

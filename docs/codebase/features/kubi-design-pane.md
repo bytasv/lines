@@ -66,6 +66,15 @@ the web build has `VITE_KUBI_URL`, production included.
   until hovered or focused. Leaving Preview (the control, Esc, the browser leaving full screen, an
   alert click, or switching session) brings everything back as it was, panel state included.
   Questions and permission cards are covered while previewing; alerts still fire.
+- **What the agent is working on.** While a design job runs, the canvas shows the objects being changed and
+  where new ones will appear. The agent says so first, with `mark_work` (the layers it will change or remove, and
+  the places it will add). Lines reads that off the transcript of the job and sends it to Kubi, which draws it
+  over the canvas: what is changed goes out of focus behind moving dots, and a new thing is dots alone where it
+  will be. What the user pointed at (annotations, the selection) shows before the agent has said anything.
+  Nothing is stored: a job that ends, fails or stops leaves no marks, and the marks never reach the document, an
+  undo step, a picture or Preview. Off the screen, a new place gets the edge pill. The dots move only while the
+  canvas is on screen. The feature needs a desktop release with the `mark_work` tool; an older app shows only the
+  dots on what the user pointed at.
 - **Pane state.** Open or closed is remembered per session in this browser.
 - **Designing from a phone.** The desktop app runs the Design pane in a hidden window when no window
   the user sees has it open, so the agent designs on the Mac while the user drives it from a phone.
@@ -114,6 +123,9 @@ the web build has `VITE_KUBI_URL`, production included.
 
 ## Important files
 
+- `web/src/lib/kubiWorking.ts` — reads what the running job is working on off the transcript (`kubiWorking`), from the last
+  `mark_work` and what has landed since; `web/src/lib/kubiSelection.ts` (`readKubiSelection`) reads back what a message
+  pointed at.
 - `web/src/components/KubiPane.tsx` — pane hook (`useKubiDesign`), the header row and its ⋮ menu (`DesignMenu`), live status
   banner, splash (`KubiSplash`), frame and empty pane, and the app-level hosts (`KubiHosts`) that
   run each session's editor over the pane's slot.
@@ -160,7 +172,7 @@ the web build has `VITE_KUBI_URL`, production included.
 
 ## Important symbols
 
-`KubiDesignRelay`, `kubiDesignEnabled`, `KubiRunnerManager`, `kubiSetupMissingText`,
+`kubiWorking`, `readKubiSelection`, `checkWorkMarks` (in `shared/kubiDesign.ts`), `KubiDesignRelay`, `kubiDesignEnabled`, `KubiRunnerManager`, `kubiSetupMissingText`,
 `kubiRunnerAction`, `useKubiDesign`, `KubiHosts`, `KUBI_HOST_IDLE_MS`, `KubiSplash`, `KubiFrame`, `kubiPrep`, `KUBI_EMBED_PROTOCOL`,
 `kubiEmbedSrc`, `kubiNewDocumentSrc`, `KUBI_CLAIM_MS`, `KUBI_DONE_MS`.
 
@@ -203,6 +215,7 @@ Kubi's dev stack on the machine, it comes from the Kubi checkout and talks to th
   `kubiDesignTools.test.ts`; `designsSeen` is covered in `messageAuthz.test.ts` and `broadcastScope.test.ts`.
 - Saved looks: `server/src/kubiLooks.test.ts`, `messageAuthz.test.ts` (who may send `kubiLooks`).
 - Phone pictures: `server/src/kubiPreview.test.ts`, `kubiCamera.test.ts`, `pictureZoom.test.ts`.
+- Working marks: `server/src/kubiWorking.test.ts` (both engines, follow-up jobs, interjections, failed and finished writes), `kubiSelection.test.ts` (a selection can be read back), `kubiDesignTools.test.ts` (`mark_work` is read-only, answers at once, is offered on both engines).
 - Kubi's embed and drawn-size tests live in the Kubi repo under `apps/web/utils/embed/` and `apps/web/utils/agentChat/`.
 
 ## Business rules
@@ -328,6 +341,16 @@ Kubi's dev stack on the machine, it comes from the Kubi checkout and talks to th
 - A new document, or an unlinked one, clears the list. A rename keeps it.
 - Guests never receive the list, and their `designsSeen` is refused.
 
+### What the agent is working on
+
+- `mark_work` changes nothing in Kubi. It is read-only (no card on either engine), and its only effect is what the
+  pane reads off the transcript. Each call replaces the one before. A refused call counts for nothing.
+- A mark goes once the call that made its change has succeeded; a failed change puts it back. Marks of a job are
+  dropped when the job is over, and a follow-up job for the same helper starts with a set of its own.
+- The pane sends marks for whoever has it open, a Full-access guest included, but never from the hidden Design worker, so phone pictures stay clean.
+- Until `mark_work` is called, only what the user pointed at is marked. A GPT session on a codex before 0.177.4
+  draws in its main thread and is marked once it has called `mark_work`.
+
 ## Architectural rules
 
 - Kubi is a separate app inside an iframe. Lines talks to it only over `postMessage` with the exact
@@ -341,6 +364,7 @@ Kubi's dev stack on the machine, it comes from the Kubi checkout and talks to th
   pane as held files (as captures do): the pane reads them in chunks, and they are dropped once the
   call ends. A scene's picture is saved under the app's own `pictures` folder, which the agent may
   read without a card, and is deleted after a day.
+- Working marks are view state only: no server state, no WebSocket message of their own, nothing in the document.
 - Tool names, descriptions and schemas live in `mcpWorkflowTools.ts`, and the Design-pane behaviour
   they depend on lives in the pane hook.
 - The empty state is a cover over the mounted frame, decided by one pure helper; the frame is never

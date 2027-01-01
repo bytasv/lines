@@ -4,6 +4,7 @@ import {
   attachedKubiSelection,
   dismissKubiSelection,
   kubiSelectionMention,
+  readKubiSelection,
   setKubiSelection,
 } from '../../web/src/lib/kubiSelection.ts';
 
@@ -56,4 +57,12 @@ test('attached until dismissed; a new selection is attached again', () => {
   setKubiSelection('s1', null);
   assert.equal(attachedKubiSelection('s1'), null);
   assert.equal(attachedKubiSelection('other'), null, 'per session');
+});
+
+test('what is written of a selection can be read back, long ids too', () => {
+  const long = Array.from({ length: 20 }, (_, i) => `instance-${i}~${'n'.repeat(40)}`);
+  assert.deepEqual(readKubiSelection(kubiSelectionMention(sel(long)).expansion), { pageId: 'page-1', ids: long });
+  const drawn = { pageId: 'page-2', items: [{ id: 'w3', name: 'Wall "3"', width: null, height: null, kind: 'wall', drawing: 'Scene3D-1' }] };
+  assert.deepEqual(readKubiSelection(kubiSelectionMention(drawn).expansion), { pageId: 'page-2', drawing: 'Scene3D-1', ids: ['w3'] });
+  assert.equal(readKubiSelection('- Asset "x" of the user\'s library'), null);
 });

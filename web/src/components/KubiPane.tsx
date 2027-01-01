@@ -108,6 +108,7 @@ import {
   type KubiPage,
   type KubiSaveState,
   type KubiToLines,
+  type KubiWorkMark,
   type LinesToKubi,
 } from '../lib/kubiEmbed';
 import {
@@ -155,6 +156,7 @@ import {
   useKubiHostDesign,
   useKubiHostIds,
 } from '../lib/kubiHosts';
+import { kubiWorking, NO_MARKS } from '../lib/kubiWorking';
 import { kubiDesignedAt, kubiHelpers, kubiPrep, markKubiDesigned, NOT_PREPARING, prepStart, type KubiPrep } from '../lib/kubiPrep';
 import { kubiCover } from '../lib/kubiCover';
 import { pageToReopen, readKubiPage, writeKubiPage } from '../lib/kubiPage';
@@ -2261,6 +2263,22 @@ function useKubiPrep(sessionId: string): KubiPrep {
   }, [events, live, tasks]);
 }
 
+/** What the agent is working on in Kubi, for the canvas to show (lib/kubiWorking.ts). */
+function useKubiWorking(sessionId: string): readonly KubiWorkMark[] {
+  const events = useStore((s) => s.transcripts[sessionId]);
+  const status = useStore((s) => s.sessions[sessionId]?.status);
+  const tasks = useStore((s) => s.sessions[sessionId]?.backgroundTasks);
+  const live = !!status && isSessionInterruptible(status);
+  const marks = useMemo(
+    () => ((!live && !tasks?.length) || !events?.length ? NO_MARKS : kubiWorking(events, live, kubiHelpers(events, tasks))),
+    [events, live, tasks],
+  );
+  // By value: the transcript grows many times a second, the marks change a few times a job.
+  const last = useRef(marks);
+  if (last.current !== marks && JSON.stringify(last.current) !== JSON.stringify(marks)) last.current = marks;
+  return last.current;
+}
+
 /** The splash's stages, in order: Kubi booting, then the agent getting the design ready. */
 type SplashStage = 'kubi' | 'document' | 'setup' | 'connect' | 'build' | 'render';
 const SPLASH_STAGES: { id: SplashStage; label: string }[] = [
@@ -2561,6 +2579,24 @@ function useUnseenDesigns(design: KubiDesign, inView: boolean): void {
   }, [ready, guest, asks, key, watching, post, sessionId]);
 }
 
+/** Tells Kubi what the agent is working on, to draw it over the canvas, and whether anyone looks (as for the unseen designs). */
+function useWorkingMarks(design: KubiDesign, marks: readonly KubiWorkMark[], inView: boolean): void {
+  const { ready, features, post } = design;
+  const shows = ready && features.includes('working') && !KUBI_WORKER;
+  const watching = useFrameFocused(shows && marks.length > 0 && inView);
+  const sent = useRef(false);
+  useEffect(() => {
+    if (!shows) {
+      sent.current = false;
+      return;
+    }
+    // Nothing to take back from a Kubi that was told of nothing.
+    if (!marks.length && !sent.current) return;
+    sent.current = marks.length > 0;
+    post({ type: 'working', marks, watching });
+  }, [shows, marks, watching, post]);
+}
+
 /** The pane body: the Kubi frame under its splash, or the empty pane after an unlink or a failed create. */
 export function KubiFrame({
   design,
@@ -2581,7 +2617,15 @@ export function KubiFrame({
   // A document designed in an earlier turn keeps its canvas in view; the turn that designs it holds.
   const designedAt = kubiDesignedAt(design.projectId);
   const designedBefore = designedAt !== null && prep.startedAt !== null && designedAt < prep.startedAt;
-  const holding = prep.preparing && !designedBefore;
+  // Work on something that is already on the canvas is shown there, for the whole of the job.
+  const marks = useKubiWorking(design.sessionId);
+  const onCanvas = marks.some((m) => m.kind !== 'add' || !!m.in || !!m.drawing || !!m.spot);
+  const [shownFor, setShownFor] = useState<number | null>(null);
+  useEffect(() => {
+    if (onCanvas) setShownFor(prep.startedAt);
+  }, [onCanvas, prep.startedAt]);
+  const shownInPlace = onCanvas || (shownFor !== null && shownFor === prep.startedAt);
+  const holding = prep.preparing && !designedBefore && !shownInPlace;
   const empty = !design.src && (design.unlinked || !!design.createError);
   // A guest's pane with nothing it may open: no link yet, or Kubi says they are not a member yet.
   const guestBlocked =
@@ -2590,7 +2634,9 @@ export function KubiFrame({
   const instant = lifted || !!design.problem || design.empty === true;
   const wanted = !empty && !(lifted || !!design.problem) && (!design.src || !design.ready || holding);
   const cover = kubiCover({ splashWanted: wanted, empty: design.empty, problem: !!design.problem, blankOpened });
-  useUnseenDesigns(design, visible && cover === 'none' && !!design.src && !guestBlocked && !design.problem && !design.picturing);
+  const inView = visible && cover === 'none' && !!design.src && !guestBlocked && !design.problem && !design.picturing;
+  useUnseenDesigns(design, inView);
+  useWorkingMarks(design, marks, inView);
   const splash = <KubiSplash design={design} prep={prep} wanted={wanted} instant={instant} onLift={() => setLifted(true)} />;
   return (
     <div className={classes.pane}>

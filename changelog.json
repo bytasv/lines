@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.128",
+      "date": "2027-01-01",
+      "items": [
+        {
+          "text": "While the agent works in Kubi, you now see where: what it changes goes out of focus behind moving dots, and dots show where something new will appear, on pages and in 2D and 3D drawings (needs the newest desktop app).",
+          "image": "web-0.1.128-working-marks.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.127",
       "date": "2026-12-30",
       "items": [

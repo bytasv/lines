@@ -1353,6 +1353,97 @@ export type KubiDesignRequest =
   /** How the live components on a page look, saved by Kubi for browsers that cannot run them. */
   | { requestId: string; op: 'looks'; pageId: string };
 
+// ---------------------------------------------------------------------------
+// What the agent is working on: `mark_work`
+// ---------------------------------------------------------------------------
+//
+// Said by the agent before it starts, so that the canvas can show it while it works. The bridge
+// only checks it. The Design pane reads it off the transcript (web/src/lib/kubiWorking.ts) and
+// tells Kubi, which draws it over the canvas and never into the document.
+
+/** Most layers, and most new places, one `mark_work` names. */
+export const KUBI_MARKS_MAX = 20;
+/** Furthest a place may be from its corner, px or metres. */
+const MARK_REACH = 1_000_000;
+
+/** Where something new will appear. All of it left out: a new frame beside what is on the page. */
+export interface KubiWorkPlace {
+  /** The layer it goes into. */
+  in?: string;
+  /** Its top left corner from that layer's, px; in a drawing the middle of its underside, metres. */
+  at?: number[];
+  /** [width, height] px; in a drawing [width, height, depth] metres. */
+  size?: number[];
+  /** In a drawing: the id the new object will have. */
+  id?: string;
+}
+
+export interface KubiWorkMarks {
+  /** The drawing the ids below are in: every drawing may have a `w1`. Without it they are layers of a page. */
+  drawing?: string;
+  change: string[];
+  remove: string[];
+  add: KubiWorkPlace[];
+}
+
+function markIds(v: unknown, field: string): { ids: string[] } | { error: string } {
+  if (v === undefined) return { ids: [] };
+  if (!Array.isArray(v)) return { error: `\`${field}\` must be a list of ids.` };
+  if (v.length > KUBI_MARKS_MAX) return { error: `At most ${KUBI_MARKS_MAX} in \`${field}\`: name the layer around them instead.` };
+  const ids: string[] = [];
+  for (const raw of v) {
+    const id = layerId(typeof raw === 'string' ? raw.replace(/^#/, '') : raw);
+    if (!id) return { error: `Every \`${field}\` entry must be an id from read_design, the brief or an earlier answer.` };
+    if (!ids.includes(id)) ids.push(id);
+  }
+  return { ids };
+}
+
+/** A `mark_work` call's arguments, checked, or the first reason it is refused. */
+export function checkWorkMarks(args: Record<string, unknown>): { marks: KubiWorkMarks } | { error: string } {
+  const drawing = args.drawing === undefined ? undefined : layerId(typeof args.drawing === 'string' ? args.drawing.replace(/^#/, '') : args.drawing);
+  if (drawing === null) return { error: '`drawing` must be the id of the drawing the objects are in.' };
+  const change = markIds(args.change, 'change');
+  if ('error' in change) return change;
+  const remove = markIds(args.remove, 'remove');
+  if ('error' in remove) return remove;
+  const places = args.add ?? [];
+  if (!Array.isArray(places)) return { error: '`add` must be a list of places.' };
+  if (places.length > KUBI_MARKS_MAX) return { error: `At most ${KUBI_MARKS_MAX} in \`add\`.` };
+  const axes = drawing ? 3 : 2;
+  const unit = drawing ? '[x, y, z] in metres' : '[x, y] in px';
+  const numbers = (v: unknown, low: number) =>
+    Array.isArray(v) && v.length === axes && v.every((n) => typeof n === 'number' && Number.isFinite(n) && n >= low && n <= MARK_REACH) ? (v as number[]) : null;
+  const add: KubiWorkPlace[] = [];
+  for (const [i, raw] of places.entries()) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: `\`add\` ${i + 1} must be an object.` };
+    const p = raw as Record<string, unknown>;
+    const place: KubiWorkPlace = {};
+    if (p.in !== undefined) {
+      const into = markIds([p.in], 'in');
+      if ('error' in into) return { error: `\`add\` ${i + 1}: \`in\` must be the id of the layer it goes into.` };
+      place.in = into.ids[0];
+    }
+    if (p.at !== undefined) {
+      const at = numbers(p.at, -MARK_REACH);
+      if (!at) return { error: `\`add\` ${i + 1}: \`at\` must be ${unit}.` };
+      place.at = at;
+    } else if (drawing) return { error: `\`add\` ${i + 1}: in a drawing \`at\` is required, ${unit}.` };
+    if (p.size !== undefined) {
+      const size = numbers(p.size, 0);
+      if (!size) return { error: `\`add\` ${i + 1}: \`size\` must be ${drawing ? '[width, height, depth] in metres' : '[width, height] in px'}.` };
+      place.size = size;
+    }
+    if (p.id !== undefined) {
+      const id = layerId(p.id);
+      if (!id) return { error: `\`add\` ${i + 1}: \`id\` must be the id the new object will have.` };
+      place.id = id;
+    }
+    add.push(place);
+  }
+  return { marks: { ...(drawing ? { drawing } : {}), change: change.ids, remove: remove.ids, add } };
+}
+
 /** The Kubi design tools by their full names (server/src/mcpWorkflowTools.ts). */
 export const RENDER_DESIGN_TOOL = 'mcp__lines__render_design';
 export const READ_DESIGN_TOOL = 'mcp__lines__read_design';
@@ -1360,6 +1451,7 @@ export const CAPTURE_UI_TOOL = 'mcp__lines__capture_ui';
 export const DELETE_DESIGN_TOOL = 'mcp__lines__delete_design';
 export const EDIT_3D_TOOL = 'mcp__lines__edit_3d';
 export const READ_PLAN_TOOL = 'mcp__lines__read_plan';
+export const MARK_WORK_TOOL = 'mcp__lines__mark_work';
 
 /** A browser tab's id for claiming relayed requests: random per page load. */
 export const KUBI_TAB_ID = /^[A-Za-z0-9_-]{8,64}$/;

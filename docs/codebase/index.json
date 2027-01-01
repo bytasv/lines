@@ -6175,7 +6175,7 @@
         "kubi-empty-canvas",
         "kubi-canvas-annotations"
       ],
-      "purpose": "A Design pane beside a session's chat, laid out with the Plan pane (two toggles, Settle plan footer), framing a Kubi document: the session's agent draws, reads and changes designs built from the repo's live components (islands), with a staged preparing splash, a ⋮ menu for panels, pages, Sync to code and live components, and the runner connected by the bridge. A phone gets pictures of the designs instead of the pane. Empty documents show Lines' own empty state; annotations (numbers, lines, circles, strokes) collect comments on the canvas into one message. Designs the user has not seen yet mark the session (a violet dot on the Design button and in the lists). `edit_3d` makes and changes 3D scenes in the document, with `.glb` models from the session's folders and a picture for the agent.",
+      "purpose": "A Design pane beside a session's chat, laid out with the Plan pane (two toggles, Settle plan footer), framing a Kubi document: the session's agent draws, reads and changes designs built from the repo's live components (islands), with a staged preparing splash, a ⋮ menu for panels, pages, Sync to code and live components, and the runner connected by the bridge. A phone gets pictures of the designs instead of the pane. Empty documents show Lines' own empty state; annotations (numbers, lines, circles, strokes) collect comments on the canvas into one message. Designs the user has not seen yet mark the session (a violet dot on the Design button and in the lists). While a job runs, the objects it is changing or adding show on the canvas (`mark_work`, read off the transcript, view state only). `edit_3d` makes and changes 3D scenes in the document, with `.glb` models from the session's folders and a picture for the agent.",
       "entryPoints": [
         "web/src/lib/renderView.ts",
         "web/src/components/SessionView.tsx",
@@ -6188,6 +6188,7 @@
         "server/src/kubiLooks.ts"
       ],
       "files": [
+        "web/src/lib/kubiWorking.ts",
         "web/src/components/KubiPane.tsx",
         "web/src/components/KubiPane.module.css",
         "web/src/components/SessionView.tsx",
@@ -6241,6 +6242,9 @@
         "server/src/kubiAgent.ts"
       ],
       "symbols": [
+        "kubiWorking",
+        "readKubiSelection",
+        "checkWorkMarks",
         "KubiDesignRelay",
         "useFullPreview",
         "isPreviewing",
@@ -6287,6 +6291,7 @@
         "liveReading"
       ],
       "tests": [
+        "server/src/kubiWorking.test.ts",
         "server/src/kubiDesignRelay.test.ts",
         "server/src/kubiDesignTools.test.ts",
         "server/src/kubiEmbed.test.ts",
@@ -6345,7 +6350,8 @@
         "the header row says only what needs the user (signed out, the agent drawing, a failed save) and nothing while all is well; the ⋮ menu holds the panels, Sync to code, pages, live components and the no-file-changes check, and an unknown or failed files check reads as can't check, never as no changes",
         "a runner that failed, or a connect that cannot recover, puts an alert dot on ⋮ and unfolds the live components there; start, stop and retry for the runner are only in that menu",
         "All Kubi changes go to one background helper per session (kubi-designer on Claude, a codex sub-agent on GPT); the main agent's own drawing calls are refused on both engines.",
-        "The splash and phone pictures hold while the helper works."
+        "The splash and phone pictures hold while the helper works.",
+        "while a design job runs, the objects it changes or adds are shown on the canvas from what the agent said first (mark_work) and what the user pointed at; the marks are dropped when the job ends, and never reach the document, undo, pictures or Preview"
       ],
       "architecturalRules": [
         "Kubi is a separate app inside an iframe; Lines talks to it only over postMessage with the exact Kubi origin, and the frame is sandboxed without top-level navigation",
@@ -6353,7 +6359,8 @@
         "relay messages carry the session id and are withheld from guests",
         "the empty state is a cover over the mounted frame, decided by one pure helper (kubiCover); the frame is never unmounted or moved to show or hide it",
         "full-screen Preview only changes the frame's fixed box (inset to the window, z-index above the app, under Mantine modals); the Lines shell is hidden with visibility under data-previewing in AppShell, never unmounted or resized, so no panel state needs restoring",
-        "islands draw with the app's dark page variables: .kubi/rootVariables.ts carries them onto the island wrapper, and a test keeps them in step with web/src/index.css; without them the 920px transcript column and shell surfaces do not draw in Kubi (dev-only)"
+        "islands draw with the app's dark page variables: .kubi/rootVariables.ts carries them onto the island wrapper, and a test keeps them in step with web/src/index.css; without them the 920px transcript column and shell surfaces do not draw in Kubi (dev-only)",
+        "working marks are read off the transcript by the pane and are view state only: no server state and no WebSocket message of their own"
       ],
       "relatedDecisions": [
         "workflow-mcp-tools",
@@ -6932,7 +6939,8 @@
         "A scan or a sheet without a scale is reported as approximate, and nothing is built from it.",
         "Heights are guesses, marked until somebody sets them, and the agent tells the user.",
         "Without Kubi's drawing feature, drawing calls are refused with a request to reload the Design pane.",
-        "What was read from a plan comes locked; later changes name single objects."
+        "What was read from a plan comes locked; later changes name single objects.",
+        "the things a running drawing job changes are marked on the drawing while it works; view state only"
       ],
       "architecturalRules": [
         "Making sense of a plan is plain code with no file format and no agent in it, so every provider gets the same numbers.",

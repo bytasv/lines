@@ -14,6 +14,9 @@
   border: 0;
   display: block;
   background: var(--mantine-color-body);
+  /* A surface of its own. Without one, where the frame runs in this page's process (local development), Chromium
+     drops the masks Kubi cuts its blur with, for the rounded corners around the pane. */
+  will-change: opacity;
 }
 
 .link {
