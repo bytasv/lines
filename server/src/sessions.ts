@@ -10111,6 +10111,19 @@ export class SessionManager {
     return verdict.safe ? { safe: true } : { safe: false, reason: verdict.reason };
   }
 
+  // The approval has no item id. Only allow it if every open patch passes.
+  private codexPatchChanges(meta: SessionMeta) {
+    const open = [...(this.live.get(meta.id)?.codexFileChanges?.values() ?? [])];
+    if (!open.length || open.some((changes) => !changes.length)) return undefined;
+    // Keep climbing .. segments visible to the guard.
+    const absolute = (file: unknown) =>
+      typeof file === 'string' && file.trim() && !path.isAbsolute(file) ? `${meta.cwd}/${file}` : file;
+    return open.flat().map((raw) => {
+      const change = raw as { path?: unknown; kind?: { move_path?: unknown } } | null;
+      return { path: absolute(change?.path), kind: { move_path: absolute(change?.kind?.move_path) } };
+    });
+  }
+
   /**
    * The same verdict for a codex patch. Its approval names no files, so they are
    * read off the one file change in progress; with none, or several, nothing says
@@ -10659,7 +10672,10 @@ export class SessionManager {
         return { behavior: 'allow', updatedInput: input };
       }
       if (meta?.permissionMode === 'auto' && !ALWAYS_ASK_TOOLS.has(toolName)) {
-        const verdict = assessToolCall(toolName, input, roots, this.guard.list(), [this.attachmentsOf(sessionId)]);
+        const guardInput = toolName === 'ApplyPatch' && isCodexSession(meta)
+          ? { ...input, changes: this.codexPatchChanges(meta) }
+          : input;
+        const verdict = assessToolCall(toolName, guardInput, roots, this.guard.list(), [this.attachmentsOf(sessionId)]);
         if (!verdict.dangerous) {
           this.recordAutoAllow(sessionId, toolName, input, resend);
           return { behavior: 'allow', updatedInput: input };

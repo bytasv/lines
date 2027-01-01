@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { CODEX_NOTIFICATION } from '@lines/shared';
-import type { ServerMessage, SessionMeta } from '@lines/shared';
+import type { PermissionRequestData, ServerMessage, SessionMeta } from '@lines/shared';
 import type { AuthManager } from './auth.ts';
 import { GuardAllowlist } from './autoGuard.ts';
 import { McpConnections } from './mcpConnections.ts';
@@ -42,6 +42,7 @@ const meta = (id: string, model: string): SessionMeta =>
 
 interface HarnessOptions {
   model?: string;
+  permissionMode?: SessionMeta['permissionMode'];
   openaiConnected?: boolean;
   /** Seed the user's MCP connection list, to assert what rides a codex push. */
   connections?: unknown[];
@@ -51,7 +52,7 @@ function harness(opts: HarnessOptions = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lines-codex-store-'));
   fs.writeFileSync(
     path.join(root, 'sessions.json'),
-    JSON.stringify([meta('s1', opts.model ?? 'gpt-6.1-terra')]),
+    JSON.stringify([{ ...meta('s1', opts.model ?? 'gpt-6.1-terra'), permissionMode: opts.permissionMode ?? 'default' }]),
   );
   if (opts.connections?.length) {
     fs.writeFileSync(path.join(root, 'mcp-connections.json'), JSON.stringify(opts.connections));
@@ -91,7 +92,9 @@ function harness(opts: HarnessOptions = {}) {
     message: unknown;
     engine?: string;
   }[] = [];
+  const answers: unknown[] = [];
   sessions.attachWorker({
+    rpcResult: (_id: string, result: unknown) => answers.push(result),
     push: (
       _sessionId: string,
       message: unknown,
@@ -109,7 +112,7 @@ function harness(opts: HarnessOptions = {}) {
     contextUsage: () => Promise.reject(new Error('no-live-session')),
   } as unknown as WorkerClient);
 
-  return { sessions, store, pushes, broadcasts, claudeTokenReads: () => claudeTokenReads };
+  return { sessions, store, pushes, broadcasts, answers, claudeTokenReads: () => claudeTokenReads };
 }
 
 /** One app-server notification, in the envelope the worker forwards. */
@@ -1361,4 +1364,41 @@ test('the main agent cannot draw, however often it tries; its sub-agent can', as
   assert.equal(refuse('th_kid'), null);
   // Let through on a second try, it was simply tried twice (seen on 2026-12-30).
   for (let i = 0; i < 3; i++) assert.match(refuse('th_1') ?? '', /calling this again will not draw it either[\s\S]*spawn_agent/);
+});
+
+async function requestPatch(patches: string[][], mode: 'auto' | 'default' = 'auto') {
+  const { sessions, store, answers } = harness({ permissionMode: mode });
+  patches.forEach((files, index) => {
+    const changes = files.map((file) => ({ path: file, kind: { type: 'add' }, diff: '+text' }));
+    sessions.handleWorkerEvent('s1', notify('item/started', {
+      item: { type: 'fileChange', id: String(index), changes, status: 'inProgress' },
+    }));
+  });
+  void sessions.handleWorkerRpc({
+    id: 'patch', sessionId: 's1', kind: 'canUseTool', resend: false, payload: { toolName: 'ApplyPatch', input: {} },
+  });
+  await settle();
+  const permissions = store.loadTranscript('s1')
+    .filter((e) => e.kind === 'permission')
+    .map((e) => e.data as PermissionRequestData);
+  assert.deepEqual(permissions.map((entry) => entry.input), [{}]);
+  return { answers, cards: permissions.filter((entry) => !entry.resolution) };
+}
+
+test('auto allows Codex patches only when every open patch is known and safe', async () => {
+  for (const patches of [[['a.ts']], [['a.ts'], ['/tmp/b.ts']]]) {
+    const { answers, cards } = await requestPatch(patches);
+    assert.deepEqual(answers, [{ behavior: 'allow', updatedInput: {} }]);
+    assert.equal(cards.length, 0);
+  }
+  for (const patches of [[], [['a.ts'], []], [['../tmp/a.ts']], [['/outside.ts']], [['a.ts'], ['/outside.ts']]]) {
+    const { answers, cards } = await requestPatch(patches);
+    assert.equal(answers.length, 0);
+    assert.equal(cards.length, 1);
+    if (patches.flat().includes('/outside.ts')) assert.match(cards[0].guardReason ?? '', /\/outside\.ts/);
+  }
+});
+
+test('default mode still asks for an in-project Codex patch', async () => {
+  assert.equal((await requestPatch([['a.ts']], 'default')).cards.length, 1);
 });

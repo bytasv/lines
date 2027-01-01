@@ -1480,5 +1480,10 @@
       ]
     }
   ],
-  "desktopPending": []
+  "desktopPending": [
+    {
+      "text": "In Auto mode, GPT no longer asks before every edit in your project: it asks only for files outside it, or ones that could run code later, and names the file.",
+      "image": "desktop-next-gpt-auto-edits.png"
+    }
+  ]
 }

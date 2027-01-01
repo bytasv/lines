@@ -1627,6 +1627,12 @@ approval requests for 5 commands; `on-request` + read-only produced 0 for a read
 write. `bypassPermissions` is safe *because* Lines is the gate — the sandbox is a second line,
 not the only one, and the always-ask tools still stop.
 
+A codex file change (`ApplyPatch`) is judged like an edit made by Claude: each file it changes,
+and each move destination, goes through the same edit rules. In auto mode a change inside the
+project is accepted silently and a change outside it asks, naming the file. A change that is
+missing or cannot be read always asks, and a saved grant never lifts the protection on a
+persistent file.
+
 ### Plan mode is codex's own, not a prompt
 
 The sandbox above is what stops a plan-mode turn writing. What makes it *plan* is separate:

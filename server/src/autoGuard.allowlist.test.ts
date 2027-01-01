@@ -299,3 +299,11 @@ test('Always allow refuses a call no entry could cover safely', () => {
     assert.equal(alwaysAllowEntryFor(tool, { file_path: '/etc/hosts', command: 'ls' }), null, tool);
   }
 });
+
+test('ApplyPatch cannot be saved and legacy grants still check persistent files', () => {
+  assert.equal(alwaysAllowEntryFor('ApplyPatch', {}), null);
+  const assess = (file: string) =>
+    assessToolCall('ApplyPatch', { changes: [{ path: file }] }, ['/project'], [{ tool: 'ApplyPatch' }]);
+  assert.equal(assess('/tmp/ordinary.ts').dangerous, false);
+  assert.equal(assess('/project/.claude/settings.json').hard, true);
+});

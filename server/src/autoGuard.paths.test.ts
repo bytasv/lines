@@ -359,3 +359,26 @@ test('a session reads its own attachments without asking, and only reads', () =>
   assert.equal(at('Write', path.join(own, 'a.webp')), true);
   assert.equal(at('Read', path.join(own, '.env')), true);
 });
+
+test('ApplyPatch checks each file and move destination, preferring hard verdicts', () => {
+  const assess = (...changes: unknown[]) => assessToolCall('ApplyPatch', { changes }, roots, []);
+  const good = { path: path.join(project, 'src/a.ts') };
+  const bad = { path: path.join(outside, 'b.ts') };
+  assert.equal(assess(...['add', 'update', 'delete'].map((type) => ({ ...good, kind: { type } }))).dangerous, false);
+  for (const file of [bad.path, link('patch-link', bad.path), project + '/../project/a.ts',
+    path.join(project, '.husky/pre-commit'), path.join(project, '.claude/settings.json')]) {
+    const verdict = assess(good, { path: file });
+    assert.ok(verdict.dangerous && verdict.reason?.includes(file), file);
+  }
+  assert.ok(assess({ ...good, kind: { type: 'update', move_path: bad.path } }).reason?.includes(bad.path));
+  const hard = assess(bad, { path: path.join(project, '.husky/pre-commit') });
+  assert.ok(hard.hard && hard.reason?.includes('.husky'));
+});
+
+test('ApplyPatch asks for folder grants and unreadable changes', () => {
+  const good = { path: path.join(project, 'a.ts') };
+  for (const input of [{ grantRoot: project, changes: [good] }, {}, { changes: [] }, { changes: [good, null] },
+    { changes: [{ path: '' }] }, { changes: [{ path: 3 }] }, { changes: [{ ...good, kind: { move_path: 3 } }] }]) {
+    assert.ok(assessToolCall('ApplyPatch', input, roots, []).dangerous);
+  }
+});

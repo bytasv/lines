@@ -526,7 +526,7 @@ const PLAN_WRITE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
  * an entry carries none, so it would cover every path, credentials included;
  * Monitor runs any shell command, so a blanket entry would cover all of them.
  */
-const UNNAMEABLE_TOOLS = new Set([...FILE_TOOLS, 'Monitor']);
+const UNNAMEABLE_TOOLS = new Set([...FILE_TOOLS, 'Monitor', 'ApplyPatch']);
 
 /**
  * The exact entry "Always allow" saves for a call, or null when no entry could
@@ -1041,6 +1041,31 @@ export function assessToolCall(
   /** Folders outside them that the session may read: its own attachments. */
   readable: string[] = [],
 ): GuardVerdict {
+  if (toolName === 'ApplyPatch') {
+    if (input.grantRoot != null) return { dangerous: true, reason: 'Asks for write access to a whole folder' };
+    const unreadable = { dangerous: true, reason: 'The files it changes could not be read' };
+    if (!Array.isArray(input.changes) || !input.changes.length) return unreadable;
+
+    // Legacy patch grants still cover ordinary edits outside the project.
+    const entries = allowlist.map((entry) => entry.tool === 'ApplyPatch' ? { ...entry, tool: 'Edit' } : entry);
+    let flagged: GuardVerdict | undefined;
+    for (const change of input.changes) {
+      const move = change?.kind?.move_path;
+      for (const file of move == null ? [change?.path] : [change?.path, move]) {
+        if (typeof file !== 'string' || !file.trim() || file.includes('\0')) {
+          flagged = unreadable;
+          continue;
+        }
+        const verdict = assessToolCall('Edit', { file_path: file }, roots, entries, readable);
+        if (!verdict.dangerous) continue;
+        const named = { ...verdict, reason: `${verdict.reason}: ${file}` };
+        if (verdict.hard) return named;
+        flagged ??= named;
+      }
+    }
+    return flagged ?? { dangerous: false };
+  }
+
   // Monitor runs a shell command too, so it meets the same rules.
   if (toolName === 'Bash' || toolName === 'Monitor') {
     const line = String(input.command ?? '');
