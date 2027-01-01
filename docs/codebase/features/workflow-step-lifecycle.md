@@ -248,6 +248,11 @@ guarantees the park stays clean regardless of `failed`'s value.
 
 ### Compacting a parked step
 
+Codex can present a plan card after the planning step has parked.
+Approving it restores `waiting-approval` before advancing the workflow. Approval
+comments go through `approveWithNote` so the planning step can incorporate them
+before the implementation step starts.
+
 A step parked `waiting-approval` (or, for a failed step, `error`) can run one more turn without
 leaving that state: a manual context compaction — see
 [context-window](context-window.md#compaction). `SessionManager.compactContext` moves the

@@ -970,6 +970,34 @@ async function planCard(h: ReturnType<typeof harness>) {
   return card!.requestId!;
 }
 
+for (const withComments of [false, true]) {
+  test(`approving a settled GPT plan advances through the workflow (comments: ${withComments})`, async () => {
+    process.env.LINES_CODEX_PATH = FAKE_CODEX;
+    await refreshCodex();
+    const h = harness();
+    const meta = h.sessions.get('s1')!;
+    meta.workflow = {
+      workflowId: 'feature', started: true, stepIndex: 1,
+      stepStatuses: ['done', 'waiting-approval', 'pending'], stepPermissionMode: 'plan',
+    };
+    const requestId = await planCard(h);
+    const before = h.pushes.length;
+    const approvals: number[] = [];
+    h.sessions.onPlanApproved = (id, index, note) => {
+      assert.equal(id, 's1');
+      assert.equal(meta.status, 'waiting-approval');
+      if (withComments) assert.match(note!.text, /include tests/);
+      else assert.equal(note, undefined);
+      approvals.push(index);
+    };
+    const comments = withComments ? [{ id: 'a', quote: 'thing', note: 'include tests' }] : [];
+    assert.ok(h.sessions.approvePlan('s1', requestId, comments).ok);
+    await settle();
+    assert.deepEqual(approvals, [1]);
+    assert.equal(h.pushes.length, before, 'no implementation turn in the planning thread');
+  });
+}
+
 test('dismissing a plan card starts no turn — the loop that made plan mode unusable', async () => {
   // Escape denies with no feedback. The first cut prompted anyway, and since every
   // plan-mode turn ends by presenting a plan, and every plan raises a card,

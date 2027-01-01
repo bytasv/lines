@@ -273,7 +273,7 @@ export const PLAN_DESIGN_SETTLE_PROMPT =
 /**
  * The same two for a codex session, which has no plan tools of its own to call:
  * its mode is fixed per turn by Lines, and its plan is the text its Plan-mode
- * turn ends on (see reviewCodexPlan).
+ * turn ends on (see reviewCompletedPlan).
  */
 export const CODEX_PLAN_DESIGN_PROMPT = `(Lines Design mode: you are designing with the user in Kubi, a sub-mode of Plan.)
 App code is read-only until a plan is approved. Change designs on the canvas, or in .kubi/ design files with apply_patch.
@@ -866,6 +866,8 @@ function provesTurnLive(msg: Record<string, unknown> & { type: string }): boolea
 
 interface PermissionAnswer {
   allow: boolean;
+  /** A completed plan card already advanced through the workflow. */
+  workflowHandled?: boolean;
   updatedInput?: Record<string, unknown>;
   denyMessage?: string;
   /** `AskUserQuestion` only: question text -> chosen label(s), as the user picked
@@ -7599,8 +7601,9 @@ export class SessionManager {
     // ends its turn, then flag the workflow to advance when that turn completes.
     const original = this.findPermissionRequest(sessionId, requestId);
     const meta0 = this.sessions.get(sessionId);
-    const planStepGate =
-      allow && original?.toolName === 'ExitPlanMode' && planStepState(meta0) === 'running';
+    const planStep = allow && original?.toolName === 'ExitPlanMode' ? planStepState(meta0) : null;
+    const completedPlan = planStep === 'parked' && meta0 && engineFor(meta0) !== 'anthropic';
+    const planStepGate = planStep === 'running' || completedPlan;
 
     // The recorded 'allow' of a gated plan step is the user's decision, not the
     // SDK's answer (the tool itself is denied below) — resolvedBy says which.
@@ -7662,6 +7665,14 @@ export class SessionManager {
 
     if (planStepGate) {
       meta0!.planDesign = undefined;
+      if (completedPlan) {
+        // The turn finished before the card opened. Undo askPermission's
+        // return to running so the workflow can approve the settled step.
+        resolve({ allow: true, workflowHandled: true });
+        this.setStatus(sessionId, 'waiting-approval');
+        this.approveParkedPlan(meta0!, formatPlanComments(comments, 'approve'), actor);
+        return;
+      }
       advanceWhenStepSettles(meta0!);
       this.upsert(meta0!);
       resolve({
@@ -7750,6 +7761,14 @@ export class SessionManager {
     }
   }
 
+  private approveParkedPlan(meta: SessionMeta, notes: string, actor?: Actor) {
+    this.onPlanApproved?.(
+      meta.id,
+      meta.workflow!.stepIndex,
+      notes ? { text: `${PLAN_STEP_APPROVED}\n\n${notes}`, ...(actor ? { actor } : {}) } : undefined,
+    );
+  }
+
   /**
    * Approve the session's latest plan. While its card still waits this is that
    * card's own approval. Otherwise the user has answered it with a message, the
@@ -7802,11 +7821,7 @@ export class SessionManager {
 
     const notes = formatPlanComments(comments, 'approve');
     if (step === 'parked') {
-      this.onPlanApproved?.(
-        sessionId,
-        meta.workflow!.stepIndex,
-        notes ? { text: `${PLAN_STEP_APPROVED}\n\n${notes}`, ...(actor ? { actor } : {}) } : undefined,
-      );
+      this.approveParkedPlan(meta, notes, actor);
       return { ok: true };
     }
     if (step === 'running') {
@@ -9160,7 +9175,7 @@ export class SessionManager {
       // the card is raised here and its answer drives the *next* turn. A Design-mode
       // turn ends on a plain reply about the design, which is no plan to approve.
       if (meta?.permissionMode === 'plan' && !designing && plan?.trim() && !this.interrupting.has(sessionId)) {
-        void this.reviewCodexPlan(sessionId, plan);
+        void this.reviewCompletedPlan(sessionId, plan);
       }
       // Last: a plan just put to the user comes first, and its answer carries the reports.
       this.wakeForReports(sessionId);
@@ -9181,9 +9196,10 @@ export class SessionManager {
    * uses for a Claude session whose CLI died mid-approval — the difference is that
    * for codex it is the normal path rather than a recovery.
    */
-  private async reviewCodexPlan(sessionId: string, plan: string): Promise<void> {
+  private async reviewCompletedPlan(sessionId: string, plan: string): Promise<void> {
     const requestId = randomUUID();
     const answer = await this.askPermission(sessionId, requestId, 'ExitPlanMode', { plan });
+    if (answer.workflowHandled) return;
     const meta = this.sessions.get(sessionId);
     if (!meta) return;
     const wf = meta.workflow;
