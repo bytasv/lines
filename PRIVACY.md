@@ -1,6 +1,6 @@
 # Where your data goes
 
-Lines runs your coding agents (Claude Code and Codex) from one chat. The agents
+Lines runs your coding agents (Claude Code, Codex and Antigravity) from one chat. The agents
 run on your machine, with your files, your terminal and your git. Nothing is
 executed in the cloud. The hosted service at heylines.com (formerly
 linesapp.cloud) relays live traffic between your browser and that machine, and
@@ -26,7 +26,7 @@ the agent sends what it reads to your model provider. Both have a section below.
 |---|---|
 | Source files, git, terminal, the agent process | Every agent turn runs on the paired machine. |
 | Full transcripts | Kept in `~/.lines-app`. Storage holds session *metadata* only (below). |
-| Claude and OpenAI sign-ins | Lines signs in to each by itself and keeps both under your user in `~/.lines-app` (`auth.json` and `codex/auth.json`), in files only your account on the machine can read. A login of the `claude` or `codex` command line is not used. The code you confirm or paste while signing in from another device passes the relay, encrypted. |
+| Claude, OpenAI and Google sign-ins | Lines signs in to Claude and OpenAI by itself and keeps both under your user in `~/.lines-app` (`auth.json` and `codex/auth.json`), in files only your account on the machine can read. A login of the `claude` or `codex` command line is not used. The code you confirm or paste while signing in from another device passes the relay, encrypted. Google sign-in is Antigravity's own: Antigravity keeps it in its own files, Lines never reads, stores or syncs them, and only asks the command line whether you are signed in. |
 | MCP header and environment values | The synced MCP list carries header and environment variable *names* only. The values are kept in owner-only files in `~/.lines-app`. (Releases before 2026-10-06 synced stdio environment values; they have been removed from storage, but a key that was ever synced should be rotated.) |
 | Device pairing secret | Generated on the machine. Storage keeps a SHA-256 hash, never the secret. |
 | End-to-end encryption keys | The machine's key and the enrolled-browser list stay in `~/.lines-app`. A browser's private key stays in that browser. |
@@ -40,9 +40,9 @@ the agent sends what it reads to your model provider. Both have a section below.
 
 | Data | Notes |
 |---|---|
-| Prompts, and the code context the agent reads | Sent to Anthropic or OpenAI under your own account and their terms, by the same command line you would use yourself. Lines adds instructions of its own, such as a workflow step's or those of the Compress switch. What the agent produces can still reach Lines storage as session metadata: workflow step outputs and queued prompts (below) can quote code. |
+| Prompts, and the code context the agent reads | Sent to Anthropic, OpenAI or Google under your own account and their terms, by the same command line you would use yourself. Lines adds instructions of its own, such as a workflow step's or those of the Compress switch. What the agent produces can still reach Lines storage as session metadata: workflow step outputs and queued prompts (below) can quote code. |
 | Lines' own requests to a model | Small ones, on the same accounts: a session's title, a summary of a turn, suggested replies (a setting turns these off), whether a goal is met, tags for what you generated, from its prompt, and, if you switch the AI judge on, whether a command is safe to run. The session's own provider is asked first. If it does not answer and you have connected the other one, that one is asked. When you move a session to the other provider, a summary and your latest messages go with it. |
-| Your plan's limits | While you are signed in, your machine asks Anthropic and OpenAI every five minutes how much of your plan is left. |
+| Your plan's limits | While you are signed in, your machine asks Anthropic and OpenAI every five minutes how much of your plan is left. While you are signed in to Google through Antigravity, it asks Google every two minutes. |
 
 ## Passes through the Lines relay
 
@@ -140,7 +140,7 @@ models in Türkiye, Finland and Spain, or at their maker. See the privacy polici
 | Hugging Face, GitHub and npm (downloads) | Only when you ask for something that needs them: voice models and the programs that run them, `kubi-connect` when you design, ffmpeg when a workflow renders a film. They see your IP address and what is downloaded. |
 | fal.ai and wiro.ai (generating) | As above, only when you generate. |
 | Cloudflare R2 | As above. |
-| Anthropic or OpenAI | As above, under your own account. |
+| Anthropic, OpenAI or Google | As above, under your own account. Google's own terms apply to what Antigravity sends. |
 | MCP servers you add | Whatever your agent sends them. You choose them under Settings → Connections. |
 
 ## Lines servers

@@ -19,7 +19,7 @@ a{color:#2563eb}
 <body><main>
 <p><a href="/">← Lines</a></p>
 <h1>Where your data goes</h1>
-<p>Lines runs your coding agents (Claude Code and Codex) from one chat. The agents
+<p>Lines runs your coding agents (Claude Code, Codex and Antigravity) from one chat. The agents
 run on your machine, with your files, your terminal and your git. Nothing is
 executed in the cloud. The hosted service at heylines.com (formerly
 linesapp.cloud) relays live traffic between your browser and that machine, and
@@ -52,8 +52,8 @@ the agent sends what it reads to your model provider. Both have a section below.
 <td>Kept in <code>~/.lines-app</code>. Storage holds session <em>metadata</em> only (below).</td>
 </tr>
 <tr>
-<td>Claude and OpenAI sign-ins</td>
-<td>Lines signs in to each by itself and keeps both under your user in <code>~/.lines-app</code> (<code>auth.json</code> and <code>codex/auth.json</code>), in files only your account on the machine can read. A login of the <code>claude</code> or <code>codex</code> command line is not used. The code you confirm or paste while signing in from another device passes the relay, encrypted.</td>
+<td>Claude, OpenAI and Google sign-ins</td>
+<td>Lines signs in to Claude and OpenAI by itself and keeps both under your user in <code>~/.lines-app</code> (<code>auth.json</code> and <code>codex/auth.json</code>), in files only your account on the machine can read. A login of the <code>claude</code> or <code>codex</code> command line is not used. The code you confirm or paste while signing in from another device passes the relay, encrypted. Google sign-in is Antigravity's own: Antigravity keeps it in its own files, Lines never reads, stores or syncs them, and only asks the command line whether you are signed in.</td>
 </tr>
 <tr>
 <td>MCP header and environment values</td>
@@ -98,7 +98,7 @@ the agent sends what it reads to your model provider. Both have a section below.
 </thead>
 <tbody><tr>
 <td>Prompts, and the code context the agent reads</td>
-<td>Sent to Anthropic or OpenAI under your own account and their terms, by the same command line you would use yourself. Lines adds instructions of its own, such as a workflow step&#39;s or those of the Compress switch. What the agent produces can still reach Lines storage as session metadata: workflow step outputs and queued prompts (below) can quote code.</td>
+<td>Sent to Anthropic, OpenAI or Google under your own account and their terms, by the same command line you would use yourself. Lines adds instructions of its own, such as a workflow step&#39;s or those of the Compress switch. What the agent produces can still reach Lines storage as session metadata: workflow step outputs and queued prompts (below) can quote code.</td>
 </tr>
 <tr>
 <td>Lines&#39; own requests to a model</td>
@@ -106,7 +106,7 @@ the agent sends what it reads to your model provider. Both have a section below.
 </tr>
 <tr>
 <td>Your plan&#39;s limits</td>
-<td>While you are signed in, your machine asks Anthropic and OpenAI every five minutes how much of your plan is left.</td>
+<td>While you are signed in, your machine asks Anthropic and OpenAI every five minutes how much of your plan is left. While you are signed in to Google through Antigravity, it asks Google every two minutes.</td>
 </tr>
 </tbody></table>
 <h2>Passes through the Lines relay</h2>
@@ -316,7 +316,7 @@ models in Türkiye, Finland and Spain, or at their maker. See the privacy polici
 <td>As above.</td>
 </tr>
 <tr>
-<td>Anthropic or OpenAI</td>
+<td>Anthropic, OpenAI or Google</td>
 <td>As above, under your own account.</td>
 </tr>
 <tr>
