@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, test } from 'node:test';
 import type { WorkflowDef } from '@lines/shared';
+import { discoverAgyModels } from './antigravityCli.ts';
 import { fakeClis, linesKit } from './linesTestKit.ts';
 import { LINES_MESSAGES_MAX, LINES_STARTS_MAX, projectFor } from './linesTools.ts';
 import { codexToolManifest, createMcpDispatcher, linesToolManifest, type McpToolSession } from './mcpWorkflowTools.ts';
@@ -128,8 +132,21 @@ describe('the tools', () => {
     assert.deepEqual(data.projects.map((p: { name: string }) => p.name), ['web', 'api']);
   });
 
-  test('it says which model each session is on, and which ones can run here', async () => {
+  test('it says which model each session is on, and which ones can run here', async (t) => {
     const claude = ['claude-opus-5-6', 'claude-fable-5-2', 'claude-sonnet-5-6', 'claude-haiku-5-5'];
+    // Antigravity is on the list only when its CLI is here, signed in and has listed its models.
+    const agyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lines-agy-tools-'));
+    const agy = path.join(agyDir, 'agy');
+    fs.writeFileSync(agy, '#!/bin/sh\ncase "$1" in\n--version) echo 1.6.7;;\nlogin) exit 0;;\nmodels) printf "gemini-helium-high\\tGemini\\ngemini-4-hydrogen-high\\tGemini\\n";;\nesac\n', { mode: 0o755 });
+    const previousAgy = process.env.LINES_AGY_PATH;
+    process.env.LINES_AGY_PATH = agy;
+    t.after(() => {
+      if (previousAgy === undefined) delete process.env.LINES_AGY_PATH;
+      else process.env.LINES_AGY_PATH = previousAgy;
+      fs.rmSync(agyDir, { recursive: true, force: true });
+    });
+    await discoverAgyModels(true);
+    const gemini = ['agy:gemini-helium', 'agy:gemini-4-hydrogen'];
     const h = linesKit({
       // Retired since: it runs on what took its place.
       sessions: [{ id: 's1', model: 'gpt-6-sol' }],
@@ -137,7 +154,7 @@ describe('the tools', () => {
     });
     const { data } = await h.tool('list_sessions');
     assert.equal(data.sessions[0].model, 'gpt-6.2-sol');
-    assert.deepEqual(data.models.map((m: { id: string }) => m.id), claude);
+    assert.deepEqual(data.models.map((m: { id: string }) => m.id), [...claude, ...gemini]);
     assert.deepEqual(data.models.filter((m: { default?: true }) => m.default).map((m: { id: string }) => m.id), ['claude-sonnet-5-6']);
     assert.deepEqual(data.otherModelsNeed, ['No OpenAI account is connected. Connect one in Settings → Account.']);
 
@@ -148,7 +165,7 @@ describe('the tools', () => {
     fakeClis({ codex: null });
     try {
       const without = (await linesKit({ openai: true }).tool('list_sessions')).data;
-      assert.deepEqual(without.models.map((m: { id: string }) => m.id), claude);
+      assert.deepEqual(without.models.map((m: { id: string }) => m.id), [...claude, ...gemini]);
       assert.match(without.otherModelsNeed[0], /Codex CLI is not installed/);
     } finally {
       fakeClis();
