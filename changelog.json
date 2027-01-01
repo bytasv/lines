@@ -1177,6 +1177,16 @@
   ],
   "desktop": [
     {
+      "version": "0.2.133",
+      "date": "2027-01-01",
+      "items": [
+        {
+          "text": "You can now ask follow-up questions in Plan mode without replacing the plan you’re reviewing.",
+          "image": "desktop-next-plan-follow-ups.png"
+        }
+      ]
+    },
+    {
       "version": "0.2.131",
       "date": "2027-01-01",
       "items": [
@@ -1520,10 +1530,5 @@
       ]
     }
   ],
-  "desktopPending": [
-    {
-      "text": "You can now ask follow-up questions in Plan mode without replacing the plan you’re reviewing.",
-      "image": "desktop-next-plan-follow-ups.png"
-    }
-  ]
+  "desktopPending": []
 }
