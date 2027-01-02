@@ -664,10 +664,10 @@ const KUBI_TOOLS: McpToolSpec[] = [
   {
     name: 'mark_work',
     description:
-      'Show the user on the Kubi canvas what you are about to work on. Call it as the very first thing of every job that changes something in Kubi, 2D or 3D, before you read or build anything, ' +
-      'with what the brief already tells you; call it again as soon as you know better, or go on to another part. Each call replaces the one before. ' +
+      'Say which of the things the user selected or annotated in Kubi you are about to change or remove, so the canvas shows it while you work. ' +
+      'Call it as the very first thing of a job whose brief names such layers, before you read or build anything; call it again when you know better. Each call replaces the one before. ' +
       'It changes nothing in the document and answers at once. The marks go away by themselves when your changes land and when the job ends.\n\n' +
-      'Name the smallest layer that holds the whole change, not the page around it. A job that only adds something names nothing in `change`: what is there stays as it is.',
+      'Only what the user pointed at is marked: other ids are ignored, and there is no way to mark where something new will go. With nothing selected or annotated, skip it.',
     readOnly: true,
     inputSchema: {
       type: 'object',
@@ -675,19 +675,6 @@ const KUBI_TOOLS: McpToolSpec[] = [
         drawing: { type: 'string', description: 'The id of the drawing, when the ids below are things in one. Leave out for layers of a page, a 3D picture among them.' },
         change: { type: 'array', items: { type: 'string' }, description: `Ids of what you will change or draw again, at most ${KUBI_MARKS_MAX}.` },
         remove: { type: 'array', items: { type: 'string' }, description: `Ids of what you will delete, at most ${KUBI_MARKS_MAX}.` },
-        add: {
-          type: 'array',
-          description: `One entry for each new thing, at most ${KUBI_MARKS_MAX}. {} is a new frame beside what is on the page; give its \`size\` if you can.`,
-          items: {
-            type: 'object',
-            properties: {
-              in: { type: 'string', description: 'On a page: the layer it goes into.' },
-              at: { type: 'array', items: { type: 'number' }, description: 'Where, roughly. On a page [x, y] px from the top left corner of `in`. In a drawing, where it is required, [x, y, z] metres of the middle of its underside.' },
-              size: { type: 'array', items: { type: 'number' }, description: 'How large, roughly. On a page [width, height] px, in a drawing [width, height, depth] metres.' },
-              id: { type: 'string', description: 'In a drawing: the id you will give the new object.' },
-            },
-          },
-        },
       },
     },
   },

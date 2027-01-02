@@ -1359,31 +1359,16 @@ export type KubiDesignRequest =
 //
 // Said by the agent before it starts, so that the canvas can show it while it works. The bridge
 // only checks it. The Design pane reads it off the transcript (web/src/lib/kubiWorking.ts) and
-// tells Kubi, which draws it over the canvas and never into the document.
+// tells Kubi, which draws it over the canvas and never into the document. Only what the user pointed
+// at is ever marked: where the agent would put something new turned out to be a guess.
 
-/** Most layers, and most new places, one `mark_work` names. */
+/** Most layers one `mark_work` names. */
 export const KUBI_MARKS_MAX = 20;
-/** Furthest a place may be from its corner, px or metres. */
-const MARK_REACH = 1_000_000;
-
-/** Where something new will appear. All of it left out: a new frame beside what is on the page. */
-export interface KubiWorkPlace {
-  /** The layer it goes into. */
-  in?: string;
-  /** Its top left corner from that layer's, px; in a drawing the middle of its underside, metres. */
-  at?: number[];
-  /** [width, height] px; in a drawing [width, height, depth] metres. */
-  size?: number[];
-  /** In a drawing: the id the new object will have. */
-  id?: string;
-}
-
 export interface KubiWorkMarks {
   /** The drawing the ids below are in: every drawing may have a `w1`. Without it they are layers of a page. */
   drawing?: string;
   change: string[];
   remove: string[];
-  add: KubiWorkPlace[];
 }
 
 function markIds(v: unknown, field: string): { ids: string[] } | { error: string } {
@@ -1407,41 +1392,7 @@ export function checkWorkMarks(args: Record<string, unknown>): { marks: KubiWork
   if ('error' in change) return change;
   const remove = markIds(args.remove, 'remove');
   if ('error' in remove) return remove;
-  const places = args.add ?? [];
-  if (!Array.isArray(places)) return { error: '`add` must be a list of places.' };
-  if (places.length > KUBI_MARKS_MAX) return { error: `At most ${KUBI_MARKS_MAX} in \`add\`.` };
-  const axes = drawing ? 3 : 2;
-  const unit = drawing ? '[x, y, z] in metres' : '[x, y] in px';
-  const numbers = (v: unknown, low: number) =>
-    Array.isArray(v) && v.length === axes && v.every((n) => typeof n === 'number' && Number.isFinite(n) && n >= low && n <= MARK_REACH) ? (v as number[]) : null;
-  const add: KubiWorkPlace[] = [];
-  for (const [i, raw] of places.entries()) {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: `\`add\` ${i + 1} must be an object.` };
-    const p = raw as Record<string, unknown>;
-    const place: KubiWorkPlace = {};
-    if (p.in !== undefined) {
-      const into = markIds([p.in], 'in');
-      if ('error' in into) return { error: `\`add\` ${i + 1}: \`in\` must be the id of the layer it goes into.` };
-      place.in = into.ids[0];
-    }
-    if (p.at !== undefined) {
-      const at = numbers(p.at, -MARK_REACH);
-      if (!at) return { error: `\`add\` ${i + 1}: \`at\` must be ${unit}.` };
-      place.at = at;
-    } else if (drawing) return { error: `\`add\` ${i + 1}: in a drawing \`at\` is required, ${unit}.` };
-    if (p.size !== undefined) {
-      const size = numbers(p.size, 0);
-      if (!size) return { error: `\`add\` ${i + 1}: \`size\` must be ${drawing ? '[width, height, depth] in metres' : '[width, height] in px'}.` };
-      place.size = size;
-    }
-    if (p.id !== undefined) {
-      const id = layerId(p.id);
-      if (!id) return { error: `\`add\` ${i + 1}: \`id\` must be the id the new object will have.` };
-      place.id = id;
-    }
-    add.push(place);
-  }
-  return { marks: { ...(drawing ? { drawing } : {}), change: change.ids, remove: remove.ids, add } };
+  return { marks: { ...(drawing ? { drawing } : {}), change: change.ids, remove: remove.ids } };
 }
 
 /** The Kubi design tools by their full names (server/src/mcpWorkflowTools.ts). */

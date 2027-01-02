@@ -331,35 +331,29 @@ describe('mark_work', () => {
   const call = (args: Record<string, unknown>) => createMcpDispatcher({} as UserContext, { sessionId: 's1', authorize: async () => ({ error: '' }) }, { allowWrites: false })('mark_work', args);
 
   test('answers at once, with nothing relayed and no card, on both engines', async () => {
-    const out = await call({ change: ['card'], add: [{}] });
+    const out = await call({ change: ['card'] });
     assert.notEqual(out.isError, true);
     assert.equal(isUngatedLinesTool('mcp__lines__mark_work'), true);
     for (const manifest of [linesToolManifest({ kubi: true }), codexToolManifest({ kubi: true })]) {
       const spec = manifest.tools.find((t) => t.name === 'mark_work');
       assert.equal(spec?.readOnly, true);
+      assert.equal(JSON.stringify(spec?.inputSchema).includes('"add"'), false, 'no place of its own choosing');
       assert.ok((spec?.description ?? '').length <= 2048, `${spec?.description.length} characters`);
     }
     assert.equal(linesToolManifest({ kubi: false }).tools.some((t) => t.name === 'mark_work'), false);
   });
 
-  test('is the first call of every job, for whoever draws', () => {
-    for (const text of [KUBI_AGENT.prompt, CODEX_KUBI_INSTRUCTION, CODEX_KUBI_HANDOVER_INSTRUCTION]) assert.match(text, /First call of every job: mcp__lines__mark_work/);
+  test('is the first call when the user pointed at something, for whoever draws', () => {
+    for (const text of [KUBI_AGENT.prompt, CODEX_KUBI_INSTRUCTION, CODEX_KUBI_HANDOVER_INSTRUCTION]) assert.match(text, /selected or annotated, call mcp__lines__mark_work first/);
   });
 
   test('checks what it is given', () => {
-    assert.deepEqual(checkWorkMarks({ change: ['#card', 'card'], add: [{ in: 'list', at: [1, 2], size: [3, 4] }] }), {
-      marks: { change: ['card'], remove: [], add: [{ in: 'list', at: [1, 2], size: [3, 4] }] },
-    });
-    assert.deepEqual(checkWorkMarks({ drawing: 'plan', add: [{ id: 'lamp', at: [1, 0, 2] }] }), { marks: { drawing: 'plan', change: [], remove: [], add: [{ id: 'lamp', at: [1, 0, 2] }] } });
+    assert.deepEqual(checkWorkMarks({ change: ['#card', 'card'], remove: ['old'] }), { marks: { change: ['card'], remove: ['old'] } });
+    assert.deepEqual(checkWorkMarks({ drawing: 'plan', add: [{ at: [1, 0, 2] }] }), { marks: { drawing: 'plan', change: [], remove: [] } }, 'an older thread may still name places');
     const refused: [Record<string, unknown>, RegExp][] = [
       [{ change: 'card' }, /`change` must be a list/],
       [{ remove: [3] }, /Every `remove` entry/],
       [{ change: Array.from({ length: 21 }, (_, i) => `n${i}`) }, /At most 20 in `change`/],
-      [{ add: Array.from({ length: 21 }, () => ({})) }, /At most 20 in `add`/],
-      [{ add: [{ at: [1, 2, 3] }] }, /`at` must be \[x, y\] in px/],
-      [{ add: [{ size: [-1, 2] }] }, /`size` must be \[width, height\] in px/],
-      [{ drawing: 'plan', add: [{}] }, /in a drawing `at` is required/],
-      [{ drawing: 'plan', add: [{ at: [1, 2] }] }, /`at` must be \[x, y, z\] in metres/],
       [{ drawing: '' }, /`drawing` must be the id/],
     ];
     for (const [args, why] of refused) {

@@ -24,7 +24,6 @@ import {
   type AnnotationDrawn,
   type KubiDesignTarget,
   type KubiSceneInput,
-  type KubiWorkPlace,
   type SessionMeta,
 } from '@lines/shared';
 import { parseViewThings, type KubiViewThing } from './renderView.ts';
@@ -203,15 +202,29 @@ export interface KubiSpot {
   drawing?: string;
 }
 
-/** One thing the agent is working on (lib/kubiWorking.ts). The same `key` is the same mark from one message to the next. */
-export type KubiWorkMark = { key: string; drawing?: string; spot?: KubiSpot } & (
+/**
+ * One thing the agent is working on (lib/kubiWorking.ts), always something the user pointed at. The same
+ * `key` is the same mark from one message to the next.
+ */
+export type KubiWorkMark = { key: string; drawing?: string } & (
   | {
-      /** `pointed`: the user pointed at it, and the agent has not said yet what it will do. */
+      /** `pointed`: the agent has not said that it will change it. */
       kind: 'pointed' | 'change' | 'remove';
       nodeId: string;
+      spot?: KubiSpot;
     }
-  /** Something new, where the agent said it will be. `page`: only on that one. */
-  | ({ kind: 'add'; page?: string } & KubiWorkPlace)
+  | {
+      /** An area the user annotated that is no thing of its own. */
+      kind: 'add';
+      /** Only on this page. */
+      page: string;
+      spot: KubiSpot;
+      /** The frame it is in. */
+      in?: string;
+      /** Its top left corner from that frame's, or on the canvas, px; in a drawing the middle of its underside, metres. */
+      at: number[];
+      size: number[];
+    }
 );
 
 /** Lines to Kubi. */

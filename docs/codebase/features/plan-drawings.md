@@ -45,8 +45,8 @@ Kubi's side (the drawing page, its tools and views) is documented in the Kubi re
 - Heights are not on a plan. They are guesses, marked `guessed` until somebody sets them, and the agent is told to say so.
 - Without `drawing` in Kubi's `ready.features`, drawing calls are refused with a request to reload the Design pane.
 - A drawing is not kept in the asset library; a 3D picture is.
-- While the agent changes things in a drawing, the things it names are marked on the drawing (out of focus, with dots
-  on them and where new ones will be). The marks are view state only; see [kubi-design-pane](kubi-design-pane.md#what-the-agent-is-working-on).
+- While the agent works on a drawing, the things and areas the user pointed at are marked on it.
+  The marks are view state only; see [kubi-design-pane](kubi-design-pane.md#what-the-agent-is-working-on).
 
 ## Architectural rules
 

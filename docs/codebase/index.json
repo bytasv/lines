@@ -6222,7 +6222,7 @@
         "kubi-empty-canvas",
         "kubi-canvas-annotations"
       ],
-      "purpose": "A Design pane beside a session's chat, laid out with the Plan pane (two toggles, Settle plan footer), framing a Kubi document: the session's agent draws, reads and changes designs built from the repo's live components (islands), with a staged preparing splash, a ⋮ menu for panels, pages, Sync to code and live components, and the runner connected by the bridge. A phone gets pictures of the designs instead of the pane. Empty documents show Lines' own empty state; annotations (numbers, lines, circles, strokes) collect comments on the canvas into one message. Designs the user has not seen yet mark the session (a violet dot on the Design button and in the lists). While a job runs, the objects it is changing or adding show on the canvas (`mark_work`, read off the transcript, view state only). `edit_3d` makes and changes 3D scenes in the document, with `.glb` models from the session's folders and a picture for the agent.",
+      "purpose": "A Design pane beside a session's chat, laid out with the Plan pane (two toggles, Settle plan footer), framing a Kubi document: the session's agent draws, reads and changes designs built from the repo's live components (islands), with a staged preparing splash, a ⋮ menu for panels, pages, Sync to code and live components, and the runner connected by the bridge. A phone gets pictures of the designs instead of the pane. Empty documents show Lines' own empty state; annotations (numbers, lines, circles, strokes) collect comments on the canvas into one message. Designs the user has not seen yet mark the session (a violet dot on the Design button and in the lists). While a job runs, what the user selected or annotated for it is marked on the canvas (read off the transcript, view state only). `edit_3d` makes and changes 3D scenes in the document, with `.glb` models from the session's folders and a picture for the agent.",
       "entryPoints": [
         "web/src/lib/renderView.ts",
         "web/src/components/SessionView.tsx",
@@ -6398,7 +6398,7 @@
         "a runner that failed, or a connect that cannot recover, puts an alert dot on ⋮ and unfolds the live components there; start, stop and retry for the runner are only in that menu",
         "All Kubi changes go to one background helper per session (kubi-designer on Claude, a codex sub-agent on GPT); the main agent's own drawing calls are refused on both engines.",
         "The splash and phone pictures hold while the helper works.",
-        "while a design job runs, the objects it changes or adds are shown on the canvas from what the agent said first (mark_work) and what the user pointed at; the marks are dropped when the job ends, and never reach the document, undo, pictures or Preview"
+        "while a design job runs, only what the user selected or annotated for it is marked on the canvas, never a place or layer the agent chose; the marks are dropped when the job ends, and never reach the document, undo, pictures or Preview"
       ],
       "architecturalRules": [
         "Kubi is a separate app inside an iframe; Lines talks to it only over postMessage with the exact Kubi origin, and the frame is sandboxed without top-level navigation",
@@ -7022,7 +7022,7 @@
         "Heights are guesses, marked until somebody sets them, and the agent tells the user.",
         "Without Kubi's drawing feature, drawing calls are refused with a request to reload the Design pane.",
         "What was read from a plan comes locked; later changes name single objects.",
-        "the things a running drawing job changes are marked on the drawing while it works; view state only"
+        "the things and areas the user pointed at are marked on the drawing while a job works on it; view state only"
       ],
       "architecturalRules": [
         "Making sense of a plan is plain code with no file format and no agent in it, so every provider gets the same numbers.",

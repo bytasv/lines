@@ -2619,7 +2619,7 @@ export function KubiFrame({
   const designedBefore = designedAt !== null && prep.startedAt !== null && designedAt < prep.startedAt;
   // Work on something that is already on the canvas is shown there, for the whole of the job.
   const marks = useKubiWorking(design.sessionId);
-  const onCanvas = marks.some((m) => m.kind !== 'add' || !!m.in || !!m.drawing || !!m.spot);
+  const onCanvas = marks.length > 0;
   const [shownFor, setShownFor] = useState<number | null>(null);
   useEffect(() => {
     if (onCanvas) setShownFor(prep.startedAt);

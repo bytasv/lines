@@ -1,6 +1,13 @@
 {
   "web": [
     {
+      "version": "0.1.133",
+      "date": "2027-01-02",
+      "items": [
+        "While the agent works in Kubi, the moving dots now mark only what you selected or annotated. It no longer guesses where something new will go."
+      ]
+    },
+    {
       "version": "0.1.132",
       "date": "2027-01-01",
       "items": [

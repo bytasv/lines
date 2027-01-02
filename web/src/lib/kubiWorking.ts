@@ -2,10 +2,11 @@
  * What the agent is working on in Kubi right now, read off the transcript, for the Design pane to
  * show on the canvas (`working` in lib/kubiEmbed.ts).
  *
- * The agent says it itself, with `mark_work` as the first call of a job (shared/kubiDesign.ts).
- * Until it has, there is only what the user pointed at: a hint where the work is, never a claim
- * that this is what will change. A mark goes once the call that made the change has finished, and
- * all of them go with the job: nothing is stored, so a stopped or crashed one leaves nothing behind.
+ * Only what the user pointed at is ever marked: the layers they selected, and what or where they
+ * annotated. The agent adds which of it it will change or remove, with `mark_work` (shared/kubiDesign.ts),
+ * and nothing else: a place of its own choosing for something new was a guess, and showed in the wrong
+ * spot. A mark goes once the call that made the change has finished, and all of them go with the job:
+ * nothing is stored, so a stopped or crashed one leaves nothing behind.
  *
  * It reads the events rather than the built transcript: a helper given more work keeps writing under
  * the call that first launched it, and only the events say which of its calls belong to the new job.
@@ -18,9 +19,9 @@ import { readKubiSelection } from './kubiSelection.ts';
 
 export const NO_MARKS: readonly KubiWorkMark[] = [];
 
-/** How large a place is when all there is of it is a spot: px on a page, metres in a drawing. */
+/** The least an annotated area is, as where there is only a number: px on a page, metres in a drawing. */
 const SPOT_PX = [160, 96];
-const SPOT_M = [0.8, 0.8, 0.8];
+const SPOT_M = 0.6;
 
 interface Call {
   name: string;
@@ -83,7 +84,14 @@ function placeOf(a: Annotation): KubiWorkMark | null {
   const spot = spotOf(a);
   if (!spot) return null;
   const common = { key: `spot:${a.id}`, kind: 'add' as const, page: a.pageId, spot };
-  if (a.anchor.space === 'drawing') return { ...common, drawing: a.anchor.drawing, at: spot.at, size: SPOT_M };
+  if (a.anchor.space === 'drawing') {
+    const low = [0, 1, 2].map((axis) => Math.min(...a.pts.map((p) => p[axis])));
+    const high = [0, 1, 2].map((axis) => Math.max(...a.pts.map((p) => p[axis])));
+    // As large as it was drawn: flat on the floor, upright on a wall.
+    const upright = high[1] - low[1] > 0.05;
+    const size = [0, 1, 2].map((axis) => Math.max(high[axis] - low[axis], axis === 1 ? 0.01 : upright ? 0.05 : SPOT_M));
+    return { ...common, drawing: a.anchor.drawing, at: [(low[0] + high[0]) / 2, low[1], (low[2] + high[2]) / 2], size };
+  }
   const box = boxOf(a.pts);
   const w = Math.max(box.w, SPOT_PX[0]);
   const h = Math.max(box.h, SPOT_PX[1]);
@@ -128,26 +136,16 @@ function pointedAt(events: readonly TranscriptEvent[], end: number): KubiWorkMar
 
 // ── What the agent said, less what is done ──────────────────────────────────
 
-function marksOf({ drawing, change, remove, add }: KubiWorkMarks, pointed: readonly KubiWorkMark[]): KubiWorkMark[] {
-  const within = drawing ? { drawing } : {};
-  const spots = new Map(pointed.flatMap((m) => (m.spot ? [[m.key, m.spot] as const] : [])));
-  const known = (kind: 'change' | 'remove') => (id: string): KubiWorkMark => {
-    const key = layerKey(id, drawing);
-    const spot = spots.get(key);
-    return { key, kind, nodeId: id, ...within, ...(spot ? { spot } : {}) };
-  };
-  // Said again with the same place, a mark is the same mark.
-  const seen = new Map<string, number>();
-  return [
-    ...change.filter((id) => !remove.includes(id)).map(known('change')),
-    ...remove.map(known('remove')),
-    ...add.map((place): KubiWorkMark => {
-      const say = JSON.stringify([drawing, place.in, place.at, place.size, place.id]);
-      const nth = seen.get(say) ?? 0;
-      seen.set(say, nth + 1);
-      return { key: `add:${nth}:${say}`, kind: 'add', ...within, ...place };
-    }),
-  ];
+/** What the user pointed at, as far as it still stands in `left`, with what the agent says it will do to it. */
+function marksOf({ drawing, change, remove }: KubiWorkMarks, pointed: readonly KubiWorkMark[], left: readonly KubiWorkMark[]): KubiWorkMark[] {
+  const still = new Set(left.map((m) => m.key));
+  return pointed.flatMap((m): KubiWorkMark[] => {
+    if (m.kind === 'add') return still.has(m.key) ? [m] : [];
+    const meant = !drawing || m.drawing === drawing;
+    const kind = meant && remove.includes(m.nodeId) ? 'remove' : meant && change.includes(m.nodeId) ? 'change' : 'pointed';
+    // Changed already, and named again: there is more to do to it.
+    return kind !== 'pointed' || still.has(m.key) ? [{ ...m, kind }] : [];
+  });
 }
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
@@ -156,7 +154,7 @@ const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 /** `marks` without what this finished call did. */
 function without(marks: KubiWorkMark[], { name, args }: Call): KubiWorkMark[] {
   let left = marks;
-  /** The first mark of something new that fits, as each call makes one thing. */
+  /** Something new came into an annotated area's frame or drawing: one area for each. */
   const landed = (fits: (m: KubiWorkMark & { kind: 'add' }) => boolean) => {
     const i = left.findIndex((m) => m.kind === 'add' && fits(m));
     if (i >= 0) left = left.filter((_, j) => j !== i);
@@ -164,10 +162,9 @@ function without(marks: KubiWorkMark[], { name, args }: Call): KubiWorkMark[] {
   const changed = (ids: unknown[], drawing?: string) => {
     left = left.filter((m) => m.kind === 'add' || m.drawing !== drawing || !ids.includes(m.nodeId));
   };
-  const newFrame = () => landed((m) => !m.drawing && !m.in);
   const drew = (target: unknown) => {
     const { mode, nodeId } = (target ?? {}) as { mode?: unknown; nodeId?: unknown };
-    if (mode !== 'append' && mode !== 'replace') return newFrame();
+    if (mode !== 'append' && mode !== 'replace') return;
     if (mode === 'append') landed((m) => !m.drawing && m.in === nodeId);
     changed([nodeId]);
   };
@@ -192,26 +189,19 @@ function without(marks: KubiWorkMark[], { name, args }: Call): KubiWorkMark[] {
     }
     case 'edit_3d': {
       const scene = str(args.nodeId);
-      if (!scene) {
-        if (!args.drawing && !args.plan) newFrame();
-        break;
-      }
+      if (!scene) break;
       changed([scene]);
       const ids = list(args.objects).map((o) => (o as { id?: unknown } | null)?.id);
       changed([...ids, ...list(args.remove)], scene);
-      for (const id of ids) landed((m) => m.drawing === scene && m.id === id);
-      // Something new under an id nobody announced.
-      if (left.some((m) => m.kind === 'add' && m.drawing === scene && !m.id)) {
-        const announced = new Set(marks.map((m) => (m.kind === 'add' ? m.id : m.nodeId)));
-        for (const id of ids) if (!announced.has(str(id))) landed((m) => m.drawing === scene && !m.id);
-      }
+      // An object with a kind or a file is a new one; a change names only what is different.
+      if (list(args.objects).some((o) => !!o && typeof o === 'object' && ('kind' in o || 'file' in o || 'src' in o))) landed((m) => m.drawing === scene);
       break;
     }
   }
   return left;
 }
 
-/** The marks of one job: the newest `mark_work` that said something, without what has been done since. */
+/** The marks of one job: what the user pointed at, as the newest `mark_work` has it, without what has been done. */
 function jobMarks(calls: readonly Call[], pointed: KubiWorkMark[]): KubiWorkMark[] {
   let marks = pointed;
   for (const call of calls) {
@@ -220,7 +210,7 @@ function jobMarks(calls: readonly Call[], pointed: KubiWorkMark[]): KubiWorkMark
       continue;
     }
     const said = checkWorkMarks(call.args);
-    if ('marks' in said) marks = marksOf(said.marks, pointed);
+    if ('marks' in said) marks = marksOf(said.marks, pointed, marks);
   }
   return marks;
 }

@@ -66,15 +66,12 @@ the web build has `VITE_KUBI_URL`, production included.
   until hovered or focused. Leaving Preview (the control, Esc, the browser leaving full screen, an
   alert click, or switching session) brings everything back as it was, panel state included.
   Questions and permission cards are covered while previewing; alerts still fire.
-- **What the agent is working on.** While a design job runs, the canvas shows the objects being changed and
-  where new ones will appear. The agent says so first, with `mark_work` (the layers it will change or remove, and
-  the places it will add). Lines reads that off the transcript of the job and sends it to Kubi, which draws it
-  over the canvas: what is changed goes out of focus behind moving dots, and a new thing is dots alone where it
-  will be. What the user pointed at (annotations, the selection) shows before the agent has said anything.
-  Nothing is stored: a job that ends, fails or stops leaves no marks, and the marks never reach the document, an
-  undo step, a picture or Preview. Off the screen, a new place gets the edge pill. The dots move only while the
-  canvas is on screen. The feature needs a desktop release with the `mark_work` tool; an older app shows only the
-  dots on what the user pointed at.
+- **What the agent is working on.** While a design job runs, the canvas marks what the user pointed at for it: the
+  layers they selected, and the layers or areas they annotated. Nothing else is ever marked, so a job with no
+  selection and no annotation shows none. Moving dots lie on it; what the agent says it will change or remove
+  (`mark_work`) also goes out of focus. An area stays where and as large as the user drew it. Lines reads all of this
+  off the transcript and sends it to Kubi, which draws it over the canvas. Nothing is stored: a job that ends, fails or
+  stops leaves no marks, and they never reach the document, an undo step, a picture or Preview.
 - **Pane state.** Open or closed is remembered per session in this browser.
 - **Designing from a phone.** The desktop app runs the Design pane in a hidden window when no window
   the user sees has it open, so the agent designs on the Mac while the user drives it from a phone.
@@ -343,12 +340,14 @@ Kubi's dev stack on the machine, it comes from the Kubi checkout and talks to th
 
 ### What the agent is working on
 
+- The agent cannot place a mark. Where it would put something new was a guess and showed in the wrong spot, so
+  `mark_work` takes no places, and ids the user did not point at are ignored.
 - `mark_work` changes nothing in Kubi. It is read-only (no card on either engine), and its only effect is what the
   pane reads off the transcript. Each call replaces the one before. A refused call counts for nothing.
 - A mark goes once the call that made its change has succeeded; a failed change puts it back. Marks of a job are
   dropped when the job is over, and a follow-up job for the same helper starts with a set of its own.
 - The pane sends marks for whoever has it open, a Full-access guest included, but never from the hidden Design worker, so phone pictures stay clean.
-- Until `mark_work` is called, only what the user pointed at is marked. A GPT session on a codex before 0.177.4
+- A GPT session on a codex before 0.177.4
   draws in its main thread and is marked once it has called `mark_work`.
 
 ## Architectural rules

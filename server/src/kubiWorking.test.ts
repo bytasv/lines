@@ -34,8 +34,8 @@ function script(gpt = false) {
       }
     },
     marks: (live = false, tasks = [TASK]) => kubiWorking(events, live, kubiHelpers(events, tasks)),
-    /** In short: `change card`, `add into card`. */
-    short: (live = false, tasks = [TASK]) => s.marks(live, tasks).map((m) => (m.kind === 'add' ? `add ${m.in ?? m.id ?? 'frame'}` : `${m.kind} ${m.nodeId}`)),
+    /** In short: `change card`, `area in card`. */
+    short: (live = false, tasks = [TASK]) => s.marks(live, tasks).map((m) => (m.kind === 'add' ? `area in ${m.in ?? m.drawing ?? 'canvas'}` : `${m.kind} ${m.nodeId}`)),
   };
   return s;
 }
@@ -61,50 +61,63 @@ for (const gpt of [false, true]) {
       s.say(withReferences('make it wider', [selecting(['card'])]));
       s.launch();
       assert.deepEqual(s.short(), ['pointed card']);
-      s.call('mark_work', { change: ['button'], add: [{ in: 'card' }] });
-      assert.deepEqual(s.short(), ['change button', 'add card']);
-      s.call('mark_work', { remove: ['#old'] });
-      assert.deepEqual(s.short(), ['remove old'], 'the newest one wins');
+      s.call('mark_work', { change: ['card'] });
+      assert.deepEqual(s.short(), ['change card']);
+      s.call('mark_work', { remove: ['#card'] });
+      assert.deepEqual(s.short(), ['remove card'], 'the newest one wins');
+    });
+
+    test('never anything the user did not point at, nor a place the agent thought of', () => {
+      const s = script(gpt);
+      s.say(withReferences('add a tree', [selecting(['bed'], 'plan')]));
+      s.launch();
+      s.call('mark_work', { drawing: 'plan', change: ['house'], remove: ['fence'], add: [{ id: 'tree', at: [4, 0, 9], size: [8, 1, 12] }] });
+      assert.deepEqual(s.short(), ['pointed bed']);
+      const bare = script(gpt);
+      bare.say('add a tree');
+      bare.launch();
+      bare.call('mark_work', { drawing: 'plan', change: ['house'], add: [{ at: [4, 0, 9] }] });
+      assert.deepEqual(bare.short(), []);
     });
 
     test('a call that is refused says nothing', () => {
       const s = script(gpt);
-      s.say('x');
+      s.say(withReferences('x', [selecting(['a', 'b'])]));
       s.launch();
       s.call('mark_work', { change: ['a'] });
       s.call('mark_work', { change: 'b' }, { end: 'error' });
-      assert.deepEqual(s.short(), ['change a']);
+      assert.deepEqual(s.short(), ['change a', 'pointed b']);
     });
 
     test('a mark goes once its change has landed, not before and not when it failed', () => {
       const s = script(gpt);
-      s.say('x');
+      s.say(withReferences('x', [selecting(['card', 'island', 'old'])]), { annotations: [note({ layers: [], anchor: { space: 'frame', frame: 'list' } })] });
       s.launch();
-      s.call('mark_work', { change: ['card', 'island'], remove: ['old'], add: [{}, {}, { in: 'list' }] });
+      s.call('mark_work', { change: ['card', 'island'], remove: ['old'] });
       s.call('render_design', { name: 'Card', html: 'x', target: { mode: 'replace', nodeId: 'card' } }, { end: 'running' });
       s.call('delete_design', { nodeIds: ['old'] }, { end: 'error' });
-      assert.equal(s.short().length, 6);
+      assert.deepEqual(s.short(), ['area in list', 'change card', 'change island', 'remove old']);
       s.call('render_design', { name: 'Card', html: 'x', target: { mode: 'replace', nodeId: 'card' } });
       s.call('set_island_props', { nodeId: 'island', story: 'On' });
       s.call('delete_design', { nodeIds: ['old'] });
-      assert.deepEqual(s.short(), ['add frame', 'add frame', 'add list']);
+      s.call('mark_work', {});
+      assert.deepEqual(s.short(), ['area in list'], 'what is done does not come back with the next call');
+      s.call('render_design', { name: 'Elsewhere', html: 'x' });
+      assert.deepEqual(s.short(), ['area in list'], 'a new frame is not what was asked for there');
       s.call('render_design', { frames: [{ name: 'A', html: 'x' }, { name: 'B', html: 'x', target: { mode: 'append', nodeId: 'list' } }] });
-      assert.deepEqual(s.short(), ['add frame']);
-      s.call('copy_island', { nodeId: 'island', name: 'Copy' });
       assert.deepEqual(s.short(), []);
     });
 
     test('in a drawing by its own ids: another drawing may have the same', () => {
       const s = script(gpt);
-      s.say(withReferences('blue', [selecting(['w1'], 'plan')]));
+      s.say(withReferences('blue', [selecting(['w1', 'sofa'], 'plan')]), { annotations: [note({ layers: [], anchor: { space: 'drawing', drawing: 'plan' }, pts: [[1, 0, 2]] })] });
       s.launch();
-      assert.deepEqual(s.marks().map((m) => m.drawing), ['plan']);
-      s.call('mark_work', { drawing: 'plan', change: ['w1'], remove: ['sofa'], add: [{ id: 'lamp', at: [1, 0, 1] }, { at: [2, 0, 2], size: [1, 1, 1] }] });
-      s.call('edit_3d', { nodeId: 'other', objects: [{ id: 'w1', color: 'blue' }], remove: ['sofa'] });
-      assert.equal(s.short().length, 4);
-      s.call('edit_3d', { nodeId: 'plan', objects: [{ id: 'w1', color: 'blue' }, { id: 'lamp', kind: 'box' }] });
-      assert.deepEqual(s.short(), ['remove sofa', 'add frame']);
-      s.call('edit_3d', { nodeId: 'plan', objects: [{ id: 'table', kind: 'box' }] });
+      s.call('mark_work', { drawing: 'plan', change: ['w1'], remove: ['sofa'] });
+      s.call('edit_3d', { nodeId: 'other', objects: [{ id: 'w1', kind: 'box' }], remove: ['sofa'] });
+      assert.deepEqual(s.short(), ['area in plan', 'change w1', 'remove sofa']);
+      s.call('edit_3d', { nodeId: 'plan', objects: [{ id: 'w1', color: 'blue' }] });
+      assert.deepEqual(s.short(), ['area in plan', 'remove sofa']);
+      s.call('edit_3d', { nodeId: 'plan', objects: [{ id: 'lamp', kind: 'box' }] });
       assert.deepEqual(s.short(), ['remove sofa']);
       s.call('delete_design', { nodeIds: ['sofa'] });
       assert.deepEqual(s.short(), []);
@@ -171,7 +184,10 @@ describe('what the user pointed at', () => {
     assert.deepEqual([m.in, m.at, m.size, m.page], ['frame1', [100, 100], [400, 200], 'page-1']);
     const [onDrawing] = pointed((s) => s.say('x', { annotations: [note({ anchor: { space: 'drawing', drawing: 'plan' }, pts: [[1, 0, 2]], layers: [] })] }));
     assert.ok(onDrawing.kind === 'add');
-    assert.deepEqual([onDrawing.drawing, onDrawing.at], ['plan', [1, 0, 2]]);
+    assert.deepEqual([onDrawing.drawing, onDrawing.at, onDrawing.size], ['plan', [1, 0, 2], [0.6, 0.01, 0.6]]);
+    const [round] = pointed((s) => s.say('x', { annotations: [note({ kind: 'circle', anchor: { space: 'drawing', drawing: 'plan' }, pts: [[1, 0, 2], [4, 0, 8]], layers: [] })] }));
+    assert.ok(round.kind === 'add');
+    assert.deepEqual([round.at, round.size], [[2.5, 0, 5], [3, 0.01, 6]], 'as large as it was drawn');
   });
 
   test('the spot stays when the agent says it will change that layer, and the mark is the same one', () => {
