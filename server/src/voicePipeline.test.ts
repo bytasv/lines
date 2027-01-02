@@ -133,15 +133,16 @@ describe('voice pipeline: when a turn is over', () => {
     h.pipeline.shutdown();
   });
 
-  test('an unfinished turn waits, then goes anyway when the speaker stays quiet', async (t) => {
-    t.mock.timers.enable({ apis: ['setTimeout'] });
+  test('an unfinished turn waits, then goes anyway when the speaker stays quiet', async () => {
+    // Real time, not a fake clock: a fake clock also fires timers left by other turns, and under load that broke this test.
     const h = await harness({ asr: ['So I want to see if the'], turn: [0.05] });
     h.speech(0.5);
     h.segment(0.5, 2);
     await h.settle();
     // While it waits, all that was heard is shown: the speaker sees their last words too.
     assert.deepEqual(kinds(h.events), ['speech', 'partial:So I want to see if the']);
-    t.mock.timers.tick(60);
+    // The quiet wait is 30 ms here: well past it, with room for a slow machine.
+    await wait(250);
     assert.deepEqual(kinds(h.events), ['speech', 'partial:So I want to see if the', 'utterance:So I want to see if the']);
     h.pipeline.shutdown();
   });
