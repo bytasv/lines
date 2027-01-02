@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { MAX_VIEW_THINGS, parseViewThings, renderRequest } from '../../web/src/lib/renderView.ts';
+import { MAX_VIEW_THINGS, parseViewLight, parseViewThings, renderRequest } from '../../web/src/lib/renderView.ts';
 
 /** What Render says about a drawing's 3D view: Kubi's list of what is in it, checked and put in words. */
 
@@ -63,5 +63,16 @@ describe('the request', () => {
   test('says nothing of a list where there is none, as from an older Kubi, and names no tool', () => {
     assert.doesNotMatch(renderRequest('Garden'), /What is to be seen|these counts/);
     assert.doesNotMatch(renderRequest('Garden', parseViewThings([THYME])), /gen_|asset_|mcp__/);
+  });
+
+  test('keeps the light of the view where it has one, and asks for real light where it has not', () => {
+    assert.match(renderRequest('Garden'), /Real ground, light and sky as well\./);
+    const evening = renderRequest('Garden', [], [], { sun: -4, lamps: 3 });
+    assert.match(evening, /it is at dusk, after the sun has gone, and 3 lamps are on\. Keep the time of day/);
+    assert.doesNotMatch(evening, /light and sky as well/);
+    assert.match(renderRequest('Garden', [], [], { sun: 46, lamps: 0 }), /by day, with the sun up\. Keep/);
+    assert.match(renderRequest('Garden', [], [], { sun: -20, lamps: 1 }), /at night, and 1 lamp is on/);
+    assert.deepEqual(parseViewLight({ sun: -4, lamps: 3, more: 1 }), { sun: -4, lamps: 3 });
+    for (const none of [undefined, null, 'dusk', { sun: 4 }, { sun: 400, lamps: 1 }, { sun: 4, lamps: 1.5 }]) assert.equal(parseViewLight(none), null);
   });
 });

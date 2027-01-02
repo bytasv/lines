@@ -48,14 +48,14 @@ function inCalls(objects: KubiSceneObjectInput[]): KubiSceneObjectInput[][] {
 }
 
 /** An asset as the calls that build it: the first one makes the scene, the others add to it. */
-export async function callsFor(gen: Pick<GenAi, 'derived' | 'read'>, id: string, dir: string): Promise<{ name: string; first: Pick<KubiSceneInput, 'objects' | 'view' | 'camera' | 'background' | 'grid'>; more: KubiSceneObjectInput[][] }> {
+export async function callsFor(gen: Pick<GenAi, 'derived' | 'read'>, id: string, dir: string): Promise<{ name: string; first: Pick<KubiSceneInput, 'objects' | 'view' | 'camera' | 'background' | 'grid' | 'light'>; more: KubiSceneObjectInput[][] }> {
   const { name, scene, models } = await gen.derived<AssetScene>(id, 'scene');
   const files = new Map(await Promise.all(Object.entries(models).map(async ([key, url]) => [key, await copyInto(gen, url, dir, `model-${scene ? key : id}.glb`)] as const)));
   if (!scene) return { name, first: { objects: [{ id: 'model', name: name.replace(/\.glb$/i, ''), file: files.get('whole')! }] }, more: [] };
   const [objects, ...more] = inCalls(
     scene.objects.map(({ kind, src, ...o }) => ({ ...o, ...(src && files.has(src) ? { file: files.get(src)! } : { kind: kind === 'model' ? ('box' as const) : kind }) })),
   );
-  return { name, first: { objects, view: scene.view, ...(scene.camera ? { camera: scene.camera } : {}), background: scene.background ?? null, grid: scene.grid }, more };
+  return { name, first: { objects, view: scene.view, ...(scene.camera ? { camera: scene.camera } : {}), background: scene.background ?? null, grid: scene.grid, ...(scene.light ? { light: scene.light } : {}) }, more };
 }
 
 /**

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { GenJob, Prisma, PrismaClient } from '@prisma/client';
 import { KUBI_SCENE_MODEL, type AssetScene, type GenView } from '../../../shared/genAi.ts';
-import { narrowScene, type KubiScene } from '../../../shared/kubiDesign.ts';
+import { isSceneLit, narrowScene, type KubiScene } from '../../../shared/kubiDesign.ts';
 import { DRAWN, GenRefusal, scrubKey, type AssetLibrary, type AssetRow } from './assets.ts';
 import type { AssetFiles } from './files.ts';
 import { createFolders } from './folders.ts';
@@ -45,12 +45,12 @@ const isScene = (a: { job: GenJob | null }): boolean => a.job?.modelSlug === KUB
 /** What a scene's row says beyond any other's: the files in it, and in which turn of the session it was last changed. */
 const stateOf = (job: GenJob | null | undefined) => (job?.settings ?? {}) as { models?: string[]; turn?: string };
 
-/** Kubi draws a scene on a sheet of two by two, a line of words over each; first as it is seen in the design. */
+/** Kubi draws a scene on a sheet of two by two, a line of words over each; first as it is seen in the design. One with light has a third row, in it. */
 const SHEET_WORDS = 24;
-async function firstOf(sheet: Buffer) {
+async function firstOf(sheet: Buffer, rows: number) {
   const { default: sharp } = await import('sharp');
   const { width = 0, height = 0 } = await sharp(sheet).metadata();
-  return stillsOf(sheet, { top: SHEET_WORDS, width: Math.floor(width / 2), height: Math.floor(height / 2) - SHEET_WORDS });
+  return stillsOf(sheet, { top: SHEET_WORDS, width: Math.floor(width / 2), height: Math.floor(height / rows) - SHEET_WORDS });
 }
 
 export function createScenes({ prisma, files, library, fetch: doFetch }: { prisma: PrismaClient; files: AssetFiles; library: Pick<AssetLibrary, 'row'>; fetch?: typeof fetch }) {
@@ -94,7 +94,7 @@ export function createScenes({ prisma, files, library, fetch: doFetch }: { prism
       const r2Key = `assets/${encodeURIComponent(userId)}/${id}.${hash(body)}.glb`;
       const kept: KubiScene = { ...scene, objects: scene.objects.map((o) => (o.src ? { ...o, src: models.get(o.src)!.key } : o)) };
       const sheet = Buffer.from(text(raw.picture, 8_000_000), 'base64');
-      const stills = sheet.length ? await firstOf(sheet) : null;
+      const stills = sheet.length ? await firstOf(sheet, isSceneLit(scene) ? 3 : 2) : null;
       const [posterKey, thumbKey] = stills ? [`${beside(r2Key)}.poster.webp`, `${beside(r2Key)}.thumb.webp`] : [null, null];
       await Promise.all([
         files.put(r2Key, body, 'model/gltf-binary'),

@@ -40,6 +40,10 @@ the web build has `VITE_KUBI_URL`, production included.
   shapes and `.glb` models, changed by naming its id. The pane draws it in Kubi; the agent gets a
   picture back and can open it. Kubi's own 3D view and its speed live in Kubi's docs. With `drawing` it makes a
   page to scale instead, also from the user's plan (see [plan-drawings](plan-drawings.md)).
+  Light is the same call: `light` sets the hour or the sun, `lamp` makes a shape or model a lamp (lumens, beam, kelvin,
+  aim, where its light comes out) and `shade` marks glass or cloth that the light goes through. The answer lists each
+  lamp with its lumens, watts and the lux at its aim, so the agent can help choose real ones. `light`, `lamp` and `shade`
+  go only to a Kubi that announces the `light` feature; an older one refuses the call and says so.
 - **Layout.** The chat's title row is the same whether the pane is open or closed: the title, then
   presence and Share, and the Design switch last while the pane is closed. Open, the switch heads the
   pane's own row instead, which holds one short line only when something needs the user (the agent
@@ -90,7 +94,8 @@ the web build has `VITE_KUBI_URL`, production included.
   owner's alone.
 - **Render.** On a drawing page the bottom bar's camera button sends the drawing's view to the session:
   in 3D it sends the view, in 2D it first switches to 3D. The view goes as one message with a list of
-  what it shows (names, counts, sizes, places); the agent proposes a picture, and nothing runs until the
+  what it shows (names, counts, sizes, places) and the light it is in (the sun's height, how many lamps are on), which
+  the picture keeps; the agent proposes a picture, and nothing runs until the
   user presses Generate (see [gen-ai](gen-ai.md)). Shown only where Gen AI is on, for a session the user
   owns and may write to, not while a workflow waits for its first prompt, and for a GPT session only
   where the bridge reports `genCodex`. A press while a card is open sends nothing. Kubi announces the

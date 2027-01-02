@@ -1,6 +1,16 @@
 {
   "web": [
     {
+      "version": "0.1.136",
+      "date": "2027-01-02",
+      "items": [
+        {
+          "text": "Ask the agent to light your 3D drawing: it can set the time of day and add lamps with real watts and lumens, even one built from a product page or a photo (needs the newest desktop app).",
+          "image": "web-0.1.136-light-3d-drawings.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.135",
       "date": "2027-01-02",
       "items": [

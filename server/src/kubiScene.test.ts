@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, describe, test } from 'node:test';
-import { checkSceneInput, narrowCanvasResult, narrowSceneResult, type KubiScene, type KubiSceneInput, type KubiSceneRequest } from '@lines/shared';
+import { checkSceneInput, isSceneLit, narrowCanvasResult, narrowScene, narrowSceneResult, type KubiScene, type KubiSceneInput, type KubiSceneRequest } from '@lines/shared';
 import { hasCapture, KUBI_CAPTURE_MAX_BYTES, readCaptureChunk, resetKubiCaptures } from './kubiCapture.ts';
 import { unseenChange, type KubiRelayOp } from './kubiDesignRelay.ts';
 import { buildFromPlan, notAsAsked, sceneForAgent, sceneFromPlan, type SceneOutcome } from './kubiScene.ts';
@@ -370,6 +370,14 @@ describe('what reaches Kubi', () => {
     const { type, drawing, cut } = await ask({ ...drawn(seat), cut: 0 }, ['scene3d', 'drawing']);
     assert.deepEqual({ type, drawing, cut }, { type: 'editScene', drawing: true, cut: null });
   });
+
+  test('tells an older Kubi’s user why there is no light, and asks a newer one', async () => {
+    const ask = (args: Record<string, unknown>, features: KubiFeature[]) => kubiSceneMessage('r1', { ...inputOf({ nodeId: 'n', ...args }), files: [] }, features, () => assert.fail('no file is read'));
+    for (const args of [{ light: { hour: 21 } }, { light: 'none' }, { objects: [{ id: 'a', lamp: { lumens: 90 } }] }, { objects: [{ id: 'a', shade: true }] }]) {
+      await assert.rejects(ask(args, ['scene3d', 'drawing']), /has no light and no lamps yet/);
+      assert.equal((await ask(args, ['scene3d', 'drawing', 'light'])).type, 'editScene');
+    }
+  });
 });
 
 describe('what the agent hears', () => {
@@ -723,6 +731,49 @@ describe('read_plan and edit_3d with a plan, as tools', () => {
   });
 });
 
+describe('light and lamps', () => {
+  const spot = { id: 'spot', name: 'Spot', kind: 'cylinder', position: [0, 0, 0], rotation: [0, 0, 0], size: [0.1, 0.1, 0.1], lamp: { lumens: 450, beam: 36, kelvin: 3000, aim: [0, 3.09, 0] } };
+  const globe = { ...spot, id: 'globe', position: [2, 2, 0], lamp: { lumens: 900 } };
+
+  test('are taken field by field, "none" and null for none, and refused where they are no numbers', () => {
+    const { objects, light } = inputOf({ nodeId: 'n', light: { hour: 21, exposure: 'none' }, objects: [{ id: 'a', shade: true, lamp: { lumens: 450, aim: [1, 2, 3], from: null, off: false } }, { id: 'b', lamp: 'none' }, { id: 'c', lamp: { beam: 'none' } }] });
+    assert.deepEqual(light, { hour: 21, exposure: null });
+    assert.deepEqual(objects, [{ id: 'a', shade: true, lamp: { lumens: 450, aim: [1, 2, 3], from: null, off: false } }, { id: 'b', lamp: null }, { id: 'c', lamp: { beam: null } }]);
+    assert.equal(inputOf({ nodeId: 'n', light: 'none' }).light, null);
+    for (const [args, why] of [
+      [{ light: 7 }, /`light` must be \{ hour \}/],
+      [{ light: { hour: 'late' } }, /`light`\.hour must be a number/],
+      [{ objects: [{ id: 'a', lamp: true }] }, /objects\[0\]\.lamp must be \{ lumens/],
+      [{ objects: [{ id: 'a', lamp: { aim: [1, 2] } }] }, /objects\[0\]\.lamp\.aim must be \[x, y, z\] in metres/],
+      [{ objects: [{ id: 'a', lamp: { off: 'yes' } }] }, /lamp\.off must be true or false/],
+      [{ objects: [{ id: 'a', shade: 1 }] }, /shade must be true or false/],
+    ] as const) {
+      const checked = checkSceneInput({ nodeId: 'n', ...args });
+      assert.match('error' in checked ? checked.error : '', why);
+    }
+  });
+
+  test('come back from Kubi as they are, and only what makes sense of them', () => {
+    const scene = narrowScene({ ...sceneOf({ ...spot, lamp: { ...spot.lamp, off: true, more: 1 }, shade: true }, { ...globe, lamp: { beam: 30 } }), light: { hour: 21, height: 'x' } })!;
+    assert.deepEqual(scene.light, { hour: 21 });
+    assert.deepEqual(scene.objects.map((o) => [o.lamp, o.shade]), [[{ ...spot.lamp, off: true }, true], [undefined, undefined]]);
+    assert.deepEqual(['light' in narrowScene(sceneOf(seat))!, isSceneLit(narrowScene(sceneOf(seat))!), isSceneLit(scene), isSceneLit(narrowScene(sceneOf(globe))!)], [false, false, true, true]);
+  });
+
+  test('are told with what they give and use, and how much of it arrives', () => {
+    const said = (...objects: object[]) => sceneResultText(narrowSceneResult(report({ scene: sceneOf(...objects) }))!, '/pictures/3d.png');
+    const text = said(spot, globe, { ...globe, id: 'spare', lamp: { lumens: 90, off: true } });
+    assert.match(text, /Lamps: 3, 2 on, 1350 lm in all, about 15 W as LEDs/);
+    // 450 lm over 36 degrees are 1,463 cd: a ninth of that three metres away.
+    assert.match(text, /- spot: 450 lm, about 5 W as an LED, 3000 K, beam 36°, aimed at a point 3 m away, where 163 lx arrive/);
+    assert.match(text, /- globe: 900 lm, about 10 W as an LED, 2700 K, shines all round\n/);
+    assert.match(text, /- spare: .*, switched off/);
+    assert.match(text, /Its last row is the scene in its own light/);
+    assert.doesNotMatch(said(seat), /Lamps|last row/);
+    assert.match(said(...Array.from({ length: 10 }, (_, i) => ({ ...globe, id: `g${i}` }))), /2 of the lamps give no light/);
+  });
+});
+
 describe('edit_3d as a tool', () => {
   const ctx = {} as UserContext;
   const args = { name: 'Bench', objects: [seat] };
@@ -742,6 +793,10 @@ describe('edit_3d as a tool', () => {
     // Claude Code keeps 2,048 characters of a tool's description.
     assert.ok(spec && spec.description.length <= 2048, `${spec?.description.length} characters`);
     assert.equal(isUngatedLinesTool('mcp__lines__edit_3d'), true);
+    // Codex takes every explanation out of a schema over 5,000 bytes: what is left has to fit, and the text has to say what counts.
+    const bare = JSON.stringify(spec.inputSchema, (key, value) => (key === 'description' && typeof value === 'string' ? undefined : value));
+    assert.ok(bare.length < 5000, `${bare.length} bytes`);
+    for (const said of ['`light`', '`lamp`', 'lumens', '`shade`', '`lamp.from`']) assert.ok(spec.description.includes(said), said);
   });
 
   test('checks the call, runs it and answers with the scene and its picture', async () => {

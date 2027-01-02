@@ -64,6 +64,13 @@ describe('a scene made from an asset', () => {
     assert.deepEqual([keep, made.asset, made.picture], [false, undefined, '/p/1.png']);
   });
 
+  test('in the light it was in, its lamps with it', async () => {
+    const lamp = { lumens: 450, beam: 36, aim: [0, 2, 0] as [number, number, number] };
+    const k = kit({ ...scene, objects: [object('spot', { lamp }), object('cloth', { shade: true })], light: { hour: 21 } }, {});
+    await k.from();
+    assert.deepEqual([k.calls[0].input.light, k.calls[0].input.objects.map((o) => [o.lamp, o.shade])], [{ hour: 21 }, [[lamp, undefined], [undefined, true]]]);
+  });
+
   test('changed as the call says, and what comes of it is kept', async () => {
     const k = kit(scene, { k1: 'https://r2.test/k1.glb', k2: 'https://r2.test/k2.glb' });
     const made = await k.from({ name: 'Two pines', background: 'none', objects: [{ id: 'pine', position: [3, 0, 0] }, { id: 'bench', kind: 'box' }], remove: ['dog'] });

@@ -58,6 +58,7 @@ import {
   KUBI_OPENINGS,
   KUBI_PLAN_UNITS,
   KUBI_SCENE_FILES_MAX,
+  isSceneLit,
   KUBI_SCENE_KINDS,
   KUBI_SCENE_OBJECTS_MAX,
   KUBI_SCENE_VIEWS,
@@ -78,6 +79,7 @@ import {
   validateWorkflow,
   type StepForValidation,
 } from '@lines/shared';
+import { lampsText } from './lampText.ts';
 import { AGY_KUBI_JOB, AGY_TOOL_NAMES, KUBI_BRIEF, KUBI_HANDED_OVER, KUBI_HELPER_RULES, KUBI_MAY_LOOK, KUBI_WHILE_IT_RUNS, kubiDrawingRules } from './kubiAgent.ts';
 import type { KubiRelayOp, KubiRelayOutcome } from './kubiDesignRelay.ts';
 import type { CaptureOutcome } from './kubiCapture.ts';
@@ -690,6 +692,7 @@ const KUBI_TOOLS: McpToolSpec[] = [
       'Space is in metres and degrees: x to the right, y up, z towards the viewer. `position` is the middle of an object\'s underside, so what stands on the ground has y 0.\n\n' +
       'Build a thing from its real parts at their real dimensions, each with a telling id and name: a bench is slats, legs and rails, not one box. ' +
       'Parts that join must touch: work out positions from sizes. Plants and other grown or soft forms need a `file`, a .glb; if there is none, ask the user for one.\n\n' +
+      'Light only if asked: `light` (hour, or sun), `lamp` with the real lumens (90 a watt) and beam. A lamp from a photo: housing in real sizes, its glass or cloth `shade`: true, and where the bulb is a small part as the lamp, or `lamp.from`.\n\n' +
       'The answer has the data and a picture from four sides. Open it after every call and fix gaps, floating or colliding parts and wrong proportions before you say it is done.',
     noCard: true,
     inputSchema: {
@@ -738,6 +741,19 @@ const KUBI_TOOLS: McpToolSpec[] = [
               guessed: { type: 'boolean', description: 'In a drawing: its height is a guess, and is shown as one. false once somebody knows it.' },
               locked: { type: 'boolean', description: 'In a drawing: it can be picked but not dragged, for what is built.' },
               color: { type: 'string', description: 'Hex, e.g. "#8B5E3C". On a model it tints the model\'s own colours; "none" takes it away.' },
+              lamp: {
+                type: 'object',
+                description: 'Makes a shape or a model a lamp; "none" ends that. Only the fields that change. Several bulbs: several small lamps in one housing.',
+                properties: {
+                  lumens: { type: 'number', description: 'Its light, from its box. Needed for a new lamp.' },
+                  beam: { type: 'number', description: 'Degrees across, 10-120. Without it, it shines all round.' },
+                  kelvin: { type: 'number', description: '2700 is warm white, and the default; 4000 neutral.' },
+                  aim: vectorOf('The point a beam shines at, in the space `position` is in. Without it, straight down.'),
+                  from: vectorOf('Where the light comes out, same space. Without it near the top of what stands, and the lower end of what hangs.'),
+                  off: { type: 'boolean' },
+                },
+              },
+              shade: { type: 'boolean', description: 'Glass, cloth or paper round a lamp: light goes through it, and it glows. Anything else stops light.' },
               file: {
                 type: 'string',
                 description: `A model: the path of a .glb in this session's folders, at most 16 MB. The same path on several objects is sent once; at most ${KUBI_SCENE_FILES_MAX} different ones a call. It comes in its own size.`,
@@ -755,6 +771,16 @@ const KUBI_TOOLS: McpToolSpec[] = [
         unit: { type: 'string', enum: ['cm', 'm'], description: 'A drawing\'s: what lengths are shown in. Every number you send stays in metres.' },
         cut: { type: 'number', description: 'A drawing\'s: walls are cut at this height so one sees into the rooms, metres. 1.2 when it has walls; 0 shows them whole.' },
         north: { type: 'number', description: 'A drawing\'s: where north is, degrees clockwise from up.' },
+        light: {
+          type: 'object',
+          description: 'Daylight: `hour`, or `direction` and `height` of the sun. "none": as it comes, which is day, and dusk once there is a lamp.',
+          properties: {
+            hour: { type: 'number', description: '0-24, a summer day in central Europe, turned by `north`. 23 is night.' },
+            direction: { type: 'number', description: 'Where the sun is, degrees clockwise from up on the plan.' },
+            height: { type: 'number', description: 'Above the ground, degrees, -18 (night) to 90.' },
+            exposure: { type: 'number', description: 'Brighter or darker, stops.' },
+          },
+        },
         view: { type: 'string', enum: [...KUBI_SCENE_VIEWS], description: 'How the canvas shows it. Default for a new scene: corner. "camera" is the view through `camera`.' },
         camera: {
           type: 'object',
@@ -1439,7 +1465,7 @@ export function sceneResultText(r: KubiSceneResult, picture?: string, { asset, n
   if (other.length) lines.push(`Not as you sent it, so check whether it is still right:\n${other.slice(0, 40).map((o) => `- ${o}`).join('\n')}`);
   lines.push(
     picture
-      ? `Its picture, from four sides: ${picture}\nOpen it now and check your work: gaps, floating or colliding parts, wrong proportions.`
+      ? `Its picture, from four sides: ${picture}\nOpen it now and check your work: gaps, floating or colliding parts, wrong proportions.${isSceneLit(r.scene) ? ' Its last row is the scene in its own light, and how much of that arrives where.' : ''}`
       : 'There is no picture of it this time: check the numbers against each other, and say that you have not seen it.',
   );
   if (r.models.length) {
@@ -1460,6 +1486,7 @@ export function sceneResultText(r: KubiSceneResult, picture?: string, { asset, n
         ? `The scene has ${r.scene.objects.length} objects. These are the ones you sent; ${rest} (${SCENE_DATA}):\n${quoted(named)}`
         : `The scene has ${r.scene.objects.length} objects now; ${rest}.`,
   );
+  lines.push(...lampsText(r.scene));
   lines.push(...guessedText(r.scene));
   lines.push(
     drawing

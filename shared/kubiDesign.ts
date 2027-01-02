@@ -777,6 +777,35 @@ export type KubiVector = [number, number, number];
 /** A corner on the ground, [x, z], with the radius it is rounded by where it is. */
 export type KubiCorner = [number, number] | [number, number, number];
 
+/** What makes an object a lamp. Points are in the space `position` is in. */
+export interface KubiLamp {
+  lumens: number;
+  /** Degrees across; without it the lamp shines all round. */
+  beam?: number;
+  /** The colour of its light, 2700 where it is not said. */
+  kelvin?: number;
+  /** The point a beam shines at; straight down without one. */
+  aim?: KubiVector;
+  /** Where its light comes out; near its end without one. */
+  from?: KubiVector;
+  off?: true;
+}
+
+/** A scene's daylight: by the hour, or the sun by hand. */
+export interface KubiLight {
+  /** 0 to 24, a summer day in central Europe, turned by `north`. */
+  hour?: number;
+  /** Degrees clockwise from up on the plan, and above the ground. */
+  direction?: number;
+  height?: number;
+  /** Brighter or darker, in stops. */
+  exposure?: number;
+}
+
+/** As an edit says them: what is given changes, null takes it away. */
+export type KubiLampInput = { [K in keyof KubiLamp]?: (K extends 'off' ? boolean : KubiLamp[K]) | null };
+export type KubiLightInput = { [K in keyof KubiLight]?: number | null };
+
 /** What an object of a drawing may have besides its place, size and colour. */
 interface KubiPart {
   /** The group it is part of, or the wall it is let into. `position` and `rotation` are from there. */
@@ -810,6 +839,9 @@ export interface KubiSceneObject extends KubiPart {
   hidden?: boolean;
   /** What an area is filled with, and how far apart. The user's to change, in Kubi. */
   plants?: { items: { name: string; count: number }[]; spacing: number };
+  lamp?: KubiLamp;
+  /** Glass, cloth or paper round a lamp: its light goes through. */
+  shade?: true;
 }
 
 /** What only a drawing has. */
@@ -830,6 +862,7 @@ export interface KubiScene extends KubiDrawingSettings {
   camera?: { position: KubiVector; target: KubiVector };
   background?: string;
   grid: boolean;
+  light?: KubiLight;
   /** It is a page of its own, each object a layer. */
   drawing?: true;
 }
@@ -859,6 +892,9 @@ export interface KubiSceneObjectInput extends Omit<KubiPart, 'parent'> {
   color?: string | null;
   /** Null takes it out of its group. */
   parent?: string | null;
+  /** Null: it is no lamp any more. */
+  lamp?: KubiLampInput | null;
+  shade?: boolean;
 }
 
 /** What a CAD file may be drawn in. */
@@ -893,6 +929,8 @@ export interface KubiSceneInput extends KubiDrawingSettings {
   camera?: { position: KubiVector; target: KubiVector };
   background?: string | null;
   grid?: boolean;
+  /** Null: as it comes, plain or day, and dusk with a lamp. */
+  light?: KubiLightInput | null;
   /** A new scene's layer, px. */
   width?: number;
   height?: number;
@@ -932,6 +970,25 @@ function vector(v: unknown): KubiVector | null {
 function colour(v: unknown): string | null | undefined {
   if (v === null || v === 'none') return null;
   return typeof v === 'string' && v.length <= 20 ? v : undefined;
+}
+
+const LIGHT_NUMBERS = ['hour', 'direction', 'height', 'exposure'] as const;
+const LAMP_NUMBERS = ['lumens', 'beam', 'kelvin'] as const;
+const LAMP_POINTS = ['aim', 'from'] as const;
+const isNone = (v: unknown): boolean => v === null || v === 'none';
+
+/** The numbers and points of a light or a lamp as they are sent, or the first that is neither. What they may be is Kubi's to say. */
+function lit(v: unknown, numbers: readonly string[], points: readonly string[]): Record<string, unknown> | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const field of [...numbers, ...points]) {
+    if (o[field] === undefined) continue;
+    const value = isNone(o[field]) ? null : points.includes(field) ? vector(o[field]) : typeof o[field] === 'number' && Number.isFinite(o[field]) ? o[field] : undefined;
+    if (value === undefined || (value === null && !isNone(o[field]))) return { error: `.${field} must be ${points.includes(field) ? '[x, y, z] in metres' : 'a number'}, or "none".` };
+    out[field] = value;
+  }
+  return out;
 }
 
 function checkSceneObject(v: unknown, at: string): { object: KubiSceneObjectInput } | { error: string } {
@@ -984,6 +1041,17 @@ function checkSceneObject(v: unknown, at: string): { object: KubiSceneObjectInpu
     if (color === undefined) return { error: `${at}.color must be a hex colour like "#8B5E3C", or "none".` };
     object.color = color;
   }
+  if (o.lamp !== undefined) {
+    const lamp = isNone(o.lamp) ? null : lit(o.lamp, LAMP_NUMBERS, LAMP_POINTS);
+    if (!isNone(o.lamp) && !lamp) return { error: `${at}.lamp must be { lumens, beam, kelvin, aim, from, off }, or "none".` };
+    if (lamp && typeof lamp.error === 'string') return { error: `${at}.lamp${lamp.error}` };
+    const off = (o.lamp as Record<string, unknown> | null)?.off;
+    if (lamp && off !== undefined) {
+      if (off !== null && typeof off !== 'boolean') return { error: `${at}.lamp.off must be true or false.` };
+      lamp.off = off;
+    }
+    object.lamp = lamp as KubiLampInput | null;
+  }
   const part = checkPart(o, object, at);
   return part ?? { object };
 }
@@ -1017,7 +1085,7 @@ function checkPart(o: Record<string, unknown>, object: KubiSceneObjectInput, at:
     if (!(SIDES[side] as readonly unknown[]).includes(o[side])) return { error: `${at}.${side} must be ${SIDES[side].map((s) => `"${s}"`).join(' or ')}, seen from the wall's front.` };
     object[side] = o[side] as never;
   }
-  for (const flag of ['guessed', 'locked'] as const) {
+  for (const flag of ['guessed', 'locked', 'shade'] as const) {
     if (o[flag] === undefined) continue;
     if (typeof o[flag] !== 'boolean') return { error: `${at}.${flag} must be true or false.` };
     object[flag] = o[flag];
@@ -1118,6 +1186,12 @@ export function checkSceneInput(args: Record<string, unknown>): { input: KubiSce
     if (typeof args.grid !== 'boolean') return { error: '`grid` must be true or false.' };
     input.grid = args.grid;
   }
+  if (args.light !== undefined) {
+    const light = isNone(args.light) ? null : lit(args.light, LIGHT_NUMBERS, []);
+    if (!isNone(args.light) && !light) return { error: '`light` must be { hour } or { direction, height }, with `exposure` where it is to be brighter or darker, or "none".' };
+    if (light && typeof light.error === 'string') return { error: `\`light\`${light.error}` };
+    input.light = light as KubiLightInput | null;
+  }
   const settings = checkDrawingSettings(args);
   if ('error' in settings) return settings;
   if (Object.keys(settings.settings).length && !input.nodeId && !input.drawing) return { error: '`unit`, `cut` and `north` are a drawing\'s: make one with `drawing: true`.' };
@@ -1216,11 +1290,29 @@ export function narrowScene(data: unknown): KubiScene | null {
     ...(from && to ? { camera: { position: from, target: to } } : {}),
     ...(background ? { background } : {}),
     grid: d.grid === true,
+    ...narrowLight(d.light),
     ...(d.drawing === true ? { drawing: true as const, ...narrowSettings(d) } : {}),
   };
 }
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+function narrowLight(v: unknown): { light?: KubiLight } {
+  const o = v as Record<string, unknown> | null | undefined;
+  const known = LIGHT_NUMBERS.flatMap((field) => (finite(o?.[field]) ? [[field, o![field]]] : []));
+  return known.length ? { light: Object.fromEntries(known) } : {};
+}
+
+function narrowLamp(v: unknown): { lamp?: KubiLamp } {
+  const o = v as Record<string, unknown> | null | undefined;
+  if (!o || !finite(o.lumens)) return {};
+  const points = LAMP_POINTS.flatMap((field) => (vector(o[field]) ? [[field, o[field]]] : []));
+  return { lamp: { lumens: o.lumens, ...(finite(o.beam) ? { beam: o.beam } : {}), ...(finite(o.kelvin) ? { kelvin: o.kelvin } : {}), ...Object.fromEntries(points), ...(o.off === true ? { off: true } : {}) } };
+}
+
+/** Whether Kubi shows a picture in real light: with an hour, a sun or a lamp. Its sheet then has a third row, in that light. */
+export const isSceneLit = ({ light, objects }: Pick<KubiScene, 'light' | 'objects'>): boolean =>
+  light?.hour !== undefined || light?.direction !== undefined || light?.height !== undefined || objects.some((o) => o.lamp && !o.hidden);
 
 function narrowPart(o: Record<string, unknown>): Partial<KubiSceneObject> {
   const points = corners(o.points);
@@ -1242,6 +1334,8 @@ function narrowPart(o: Record<string, unknown>): Partial<KubiSceneObject> {
     ...(o.guessed === true ? { guessed: true } : {}),
     ...(o.locked === true ? { locked: true } : {}),
     ...(o.hidden === true ? { hidden: true } : {}),
+    ...narrowLamp(o.lamp),
+    ...(o.shade === true ? { shade: true } : {}),
     ...(items.length ? { plants: { items, spacing: finite(plants!.spacing) ? plants!.spacing : 0 } } : {}),
   };
 }

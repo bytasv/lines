@@ -120,6 +120,9 @@ export const KUBI_HELPER_RULES = [
   "App code is read-only for you unless the brief says it is a sync. In a sync, change only what the design needs, and run the repo's " +
     'typecheck on it.',
   '3D: mcp__lines__edit_3d makes and changes scenes, in real sizes. Change the objects of an existing scene by their ids rather than making a new one.',
+  'Light in 3D: only when it is asked for. Lamps have the values of real ones, from their box or the product page (lumens, beam, kelvin), not what merely looks good. ' +
+    'From a photo of a lamp, build its housing in real sizes and put the light where its bulb is; say which sizes you guessed. Look at the picture of it lit. ' +
+    'The report then lists the lamps to buy: how many, lumens and watts, beam, kelvin, and what each is for.',
   'If a call is refused or fails, do not work around it: go on with what still makes sense, and report it.',
   'End with a short report for the main agent, no more than a few lines: each frame or scene you made or changed by its name and id with ' +
     'what it shows, the files you changed if any, what you assumed, and what failed or is not done.',

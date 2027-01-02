@@ -19,6 +19,12 @@ export interface KubiViewThing {
   cut?: number;
 }
 
+/** The light in a view: how high the sun is, degrees, below 0 when it is gone; and how many lamps are on. */
+export interface KubiViewLight {
+  sun: number;
+  lamps: number;
+}
+
 /** Most kinds of thing one view lists (Kubi's own cap), and most places of one kind. */
 export const MAX_VIEW_THINGS = 40;
 const MAX_PLACES = 12;
@@ -56,6 +62,18 @@ export function parseViewThings(value: unknown): KubiViewThing[] {
   });
 }
 
+export function parseViewLight(value: unknown): KubiViewLight | null {
+  const l = (value ?? {}) as Record<string, unknown>;
+  return inside(l.sun, -90, 90) && Number.isInteger(l.lamps) && inside(l.lamps, 0, 1000) ? { sun: l.sun, lamps: l.lamps } : null;
+}
+
+/** The light of a view as the picture has to keep it. */
+function lightLine({ sun, lamps }: KubiViewLight): string {
+  const time = sun > 12 ? 'by day, with the sun up' : sun > 0 ? 'with a low sun' : sun > -8 ? 'at dusk, after the sun has gone' : 'at night';
+  const lit = lamps ? `, and ${lamps} lamp${lamps === 1 ? ' is' : 's are'} on` : '';
+  return `The light in it is meant as it is: it is ${time}${lit}. Keep the time of day, where the light comes from, how far each lamp reaches, its colour, and what stays dark. Add no other light, and do not brighten it.`;
+}
+
 const span = ([least, most]: [number, number]): string => (least === most ? `${most}` : `${least} to ${most}`);
 
 function thingLine({ name, count, height, width, at, within: [left, top, right, bottom], behind, cut }: KubiViewThing): string {
@@ -79,7 +97,7 @@ export const isRenderRequest = (text: string): boolean => text.startsWith(ASKS);
  * No tool names: a guest in a shared session can read it. `models` are the ones Lines takes first for this, by
  * name; without them (not read yet) the agent goes by what its own list says.
  */
-export function renderRequest(name: string, things: KubiViewThing[] = [], models: string[] = []): string {
+export function renderRequest(name: string, things: KubiViewThing[] = [], models: string[] = [], light?: KubiViewLight): string {
   const [first, ...others] = models;
   const choose = first
     ? `Use the image model ${first}${others.length ? `, and offer ${others.join(' and ')} as ${others.length > 1 ? 'alternatives' : 'the alternative'}` : ''}, unless I have asked for another one in this chat. Write its prompt yourself, and propose it to me.`
@@ -88,7 +106,8 @@ export function renderRequest(name: string, things: KubiViewThing[] = [], models
     `${ASKS}“${name}”, as if photographed from exactly here.`,
     // Held to the model's own shapes, a picture comes back as the same model with nicer surfaces.
     'The attached picture is a simplified 3D model of the view. It decides the layout: the camera angle and framing, where each thing stands, which way it faces, how large it is and what is in front of what. Keep all of that.',
-    'It does not decide what things look like. Show each one as the real thing it stands for, with its true structure, proportions, outline, textures and fine detail, even where that differs from the model: a named car as that car was really built, a pine with real needles on real branches, every plant with its own leaves and flowers and the way it grows. Do not carry over what is only the model’s: smooth or simplified shapes, clumps for foliage, wrong or missing parts, copies that are all alike. Real ground, light and sky as well. Leave out lines that only belong to the plan, such as plot and building limits.',
+    `It does not decide what things look like. Show each one as the real thing it stands for, with its true structure, proportions, outline, textures and fine detail, even where that differs from the model: a named car as that car was really built, a pine with real needles on real branches, every plant with its own leaves and flowers and the way it grows. Do not carry over what is only the model’s: smooth or simplified shapes, clumps for foliage, wrong or missing parts, copies that are all alike. ${light ? 'Real ground as well.' : 'Real ground, light and sky as well.'} Leave out lines that only belong to the plan, such as plot and building limits.`,
+    ...(light ? [lightLine(light)] : []),
     ...(things.length
       ? [
           'What is to be seen in it, by the names in the design. Places are percent from the left / from the top of the picture:\n' + things.map(thingLine).join('\n'),

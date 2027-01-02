@@ -26,7 +26,7 @@ import {
   type KubiSceneInput,
   type SessionMeta,
 } from '@lines/shared';
-import { parseViewThings, type KubiViewThing } from './renderView.ts';
+import { parseViewLight, parseViewThings, type KubiViewLight, type KubiViewThing } from './renderView.ts';
 
 export const KUBI_EMBED_PROTOCOL = 'kubi-embed/1';
 /** The `embed` query value Kubi keys its embed mode on. */
@@ -40,8 +40,8 @@ export type KubiErrorCode = 'forbidden' | 'not-found' | 'load-failed';
 export type KubiErrorReason = 'timeout' | 'network' | `http-${number}`;
 const KUBI_ERROR_REASON = /^(?:timeout|network|http-[1-5]\d\d)$/;
 /** Protocol additions a Kubi announces in `ready.features`. */
-export type KubiFeature = 'members' | 'preview' | 'unseen' | 'scene3d' | 'looks' | 'drawing' | 'annotate' | 'working';
-const KUBI_FEATURES: readonly KubiFeature[] = ['members', 'preview', 'unseen', 'scene3d', 'looks', 'drawing', 'annotate', 'working'];
+export type KubiFeature = 'members' | 'preview' | 'unseen' | 'scene3d' | 'looks' | 'drawing' | 'annotate' | 'working' | 'light';
+const KUBI_FEATURES: readonly KubiFeature[] = ['members', 'preview', 'unseen', 'scene3d', 'looks', 'drawing', 'annotate', 'working', 'light'];
 
 /**
  * One email a `members` could not apply: `no-account` (no Kubi account with that verified email
@@ -148,7 +148,7 @@ export type KubiToLines =
   /** The ones of the open page whose frame or layer is not there any more: all of them, on every change. */
   | { type: 'annotationsGone'; ids: string[] }
   /** The user wants a photorealistic picture of this 3D view: the drawing's name, the view as a JPEG, and what is to be seen in it. Only after `offerRender`. */
-  | { type: 'renderView'; name: string; picture: ArrayBuffer; things: KubiViewThing[] }
+  | { type: 'renderView'; name: string; picture: ArrayBuffer; things: KubiViewThing[]; light?: KubiViewLight }
   /** The answer to `members`: the emails that could not be added or removed, each with why. */
   | { type: 'membersResult'; ok: boolean; failed: KubiMemberFailure[] }
   /** The one answer to a `createProject`, `renderDesign` or `getCanvas`. `data` is checked by its reader. */
@@ -272,7 +272,8 @@ export type LinesToKubi =
   /**
    * Make a 3D scene, or change the objects named in one, in one undo step. Where `ready.features` has
    * `scene3d`. An object's `file` is the `key` of one of `files`. With `drawing` it is a page of its own,
-   * and a drawing's things and settings may be named, where `ready.features` has `drawing`.
+   * and a drawing's things and settings may be named, where `ready.features` has `drawing`. Light, lamps and
+   * shades go along where it has `light`.
    */
   | ({
       type: 'editScene';
@@ -434,7 +435,8 @@ export function parseKubiMessage(data: unknown): KubiToLines | null {
     case 'renderView': {
       const name = str(m.name, DESIGN_NAME_MAX);
       const picture = jpeg(m.picture);
-      return name && picture ? { type: 'renderView', name, picture, things: parseViewThings(m.things) } : null;
+      const light = parseViewLight(m.light);
+      return name && picture ? { type: 'renderView', name, picture, things: parseViewThings(m.things), ...(light ? { light } : {}) } : null;
     }
     case 'pages': {
       const ps = pages(m.pages);

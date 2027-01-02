@@ -3143,7 +3143,7 @@ function syncToCode(sessionId: string, selection: KubiSelection): void {
   });
 }
 
-type DesignView = Pick<Extract<KubiToLines, { type: 'renderView' }>, 'name' | 'picture' | 'things'>;
+type DesignView = Pick<Extract<KubiToLines, { type: 'renderView' }>, 'name' | 'picture' | 'things' | 'light'>;
 
 const SENDING_VIEW = 'Sending this view to the chat…';
 
@@ -3153,7 +3153,7 @@ const cardIsOpen = (sessionId: string): boolean => useStore.getState().sessions[
  * Render, in a drawing's 3D view: the view goes into the library, for a generation to work from, and
  * to the session's agent as an ordinary message. The agent proposes, and its card is what runs it.
  */
-async function sendView(sessionId: string, { name, picture, things }: DesignView): Promise<void> {
+async function sendView(sessionId: string, { name, picture, things, light }: DesignView): Promise<void> {
   // A message would answer the open card: turn a plan down, or dismiss a generation.
   const refused = () => {
     const open = cardIsOpen(sessionId);
@@ -3167,7 +3167,7 @@ async function sendView(sessionId: string, { name, picture, things }: DesignView
   if (!asset || refused()) return;
   const attachment = { ...(await prepareAttachment(file)), asset: asset.id };
   const models = photorealFirst(useGenStore.getState().models).map((m) => m.name);
-  send({ type: 'prompt', sessionId, text: renderRequest(name, things, models), attachments: [attachment] });
+  send({ type: 'prompt', sessionId, text: renderRequest(name, things, models, light), attachments: [attachment] });
 }
 
 /**

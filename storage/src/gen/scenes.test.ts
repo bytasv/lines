@@ -124,6 +124,17 @@ describe('3D', { skip: skipDb }, () => {
     assert.equal(wiro.sent.length, 0);
   });
 
+  test('one with light keeps it, and its first picture out of the three rows of its sheet', async () => {
+    const k = kit();
+    const lit: KubiScene = { ...scene(OAK), light: { hour: 21 }, objects: scene(OAK).objects.map((o) => ({ ...o, lamp: { lumens: 450, beam: 36 }, shade: true as const })) };
+    const tall = await plain(1280, 1512, '#fff').composite([{ input: await plain(640, 480, '#f00').png().toBuffer(), left: 0, top: 24 }]).png().toBuffer();
+    const id = await k.keep(lit, { picture: tall.toString('base64') });
+    const [a] = await k.all();
+    assert.deepEqual([a.width, a.height], [640, 480]);
+    const kept = (await k.scenes.parts(k.me, id)).scene!;
+    assert.deepEqual([kept.light, kept.objects[0].lamp, kept.objects[0].shade], [{ hour: 21 }, { lumens: 450, beam: 36 }, true]);
+  });
+
   test('a browser draws it: then it can be turned on its thumbnail, and be a picture for a model', { skip: ffmpeg ? false : 'no ffmpeg' }, async () => {
     const k = kit();
     const a = await k.library.upload(k.me, FILES[OAK], { name: 'oak.glb' });
