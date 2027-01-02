@@ -12,7 +12,7 @@ import {
   type ToolBlock,
   type TranscriptItem,
 } from '../../web/src/lib/transcript.ts';
-import { narrationLabel, taskCarries, turnSteps, type TurnStep } from '../../web/src/lib/turnSteps.ts';
+import { movedTo, narrationLabel, taskCarries, turnSteps, type TurnStep } from '../../web/src/lib/turnSteps.ts';
 
 /**
  * The Compact-level turn checklist's step inference (web/src/lib/turnSteps.ts),
@@ -494,18 +494,19 @@ describe('turnSteps with a task list', () => {
       key: 'tB',
       items: [group(update('u3', '1', 'completed'), update('u4', '2', 'in_progress'))],
     } as TranscriptItem;
-    const carries = taskCarries([turnA, turnB]);
+    const turns = [turnA, { kind: 'user', key: 'u', text: 'go on' } as TranscriptItem, turnB];
+    const carries = taskCarries(turns);
     assert.equal(carries.has('tA'), false);
     const carry = carries.get('tB')!;
     assert.deepEqual(
-      carry.map((t) => [t.subject, t.status]),
+      carry.tasks.map((t) => [t.subject, t.status]),
       [
         ['Add retry', 'in_progress'],
         ['Write tests', 'pending'],
       ],
     );
     // An unchanged carry is handed back as the same array.
-    assert.equal(taskCarries([turnA, turnB], carries).get('tB'), carry);
+    assert.equal(taskCarries(turns, carries).get('tB'), carry);
     const out = steps((turnB as { items: TranscriptItem[] }).items, true).length;
     assert.equal(out, 0, 'without its carry, updates to unknown tasks make no rows');
     const rows = turnSteps((turnB as { items: TranscriptItem[] }).items, true, carry) as TurnStep[];
@@ -612,3 +613,192 @@ describe('a turn the bridge re-sent', () => {
     });
   });
 });
+
+describe('a compaction in the middle of a turn', () => {
+  const prompt = { kind: 'user', key: 'u1', text: 'go', source: 'web' } as unknown as TranscriptItem;
+  const compact = (key: string, trigger: 'auto' | 'manual' = 'auto') =>
+    ({ kind: 'context-compact', key, data: { phase: 'done', trigger, preTokens: 900, postTokens: 90 } }) as TranscriptItem;
+  const work = (id: string) => group(tool(id, 'Bash', { command: `echo ${id}` }));
+  const kinds = (items: TranscriptItem[]) => items.map((i) => i.kind);
+  /** The one turn card of `items`, as its rows: a step's label, status and calls, or a marker's key. */
+  const rows = (items: TranscriptItem[], live = true) => {
+    const cards = foldAgentTurns([prompt, ...items]).filter((i) => i.kind === 'agent-turn');
+    assert.equal(cards.length, 1);
+    return turnSteps(cards[0].items, live).map((e) =>
+      e.kind === 'step' ? [e.label, e.status, e.tools.map((t) => t.id).join()] : e.item.key,
+    );
+  };
+  const started = [
+    group(create('k1', 1, 'Read'), create('k2', 2, 'Build'), create('k3', 3, 'Ship'), update('u1', '1', 'in_progress')),
+    work('t1'),
+  ];
+
+  test('one list with current statuses, the marker after the task that was running', () => {
+    const items = [
+      ...started,
+      compact('c1'),
+      work('t2'),
+      group(update('u2', '1', 'completed'), update('u3', '2', 'in_progress')),
+      work('t3'),
+    ];
+    assert.deepEqual(rows(items), [['Read', 'done', 't1,t2'], 'c1', ['Build', 'active', 't3'], ['Ship', 'pending', '']]);
+  });
+
+  test('work after it stays under the running task when no task call follows', () => {
+    assert.deepEqual(rows([...started, compact('c1'), work('t2'), work('t3')]), [
+      ['Read', 'active', 't1,t2,t3'],
+      'c1',
+      ['Build', 'pending', ''],
+      ['Ship', 'pending', ''],
+    ]);
+  });
+
+  test('each of two markers follows its own task', () => {
+    const next = group(update('u2', '1', 'completed'), update('u3', '2', 'in_progress'));
+    const items = [...started, compact('c1'), next, work('t2'), compact('c2'), work('t3')];
+    assert.deepEqual(rows(items), [['Read', 'done', 't1'], 'c1', ['Build', 'active', 't2,t3'], 'c2', ['Ship', 'pending', '']]);
+  });
+
+  test('with no task running it keeps its place above or below the list', () => {
+    const plan = group(create('k1', 1, 'Read'), update('u1', '1', 'in_progress'));
+    const end = group(update('u2', '1', 'completed'));
+    assert.deepEqual(rows([work('t1'), compact('c1'), plan, work('t2'), end, compact('c2'), work('t3')], false), [
+      ['Run echo t1', 'done', 't1'],
+      'c1',
+      ['Read', 'done', 't2'],
+      'c2',
+      ['Run echo t3', 'done', 't3'],
+    ]);
+  });
+
+  test('it is kept when its task is deleted, and so is the work', () => {
+    assert.deepEqual(rows([...started, compact('c1'), group(update('u2', '1', 'deleted'))]), [
+      ['Run echo t1', 'done', 't1'],
+      ['Build', 'pending', ''],
+      ['Ship', 'pending', ''],
+      'c1',
+    ]);
+  });
+
+  test('between inferred steps it sits where it happened', () => {
+    assert.deepEqual(rows([work('t1'), compact('c1'), work('t2')]), [
+      ['Run echo t1', 'done', 't1'],
+      'c1',
+      ['Run echo t2', 'active', 't2'],
+    ]);
+  });
+
+  test('a turn of text alone gets no empty card', () => {
+    const fold = (...items: TranscriptItem[]) => kinds(foldAgentTurns([prompt, ...items]));
+    assert.deepEqual(fold(say('a1', 'Half.'), compact('c1'), say('a2', 'The answer.'), result('r1', false)), [
+      'user', 'agent-turn', 'assistant',
+    ]);
+    assert.deepEqual(fold(say('a1', 'Half.'), compact('c1'), say('a2', 'The answer.')), [
+      'user', 'assistant', 'context-compact', 'assistant',
+    ]);
+    assert.deepEqual(fold(say('a1', 'The answer.'), compact('c1'), result('r1', false)), [
+      'user', 'context-compact', 'result', 'assistant',
+    ]);
+  });
+
+  test('between turns, or asked for by hand, it stands on its own', () => {
+    const fold = (...items: TranscriptItem[]) => kinds(foldAgentTurns([prompt, ...items]));
+    assert.deepEqual(fold(work('t1'), result('r1', false), compact('c1')), ['user', 'agent-turn', 'context-compact']);
+    assert.deepEqual(fold(work('t1'), compact('c1', 'manual'), work('t2')), [
+      'user', 'agent-turn', 'context-compact', 'agent-turn',
+    ]);
+    assert.deepEqual(fold(compact('c1'), work('t1')), ['user', 'context-compact', 'agent-turn']);
+    // An attempt the bridge re-sent has not settled the turn.
+    assert.deepEqual(fold(work('t1'), lost('r1'), compact('c1'), work('t2')), ['user', 'agent-turn']);
+  });
+
+  test('calls after it start a group of their own', () => {
+    const call = (seq: number, id: string) =>
+      ({ seq, ts: seq, kind: 'sdk', data: { type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Read', input: {} }] } } }) as TranscriptEvent;
+    const marker = { seq: 2, ts: 2, kind: 'context-compact', data: { phase: 'done', trigger: 'auto' } } as TranscriptEvent;
+    const { items } = buildTranscript([call(1, 't1'), marker, call(3, 't2')], true);
+    assert.deepEqual(kinds(items), ['tool-group', 'context-compact', 'tool-group']);
+  });
+});
+
+describe('a turn cut by a question, a plan card or a message', () => {
+  const prompt = (key: string) => ({ kind: 'user', key, text: 'go', source: 'web' }) as unknown as TranscriptItem;
+  const message = (key: string) => ({ kind: 'interject', key, text: 'also this' }) as unknown as TranscriptItem;
+  const question = (key: string) =>
+    ({ kind: 'permission', key, data: { requestId: key, toolName: 'AskUserQuestion', input: {} }, resolution: 'allow' }) as unknown as TranscriptItem;
+  const work = (id: string) => group(tool(id, 'Bash', { command: `echo ${id}` }));
+  /** What is on screen: each card's rows, and the key of every other item. */
+  const screen = (items: TranscriptItem[], live = false) => {
+    const folded = foldAgentTurns(items);
+    const carries = taskCarries(folded);
+    return folded.map((i) =>
+      i.kind === 'agent-turn'
+        ? turnSteps(i.items, live && i === folded.at(-1), carries.get(i.key)).map((e) =>
+            e.kind === 'step' ? [e.label, e.status, e.tools.map((t) => t.id).join()] : e.item.key,
+          )
+        : i.key,
+    );
+  };
+  const started = [
+    prompt('u1'),
+    group(create('k1', 1, 'Read'), create('k2', 2, 'Build'), create('k3', 3, 'Ship'), update('s1', '1', 'in_progress')),
+    work('t1'),
+    group(update('s2', '1', 'completed'), update('s3', '2', 'in_progress')),
+    work('t2'),
+  ];
+  const finish = group(update('s4', '2', 'completed'), update('s5', '3', 'in_progress'));
+
+  test('each task has one row: finished ones above, open ones below with all their work', () => {
+    for (const cut of [message('m1'), question('m1')]) {
+      assert.deepEqual(screen([...started, cut, work('t3'), finish, work('t4')], true), [
+        'u1',
+        [['Read', 'done', 't1']],
+        'm1',
+        [['Build', 'done', 't2,t3'], ['Ship', 'active', 't4']],
+      ]);
+    }
+  });
+
+  test('the list goes on below when no task call follows', () => {
+    assert.deepEqual(screen([...started, message('m1'), work('t3')], true).at(-1), [
+      ['Build', 'active', 't2,t3'],
+      ['Ship', 'pending', ''],
+    ]);
+  });
+
+  test('until work goes on below, and when only words follow, the list stays above', () => {
+    const above = [['Read', 'done', 't1'], ['Build', 'pending', 't2'], ['Ship', 'pending', '']];
+    assert.deepEqual(screen([...started, question('q1')], true), ['u1', above, 'q1']);
+    assert.deepEqual(screen([...started, message('m1'), say('a1', 'Fine.')]), ['u1', above, 'm1', 'a1']);
+  });
+
+  test('work moves on through every cut, and an emptied card has no rows', () => {
+    const plan = [prompt('u1'), group(create('k1', 1, 'Read'), update('s1', '1', 'in_progress')), work('t1')];
+    assert.deepEqual(screen([...plan, message('m1'), work('t2'), message('m2'), work('t3')]), [
+      'u1', [], 'm1', [], 'm2', [['Read', 'pending', 't1,t2,t3']],
+    ]);
+  });
+
+  test('a call that moved is found in the card that shows it', () => {
+    const folded = foldAgentTurns([...started, message('m1'), work('t3')]);
+    const has = (id: string) => (items: TranscriptItem[]) => items.some((i) => i.kind === 'tool-group' && i.tools.some((t) => t.id === id));
+    assert.equal(movedTo(taskCarries(folded), has('t2')), folded.at(-1)!.key);
+    assert.equal(movedTo(taskCarries(folded), has('t1')), undefined);
+  });
+
+  test('the next prompt starts a list of its own, and leaves the one above alone', () => {
+    const next = [prompt('u2'), group(update('s4', '2', 'completed'))];
+    const out = screen([...started, result('r1', false), ...next]);
+    assert.deepEqual(out[1], [['Read', 'done', 't1'], ['Build', 'pending', 't2'], ['Ship', 'pending', '']]);
+    assert.deepEqual(out.at(-1), [['Build', 'done', ''], ['Ship', 'pending', '']]);
+  });
+
+  test('a rebuild hands back the same entries, and new work makes a new one', () => {
+    const items = [...started, message('m1'), work('t3')];
+    const folded = foldAgentTurns(items);
+    const carries = taskCarries(folded);
+    for (const [key, carry] of taskCarries(folded, carries)) assert.equal(carry, carries.get(key));
+  });
+
+});
+

@@ -123,6 +123,14 @@ describe('quickTurns', () => {
     assert.deepEqual(kinds(wrapped(items)!.items), ['assistant', 'result']);
   });
 
+  test('a compaction in the middle of a turn stays visible, the work on both sides is one row', () => {
+    const compact = ev('context-compact', { phase: 'done', trigger: 'auto' });
+    const items = settled(build(user(), uses('t1'), compact, uses('t2'), says('Answer.', QUICK), result()));
+    assert.deepEqual(kinds(items), ['user', 'context-compact', 'quick-turn']);
+    assert.deepEqual(kinds(wrapped(items)!.items), ['tool-group', 'tool-group', 'assistant', 'result']);
+    assert.deepEqual(kinds(foldAgentTurns(items)), ['user', 'context-compact', 'quick-turn']);
+  });
+
   test('two turns with no message between them are two rows', () => {
     const items = settled(build(user(), says('One.', QUICK), result(), uses('t1'), says('Two.', { title: 'Then this' }), result()));
     assert.deepEqual(items.map((i) => (i.kind === 'quick-turn' ? i.quick.title : i.kind)), ['user', 'It works now', 'Then this']);
@@ -208,7 +216,7 @@ test('open tasks carry past a wrapped turn', () => {
     const turn = items.filter((i) => i.kind === 'agent-turn').at(-1)!;
     return taskCarries(items).get(turn.key);
   };
-  assert.equal(carried(quick)?.length, 1);
+  assert.equal(carried(quick)?.tasks.length, 1);
   assert.deepEqual(carried(quick), carried(plain));
   // What a turn's steps are does not change with how it is wrapped.
   const inside = wrapped(quick)!.items;

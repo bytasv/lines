@@ -712,6 +712,8 @@ export function buildTranscript(
         }
         const item: ContextCompactItem = { kind: 'context-compact', key: `c${event.seq}`, data };
         openCompact = data.phase === 'requested' ? item : null;
+        // Calls after the marker must not join the group above it.
+        main.openGroup = null;
         items.push(item);
         break;
       }
@@ -1329,6 +1331,22 @@ export function isTurnBoundary(it: TranscriptItem): boolean {
 }
 
 /**
+ * An automatic compaction while the turn whose `work` so far is given still runs. The
+ * agent carries on with the same task list, so the marker belongs inside the turn
+ * instead of ending it. One after a settled result, or asked for by hand, is a row of
+ * its own.
+ */
+export function compactsMidTurn(item: TranscriptItem, work: readonly TranscriptItem[]): boolean {
+  return (
+    item.kind === 'context-compact' &&
+    item.data.phase === 'done' &&
+    item.data.trigger !== 'manual' &&
+    work.length > 0 &&
+    !work.some((i) => i.kind === 'result' && !i.recovering)
+  );
+}
+
+/**
  * Fold each agent turn (everything the agent produced between one
  * user prompt and the next boundary) into a single collapsible `agent-turn` item.
  * User prompts, session-init, and workflow dividers are boundaries that stay visible.
@@ -1337,7 +1355,8 @@ export function isTurnBoundary(it: TranscriptItem): boolean {
  * The plan-review card is also a boundary so a pending plan is always presented
  * as its own item — exploration folds away, the plan stays visible. An
  * AskUserQuestion card gets the same treatment: the question and the answer are a
- * decision the reader comes back to, not a step inside a turn.
+ * decision the reader comes back to, not a step inside a turn. A compaction in the
+ * middle of a turn is no boundary ({@link compactsMidTurn}).
  */
 export function foldAgentTurns(items: TranscriptItem[]): TranscriptItem[] {
   const out: TranscriptItem[] = [];
@@ -1346,8 +1365,9 @@ export function foldAgentTurns(items: TranscriptItem[]): TranscriptItem[] {
     if (turn.length === 0) return;
     // A lone tool group still folds: the turn card's checklist is how a turn shows
     // progress, and a live turn starts as exactly one group. Attempts the bridge
-    // re-sent render nothing, so they don't make a turn worth a card either.
-    const shown = turn.filter((i) => !(i.kind === 'result' && i.recovering));
+    // re-sent render nothing, so they don't make a turn worth a card either. Nor does
+    // a compaction marker: beside a text-only answer the card would be empty.
+    const shown = turn.filter((i) => !(i.kind === 'result' && i.recovering) && i.kind !== 'context-compact');
     if (shown.length === 0 || (shown.length === 1 && shown[0].kind !== 'tool-group')) out.push(...turn);
     else out.push({ kind: 'agent-turn', key: `t${turn[0].key}`, items: turn });
   };
@@ -1382,7 +1402,7 @@ export function foldAgentTurns(items: TranscriptItem[]): TranscriptItem[] {
     buf = [];
   };
   for (const it of items) {
-    if (isTurnBoundary(it)) {
+    if (isTurnBoundary(it) && !compactsMidTurn(it, buf)) {
       flush();
       out.push(it);
     } else {

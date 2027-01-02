@@ -1874,6 +1874,9 @@
         "readAppTokens",
         "turnSteps",
         "taskCarries",
+        "TaskCarry",
+        "movedTo",
+        "compactsMidTurn",
         "TurnChecklist",
         "TurnStep",
         "TurnPassthrough",
@@ -1965,7 +1968,10 @@
         "a web image is never fetched; a file on the machine is a file chip whose small preview is read through the bridge, only for a settled reply, only near the view",
         "a settled reply ends in one file strip of its local media files, folded per reply and kept in localStorage; a file that cannot be shown leaves it, and when all are gone the strip goes",
         "a strip tile and a file card's picture are square with the whole file inside; a chip's mark stays cropped",
-        "Text written right before an ExitPlanMode plan card is not folded away, so the answer to a question shows above the card; text followed by an edit or another tool stays folded."
+        "Text written right before an ExitPlanMode plan card is not folded away, so the answer to a question shows above the card; text followed by an edit or another tool stays folded.",
+        "a question, a plan card, a message sent meanwhile or a workflow marker cuts a turn into several cards, and each task still has exactly one row: a finished task stays in the card where it finished, an open one moves to the last card that makes a tool call, with its earlier work; a card with only words keeps the list above it (movedTo finds the card a call now sits in, for search)",
+        "an automatic compaction in the middle of a turn does not end it (compactsMidTurn): one list, the compaction marker right after the task that was running, and work after it stays under that task; a manual compaction, or one after a settled result, stays a row of its own",
+        "work under a task that was deleted later stays visible as ordinary steps above the list, rather than vanishing"
       ],
       "architecturalRules": [
         "user and agent transcript text share one markdown renderer instead of separate text-rendering paths; ColorizedText.tsx deleted as dead code",
@@ -2512,7 +2518,8 @@
         "summarizeMcpUsage",
         "McpCall",
         "McpUsage",
-        "McpConnectionsUsed"
+        "McpConnectionsUsed",
+        "compactsMidTurn"
       ],
       "tests": [
         "server/src/sessions.context.test.ts",

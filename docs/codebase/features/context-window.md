@@ -146,6 +146,11 @@ The browser renders `'context-compact'` transcript events as a divider line ("Co
 upgraded in place to "Compacted: X → Y tokens" or an error), and the indicator recomputes its
 ring/warning from `effectiveContextTokens` on every `SessionMeta` update.
 
+The divider of an automatic compaction in the middle of a turn is drawn inside that turn's checklist,
+right after the task that was running, so the turn reads as one list (see
+[transcript-rendering](transcript-rendering.md)). A manual compaction, or one after a settled reply, is
+drawn as a divider between turns.
+
 ## Dependencies
 
 - `@anthropic-ai/claude-agent-sdk`'s `Query.getContextUsage()` control request (worker-only;

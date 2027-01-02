@@ -29,8 +29,8 @@ export interface TurnStep {
 /**
  * An item that never hides inside a step: something the user has to act on (a
  * pending permission), the record of a decision the user made on one (it stays
- * where they answered it), or the record of a turn that ended badly — the only
- * mount point for Retry.
+ * where they answered it), the record of a turn that ended badly — the only
+ * mount point for Retry — or a compaction in the middle of the turn.
  */
 export interface TurnPassthrough {
   kind: 'passthrough';
@@ -51,8 +51,7 @@ export function isPassthrough(item: TranscriptItem): boolean {
   // Live text is never folded away (foldAgentTurns normally keeps it out of the card).
   if (item.kind === 'interject' || item.kind === 'streaming') return true;
   if (item.kind === 'permission') return !item.resolution || answeredByPerson(item);
-  if (item.kind === 'result') return true;
-  return false;
+  return item.kind === 'result' || item.kind === 'context-compact';
 }
 
 /**
@@ -488,56 +487,111 @@ function sameTasks(a: readonly TaskState[], b: readonly TaskState[]): boolean {
   );
 }
 
-/**
- * The open tasks (not completed) each folded turn starts with, keyed by the
- * turn's key — the list carries across turns, so a turn can finish what an
- * earlier one planned. Turns that start with none are absent. An entry equal
- * to the one in `prev` is handed back as-is, so a memoized row sees no change.
- */
-export function taskCarries(
-  items: TranscriptItem[],
-  prev?: ReadonlyMap<string, readonly TaskState[]>,
-): Map<string, readonly TaskState[]> {
-  const out = new Map<string, readonly TaskState[]>();
-  const tasks: TaskState[] = [];
-  const apply = (item: TranscriptItem) => {
-    for (const t of taskCalls(item)) applyTaskCall(tasks, t);
-  };
-  for (const item of items) {
-    if (item.kind !== 'agent-turn' && item.kind !== 'quick-turn') {
-      apply(item);
-      continue;
-    }
-    const open = tasks.filter((t) => t.status !== 'completed');
-    if (open.length > 0) {
-      const old = prev?.get(item.key);
-      out.set(item.key, old && sameTasks(old, open) ? old : open);
-    }
-    for (const child of item.items) apply(child);
-    // Completed tasks never carry; dropping them keeps the walk short.
-    for (let i = tasks.length - 1; i >= 0; i--) if (tasks[i].status === 'completed') tasks.splice(i, 1);
-  }
-  return out;
-}
-
+/** The work done while a task was in progress. */
 interface Bucket {
   items: TranscriptItem[];
   tools: ToolBlock[];
 }
 
+/** What a folded turn's task list has to know of the cards around it. */
+export interface TaskCarry {
+  /** The open tasks (not completed) it starts with. */
+  tasks: readonly TaskState[];
+  /**
+   * Set when an earlier card of the same turn showed the list: this one goes on with it.
+   * `done` are the tasks finished up there, `work` what was done on the open ones, by
+   * `createdBy`.
+   */
+  from?: { done: readonly TaskState[]; work: ReadonlyMap<string, Bucket> };
+  /** The tasks (`createdBy`) a later card of the same turn goes on with: no row here. */
+  moved?: readonly string[];
+}
+
+const NO_CARRY: TaskCarry = { tasks: [] };
+
+const sameList = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+function sameCarry(a: TaskCarry, b: TaskCarry): boolean {
+  if (!sameTasks(a.tasks, b.tasks) || !sameList(a.moved ?? [], b.moved ?? [])) return false;
+  if (!a.from || !b.from) return a.from === b.from;
+  const { work } = b.from;
+  return (
+    sameTasks(a.from.done, b.from.done) &&
+    a.from.work.size === work.size &&
+    [...a.from.work].every(([id, w]) => sameList(w.items, work.get(id)?.items ?? []))
+  );
+}
+
 /**
- * A turn the agent kept a task list in: one row per task (open ones carried in
- * from earlier turns, then the ones created here), each holding the work done
- * while it was in progress. Work before the first task starts, and after the
- * last one ends, keeps its inferred steps above and below the list. Passthrough
- * items follow the list.
+ * What each folded turn's task list starts with, keyed by the turn's key: the list
+ * carries across turns, so a turn can finish what an earlier one planned. Turns with
+ * nothing to know are absent. An entry equal to the one in `prev` is handed back
+ * as-is, so a memoized row sees no change.
+ *
+ * A question, a plan card or a message sent meanwhile cuts one turn into several cards.
+ * Every task has its row in one of them only: a finished one in the card it was finished
+ * in, an open one, with all the work done on it, in the last card that made a call.
  */
-function taskSteps(items: TranscriptItem[], live: boolean, carry: readonly TaskState[]): TurnEntry[] {
-  const tasks: TaskState[] = carry.map((t) => ({ ...t }));
+export function taskCarries(items: TranscriptItem[], prev?: ReadonlyMap<string, TaskCarry>): Map<string, TaskCarry> {
+  const out = new Map<string, TaskCarry>();
+  const tasks: TaskState[] = [];
+  /** The last card of the running turn that shows the list. */
+  let holder: { key: string; items: TranscriptItem[] } | null = null;
+  const apply = (item: TranscriptItem) => {
+    for (const t of taskCalls(item)) applyTaskCall(tasks, t);
+  };
+  const settles = (item: TranscriptItem) => item.kind === 'result' && !item.recovering;
+  const endTurn = () => {
+    holder = null;
+    for (let i = tasks.length - 1; i >= 0; i--) if (tasks[i].status === 'completed') tasks.splice(i, 1);
+  };
+  for (const item of items) {
+    if (item.kind !== 'agent-turn' && item.kind !== 'quick-turn') {
+      apply(item);
+      if (item.kind === 'user' || settles(item)) endTurn();
+      continue;
+    }
+    const open = tasks.filter((t) => t.status !== 'completed');
+    // Without a call of its own a card is words only, and the list stays where it is.
+    const from: typeof holder = item.items.some((i) => i.kind === 'tool-group') ? holder : null;
+    if (from) {
+      const carry = out.get(from.key) ?? NO_CARRY;
+      const { buckets } = runTasks(from.items, carry);
+      out.set(from.key, { ...carry, moved: open.map((t) => t.createdBy) });
+      const work = new Map(open.flatMap((t) => (buckets.has(t.createdBy) ? [[t.createdBy, buckets.get(t.createdBy)!]] : [])));
+      out.set(item.key, { tasks: open, from: { done: tasks.filter((t) => t.status === 'completed'), work } });
+    } else if (open.length > 0) {
+      out.set(item.key, { tasks: open });
+    }
+    if (from || item.items.some((i) => taskCalls(i).length > 0)) holder = item;
+    for (const child of item.items) apply(child);
+    if (item.items.some(settles)) endTurn();
+  }
+  for (const [key, carry] of out) {
+    const old = prev?.get(key);
+    if (old && sameCarry(old, carry)) out.set(key, old);
+  }
+  return out;
+}
+
+/** The card that shows the call or message `find` matches, when its task moved there from an earlier one. */
+export function movedTo(
+  carries: ReadonlyMap<string, TaskCarry>,
+  find: (items: TranscriptItem[]) => boolean,
+): string | undefined {
+  // The last card that has it: work can move more than once.
+  return [...carries].filter(([, c]) => c.from && [...c.from.work.values()].some((w) => find(w.items))).at(-1)?.[0];
+}
+
+/** Walks a turn's items through its task list: the tasks at its end, and where its work went. */
+function runTasks(items: TranscriptItem[], carry: TaskCarry) {
+  const tasks: TaskState[] = [...(carry.from?.done ?? []), ...carry.tasks].map((t) => ({ ...t }));
   const buckets = new Map<string, Bucket>();
+  for (const [id, w] of carry.from?.work ?? []) buckets.set(id, { items: [...w.items], tools: [...w.tools] });
   const before: TranscriptItem[] = [];
   const after: TranscriptItem[] = [];
   const passthrough: TranscriptItem[] = [];
+  const compactions: { task: string; item: TranscriptItem }[] = [];
   let owner: string | null = tasks.find((t) => t.status === 'in_progress')?.createdBy ?? null;
   let started = owner !== null;
 
@@ -554,6 +608,11 @@ function taskSteps(items: TranscriptItem[], live: boolean, carry: readonly TaskS
 
   for (const item of items) {
     if (isQuietResult(item)) continue;
+    if (item.kind === 'context-compact') {
+      if (owner) compactions.push({ task: owner, item });
+      else push(item, []);
+      continue;
+    }
     if (isPassthrough(item)) {
       passthrough.push(item);
       continue;
@@ -582,9 +641,30 @@ function taskSteps(items: TranscriptItem[], live: boolean, carry: readonly TaskS
     }
   }
 
+  return { tasks, buckets, before, after, passthrough, compactions, owner, started };
+}
+
+/**
+ * A turn the agent kept a task list in: one row per task (open ones carried in
+ * from earlier turns, then the ones created here), each holding the work done
+ * while it was in progress. Work before the first task starts, and after the
+ * last one ends, keeps its inferred steps above and below the list, and so does
+ * the work of a task dropped since, above it. Passthrough items follow the list,
+ * except a compaction: it follows the task it happened in.
+ */
+function taskSteps(items: TranscriptItem[], live: boolean, carry: TaskCarry): TurnEntry[] {
+  const { tasks: all, buckets, before, after, passthrough, compactions, owner, started } = runTasks(items, carry);
+  // Each task has one row in the whole turn (taskCarries).
+  const above = new Set(carry.from?.done.map((t) => t.createdBy));
+  const elsewhere = (t: TaskState) =>
+    !!carry.moved?.includes(t.createdBy) ||
+    (above.has(t.createdBy) && t.status === 'completed' && !buckets.has(t.createdBy));
+  const tasks = all.filter((t) => !elsewhere(t));
+  const dropped = [...buckets].filter(([id]) => !all.some((t) => t.createdBy === id)).flatMap(([, b]) => b.items);
+
   const out: TurnEntry[] = [];
   // Work before any task started is still live only while no task has.
-  out.push(...inferSteps(before, live && !started));
+  out.push(...inferSteps([...dropped, ...before], live && !started));
   for (const task of tasks) {
     const b = buckets.get(task.createdBy) ?? { items: [], tools: [] };
     const status: TurnStep['status'] =
@@ -597,18 +677,24 @@ function taskSteps(items: TranscriptItem[], live: boolean, carry: readonly TaskS
       items: b.items,
       tools: b.tools,
     });
+    for (const c of compactions) if (c.task === task.createdBy) out.push({ kind: 'passthrough', item: c.item });
   }
   out.push(...inferSteps(after, live && owner === null));
+  // The task a compaction happened in may have been deleted since, or have moved on.
+  for (const c of compactions) {
+    if (!tasks.some((t) => t.createdBy === c.task)) out.push({ kind: 'passthrough', item: c.item });
+  }
   for (const item of passthrough) out.push({ kind: 'passthrough', item });
   return out;
 }
 
 /**
  * Splits a folded turn's items into checklist entries. `live` is whether the
- * turn is still running: only then can a step be `active`. `carry` is the task
- * list the turn started with ({@link taskCarries}); when the turn itself makes a
- * task call, the rows are those tasks, otherwise steps are inferred.
+ * turn is still running: only then can a step be `active`. `carry` is what its task
+ * list starts with ({@link taskCarries}); when the turn itself makes a task call, or goes
+ * on with the list of a card above, the rows are those tasks, otherwise steps are inferred.
  */
-export function turnSteps(items: TranscriptItem[], live: boolean, carry: readonly TaskState[] = []): TurnEntry[] {
-  return items.some((i) => taskCalls(i).length > 0) ? taskSteps(items, live, carry) : inferSteps(items, live);
+export function turnSteps(items: TranscriptItem[], live: boolean, carry: TaskCarry = NO_CARRY): TurnEntry[] {
+  const goesOn = !!carry.from && carry.tasks.length > 0;
+  return goesOn || items.some((i) => taskCalls(i).length > 0) ? taskSteps(items, live, carry) : inferSteps(items, live);
 }

@@ -94,9 +94,8 @@ How everything in the transcript is drawn: text, tool calls, and subagent runs.
 - `web/src/components/ActivityRow.tsx` — renders the same `agentMeta`/`MAIN_AGENT_META` glyph the
   settled card will use (dimmed, no spinner; the phase label shimmers via `.lines-shimmer-text`). In step mode it is the in-progress checklist row's markup, so the two swap without moving the text.
 
-- `web/src/lib/turnSteps.ts` — `turnSteps` (steps and passthrough entries for one turn), `taskCarries`
-  (open tasks each turn starts with), `narrationLabel`, `TurnStep`, `TurnPassthrough`, `TurnEntry`,
-  `TaskState`; pure, runtime-importing only `toolFields` and `mcpTools` plus types
+- `web/src/lib/turnSteps.ts` — `turnSteps` (steps and passthrough entries for one turn), `taskCarries` (what each turn's task list starts with), `movedTo`,
+  `narrationLabel`, `TurnStep`, `TurnPassthrough`, `TurnEntry`, `TaskState`, `TaskCarry`; pure, runtime-importing only `toolFields` and `mcpTools` plus types
 - `web/src/lib/mcpTools.ts` — `parseMcpToolName`, `humanizeToolName`, `mcpProvider`, `mcpToolTitle`,
   `mcpGroupKey`: an MCP tool's `mcp__<server>__<tool>` name as a provider and a readable tool name
 - `web/src/components/McpToolLabel.tsx` — `McpToolLabel` (dimmed provider, tool name) and
@@ -115,7 +114,7 @@ How everything in the transcript is drawn: text, tool calls, and subagent runs.
 - `web/src/lib/transcript.ts` (`foldAgentTurns`) — a lone tool group folds into a card; trailing
   streaming text splits out beside the card, as the finished answer does. A group made only of `ExitPlanMode`
   calls does not end that search, so text written right before a plan card shows above it; an edit or another tool
-  after the text still folds it
+  after the text still folds it. An automatic compaction in the middle of a turn does not end it (`compactsMidTurn`)
 - `server/src/sessions.ts` — `TASK_LIST_PROMPT` (task list and Bash `description` section) and
   `CLAUDE_CODE_ENABLE_TODO_TOOLS` in `buildQueryOptions`
 ## Symbols
@@ -357,7 +356,10 @@ flat list. Steps come from one of two sources:
   labelled by its subject (its active form while in progress). Tool calls made while a task is in
   progress sit under its row; the task-tool calls themselves get no row. Work before the first task
   and after the last shows as inferred steps above and below the list. Tasks still open when a turn
-  starts carry in from earlier turns (`taskCarries`). The task list is requested per session: the
+  starts carry in from earlier turns (`taskCarries`). When a question, a plan card, a message sent
+  meanwhile or a workflow marker cuts the turn into several cards, each task still has one row: a finished
+  task stays in the card where it finished, and an open one moves to the last card that makes a tool call,
+  with its earlier work. A card with only words keeps the list above it. The task list is requested per session: the
   CLI's task tools are enabled (`CLAUDE_CODE_ENABLE_TODO_TOOLS`) and a system-prompt section asks for
   one on multi-step work (both in `sessions.ts`). Whether the agent follows it is up to the model.
 - **Inferred steps**, otherwise. Narrated text opens a step, labelled by its first sentence with
@@ -681,6 +683,10 @@ item of its own, and is shown only while it still applies to the last result. Ol
   since no step names those yet.
 - A task list is a presentation source only: no event is added, and old transcripts holding task calls reflow on
   reload.
+- A compaction in the middle of a turn stays inside it: one list with current statuses, and the
+  compaction line sits right after the task that was running. A manual compaction, or one after a
+  settled reply, is a row of its own between turns.
+- Work done under a task that was later deleted stays visible as ordinary steps above the list.
 
 ## Architectural rules
 

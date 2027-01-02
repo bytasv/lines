@@ -118,7 +118,7 @@ import { TurnChecklist } from './TurnChecklist';
 import { spokenView } from '../lib/speechSelector';
 import { quickTurns, replyText } from '../lib/quickView';
 import { latestDesignTurn, noteDesignTurn } from '../lib/kubiPreview';
-import { taskCarries, turnSteps, type TaskState } from '../lib/turnSteps';
+import { movedTo, taskCarries, turnSteps, type TaskCarry } from '../lib/turnSteps';
 
 /**
  * A workflow marker the transcript renders. Only the load-bearing ones do — see
@@ -991,8 +991,8 @@ const Item = memo(function Item({
   /** This row is a child of an `agent-turn` card. A successful
    *  result renders nothing there — the turn header already carries its figures. */
   inTurn?: boolean;
-  /** An `agent-turn`'s open tasks carried in from earlier turns (see taskCarries). */
-  taskCarry?: readonly TaskState[];
+  /** What an `agent-turn`'s task list starts with (see taskCarries). */
+  taskCarry?: TaskCarry;
   /** The live `agent-turn` is still the transcript's last item (see AgentTurn). */
   atTail?: boolean;
   /** Quick view: this short version's full reply is open, and what opens and closes it. */
@@ -1261,7 +1261,7 @@ function QuickTurn({
   sessionId: string;
   onImage: (src: string) => void;
   renderNested: (items: TranscriptItem[]) => ReactNode;
-  taskCarry?: readonly TaskState[];
+  taskCarry?: TaskCarry;
   open: boolean;
   onToggle?: (key: string) => void;
   reading: boolean;
@@ -1331,7 +1331,7 @@ const AgentTurn = memo(function AgentTurn({
   renderNested: (items: TranscriptItem[]) => ReactNode;
   retryKey?: string | null;
   activeGroupKey?: string | null;
-  taskCarry?: readonly TaskState[];
+  taskCarry?: TaskCarry;
   atTail: boolean;
 }) {
   // A boolean selector, so a memoized turn card only re-renders when the flag flips.
@@ -1357,7 +1357,7 @@ const AgentTurn = memo(function AgentTurn({
   );
   const steps = entries.filter((e) => e.kind === 'step');
   // A turn with no step (only passthrough items) renders its items as before.
-  const checklist = steps.length > 0;
+  const checklist = steps.length > 0 || !!taskCarry?.moved;
   const k = `${sessionId}:${turn.key}`;
   const [override, setOverride] = useState<boolean | null>(() => turnOverrides.get(k) ?? null);
   const expanded = override ?? active;
@@ -1392,6 +1392,8 @@ const AgentTurn = memo(function AgentTurn({
   const durationText =
     result?.durationMs != null && (result.settled || !active) ? formatDuration(result.durationMs) : null;
 
+  // All it had is in a later card of the same turn.
+  if (checklist && entries.length === 0) return null;
   if (checklist) {
     return (
       <TurnChecklist
@@ -1676,9 +1678,9 @@ export function Transcript({
     setQuickOpen(key, opening);
     if (opening) onOpenFullReply?.();
   }, [sessionId, setQuickOpen, onOpenFullReply]);
-  // The agent's open tasks at the start of each folded turn. Fed the
+  // What each folded turn's task list starts with. Fed the
   // previous map so an unchanged turn keeps its array and its memoized row.
-  const taskCarryRef = useRef<ReadonlyMap<string, readonly TaskState[]>>(new Map());
+  const taskCarryRef = useRef<ReadonlyMap<string, TaskCarry>>(new Map());
   const taskCarry = useMemo(() => {
     taskCarryRef.current = taskCarries(items, taskCarryRef.current);
     return taskCarryRef.current;
@@ -1969,7 +1971,9 @@ export function Transcript({
   const [jumpKey, setJumpKey] = useState<string | null>(null);
   useEffect(() => {
     if (!transcriptJump) return;
-    const index = findItemIndexForSeq(items, transcriptJump.seq, transcriptJump.toolUseId);
+    const { seq, toolUseId } = transcriptJump;
+    const moved = movedTo(taskCarry, (work) => findItemIndexForSeq(work, seq, toolUseId) >= 0);
+    const index = moved ? items.findIndex((i) => i.key === moved) : findItemIndexForSeq(items, seq, toolUseId);
     if (index < 0) {
       // Older than anything fetched so far: pull the rest of the history in one
       // frame rather than wait for the background pages. Re-runs when it lands.

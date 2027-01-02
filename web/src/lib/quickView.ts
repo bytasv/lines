@@ -2,7 +2,7 @@
  * Quick view's transcript: each reply that has a short version becomes one row, with the
  * work that led to it behind "Full reply". Pure, tested in server/src/quickView.test.ts.
  */
-import { hasText, isTurnBoundary, type QuickTurnItem, type TranscriptItem } from './transcript.ts';
+import { compactsMidTurn, hasText, isTurnBoundary, type QuickTurnItem, type TranscriptItem } from './transcript.ts';
 import { isPassthrough } from './turnSteps.ts';
 
 const isEnd = (item: TranscriptItem) => item.kind === 'result' && !item.recovering;
@@ -22,7 +22,8 @@ export function replyText(items: readonly TranscriptItem[]): string {
 /**
  * Run on the flat list, before `foldAgentTurns`. A stretch of work is what lies between
  * two boundary rows, or up to a turn's end. It is wrapped when its last reply has a short
- * version; never folded away with it are permission requests put to the user, and
+ * version; never folded away with it are permission requests put to the user and
+ * compactions in the middle of it, and
  * a turn that failed or was stopped stays as it is. Questions, plans, generated media and
  * workflow markers are boundaries themselves.
  *
@@ -71,7 +72,7 @@ export function quickTurns(
     work = [];
   };
   items.forEach((item, i) => {
-    if (isTurnBoundary(item)) {
+    if (isTurnBoundary(item) && !compactsMidTurn(item, work)) {
       flush(item);
       out.push(item);
       above = item.key;
