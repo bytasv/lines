@@ -2,6 +2,7 @@ import { useId } from 'react';
 import { SegmentedControl, Select } from '@mantine/core';
 import type { PermissionMode, ReasoningEffort } from '@lines/shared';
 import {
+  autoEffort,
   capabilitiesForModel,
   CLAUDE_CODE_MODE_MIN_VERSION,
   compareVersions,
@@ -33,10 +34,10 @@ export function SessionsSection({ onOpenUpdates }: { onOpenUpdates: () => void }
   const setDefaults = useStore((s) => s.setNewSessionDefaults);
   const autoContinueInterrupted = useStore((s) => s.autoContinueInterrupted);
   const setAutoContinueInterrupted = useStore((s) => s.setAutoContinueInterrupted);
-  const compressResponses = useStore((s) => s.compressResponses);
-  const setCompressResponses = useStore((s) => s.setCompressResponses);
   const parallelAwareness = useStore((s) => s.parallelAwareness);
   const setParallelAwareness = useStore((s) => s.setParallelAwareness);
+  const shareClaudeNotes = useStore((s) => s.shareClaudeNotes);
+  const setShareClaudeNotes = useStore((s) => s.setShareClaudeNotes);
   const claudeCodeMode = useStore((s) => s.claudeCodeMode);
   const setClaudeCodeMode = useStore((s) => s.setClaudeCodeMode);
   const planReasoningEffort = useStore((s) => s.planReasoningEffort);
@@ -98,7 +99,7 @@ export function SessionsSection({ onOpenUpdates }: { onOpenUpdates: () => void }
         />
         <SettingsRow
           label="Reasoning effort"
-          description="How hard a new session thinks. Auto leaves it to the model."
+          description="How hard a new session thinks. Auto picks the level for the model."
           htmlFor={`${id}-effort`}
           controlWidth={CONTROL_WIDTH}
           control={
@@ -109,6 +110,7 @@ export function SessionsSection({ onOpenUpdates }: { onOpenUpdates: () => void }
               data={effortSelectData(
                 capabilitiesForModel(defaults.model, providerForModel).reasoningEfforts,
                 defaults.reasoningEffort,
+                autoEffort(defaults.model),
               )}
               renderOption={renderOptionWithDescription}
               value={defaults.reasoningEffort ?? AUTO_EFFORT}
@@ -213,6 +215,16 @@ export function SessionsSection({ onOpenUpdates }: { onOpenUpdates: () => void }
       </SettingsGroup>
 
       {/* Global, not a newSessionDefaults member — hence its own group. */}
+      <SettingsGroup title="Notes">
+        <SettingsSwitchRow
+          label="Share Claude's notes with other models"
+          description="GPT and Gemini get what Claude Code saved about you and the project, your own CLAUDE.md and your own Claude skills. They are sent to OpenAI or Google with the chat. Applies to new chats."
+          checked={shareClaudeNotes}
+          onChange={setShareClaudeNotes}
+        />
+      </SettingsGroup>
+
+      {/* Global, not a newSessionDefaults member — hence its own group. */}
       <SettingsGroup title="Recovery">
         <SettingsSwitchRow
           label="Auto-continue interrupted turns"
@@ -230,12 +242,6 @@ export function SessionsSection({ onOpenUpdates }: { onOpenUpdates: () => void }
 
       {/* Global, not a newSessionDefaults member — hence its own group. */}
       <SettingsGroup title="Replies">
-        <SettingsSwitchRow
-          label="Compress"
-          description="Claude replies tersely, using fewer output tokens. Code, commits and security warnings stay in plain prose. Takes effect on each session's next fresh turn."
-          checked={compressResponses}
-          onChange={setCompressResponses}
-        />
         <SettingsSwitchRow
           label="Code Mode (Experimental)"
           description={

@@ -1,6 +1,28 @@
 {
   "web": [
     {
+      "version": "0.1.135",
+      "date": "2027-01-02",
+      "items": [
+        {
+          "text": "Open the effort menu to see which level Auto uses, and GPT now thinks at Medium on Auto, where its top model used Low before (needs the newest desktop app).",
+          "image": "web-0.1.135-auto-effort-level.png"
+        },
+        {
+          "text": "GPT and Gemini can now use the notes Claude saved about you and your project, and Settings has a switch to turn this off (needs the newest desktop app).",
+          "image": "web-0.1.135-shared-notes.png"
+        },
+        {
+          "text": "Switching a session to another model now carries over the open plan and unfinished Kubi work, and going back picks up where that model left off (needs the newest desktop app).",
+          "image": "web-0.1.135-switch-model-mid-work.png"
+        },
+        {
+          "text": "Agents now reply in normal, full sentences: the Compress setting is gone (needs the newest desktop app).",
+          "image": "web-0.1.135-full-sentences.png"
+        }
+      ]
+    },
+    {
       "version": "0.1.134",
       "date": "2027-01-02",
       "items": [
@@ -1557,5 +1579,22 @@
       ]
     }
   ],
-  "desktopPending": []
+  "desktopPending": [
+    {
+      "text": "When GPT has a question while it works, you now get a card to answer it, and what you write when you refuse a request now reaches GPT.",
+      "image": "desktop-next-gpt-question-cards.png"
+    },
+    {
+      "text": "GPT now keeps a task list on longer work, so you can follow its progress.",
+      "image": "desktop-next-gpt-task-list.png"
+    },
+    {
+      "text": "Gemini can now draw in Kubi in the background while you keep chatting with it.",
+      "image": "desktop-next-gemini-kubi-background.png"
+    },
+    {
+      "text": "Skills you make with any model now go into one shared folder, so Claude, GPT and Gemini can all use them.",
+      "image": "desktop-next-shared-skills.png"
+    }
+  ]
 }

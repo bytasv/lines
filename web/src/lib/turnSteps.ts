@@ -412,7 +412,7 @@ function inferSteps(items: TranscriptItem[], live: boolean): TurnEntry[] {
 }
 
 // ---------------------------------------------------------------------------
-// The agent's own task list (TaskCreate / TaskUpdate)
+// The agent's own task list (TaskCreate / TaskUpdate, or update_steps of GPT and Gemini)
 
 /** One task in the agent's list, as of some point in the transcript. */
 export interface TaskState {
@@ -425,7 +425,7 @@ export interface TaskState {
   status: 'pending' | 'in_progress' | 'completed';
 }
 
-const TASK_TOOLS = new Set(['TaskCreate', 'TaskUpdate', 'TaskGet', 'TaskList']);
+const TASK_TOOLS = new Set(['TaskCreate', 'TaskUpdate', 'TaskGet', 'TaskList', 'update_steps']);
 
 function isTaskTool(name: string): boolean {
   return TASK_TOOLS.has(name);
@@ -448,6 +448,7 @@ function applyTaskCall(tasks: TaskState[], tool: ToolBlock): { id: string; statu
     tasks.push({ id, createdBy: tool.id, subject, activeForm: str(tool.input.activeForm), status: 'pending' });
     return null;
   }
+  if (tool.name === 'update_steps') return applySteps(tasks, tool);
   if (tool.name !== 'TaskUpdate') return null;
   const id = str(tool.input.taskId)?.replace(/^#/, '');
   const i = id ? tasks.findIndex((t) => t.id === id) : -1;
@@ -465,6 +466,21 @@ function applyTaskCall(tasks: TaskState[], tool: ToolBlock): { id: string; statu
     status: status === 'pending' || status === 'in_progress' || status === 'completed' ? status : prev.status,
   };
   return { id: id!, status: typeof status === 'string' ? status : undefined };
+}
+
+/** GPT and Gemini send their whole list with every change, and know a step by its title alone. */
+function applySteps(tasks: TaskState[], tool: ToolBlock): { id: string; status: string } | null {
+  const steps = (Array.isArray(tool.input.steps) ? tool.input.steps : []).flatMap((s: { title?: unknown; status?: unknown } | null, i) => {
+    const subject = str(s?.title);
+    if (!subject) return [];
+    const status: TaskState['status'] = s!.status === 'in_progress' ? 'in_progress' : s!.status === 'pending' ? 'pending' : 'completed';
+    const old = tasks.find((t) => t.subject === subject);
+    return [{ id: old?.id ?? `${tool.id}.${i}`, createdBy: old?.createdBy ?? `${tool.id}.${i}`, subject, status }];
+  });
+  if (!steps.length) return null;
+  tasks.splice(0, tasks.length, ...steps);
+  const now = steps.find((s) => s.status === 'in_progress');
+  return now ? { id: now.id, status: now.status } : { id: '', status: 'completed' };
 }
 
 function taskCalls(item: TranscriptItem): ToolBlock[] {

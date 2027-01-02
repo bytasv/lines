@@ -30,7 +30,8 @@ import fs from 'node:fs';
 import { z } from 'zod';
 import { CodexAppServer } from './codexAppServer.ts';
 import { CODEX_PLAN_FALLBACK_EFFORT, type CodexCollaborationMode } from './codexPlanMode.ts';
-import { CODEX_NOTIFICATION, codexAgentName, codexToolUseId } from '@lines/shared';
+import { DENIED_IN_UI } from './workerProtocol.ts';
+import { CODEX_NOTIFICATION, codexAgentName, codexToolUseId, unwrapShell } from '@lines/shared';
 
 /**
  * What a `push` carries when `engine: 'codex'`. Validated rather than trusted: a
@@ -43,8 +44,7 @@ const CodexPushOptions = z.object({
   additionalDirectories: z.array(z.string()).optional(),
   sandboxMode: z.enum(['read-only', 'workspace-write', 'danger-full-access']),
   approvalPolicy: z.enum(['never', 'on-request', 'untrusted']),
-  /** Appended to the thread's instructions — how the global "compress responses"
-   *  setting reaches a codex session. */
+  /** Appended to the thread's instructions. */
   developerInstructions: z.string().optional(),
   /** Rules at the same rank that hold from this turn on, by name. The instructions above
    *  bind when a thread begins and never change on it; codex adds these when they do. */
@@ -99,6 +99,17 @@ interface CodexSessionState {
   /** Turn currently in flight, for `turn/interrupt`. */
   turnId?: string;
   busy: boolean;
+  /** Commands of the session's own thread that have started and not ended, by item id. */
+  commands?: Map<string, Record<string, unknown>>;
+  /** Those of them that outlived their turn: live background tasks, by task id. */
+  terminals?: Map<string, Terminal>;
+}
+
+interface Terminal {
+  command: string;
+  /** What codex stops it by. */
+  processId: string;
+  stopped?: boolean;
 }
 
 const codexSessions = new Map<string, CodexSessionState>();
@@ -156,6 +167,8 @@ export interface CodexSink {
     sessionId: string,
     toolName: string,
     input: Record<string, unknown>,
+    /** The codex item being asked about, where the approval names one. */
+    item?: { threadId: string; itemId: string },
   ) => Promise<{
     behavior?: string;
     message?: string;
@@ -188,11 +201,14 @@ export function codexLiveInfo(): {
 
 type BackgroundTask = { task_id: string; task_type: string; description: string };
 
-/** The session's sub-agents at work, in the shape the CLI lists its background tasks in. */
+/** The session's sub-agents at work and its commands still running, in the shape the CLI lists its background tasks in. */
 function liveChildren(sessionId: string): BackgroundTask[] {
-  return [...children]
-    .filter(([, c]) => c.sessionId === sessionId && c.live)
-    .map(([id, c]) => ({ task_id: id, task_type: 'local_agent', description: c.description }));
+  return [
+    ...[...children]
+      .filter(([, c]) => c.sessionId === sessionId && c.live)
+      .map(([id, c]) => ({ task_id: id, task_type: 'local_agent', description: c.description })),
+    ...[...(codexSessions.get(sessionId)?.terminals ?? [])].map(([id, t]) => ({ task_id: id, task_type: 'local_bash', description: t.command })),
+  ];
 }
 
 function tellChildren(sessionId: string) {
@@ -250,6 +266,57 @@ function handleChild(id: string, child: CodexChildThread, method: string, params
   tellChildren(child.sessionId);
 }
 
+/**
+ * Follow the commands of a session's thread. One still running when the turn ends is a
+ * background task from there on: codex reports its end whenever that comes, turn or none
+ * (seen on 0.177.4). True when the notification has been dealt with here.
+ */
+function followCommands(sessionId: string, state: CodexSessionState, method: string, params: Record<string, unknown>): boolean {
+  const item = params.item as Record<string, unknown> | undefined;
+  const id = String(item?.id ?? '');
+  if (item?.type === 'commandExecution' && method === 'item/started') (state.commands ??= new Map()).set(id, item);
+  if (item?.type === 'commandExecution' && method === 'item/completed') {
+    state.commands?.delete(id);
+    const taskId = codexToolUseId(id);
+    const terminal = state.terminals?.get(taskId);
+    if (!terminal) return false;
+    state.terminals!.delete(taskId);
+    const output = String(item.aggregatedOutput ?? '').trim().slice(-2000);
+    sink?.event(sessionId, {
+      type: 'system',
+      subtype: 'task_notification',
+      task_id: taskId,
+      tool_use_id: taskId,
+      status: terminal.stopped ? 'stopped' : item.exitCode === 0 ? 'completed' : 'failed',
+      summary: [`Exit code: ${String(item.exitCode ?? 'unknown')}`, output].filter(Boolean).join('\n'),
+      description: terminal.command,
+    });
+    tellChildren(sessionId);
+    return true;
+  }
+  if (method !== 'turn/completed' || !state.commands?.size) return false;
+  for (const [itemId, started] of state.commands) {
+    const command = unwrapShell(String(started.command ?? ''));
+    const taskId = codexToolUseId(itemId);
+    (state.terminals ??= new Map()).set(taskId, { command, processId: String(started.processId ?? '') });
+    // Its card, which codex only gives with the end.
+    sink?.event(sessionId, {
+      type: CODEX_NOTIFICATION,
+      method: 'item/completed',
+      params: { ...params, item: { ...started, aggregatedOutput: 'Still running in the background.' } },
+    });
+  }
+  const live = [...state.commands.keys()];
+  state.commands.clear();
+  tellChildren(sessionId);
+  for (const itemId of live) {
+    const taskId = codexToolUseId(itemId);
+    const description = state.terminals!.get(taskId)!.command;
+    sink?.event(sessionId, { type: 'system', subtype: 'task_started', task_id: taskId, task_type: 'local_bash', description, tool_use_id: taskId });
+  }
+  return false;
+}
+
 /** A thread of the session's started a sub-agent: its thread is the session's too. */
 function adoptChild(sessionId: string, params: Record<string, unknown>) {
   const item = params.item as
@@ -285,11 +352,23 @@ function interruptChild(id: string, child: CodexChildThread) {
 export function stopCodexTask(sessionId: string, taskId: string): void {
   const child = children.get(taskId);
   if (child?.sessionId === sessionId) interruptChild(taskId, child);
+  const state = codexSessions.get(sessionId);
+  const terminal = state?.terminals?.get(taskId);
+  if (!terminal || !state?.threadId || !server) return;
+  terminal.stopped = true;
+  void server
+    .request('thread/backgroundTerminals/terminate', { threadId: state.threadId, processId: terminal.processId })
+    .catch((err) => console.warn('[worker] codex command stop', String(err)));
 }
 
-/** Stop the session's sub-agents and forget them: the conversation they work for is going away. */
-function dropChildren(sessionId: string) {
-  const had = liveChildren(sessionId).length > 0;
+/** Stop the session's sub-agents and commands and forget them: the conversation they work for is going away. */
+function dropChildren(sessionId: string, state = codexSessions.get(sessionId)) {
+  const had = liveChildren(sessionId).length > 0 || !!state?.terminals?.size;
+  if (state?.terminals?.size) {
+    state.terminals.clear();
+    if (state.threadId) void server?.request('thread/backgroundTerminals/clean', { threadId: state.threadId }).catch(() => {});
+  }
+  state?.commands?.clear();
   for (const [id, child] of children) {
     if (child.sessionId !== sessionId) continue;
     interruptChild(id, child);
@@ -411,7 +490,7 @@ function ensureServer(options: CodexPushOptions): CodexAppServer {
   // token is not, so it waits for the first push that finds the child idle.
   // A sub-agent at work counts: it goes on after its session's turn.
   const busy =
-    [...codexSessions.values()].some((state) => state.busy) || [...children.values()].some((c) => c.live);
+    [...codexSessions.values()].some((state) => state.busy || state.terminals?.size) || [...children.values()].some((c) => c.live);
   // An upgraded CLI waits for an idle push the same way: without it the child
   // spawned before the upgrade keeps serving the old version until the worker
   // restarts, and a user who updated codex for a fix sees nothing change.
@@ -487,6 +566,13 @@ async function applyMcpServers(app: CodexAppServer, options: CodexPushOptions): 
  * rather than here.
  */
 function handleNotification(method: string, params: Record<string, unknown>) {
+  // A sign-in is done: the threads already loaded get the connection too.
+  if (method === 'mcpServer/oauthLogin/completed') {
+    if (params.success === true) {
+      void server?.request('config/mcpServer/reload', {}).catch((err) => console.warn('[worker] codex mcp reload failed:', String(err)));
+    }
+    return;
+  }
   const threadId = typeof params.threadId === 'string' ? params.threadId : '';
   const child = children.get(threadId);
   if (child) {
@@ -504,6 +590,7 @@ function handleNotification(method: string, params: Record<string, unknown>) {
     return;
   }
   const state = codexSessions.get(sessionId);
+  if (state && followCommands(sessionId, state, method, params)) return;
   if (state) {
     if (method === 'turn/started') {
       const turn = params.turn as { id?: unknown } | undefined;
@@ -639,7 +726,14 @@ function handleServerRequest(id: unknown, method: string, params: Record<string,
   // so this one request answers in its own shape.
   const asking = method === 'item/tool/requestUserInput';
   void sink
-    ?.approve(sessionId, request.toolName, request.input)
+    ?.approve(
+      sessionId,
+      request.toolName,
+      request.input,
+      typeof params.threadId === 'string' && typeof params.itemId === 'string'
+        ? { threadId: params.threadId, itemId: params.itemId }
+        : undefined,
+    )
     .then((answer) => {
       if (asking) {
         // Dismissing the card answers nothing, which is a defined outcome —
@@ -654,6 +748,14 @@ function handleServerRequest(id: unknown, method: string, params: Record<string,
       // cannot be kept in step (and that the user can only see one of).
       const decision = answer?.behavior === 'allow' ? 'accept' : 'decline';
       server?.respond(id, { decision });
+      // A codex refusal carries no words, so what was said with it follows into the turn.
+      const why = decision === 'decline' && answer?.message !== DENIED_IN_UI ? answer?.message?.trim() : '';
+      const expectedTurnId = codexSessions.get(sessionId)?.threadId === params.threadId ? codexSessions.get(sessionId)?.turnId : children.get(String(params.threadId))?.turnId;
+      if (why && expectedTurnId) {
+        server
+          ?.request('turn/steer', { threadId: params.threadId, expectedTurnId, input: turnInput(`(About the ${request.toolName} call that was just refused) ${why}`, []) })
+          .catch((err) => console.warn('[worker] codex refusal note failed:', String(err)));
+      }
     })
     .catch((err) => {
       console.warn('[worker] codex approval failed:', String(err));
@@ -674,7 +776,10 @@ function handleServerExit(reason: string) {
   // to be written again rather than assumed still applied.
   appliedMcpServers = null;
   const owned = [...codexSessions];
-  const orphaned = new Set([...children.values()].filter((c) => c.live).map((c) => c.sessionId));
+  const orphaned = new Set([
+    ...[...children.values()].filter((c) => c.live).map((c) => c.sessionId),
+    ...owned.filter(([, state]) => state.terminals?.size).map(([id]) => id),
+  ]);
   codexSessions.clear();
   threadOwners.clear();
   children.clear();
@@ -716,10 +821,11 @@ export function interruptCodex(sessionId: string): void {
  * Null when no app-server is up: the bridge turns that into "not read yet"
  * rather than into an empty list, which would render as every server missing.
  */
-export async function codexMcpStatus(): Promise<unknown[] | null> {
-  if (!server?.running) return null;
+export async function codexMcpStatus(options?: unknown): Promise<unknown[] | null> {
+  if (!server?.running && !options) return null;
   try {
-    const answer = (await server.request('mcpServerStatus/list', {
+    const app = await serverFor(options);
+    const answer = (await app.request('mcpServerStatus/list', {
       // The catalog, not the full tool schemas: the bridge only needs names,
       // connection state and auth state.
       detail: 'toolsAndAuthOnly',
@@ -729,6 +835,26 @@ export async function codexMcpStatus(): Promise<unknown[] | null> {
     console.warn('[worker] codex mcp status failed:', String(err));
     return null;
   }
+}
+
+/** The app-server, brought up with the user's connections when nothing runs on it yet. */
+async function serverFor(options?: unknown): Promise<CodexAppServer> {
+  if (server?.running && !options) return server;
+  const parsed = CodexPushOptions.parse(options);
+  const app = ensureServer(parsed);
+  await applyMcpServers(app, parsed);
+  return app;
+}
+
+/**
+ * Start a sign-in to one of the user's connections and answer the address to visit. Codex
+ * opens its own listener for the way back and keeps the tokens; how it ended shows in the
+ * server's status.
+ */
+export async function codexMcpLogin(name: string, options: unknown): Promise<string> {
+  const app = await serverFor(options);
+  const answer = (await app.request('mcpServer/oauth/login', { name })) as { authorizationUrl?: unknown };
+  return String(answer?.authorizationUrl ?? '');
 }
 
 /**
@@ -743,16 +869,20 @@ export async function codexMcpStatus(): Promise<unknown[] | null> {
  */
 export async function forkCodex(
   sessionId: string,
-  lastTurnId: string,
+  /** Undefined: all of it. */
+  lastTurnId: string | undefined,
   threadId?: string,
+  /** A push's options, to bring codex up when it is not running. */
+  options?: unknown,
 ): Promise<string | null> {
   const state = codexSessions.get(sessionId);
   const source = threadId || state?.threadId;
-  if (!source || !server) return null;
+  if (!source || (!server && !options)) return null;
   try {
-    const forked = (await server.request('thread/fork', {
+    const app = server ?? ensureServer(CodexPushOptions.parse(options));
+    const forked = (await app.request('thread/fork', {
       threadId: source,
-      lastTurnId,
+      ...(lastTurnId ? { lastTurnId } : {}),
     })) as { thread?: { id?: unknown } };
     const id = forked?.thread?.id;
     if (typeof id !== 'string' || !id) return null;
@@ -760,9 +890,9 @@ export async function forkCodex(
     // when there is a binding, otherwise the one we were handed.
     threadOwners.delete(state?.threadId ?? source);
     if (state) {
-      state.threadId = id;
       // Started by a part of the conversation that is no longer there.
       dropChildren(sessionId);
+      state.threadId = id;
     }
     threadOwners.set(id, sessionId);
     return id;
@@ -784,7 +914,7 @@ export function closeCodex(sessionId: string): void {
   if (!state) return;
   codexSessions.delete(sessionId);
   if (state.threadId) threadOwners.delete(state.threadId);
-  dropChildren(sessionId);
+  dropChildren(sessionId, state);
 }
 
 /**
@@ -985,6 +1115,12 @@ async function bindThread(app: CodexAppServer, options: CodexPushOptions): Promi
     sandbox: options.sandboxMode,
     approvalPolicy: options.approvalPolicy,
     ...(options.model ? { model: options.model } : {}),
+    config: {
+      // The rules of a project that has only Claude's file.
+      project_doc_fallback_filenames: ['CLAUDE.md'],
+      // The checklist tool, which codex leaves out for its newer models.
+      tools: { update_plan: { enabled: true } },
+    },
     ...(options.developerInstructions
       ? { developerInstructions: options.developerInstructions }
       : {}),

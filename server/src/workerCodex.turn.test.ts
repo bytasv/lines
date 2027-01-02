@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { closeCodex, codexLiveInfo, pushCodex, shutdownCodex, stopCodexTask, turnInput } from './workerCodex.ts';
+import { closeCodex, codexLiveInfo, codexMcpLogin, codexMcpStatus, forkCodex, pushCodex, shutdownCodex, stopCodexTask, turnInput } from './workerCodex.ts';
+import { DENIED_IN_UI } from './workerProtocol.ts';
 
 /**
  * What the worker really sends to `codex app-server`, read back from a fake
@@ -29,7 +30,8 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
   if (method !== 'turn/start') return send({ id, result: {} });
   send({ id, result: { turn: { id: 'turn' } } });
   send({ method: 'turn/started', params: { threadId: params.threadId, turn: { id: 'turn' } } });
-  if (JSON.stringify(params.input).includes('stay open')) return;
+  if (JSON.stringify(params.input).includes('asks leave')) send({ id: 'leave', method: 'item/commandExecution/requestApproval', params: { threadId: params.threadId, command: 'make' } });
+  if (/stay open|asks leave/.test(JSON.stringify(params.input))) return;
   if (JSON.stringify(params.input).includes('spawn')) {
     const kid = 'kid-' + params.threadId;
     const activity = (kind) => ({ type: 'subAgentActivity', id: 'spawn', kind, agentThreadId: kid, agentPath: '/root/kubi_designer_pine_row' });
@@ -45,7 +47,11 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
     if (JSON.stringify(params.input).includes('ends')) send({ method: 'turn/completed', params: { threadId: kid, turn: { id: 'kid-turn', status: 'completed' } } });
     return;
   }
+  const serving = JSON.stringify(params.input).includes('serve');
+  const command = (status, extra) => ({ type: 'commandExecution', id: 'dev', command: "/bin/zsh -lc 'npm run dev'", processId: '77', status, aggregatedOutput: null, exitCode: null, ...extra });
+  if (serving) send({ method: 'item/started', params: { threadId: params.threadId, item: command('inProgress') } });
   send({ method: 'turn/completed', params: { threadId: params.threadId, turn: { id: 'turn', status: 'completed' } } });
+  if (serving) setTimeout(() => send({ method: 'item/completed', params: { threadId: params.threadId, item: command('failed', { exitCode: 1, aggregatedOutput: 'port in use' }) } }), 300);
 });
 `,
   { mode: 0o755 },
@@ -123,6 +129,29 @@ test('turn/steer carries the message’s images too', async () => {
   assert.equal(sent.clientUserMessageId, 'c1');
   assert.equal(sent.expectedTurnId, 'turn');
   closeCodex('steer');
+});
+
+test('what the user said with a refusal follows into the turn; a bare refusal sends nothing', async () => {
+  const refuse = async (sessionId: string, message: string) => {
+    const before = requests('turn/steer').length;
+    await new Promise<void>((resolve) =>
+      pushCodex(sessionId, OPTIONS, { text: 'asks leave' }, {
+        event: () => {},
+        ended: () => {},
+        approve: async () => {
+          setTimeout(resolve, 150);
+          return { behavior: 'deny', message };
+        },
+      }),
+    );
+    closeCodex(sessionId);
+    return requests('turn/steer').slice(before);
+  };
+  const [note, ...more] = await refuse('words', 'Use pnpm instead.');
+  assert.equal(more.length, 0);
+  assert.equal(note!.expectedTurnId, 'turn');
+  assert.match(JSON.stringify(note!.input), /Bash call that was just refused\) Use pnpm instead\./);
+  assert.deepEqual(await refuse('bare', DENIED_IN_UI), []);
 });
 
 test('leaving Bypass takes full access away from the thread already running', async () => {
@@ -240,4 +269,38 @@ test('historical IDs reach thread creation, resume and subsequent turns', async 
   assert.equal(requests('thread/resume').at(-1)?.model, model);
   assert.equal(resumed.threadId, 'old-thread');
   assert.equal((await turn('resumed', { text: 'next' }, { model: 'gpt-6.2-astra' })).model, 'gpt-6.2-astra');
+});
+
+test('a command still running when the turn ends is a background task until it ends', async () => {
+  const events: Record<string, any>[] = [];
+  const order: string[] = [];
+  pushCodex('serve', OPTIONS, { text: 'serve it' }, {
+    event: (_id: string, e: Record<string, unknown>) => void (events.push(e), order.push(String(e.subtype ?? e.method))),
+    ended: () => void order.push('ended'),
+    approve: async () => ({}),
+  });
+  while (!order.includes('ended')) await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(codexLiveInfo().find((s) => s.sessionId === 'serve')!.backgroundTasks, [{ task_id: 'codex_dev', task_type: 'local_bash', description: 'npm run dev' }]);
+  // Listed before the turn settles, so that a workflow step waits for it, and with its card.
+  assert.ok(order.indexOf('background_tasks_changed') < order.indexOf('turn/completed'));
+  assert.ok(events.some((e) => e.method === 'item/completed' && /Still running/.test(e.params.item.aggregatedOutput)));
+  stopCodexTask('serve', 'codex_dev');
+  while (!order.includes('task_notification')) await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(requests('thread/backgroundTerminals/terminate').map((r) => r.processId), ['77']);
+  const note = events.find((e) => e.subtype === 'task_notification')!;
+  assert.deepEqual([note.status, note.tool_use_id, note.summary], ['stopped', 'codex_dev', 'Exit code: 1\nport in use']);
+  assert.equal(events.filter((e) => e.method === 'item/completed').length, 1, 'its end is no event of a turn that is over');
+  assert.deepEqual(codexLiveInfo().find((s) => s.sessionId === 'serve')!.backgroundTasks, []);
+  closeCodex('serve');
+});
+
+test('status, a sign-in and a copy of a whole thread need no turn to have run', async () => {
+  shutdownCodex();
+  assert.equal(await codexMcpStatus(), null);
+  assert.deepEqual(await codexMcpStatus({ ...OPTIONS, mcpServers: { linear: { url: 'https://x' } } }), []);
+  await codexMcpLogin('linear', OPTIONS);
+  assert.deepEqual(requests('mcpServer/oauth/login'), [{ name: 'linear' }]);
+  shutdownCodex();
+  await forkCodex('fresh', undefined, 'old-thread', OPTIONS);
+  assert.deepEqual(requests('thread/fork'), [{ threadId: 'old-thread' }]);
 });

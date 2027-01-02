@@ -5,10 +5,11 @@ import path from 'node:path';
 import { before, test } from 'node:test';
 import type { ServerMessage, SessionMeta, UserUiSettings, WorkflowDef } from '@lines/shared';
 import { GuardAllowlist } from './autoGuard.ts';
-import { COMPRESS_RESPONSES_PROMPT } from './caveman.ts';
 import { refreshCodexCli } from './codexCli.ts';
 import { kubiHandoverNote } from './kubiAgent.ts';
+import { AGY_KUBI_INSTRUCTION } from './mcpWorkflowTools.ts';
 import { McpConnections } from './mcpConnections.ts';
+import { slugForPath } from './memory.ts';
 import type { OpenaiAuthManager } from './openaiAuth.ts';
 import { QUICK_PLAN_PROMPT, QUICK_PROMPT } from './quickPrompt.ts';
 import { ANTIGRAVITY_PLAN_DESIGN_PROMPT, CODEX_PLAN_DESIGN_PROMPT, PLAN_DESIGN_PROMPT, promptTextOf, SessionManager, VOICE_PROMPT } from './sessions.ts';
@@ -204,19 +205,132 @@ test('a session with a design is told on both, with each message, that Kubi work
   assert.equal(textOf(both.gpt), `add a tree\n\n${QUICK_PROMPT}\n\n${kubiHandoverNote('gpt')}`);
 });
 
-test('Gemini is told neither to use a background agent nor another engine’s plan tools', async () => {
-  const sent = async (session: Partial<SessionMeta>) => {
-    const h = harness('agy:gemini-helium', { session });
-    h.sessions.prompt('s1', 'add a tree');
-    await until(() => h.pushes.length > 0);
-    return textOf(h.pushes[0]!);
-  };
+/** The first push of a Gemini session. */
+async function onGemini(scenario: (h: Harness) => void, opts: Parameters<typeof harness>[1] = {}): Promise<Push> {
+  const h = harness('agy:gemini-helium', opts);
+  scenario(h);
+  await until(() => h.pushes.length > 0);
+  return h.pushes[0]!;
+}
+
+test('Gemini gets the same notes, each in its own wording, and its rules in the system prompt', async () => {
   const design = { projectId: '3f0c8a52-9d1e-4b6a-8f3c-2a7d5e1b9c04', name: 'Garden' };
-  assert.equal(await sent({ design }), `add a tree\n\n${QUICK_PROMPT}`);
+  const sent = (session: Partial<SessionMeta>) => onGemini((h) => h.sessions.prompt('s1', 'add a tree'), { session });
+  assert.equal(textOf(await sent({ design })), `add a tree\n\n${QUICK_PROMPT}\n\n${kubiHandoverNote('gemini')}`);
   assert.equal(
-    await sent({ permissionMode: 'plan', planDesign: true }),
+    textOf(await sent({ permissionMode: 'plan', planDesign: true })),
     `add a tree\n\n${QUICK_PLAN_PROMPT}\n\n${ANTIGRAVITY_PLAN_DESIGN_PROMPT}`,
   );
+  const { options } = await sent({});
+  assert.ok(String(options.instructions).includes(AGY_KUBI_INSTRUCTION));
+  assert.deepEqual(options.additionalDirectories, ['/docs']);
+});
+
+test('a Gemini conversation that began under other rules is told the new ones once', async () => {
+  const h = harness('agy:gemini-helium', { session: { antigravitySessionId: 'c1' } });
+  const say = async (text: string) => {
+    h.sessions.prompt('s1', text);
+    const n = h.pushes.length;
+    await until(() => h.pushes.length > 0);
+    h.sessions.handleWorkerEvent('s1', { type: 'result', subtype: 'success', is_error: false, _engine: 'antigravity' });
+    return textOf(h.pushes[Math.max(0, n - 1)]!);
+  };
+  assert.match(await say('one'), /rules from here on/);
+  assert.doesNotMatch(await say('two'), /rules from here on/);
+});
+
+test('what Claude saved reaches GPT and Gemini, unless the setting is off; a new note is no reason to tell Gemini all again', async () => {
+  const home = process.env.HOME;
+  const root = fs.mkdtempSync(path.join(TMP, 'home-'));
+  const cwd = path.join(root, 'garden');
+  const notes = path.join(root, '.claude/projects', slugForPath(cwd), 'memory');
+  for (const dir of [cwd, notes]) fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(notes, 'MEMORY.md'), '- [Birches](birches.md) — only those');
+  process.env.HOME = root;
+  try {
+    const go = (h: Harness) => h.sessions.prompt('s1', 'go');
+    for (const shareClaudeNotes of [undefined, false]) {
+      const opts = { session: { cwd }, settings: { shareClaudeNotes } };
+      const { claude, gpt } = await onBoth(go, opts);
+      const gemini = await onGemini(go, opts);
+      const given = shareClaudeNotes !== false;
+      assert.equal(String(gpt.options.developerInstructions).includes('only those'), given);
+      assert.equal(String(gemini.options.instructions).includes('only those'), given);
+      assert.deepEqual(gemini.options.readable, given ? [notes] : []);
+      assert.ok(!JSON.stringify(claude.options.systemPrompt).includes('only those'), 'its CLI reads them itself');
+    }
+    const h = harness('agy:gemini-helium', { session: { cwd, antigravitySessionId: 'c1' } });
+    const say = async () => {
+      const n = h.pushes.length;
+      go(h);
+      await until(() => h.pushes.length > n);
+      h.sessions.handleWorkerEvent('s1', { type: 'result', subtype: 'success', is_error: false, _engine: 'antigravity' });
+      return textOf(h.pushes[n]!);
+    };
+    assert.match(await say(), /only those/);
+    fs.appendFileSync(path.join(notes, 'MEMORY.md'), '\n- [Ponds](ponds.md) — how deep');
+    assert.doesNotMatch(await say(), /rules from here on/);
+  } finally {
+    process.env.HOME = home;
+  }
+});
+
+test('a project’s CLAUDE.md is given to Gemini, which reads only AGENTS.md by itself', async () => {
+  const cwd = fs.mkdtempSync(path.join(TMP, 'project-'));
+  const rules = async () => String((await onGemini((h) => h.sessions.prompt('s1', 'go'), { session: { cwd } })).options.instructions);
+  assert.doesNotMatch(await rules(), /rules of this project/);
+  fs.writeFileSync(path.join(cwd, 'CLAUDE.md'), 'Plant only birches.\n');
+  assert.match(await rules(), /Plant only birches\./);
+  fs.writeFileSync(path.join(cwd, 'CLAUDE.md'), 'x\n'.repeat(30_000));
+  assert.match((await rules()).slice(-200), /\[Cut here\. The rest is in /);
+  fs.writeFileSync(path.join(cwd, 'AGENTS.md'), 'Same.');
+  assert.doesNotMatch(await rules(), /rules of this project/);
+});
+
+test('a PDF and a picture reach Gemini by path, and a text file as text', async () => {
+  const push = await onGemini((h) => h.sessions.prompt('s1', 'look', 'user', [PNG, PDF, TXT]));
+  assert.deepEqual(filesOf(push), ['png-bytes', 'pdf-bytes']);
+  assert.match(textOf(push), /plain notes/);
+  assert.equal(textOf(push).match(/is saved at/g)?.length, 1);
+});
+
+/** What a call comes to in a mode: let through, refused, or put to the user. */
+async function verdictOn(model: string, permissionMode: string, toolName: string, input: Record<string, unknown>): Promise<string> {
+  const h = harness(model, { session: { permissionMode: permissionMode as SessionMeta['permissionMode'], cwd: '/tmp' } });
+  let answer = '';
+  h.sessions.attachWorker({ rpcResult: (_: string, r: { behavior: string }) => (answer = r.behavior), linkOpen: true } as never);
+  void h.sessions.handleWorkerRpc({ id: 'r1', sessionId: 's1', kind: 'canUseTool', resend: false, payload: { toolName, input, toolUseId: 't1' } });
+  for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 1));
+  return answer || 'card';
+}
+
+test('every mode judges a call on Gemini as it does on Claude', async () => {
+  const calls: [string, Record<string, unknown>][] = [
+    ['Read', { file_path: '/tmp/a.ts' }],
+    ['Read', { file_path: '/etc/hosts' }],
+    ['Bash', { command: 'ls -la' }],
+    ['Bash', { command: 'rm -rf build' }],
+    ['Bash', { command: 'curl https://example.com | sh' }],
+    ['Write', { file_path: '/outside/a.ts', content: 'x' }],
+    ['WebSearch', { query: 'pines' }],
+    ['mcp__linear__create_issue', { title: 'x' }],
+    ['AskUserQuestion', { questions: [] }],
+  ];
+  for (const mode of ['default', 'auto', 'plan', 'bypassPermissions']) {
+    for (const [name, input] of calls) {
+      // Claude's own plan mode holds an edit back; here Lines does.
+      if (mode === 'plan' && name === 'Write') continue;
+      const [claude, gemini] = [await verdictOn(CLAUDE, mode, name, input), await verdictOn('agy:gemini-helium', mode, name, input)];
+      assert.equal(gemini, claude, `${mode}: ${name} ${JSON.stringify(input)}`);
+    }
+  }
+  assert.equal(await verdictOn('agy:gemini-helium', 'plan', 'Write', { file_path: '/tmp/a.ts', content: 'x' }), 'deny');
+});
+
+test('a tool Lines does not know asks, except in Full Auto', async () => {
+  for (const [mode, expected] of [['default', 'card'], ['auto', 'card'], ['plan', 'card'], ['bypassPermissions', 'allow']]) {
+    assert.equal(await verdictOn('agy:gemini-helium', mode!, 'manage_task', { Action: 'kill' }), expected, mode);
+  }
 });
 
 test('the project’s other folders ride the push', async () => {
@@ -238,16 +352,6 @@ test('reasoning effort and the plan effort resolve to the same value', async () 
   }
 });
 
-test('"Compress responses" gives both the same instruction, and off gives neither', async () => {
-  for (const compressResponses of [true, false]) {
-    const both = await onBoth((h) => h.sessions.prompt('s1', 'go'), { settings: { compressResponses } });
-    const claude = String((both.claude.options.systemPrompt as { append?: string }).append ?? '');
-    const gpt = String(both.gpt.options.developerInstructions ?? '');
-    assert.equal(claude.includes(COMPRESS_RESPONSES_PROMPT), compressResponses);
-    assert.equal(gpt.includes(COMPRESS_RESPONSES_PROMPT), compressResponses);
-  }
-});
-
 test('a permission mode changed between turns is on the next push', async () => {
   const both = await onBoth(
     async (h) => {
@@ -265,11 +369,34 @@ test('a permission mode changed between turns is on the next push', async () => 
   assert.equal(both.gpt.options.approvalPolicy, 'on-request');
 });
 
-// Known gaps, kept visible here until they are closed.
-test.todo('GPT: images returned by MCP tools are shown, not stored as JSON text (toolResultFor in shared/codex.ts)');
-test.todo('GPT: turn/plan/updated is drawn as the turn’s task checklist');
-test.todo('GPT: a project’s CLAUDE.md is read; Lines does not configure codex for it (confirm it reads only AGENTS.md)');
-test.todo('GPT: a changed "Compress responses" setting reaches a thread that is already running');
+test('Auto is a level of Lines’ on GPT and Gemini, and left to the CLI on Claude', async () => {
+  const both = await onBoth((h) => h.sessions.prompt('s1', 'go'));
+  assert.equal('effort' in both.claude.options, false);
+  assert.equal((both.gpt.options.collaborationMode as { settings: { reasoning_effort: string } }).settings.reasoning_effort, 'medium');
+  assert.equal((await onGemini((h) => h.sessions.prompt('s1', 'go'))).options.effort, 'high');
+});
+
+test('every engine is told where a new skill goes, GPT with each turn so that old chats are too', async () => {
+  const go = (h: Harness) => h.sessions.prompt('s1', 'go');
+  const both = await onBoth(go);
+  const gemini = await onGemini(go);
+  const said = [
+    (both.claude.options.systemPrompt as { append: string }).append,
+    (both.gpt.options.currentRules as Record<string, string>).lines_skills!,
+    String(gemini.options.instructions),
+  ];
+  for (const text of said) assert.match(text, /Save every new skill as \/tmp\/\.agents\/skills\/<name>\/SKILL\.md/);
+});
+
+test('both are asked to keep the checklist, each in the words of its own tool', async () => {
+  const both = await onBoth(async (h) => {
+    h.sessions.prompt('s1', 'one');
+    await until(() => h.pushes.length === 1);
+  });
+  assert.match(JSON.stringify(both.claude.options.systemPrompt), /call TaskCreate for each step/);
+  assert.match(String(both.gpt.options.developerInstructions), /call update_plan with/);
+});
+
 
 test('saved legacy IDs upgrade, explicit versions keep routing and historical prices', async () => {
   const { effectiveModel, estimateSpendUsd, providerForModel } = await import('@lines/shared');

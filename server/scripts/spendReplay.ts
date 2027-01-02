@@ -20,6 +20,13 @@ import {
 } from '@lines/shared';
 import type { ResultSpendPayload, SessionMeta, WorkflowMarkerData } from '@lines/shared';
 
+/** A turn's usage as it is billed: older codex results counted the cached part as input too. */
+function netUsage(data: object, usage: ResultSpendPayload['usage']): ResultSpendPayload['usage'] {
+  const { _engine, _uncachedInput } = data as { _engine?: string; _uncachedInput?: boolean };
+  if (!usage || _engine !== 'codex' || _uncachedInput) return usage;
+  return { ...usage, input_tokens: Math.max(0, (usage.input_tokens ?? 0) - (usage.cache_read_input_tokens ?? 0)) };
+}
+
 export const USERS_ROOT = path.join(os.homedir(), '.lines-app', 'users');
 
 /**
@@ -156,15 +163,14 @@ export function replaySpend(meta: SessionMeta, events: DiskEvent[]): Replay {
     if (e.kind !== 'sdk' || data?.type !== 'result') return;
     const payload = data as ResultSpendPayload;
     const spend = lineage.bill(payload);
-    const usage = payload.usage;
+    const usage = netUsage(data, payload.usage);
     const tokens =
       spend?.tokens ??
       (usage
         ? (usage.input_tokens ?? 0) +
           (usage.output_tokens ?? 0) +
           (usage.cache_creation_input_tokens ?? 0) +
-          (usage.cache_read_input_tokens ?? 0) +
-          (usage.reasoning_output_tokens ?? 0)
+          (usage.cache_read_input_tokens ?? 0)
         : undefined);
     let costUsd = spend?.billed;
     if (!spend && usage && estimating) costUsd = estimateSpendUsd(sessionModel, usage);

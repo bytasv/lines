@@ -56,6 +56,7 @@ import {
   providerForModel,
   providerSwitchBlock,
   historicalModel,
+  autoEffort,
   effectiveModel,
   resolveModelId,
   rootsForCwd,
@@ -461,6 +462,11 @@ export function Composer({
   const caps = sessionCaps(session);
   const efforts = models.find(m => m.id === family)?.versions?.find(v => v.id === selectedModel)?.reasoningEfforts
     ?? caps.reasoningEfforts;
+  const effortData = effortSelectData(
+    efforts,
+    session.reasoningEffort,
+    session.autoEffort?.model === selectedModel ? session.autoEffort.level : autoEffort(selectedModel),
+  );
   /**
    * The session has a conversation that a provider switch would leave behind.
    * Nothing carries context between a Claude session and a codex thread, so the
@@ -1216,7 +1222,7 @@ export function Composer({
             label="Reasoning effort"
             disabled={!canSetModel || efforts.length === 0}
             comboboxProps={SHEET_COMBOBOX}
-            data={effortSelectData(efforts, session.reasoningEffort)}
+            data={effortData}
             renderOption={renderOptionWithDescription}
             value={session.reasoningEffort ?? AUTO_EFFORT}
             onChange={chooseEffort}
@@ -1232,7 +1238,6 @@ export function Composer({
   const borderColor = remote.isRemote ? 'var(--mantine-color-grape-5)' : undefined;
 
   // Desktop toolbar pieces.
-  const effortData = effortSelectData(efforts, session.reasoningEffort);
   const effortValue = session.reasoningEffort ?? AUTO_EFFORT;
   const modeSwitch = (
     <PillSwitch
@@ -1866,16 +1871,17 @@ export function Composer({
       />
       <ConfirmModal
         opened={switchTo !== null}
-        title="Switch provider?"
+        title="Switch model?"
         message={
           [
-            `This session has been running on ${agentLabel(session)}. ` +
-              `Moving it to ${modelLabel(switchTo?.modelVersion ?? switchTo?.model ?? '')} starts a brand-new conversation: ` +
-              'everything said so far is dropped, and a summary of it is sent as the first ' +
-              'message instead. The transcript here is kept — but the summary is lossy, so ' +
-              'anything it misses is gone from the new model’s view.',
+            `${modelLabel(switchTo?.modelVersion ?? switchTo?.model ?? '')} goes on with this session. ` +
+              'It gets a summary, your messages, the open plan and what is in Kubi. ' +
+              'If it worked here before, it picks up where it left off.',
             // Named before the click, because it is not undone afterwards.
             interruptible ? 'The turn running now is stopped first.' : '',
+            ...(session.backgroundTasks ?? [])
+              .filter((t) => t.type === 'local_agent')
+              .map((t) => `“${t.description}” is still being made. It stops, and the new model carries it on.`),
             nextStep
               ? `Step ${nextStep.index + 1} takes the workflow’s own model back` +
                 (nextStep.model ? ` (${modelLabel(nextStep.model)})` : '') +
@@ -1891,7 +1897,7 @@ export function Composer({
             .filter(Boolean)
             .join(' ')
         }
-        confirmLabel="Switch and summarize"
+        confirmLabel="Switch"
         confirmLoading={switching}
         onConfirm={() => {
           if (!switchTo) return;

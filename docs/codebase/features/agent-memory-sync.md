@@ -25,6 +25,10 @@ Otherwise sync is automatic — on turn completion and on websocket connect/reco
 - `shared/types.ts` — `MemoryReview`, `MemoryReviewEntry`, the `reviewMemory` client message
 - `server/src/sync.ts` — `StorageSyncClient.pushMemory`, `PulledState.memory`
 - `server/src/userContext.ts` — wiring: push on turn-result, pull/push in `syncNow`
+- `server/src/claudeNotes.ts` — what GPT and Gemini are given of the same memory: the user's
+  `CLAUDE.md`, the project's notes index and the notes' folder (`claudeNotes`, `mainCheckout`)
+- `server/src/skills.ts` — skills every engine gets: the shared `.agents/skills` home for new
+  ones, and the skills each engine does not find by itself (`skillsFor`)
 
 ## Symbols
 
@@ -54,6 +58,8 @@ Project-scoped files are keyed by a machine-independent project key (`project/<p
 
 ## Business rules
 
+- Other engines are given Claude's memory read-only, as text in their instructions: `~/.claude/CLAUDE.md`, the project's notes index and the notes' folder. Claude's own CLI reads them by itself, so Claude is not given them again. The switch "Share Claude's notes with other models" (`shareClaudeNotes`, on unless `false`) turns off the user's own rules and notes for GPT and Gemini. Sent chats go to OpenAI or Google.
+- New skills are saved to `.agents/skills` in the project, or in the user's home `.agents/skills` for all projects, for every engine; a folder the user names wins. Project skills in `.claude/skills` and `.agents/skills` reach every engine, whatever the notes switch says; the user's own `~/.claude/skills` follow the switch.
 - A change is recorded as synced only after storage accepts it. While the cloud is unreachable, memory changes wait in the sync outbox and are sent on recovery.
 - Only two locations are synced: `~/.claude/CLAUDE.md` and `~/.claude/projects/<slug>/memory/**`. `<cwd>/CLAUDE.md`, `<cwd>/.claude/`, `~/.claude/settings.json`, and credential files are never touched.
 - Per-file entry cap 256 KB; entries over the cap are skipped, not truncated.

@@ -55,6 +55,11 @@ describe('headerView', () => {
     assert.deepEqual([v.phase, said(v), v.button], ['not-started', '', null]);
   });
 
+  test('a plan card over a parked step is a question, not a compaction', () => {
+    const v = parked({ status: 'waiting-permission' });
+    assert.deepEqual([v.phase, said(v), v.button], ['asking', '', null]);
+  });
+
   test('running: no note, towards a goal or not', () => {
     assert.deepEqual([view().phase, said(view()), view().button], ['running', '', null]);
     assert.equal(said(view({ state: { stepIndex: 2, stepStatuses: ['done', 'done', 'running'] } })), '');

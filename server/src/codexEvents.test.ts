@@ -41,6 +41,18 @@ test('an unknown notification is inert, not an error', () => {
   assert.deepEqual(run('thread/goal/updated', { threadId: 't' }), { messages: [] });
 });
 
+test('a plan update is the whole checklist, in the row Gemini’s is drawn from', () => {
+  const plan = [{ step: 'Look', status: 'completed' }, { step: 'Build', status: 'inProgress' }, { step: 'Check', status: 'pending' }];
+  const [call, result] = run('turn/plan/updated', { plan }).messages;
+  const [use] = blocks(call!);
+  assert.equal(use!.name, 'update_steps');
+  assert.deepEqual(use!.input, {
+    steps: [{ title: 'Look', status: 'completed' }, { title: 'Build', status: 'in_progress' }, { title: 'Check', status: 'pending' }],
+  });
+  assert.equal(blocks(result!)[0]!.tool_use_id, use!.id);
+  assert.deepEqual(run('turn/plan/updated', { plan: [] }).messages, []);
+});
+
 // --- streaming ------------------------------------------------------------
 // The envelope is what matters: `isDroppable` on the bridge and the supersede
 // rule in the client store both key off kind:'sdk' + type:'stream_event'. A
@@ -305,9 +317,9 @@ test('usage is carried forward and folded into the settling result', () => {
   };
   assert.equal(result.type, 'result');
   assert.equal(result.is_error, false);
-  assert.equal(result.usage.input_tokens, 100);
-  // Exactly what the provider called output — reasoning is carried beside it, not
-  // folded in, so the canonical field means what its name says.
+  // Codex counts the cached 20 as input; the SDK's field is what was not cached.
+  assert.equal(result.usage.input_tokens, 80);
+  // The reasoning is part of it, and carried beside it for information.
   assert.equal(result.usage.output_tokens, 30);
   assert.equal(result.usage.reasoning_output_tokens, 7);
   assert.equal(result.usage.cache_read_input_tokens, 20);
@@ -357,20 +369,53 @@ test('with no running total to compare, the request the notification names is wh
   assert.deepEqual(codexUsageStep(undefined, breakdown(400, 5), undefined), breakdown(400, 5));
 });
 
-test('a failed turn carries its message verbatim, not a result', () => {
-  // Failure is a status on turn/completed, not a notification of its own.
-  const out = run('turn/completed', {
-    turn: { id: 't', status: 'failed', error: { message: 'insufficient_quota' } },
+test('a failed turn is an error result with its message, its usage and what codex says it hit', () => {
+  const usage = breakdown(1_000, 50);
+  const failed = (error: Record<string, unknown>) =>
+    normalizeCodexNotification('turn/completed', { turn: { id: 't', status: 'failed', error } }, deps({ turnUsage: usage })).messages[0];
+  const out = failed({ message: "You've hit your usage limit.", codexErrorInfo: 'usageLimitExceeded' });
+  assert.equal(out.type, 'result');
+  assert.equal(out.is_error, true);
+  assert.equal(out.result, "You've hit your usage limit.");
+  assert.equal(out._failureKind, 'quota');
+  assert.equal((out.usage as { input_tokens: number }).input_tokens, 1_000);
+  assert.equal(failed({ message: 'x', codexErrorInfo: 'serverOverloaded' })._failureKind, 'overloaded');
+  assert.equal(failed({ message: 'x', codexErrorInfo: 'contextWindowExceeded' })._failureKind, 'context');
+  assert.equal(failed({ message: 'x', codexErrorInfo: 'cyberPolicy' })._failureKind, 'filtered');
+  assert.equal(failed({ message: 'x', codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 500 } } })._failureKind, undefined);
+});
+
+test('the context is the latest request, never the running total', () => {
+  // A real record: 13% of the window, which the total made 397%.
+  const last = { ...breakdown(33_600, 400), cachedInputTokens: 30_000 };
+  const total = { ...breakdown(1_024_000, 9_000), cachedInputTokens: 900_000 };
+  const { contextUsage } = run('thread/tokenUsage/updated', { tokenUsage: { last, total, modelContextWindow: 258_400 } });
+  assert.equal(contextUsage?.inputTokens, 3_600);
+  assert.equal(contextUsage?.cacheReadTokens, 30_000);
+  assert.equal(contextUsage?.outputTokens, 400);
+  assert.equal(contextUsage?.maxTokens, 258_400);
+});
+
+test('an MCP result is its text and its pictures, as a Claude one is', () => {
+  const out = run('item/completed', {
+    item: {
+      type: 'mcpToolCall', id: 'm', server: 'lines', tool: 'read_design', arguments: {}, status: 'completed', error: null,
+      result: { content: [{ type: 'text', text: 'hi' }, { type: 'image', data: 'AAAA', mimeType: 'image/png' }], structuredContent: null },
+    },
   });
-  assert.equal(out.failure, 'insufficient_quota');
-  assert.deepEqual(out.messages, []);
+  const result = out.messages[1] as unknown as { message: { content: { content: unknown }[] }; _codex: { result: unknown } };
+  assert.deepEqual(result.message.content[0].content, [
+    { type: 'text', text: 'hi' },
+    { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } },
+  ]);
+  assert.equal(result._codex.result, null, 'the picture is stored once');
 });
 
 test('an interrupted turn settles, and is flagged as stopped rather than failed', () => {
   const out = run('turn/completed', { turn: { id: 't', status: 'interrupted' } });
   assert.equal(out.interrupted, true);
   assert.equal(out.messages[0].type, 'result');
-  assert.equal(out.failure, undefined);
+  assert.equal(out.messages[0].is_error, false);
 });
 
 test('only the codex envelope routes to the normalizer', () => {

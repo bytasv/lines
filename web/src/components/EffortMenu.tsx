@@ -11,7 +11,7 @@ export const MENU_TRANSITION: MantineTransition = {
 /** A spring's settle (stiffness ~500, damping ~33) as a CSS curve. */
 export const SPRING_EASE = 'cubic-bezier(0.22, 1.15, 0.36, 1)';
 
-/** How many of the effort menu's five meter bars each level lights. Auto has no meter. */
+/** How many of the effort menu's five meter bars each level lights. Auto lights those of the level it comes to. */
 const EFFORT_LEVEL: Record<string, number | undefined> = {
   low: 1,
   medium: 2,
@@ -48,7 +48,7 @@ export function EffortMenu({
   touch,
   label = 'Effort',
 }: {
-  options: { value: string; label: string; disabled?: boolean }[];
+  options: { value: string; label: string; disabled?: boolean; level?: string; levelName?: string }[];
   value: string;
   onChange: (value: string) => void;
   tooltip: string;
@@ -60,6 +60,7 @@ export function EffortMenu({
   touch?: boolean;
   label?: string;
 }) {
+  const selected = options.find((o) => o.value === value);
   return (
     <Menu
       position={position}
@@ -79,8 +80,9 @@ export function EffortMenu({
         <span className={styles.anchor}>
           <Tooltip label={tooltip} withArrow openDelay={400}>
             <UnstyledButton className={styles.picker} disabled={disabled} aria-label={label}>
-              <EffortMeter level={EFFORT_LEVEL[value] ?? 0} />
-              {options.find((o) => o.value === value)?.label ?? value}
+              <EffortMeter level={EFFORT_LEVEL[selected?.level ?? value] ?? 0} />
+              {/* Auto's level is in the meter here, and in words in the menu. */}
+              {selected?.level ? 'Auto' : selected?.label ?? value}
             </UnstyledButton>
           </Tooltip>
         </span>
@@ -96,8 +98,11 @@ export function EffortMenu({
             onClick={() => item.value !== value && onChange(item.value)}
           >
             <div className={styles.menuRow}>
-              <span className={styles.menuItemLabel}>{item.label}</span>
-              {EFFORT_LEVEL[item.value] !== undefined && <EffortMeter level={EFFORT_LEVEL[item.value]!} />}
+              <span className={styles.menuItemLabel}>
+                {item.levelName ? 'Auto' : item.label}
+                {item.levelName && <span className={styles.menuItemHint}>{item.levelName}</span>}
+              </span>
+              {EFFORT_LEVEL[item.level ?? item.value] !== undefined && <EffortMeter level={EFFORT_LEVEL[item.level ?? item.value]!} />}
             </div>
           </Menu.Item>
         ))}

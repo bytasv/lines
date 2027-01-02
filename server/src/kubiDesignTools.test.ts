@@ -19,6 +19,7 @@ import {
   LINES_READ_ONLY_MANIFEST,
   LINES_TOOL_MANIFEST,
   canvasResultText,
+  agyToolManifest,
   codexToolManifest,
   componentsResultText,
   createMcpDispatcher,
@@ -273,19 +274,21 @@ describe('the dispatcher', () => {
   });
 });
 
-describe('a codex session, where nothing raises a card', () => {
+describe('a codex session, whose cards the bridge raises', () => {
   const kubiNames = linesToolManifest({ kubi: true }).tools.slice(LINES_TOOL_MANIFEST.tools.length).map((t) => t.name);
 
-  test('its manifest is the reads, plus the Kubi tools where Kubi is offered', () => {
+  test('its manifest is what Claude has, and a Gemini session gets the tool that starts its helper too', () => {
     const base = codexToolManifest({ kubi: false }).tools.map((t) => t.name);
-    assert.deepEqual(base, [...LINES_READ_ONLY_MANIFEST.tools.map((t) => t.name), 'start_session']);
+    assert.deepEqual(base, LINES_TOOL_MANIFEST.tools.map((t) => t.name));
+    assert.deepEqual(agyToolManifest({ kubi: true }).tools.map((t) => t.name), [...base, ...kubiNames, 'kubi_job']);
+    assert.deepEqual(agyToolManifest({ kubi: false }).tools.map((t) => t.name), base);
     const kubi = codexToolManifest({ kubi: true });
     assert.deepEqual(
       kubi.tools.map((t) => t.name),
       [...base, ...kubiNames],
     );
-    // Whatever else is listed raises no card for Claude either.
-    for (const t of kubi.tools.filter((t) => t.name !== 'start_session')) assert.ok(isUngatedLinesTool(`mcp__lines__${t.name}`), t.name);
+    // What draws raises no card for Claude either.
+    for (const name of kubiNames) assert.ok(isUngatedLinesTool(`mcp__lines__${name}`), name);
     // Codex shows the model under 1,000 characters of a server's instructions.
     assert.ok((kubi.instructions ?? '').length < 1000, `${kubi.instructions?.length} characters`);
     assert.match(kubi.instructions ?? '', /Design in Kubi/);

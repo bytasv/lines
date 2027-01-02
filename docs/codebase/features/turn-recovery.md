@@ -138,14 +138,11 @@ transiently (offline at wake, 5xx) was never retried, so the token rotted until 
   `turnFailureRetryHint`, the four `TURN_FAILURE_PATTERNS` groups)
 - `server/src/autoGuard.ts` (`isSelfWorkerSource` — always-ask on edits to the worker's own
   source)
-- `server/src/caveman.ts` (`COMPRESS_RESPONSES_PROMPT` — vendored response-compression
-  ruleset, appended to `systemPrompt.append` by `buildQueryOptions` when
-  `UserUiSettings.compressResponses` is on; a plain constant, no I/O)
 - `shared/types.ts` (`SessionMeta.interruptedAt`, `UserUiSettings.autoContinueInterrupted`,
-  `UserUiSettings.compressResponses`, `WorkerStatus`, `WorkflowState.stepFailure`,
+  `WorkerStatus`, `WorkflowState.stepFailure`,
   `WorkflowMarkerData.failed`, `SessionErrorKind`, `SessionMeta.errorKind`,
   `resultErrorText`, `TurnFailureKind`)
-- `web/src/store.ts` (`autoContinueInterrupted`, `compressResponses`,
+- `web/src/store.ts` (`autoContinueInterrupted`,
   `pushSettings`/`applySettings`,
   `workerStatus`, `authStatus` handler that opens/force-opens the login modal — unchanged)
 - `web/src/components/SessionView.tsx`, `web/src/components/SessionsSection.tsx`
@@ -782,10 +779,6 @@ message type, no new modal, no new client state, no DB migration.
   recycle, rewind, a newer turn started on top, delete mid-Stop); `server/src/sessions.mcpLive.test.ts`
   covers `warmQuery` never closing a query mid-turn. The worker generation guard has no unit test
   (manual repro only).
-- `server/src/caveman.test.ts` — the ruleset carries its safety carve-outs (security
-  warnings, irreversible actions, multi-step ambiguity, clarify-on-request), the
-  code/commits/PRs-normal boundary, and the persistence clause, so a future trim can't
-  silently drop any of them.
 - `server/src/sessions.reconcile.test.ts` — promote/demote/old-worker matrix, event-based
   healing, stop-ordering, `withQueuedPushes`, the auto-continue cases (fresh flag resumes,
   absent setting resumes, explicit `false` does not, stale flag does not, workflow source
@@ -879,11 +872,7 @@ message type, no new modal, no new client state, no DB migration.
   back to ambient credentials; a stale token is refreshed before the query spawns; a query the
   bridge cannot vouch for (no `queryTokens` entry, simulating a bridge restart) is recycled
   before its next push; a query known to hold the current token is not recycled (no-churn
-  case); a rotated token recycles the query it no longer matches; an absent
-  `settings.json` still puts `COMPRESS_RESPONSES_PROMPT` in the spawned query's
-  `systemPrompt.append` (on by default), `compressResponses: false` sends neither the
-  ruleset nor a `plugins` key, and flipping the setting between two turns changes only the
-  second query's options.
+  case); a rotated token recycles the query it no longer matches.
 - The settings field-merge in `userContext.ts` is uncovered — `buildUserContext` wires sync,
   stores and a worker together with no seam. Verified by hand.
 
@@ -1041,12 +1030,6 @@ message type, no new modal, no new client state, no DB migration.
   `#state` falls back to the newest in-flight login.
 - `accessToken: null` in `buildQueryOptions` is reachable only when no `AuthManager` is wired at
   all (tests / embedding), not for any real signed-in user.
-- `UserUiSettings.compressResponses` gates `COMPRESS_RESPONSES_PROMPT` directly in
-  `buildQueryOptions`: on means the ruleset is in `systemPrompt.append`, off means neither it
-  nor a `plugins` key is present. One user-level setting, not a per-session one — read from
-  the store on every push, so a Settings flip lands on each session's next query with
-  nothing cached on the meta and nothing to restart. On unless explicitly `false`, so a
-  fresh install and an install predating the setting both compress.
 - A content-filter, context-overflow, invalid-request or overloaded failure never implies an
   automatic retry, backoff, or step advance — same rule as every other failure in this feature.
   The banner only ever names an action for the user to take by hand.

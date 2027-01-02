@@ -24,17 +24,10 @@ test('a priced model with no usage really did cost nothing', () => {
   assert.equal(estimateSpendUsd(TERRA, { input_tokens: 0, output_tokens: 0 }), 0);
 });
 
-test('a cached read is billed once, at the cached rate', () => {
-  // input_tokens already contains the cached reads, so 100 in with 20 cached is
-  // 80 at $2 plus 20 at $0.10 — not 100 at $2 plus 20 again.
+test('a cached read is billed beside the input, at its own rate', () => {
   assert.equal(
-    estimateSpendUsd(TERRA, { input_tokens: 100, cache_read_input_tokens: 20 }),
+    estimateSpendUsd(TERRA, { input_tokens: 80, cache_read_input_tokens: 20 }),
     (80 * 2 + 20 * 0.1) / 1_000_000,
-  );
-  // The naive reading, asserted as what this is NOT.
-  assert.notEqual(
-    estimateSpendUsd(TERRA, { input_tokens: 100, cache_read_input_tokens: 20 }),
-    (100 * 2 + 20 * 0.1) / 1_000_000,
   );
 });
 
@@ -45,23 +38,15 @@ test('a cache write has no rate of its own and bills as input', () => {
   );
 });
 
-test('reasoning is billed as output, not as a third kind of token', () => {
-  assert.equal(
-    estimateSpendUsd(TERRA, { output_tokens: 30, reasoning_output_tokens: 7 }),
-    (37 * 10) / 1_000_000,
-  );
-});
-
-test('the codex fixture prices out as the sum of its four parts', () => {
+test('a turn prices out as the sum of its parts', () => {
   assert.equal(
     estimateSpendUsd(TERRA, {
-      input_tokens: 100,
+      input_tokens: 80,
       output_tokens: 30,
       cache_read_input_tokens: 20,
       cache_creation_input_tokens: 5,
-      reasoning_output_tokens: 7,
     }),
-    (80 * 2 + 20 * 0.1 + 5 * 2 + 37 * 10) / 1_000_000,
+    (80 * 2 + 20 * 0.1 + 5 * 2 + 30 * 10) / 1_000_000,
   );
 });
 

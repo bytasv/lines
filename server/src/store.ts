@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import type { McpSignIn } from './mcpClient.ts';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { setImmediate as nextTick } from 'node:timers/promises';
@@ -351,6 +352,8 @@ export function createStore(root: string, options: { sharedRoot?: string } = {})
   // the same rules. A file of its own rather than a second namespace inside
   // MCP_SECRETS_FILE, whose shape an older build reads directly.
   const MCP_ENV_FILE = path.join(root, 'mcp-env.json');
+  // Sign-ins Lines holds itself (mcpClient.ts), under the same rules.
+  const MCP_TOKENS_FILE = path.join(root, 'mcp-tokens.json');
   // This user's TypeSafe API key for smart turn routing. Same posture as
   // MCP_SECRETS_FILE: 0600, never read by sync.ts, never broadcast.
   const TYPESAFE_KEY_FILE = path.join(root, 'typesafe-key.json');
@@ -1049,13 +1052,24 @@ export function createStore(root: string, options: { sharedRoot?: string } = {})
       writeMcpFile(MCP_ENV_FILE, env);
     },
 
+    /** Sign-ins to connections, keyed by connection id. Local only, like the values above. */
+    loadMcpTokens(): Record<string, McpSignIn> {
+      const raw = readJson<Record<string, McpSignIn> | null>(MCP_TOKENS_FILE, {});
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+      return Object.fromEntries(Object.entries(raw).filter(([, entry]) => typeof entry?.url === 'string'));
+    },
+
+    saveMcpTokens(tokens: Record<string, McpSignIn>) {
+      writeMcpFile(MCP_TOKENS_FILE, tokens);
+    },
+
     /**
      * Tighten every MCP file that exists to 0600. Each write sets the mode, but
      * a file an older build left 0644 keeps it for as long as nothing rewrites
      * it — and an unchanged connections file never is. Run once at startup.
      */
     secureMcpFiles() {
-      for (const file of [MCP_FILE, MCP_SYNC_FILE, MCP_SECRETS_FILE, MCP_ENV_FILE]) {
+      for (const file of [MCP_FILE, MCP_SYNC_FILE, MCP_SECRETS_FILE, MCP_ENV_FILE, MCP_TOKENS_FILE]) {
         try {
           fs.chmodSync(file, 0o600);
         } catch {

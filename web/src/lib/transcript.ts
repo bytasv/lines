@@ -181,6 +181,8 @@ export type TranscriptItem =
   | AgentTurnItem
   | QuickTurnItem
   | { kind: 'streaming'; key: string; text: string; quick?: QuickReply; spoken?: boolean }
+  /** Pictures the agent made in a turn whose reply names none of them, under that reply. */
+  | { kind: 'made-files'; key: string; files: string[] }
   /** Only pushed when the model differs from the previous init (see buildTranscript):
    *  the CLI restarts per turn, so an undeduped row would repeat every turn.
    *  `changed` marks a later one — a mid-session model switch, not a session start —
@@ -359,6 +361,9 @@ export function buildTranscript(
   groupTools = true,
 ): { items: TranscriptItem[]; live: LiveActivity | null; pictures: Map<string, string | undefined> } {
   const pictures = new Map<string, string | undefined>();
+  /** What codex's own image tool saved in the turn so far, and what the agent said in it. */
+  let made: string[] = [];
+  let said = '';
   const items: TranscriptItem[] = [];
   const toolBlocks = new Map<string, ToolBlock>();
   const snapshots: FileSnapshotData[] = [];
@@ -487,6 +492,8 @@ export function buildTranscript(
     switch (event.kind) {
       case 'user': {
         pictures.clear();
+        made = [];
+        said = '';
         if (openSwitch) {
           // Folded into the marker above instead of becoming a bubble of its own.
           openSwitch.handoff = (event.data as { text?: string }).text ?? '';
@@ -859,6 +866,7 @@ export function buildTranscript(
             for (const block of message?.content ?? []) {
               if (block.type === 'text' && block.text) {
                 pending.push({ type: 'text', text: block.text });
+                said += `${block.text}\n`;
                 sink.lastText = block.text;
                 sink.openGroup = null;
               } else if (block.type === 'thinking' && block.thinking) {
@@ -925,6 +933,7 @@ export function buildTranscript(
                   if (tool) {
                     tool.result = contentToString(block.content);
                     tool.isError = Boolean(block.is_error);
+                    if (tool.name === 'ImageGeneration' && !tool.isError && /^(?:\/|[A-Za-z]:\\)/.test(tool.result)) made.push(tool.result);
                   }
                 }
               }
@@ -961,6 +970,14 @@ export function buildTranscript(
               items.pop();
             }
             syntheticError = null;
+            // Ahead of a failure, whose Retry looks for it at the end.
+            const unnamed = made.filter((file) => !said.includes(file.split(/[\\/]/).pop()!));
+            const madeFiles: TranscriptItem | null = unnamed.length ? { kind: 'made-files', key: `f${event.seq}`, files: unnamed } : null;
+            if (!isRecoveringResult(r)) {
+              made = [];
+              said = '';
+              if (madeFiles && isError) items.push(madeFiles);
+            }
             items.push({
               kind: 'result',
               key: `r${event.seq}`,
@@ -973,6 +990,7 @@ export function buildTranscript(
               // own final text, already rendered above.
               ...(isError && errorText ? { error: errorText } : {}),
             });
+            if (madeFiles && !isError && !isRecoveringResult(r)) items.push(madeFiles);
             break;
           }
           case 'stream_event': {
@@ -1191,6 +1209,8 @@ function reuseItem(old: TranscriptItem, next: TranscriptItem): TranscriptItem {
         ? o
         : next;
     }
+    case 'made-files':
+      return (old as typeof next).files.join('\n') === next.files.join('\n') ? old : next;
     case 'streaming':
       if (!sameQuick((old as typeof next).quick, next.quick)) return next;
       return (old as typeof next).text === next.text ? old : { ...next, quick: (old as typeof next).quick };
@@ -1316,6 +1336,7 @@ export function isTurnBoundary(it: TranscriptItem): boolean {
     it.kind === 'parallel-overlap' ||
     it.kind === 'lines' ||
     it.kind === 'gen' ||
+    it.kind === 'made-files' ||
     (it.kind === 'permission' && it.data.toolName === 'ExitPlanMode') ||
     // A generation's card is what was made, not a step on the way.
     (it.kind === 'permission' && it.data.toolName === GEN_PROPOSE_TOOL) ||

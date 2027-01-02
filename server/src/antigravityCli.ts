@@ -64,6 +64,23 @@ export function strictProfile() {
 import { promisify } from 'node:util';
 import type { UsageSnapshot } from '@lines/shared';
 
+/** The quota as `agy usage --json` gives it: its data where there is any, else the table in words. */
+export function readAgyQuota(json: string): UsageSnapshot | undefined {
+  const { response, command } = JSON.parse(json) as {
+    response?: unknown;
+    command?: { data?: { groups?: { name?: unknown; buckets?: { id?: unknown; name?: unknown; remaining_fraction?: unknown; reset_time?: unknown }[] }[] } };
+  };
+  const windows = (command?.data?.groups ?? []).flatMap((group) =>
+    (group.buckets ?? []).flatMap((b) => {
+      const left = b.remaining_fraction;
+      if (typeof left !== 'number' || left < 0 || left > 1 || typeof b.reset_time !== 'string' || !Number.isFinite(Date.parse(b.reset_time))) return [];
+      const label = `${String(group.name ?? 'Gemini')} ${String(b.name ?? '').replace(' Limit Remaining', '')}`.trim();
+      return [{ id: String(b.id ?? label), label, utilization: Math.round((1 - left) * 100), resetsAt: b.reset_time }];
+    }),
+  );
+  return windows.length ? { windows, fetchedAt: Date.now() } : parseAgyQuota(String(response ?? ''));
+}
+
 export function parseAgyQuota(value: string): UsageSnapshot | undefined {
   const windows = value
     .trim()
@@ -99,7 +116,7 @@ export function agyQuota(force = false) {
   if (force || !quota || Date.now() >= nextCheck) {
     nextCheck = Date.now() + 120000;
     quota = promisify(execFile)(path, ['usage', '--json'], { timeout: 10000 })
-      .then(({ stdout }) => parseAgyQuota(JSON.parse(stdout).response))
+      .then(({ stdout }) => readAgyQuota(stdout))
       .catch(() => undefined);
   }
   return quota;

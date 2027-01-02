@@ -102,6 +102,7 @@ import {
   type RelayLinkStatus,
 } from './updates.ts';
 import {
+  agyToolManifest,
   codexToolManifest,
   createMcpDispatcher,
   START_SESSION_TOOL,
@@ -116,6 +117,7 @@ import { sceneForAgent } from './kubiScene.ts';
 import { KubiLooks } from './kubiLooks.ts';
 import { KubiPreviews } from './kubiPreview.ts';
 import { gitToplevel, KubiRunnerManager, kubiSetupMissingText, productionRunner, type KubiRunnerOptions } from './kubiRunner.ts';
+import { runLinesCall } from './linesToolCall.ts';
 import { AGENT_AUTH_WAIT_MS, McpAuthPending, type McpAuthSettled } from './mcpAuth.ts';
 import { oauthClientsSettled, syncOAuthClient, type OAuthClientChange } from './mcpOAuthSecret.ts';
 import * as workflowCommands from './workflowCommands.ts';
@@ -931,13 +933,6 @@ async function awaitCliSignIn(ctx: UserContext, sessionId: string, serverName: s
  */
 const LINES_MCP_PATH = '/lines-mcp';
 
-/**
- * How long a card raised for a codex call waits. Under codex's own tool timeout
- * (`tool_timeout_sec`, 30 minutes), so the card expires while codex still listens
- * and a late click cannot start a session its agent never hears about.
- */
-const CODEX_CARD_TIMEOUT_MS = 25 * 60_000;
-
 function tokenMatches(presented: string): boolean {
   const a = Buffer.from(presented);
   const b = Buffer.from(bridgeToken);
@@ -979,16 +974,15 @@ async function handleLinesMcp(req: http.IncomingMessage, res: http.ServerRespons
   const ctx = registry.peek(body.userId ?? LOCAL_USER);
   if (!ctx) return deny(404, 'no such user');
 
-  // Reads, the card-free tools and the few that get their card from here only, in the
-  // manifest and in the dispatcher both. This is a plain HTTP call from codex's child, so no
-  // approval card came before it, and any other write here would land with nobody
-  // having said yes: a prompt-injected turn could rewrite a workflow or add an MCP
-  // server that runs in every session. `start_session`, `gen_propose` and
-  // `asset_delete` are let through because the dispatcher raises their card itself
-  // (`approve` below) and refuses without one.
+  // This is a plain HTTP call from codex's or Antigravity's child, so no approval card came
+  // before it, and a write that simply ran would land with nobody having said yes: a
+  // prompt-injected turn could rewrite a workflow or add an MCP server that runs in every
+  // session. So the dispatcher raises the card of each write itself (`approve` below), and
+  // refuses one where it cannot.
   if (body.op === 'manifest') {
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify(codexToolManifest({ kubi: kubiDesignEnabled(), coordinator: body.coordinator === true, assets: ctx.genAi.assets, genAi: ctx.genAi.enabled })));
+    const manifest = typeof body.threadId === 'string' && body.threadId.startsWith('agy:') ? agyToolManifest : codexToolManifest;
+    res.end(JSON.stringify(manifest({ kubi: kubiDesignEnabled(), coordinator: body.coordinator === true, assets: ctx.genAi.assets, genAi: ctx.genAi.enabled })));
     return;
   }
   if (body.op !== 'call' || !body.tool) return deny(400, 'unknown op');
@@ -1005,30 +999,31 @@ async function handleLinesMcp(req: http.IncomingMessage, res: http.ServerRespons
     res.end(JSON.stringify({ content: [{ type: 'text', text: inline }], isError: true }));
     return;
   }
+  /** The Kubi job of a Gemini session that is calling, if it is not the session itself. */
+  const agyJob = typeof body.threadId === 'string' ? /^agy:[^:]+:(.+)$/.exec(body.threadId)?.[1] : undefined;
+  if (sessionId && body.tool === 'kubi_job') {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(ctx.sessions.kubiJob(sessionId, body.args ?? {}, agyJob)));
+    return;
+  }
   // A stopped turn closes the request; stop waiting on the browser with it.
   const abort = new AbortController();
   res.on('close', () => {
     if (!res.writableEnded) abort.abort();
   });
-  const result = await createMcpDispatcher(
-    ctx,
-    sessionId
-      ? {
-          ...mcpToolSession(ctx, sessionId, abort.signal),
-          approve: (tool, input) =>
-            ctx.sessions.askLinesTool(
-              sessionId,
-              tool,
-              input,
-              AbortSignal.any([abort.signal, AbortSignal.timeout(CODEX_CARD_TIMEOUT_MS)]),
-            ),
-        }
-      : undefined,
-    { allowWrites: false, allowNoCard: true },
-  )(body.tool, body.args ?? {});
-  if (abort.signal.aborted) return;
-  res.writeHead(200, { 'content-type': 'application/json' });
-  res.end(JSON.stringify(result));
+  const agy = typeof body.threadId === 'string' && body.threadId.startsWith('agy:');
+  await runLinesCall(ctx, {
+    tool: body.tool,
+    args: body.args ?? {},
+    ...(sessionId ? { session: mcpToolSession(ctx, sessionId, abort.signal) } : {}),
+    ...(agy ? { agy: agyJob ? ('job' as const) : ('session' as const) } : {}),
+    signal: abort.signal,
+    answer: (result) => {
+      if (abort.signal.aborted) return;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(result));
+    },
+  });
 }
 
 const server = http.createServer((req, res) => {
@@ -2167,7 +2162,7 @@ async function handleMessageImpl(ctx: UserContext, ws: BrowserLink, msg: ClientM
       // them — would be recorded with no author at all.
       if (workflows.startIfPending(msg.sessionId, msg.text, msg.attachments, actor, undefined, annotations)) break;
       // A prompt sent while a step is parked iterates on that same step.
-      if (workflows.iterateIfWaiting(msg.sessionId, msg.text, msg.attachments, actor, msg.voice === true, annotations)) break;
+      if (workflows.iterateIfWaiting(msg.sessionId, msg.text, msg.attachments, actor, msg.voice === true, annotations, access.caps.promptNeedsApproval)) break;
       sessions.userPrompt(msg.sessionId, msg.text, msg.attachments, msg.mentions, {
         needsApproval: access.caps.promptNeedsApproval,
         actor,

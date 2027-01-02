@@ -204,8 +204,8 @@ const PLAN_REJECT_WRITES_KEY = 'lines.planModeRejectWrites';
 const PLAN_AI_READ_CHECK_KEY = 'lines.planModeAiReadCheck';
 const AI_PERMISSION_JUDGE_KEY = 'lines.aiPermissionJudge';
 const AI_PERMISSION_JUDGE_MODEL_KEY = 'lines.aiPermissionJudgeModel';
-const COMPRESS_RESPONSES_KEY = 'lines.compressResponses';
 const PARALLEL_AWARENESS_KEY = 'lines.parallelAwareness';
+const SHARE_CLAUDE_NOTES_KEY = 'lines.shareClaudeNotes';
 const SUGGESTED_REPLIES_KEY = 'lines.suggestedReplies';
 const CLAUDE_CODE_MODE_KEY = 'lines.claudeCodeMode';
 const PLAN_REASONING_EFFORT_KEY = 'lines.planReasoningEffort';
@@ -397,13 +397,13 @@ function loadAiPermissionJudgeModel(): string {
 }
 
 /** On unless explicitly turned off, matching the bridge-side default. */
-function loadCompressResponses(): boolean {
-  return localStorage.getItem(COMPRESS_RESPONSES_KEY) !== 'false';
+function loadParallelAwareness(): boolean {
+  return localStorage.getItem(PARALLEL_AWARENESS_KEY) !== 'false';
 }
 
 /** On unless explicitly turned off, matching the bridge-side default. */
-function loadParallelAwareness(): boolean {
-  return localStorage.getItem(PARALLEL_AWARENESS_KEY) !== 'false';
+function loadShareClaudeNotes(): boolean {
+  return localStorage.getItem(SHARE_CLAUDE_NOTES_KEY) !== 'false';
 }
 
 /** On unless explicitly turned off, matching the bridge-side default. */
@@ -1679,10 +1679,10 @@ interface UiState {
   aiPermissionJudge: boolean;
   /** Claude model the AI permission judge runs on. Global. */
   aiPermissionJudgeModel: string;
-  /** Append the response-compression ruleset to every session's system prompt. Global. */
-  compressResponses: boolean;
   /** Warn when two running sessions edit the same files. Global. */
   parallelAwareness: boolean;
+  /** Give GPT and Gemini the user's rules, notes and own skills that Claude has. Global. */
+  shareClaudeNotes: boolean;
   /** Offer short replies under the agent's last message. Global. */
   suggestedReplies: boolean;
   /** Request and show short versions of replies and plans. */
@@ -2032,8 +2032,8 @@ interface UiState {
   setPlanModeAiReadCheck: (on: boolean) => void;
   setAiPermissionJudge: (on: boolean) => void;
   setAiPermissionJudgeModel: (model: string) => void;
-  setCompressResponses: (on: boolean) => void;
   setParallelAwareness: (on: boolean) => void;
+  setShareClaudeNotes: (on: boolean) => void;
   setSuggestedReplies: (on: boolean) => void;
   setQuickReplies: (on: boolean) => void;
   claimQuickRepliesHint: () => boolean;
@@ -2262,8 +2262,8 @@ export const useStore = create<UiState>((set, get) => {
         planModeAiReadCheck: s.planModeAiReadCheck,
         aiPermissionJudge: s.aiPermissionJudge,
         aiPermissionJudgeModel: s.aiPermissionJudgeModel,
-        compressResponses: s.compressResponses,
         parallelAwareness: s.parallelAwareness,
+        shareClaudeNotes: s.shareClaudeNotes,
         suggestedReplies: s.suggestedReplies,
         quickReplies: s.quickReplies,
         claudeCodeMode: s.claudeCodeMode,
@@ -2543,8 +2543,8 @@ export const useStore = create<UiState>((set, get) => {
       aiPermissionJudgeModel: s.aiPermissionJudgeModel
         ? aiPermissionJudgeModel(s.aiPermissionJudgeModel)
         : state.aiPermissionJudgeModel,
-      compressResponses: s.compressResponses ?? state.compressResponses,
       parallelAwareness: s.parallelAwareness ?? state.parallelAwareness,
+      shareClaudeNotes: s.shareClaudeNotes ?? state.shareClaudeNotes,
       suggestedReplies: s.suggestedReplies ?? state.suggestedReplies,
       quickReplies: s.quickReplies !== false,
       claudeCodeMode: s.claudeCodeMode ?? state.claudeCodeMode,
@@ -2571,8 +2571,8 @@ export const useStore = create<UiState>((set, get) => {
     if (s.planModeAiReadCheck != null) localStorage.setItem(PLAN_AI_READ_CHECK_KEY, String(s.planModeAiReadCheck));
     if (s.aiPermissionJudge != null) localStorage.setItem(AI_PERMISSION_JUDGE_KEY, String(s.aiPermissionJudge));
     if (s.aiPermissionJudgeModel) localStorage.setItem(AI_PERMISSION_JUDGE_MODEL_KEY, s.aiPermissionJudgeModel);
-    if (s.compressResponses != null) localStorage.setItem(COMPRESS_RESPONSES_KEY, String(s.compressResponses));
     if (s.parallelAwareness != null) localStorage.setItem(PARALLEL_AWARENESS_KEY, String(s.parallelAwareness));
+    if (s.shareClaudeNotes != null) localStorage.setItem(SHARE_CLAUDE_NOTES_KEY, String(s.shareClaudeNotes));
     if (s.suggestedReplies != null) localStorage.setItem(SUGGESTED_REPLIES_KEY, String(s.suggestedReplies));
     if (s.claudeCodeMode != null) localStorage.setItem(CLAUDE_CODE_MODE_KEY, String(s.claudeCodeMode));
     if (s.voiceLanguage) localStorage.setItem(VOICE_LANGUAGE_KEY, s.voiceLanguage);
@@ -2783,8 +2783,8 @@ export const useStore = create<UiState>((set, get) => {
   planModeAiReadCheck: loadPlanModeAiReadCheck(),
   aiPermissionJudge: loadAiPermissionJudge(),
   aiPermissionJudgeModel: loadAiPermissionJudgeModel(),
-  compressResponses: loadCompressResponses(),
   parallelAwareness: loadParallelAwareness(),
+  shareClaudeNotes: loadShareClaudeNotes(),
   suggestedReplies: loadSuggestedReplies(),
   quickReplies: true,
   claudeCodeMode: loadClaudeCodeMode(),
@@ -3522,9 +3522,9 @@ export const useStore = create<UiState>((set, get) => {
     set({ conversationSettings: next });
   },
 
-  setCompressResponses: (on) => {
-    localStorage.setItem(COMPRESS_RESPONSES_KEY, String(on));
-    set({ compressResponses: on });
+  setShareClaudeNotes: (on) => {
+    localStorage.setItem(SHARE_CLAUDE_NOTES_KEY, String(on));
+    set({ shareClaudeNotes: on });
     pushSettings();
   },
 
@@ -4711,17 +4711,19 @@ export const useStore = create<UiState>((set, get) => {
         // Success closes the modal. A disconnect deliberately does NOT open it —
         // unlike the Claude case, there is no turn this app cannot run without it
         // unless the user picked an OpenAI model, and that refusal says so itself.
-        set(
-          msg.auth.loggedIn
-            ? {
-                openaiAuth: msg.auth,
-                openaiLoginModalOpen: false,
-                openaiUserCode: null,
-                openaiVerificationUrl: null,
-                openaiAuthError: null,
-              }
-            : { openaiAuth: msg.auth },
-        );
+        set((state) => {
+          const slice = state.machines[from];
+          return {
+            // What the model menu of a chat on that machine reads.
+            ...(slice
+              ? { machines: { ...state.machines, [from]: { ...slice, view: { ...slice.view, openaiAuth: msg.auth } } } }
+              : {}),
+            ...(fromPrimary || !slice ? { openaiAuth: msg.auth } : {}),
+            ...(msg.auth.loggedIn
+              ? { openaiLoginModalOpen: false, openaiUserCode: null, openaiVerificationUrl: null, openaiAuthError: null }
+              : {}),
+          };
+        });
         break;
       case 'openaiLoginStarted':
         set({

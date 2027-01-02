@@ -57,7 +57,17 @@ const TURN_FAILURE_PATTERNS: ReadonlyArray<readonly [TurnFailureKind, readonly R
   // Before 'overloaded' on purpose: OpenAI reports an exhausted quota as a 429
   // carrying `insufficient_quota`, so a later position would classify the one
   // failure waiting cannot fix as the one waiting does fix.
-  ['quota', [/insufficient_quota/i, /exceeded your current quota/i, /billing_hard_limit_reached/i]],
+  [
+    'quota',
+    [
+      /insufficient_quota/i,
+      /exceeded your current quota/i,
+      /billing_hard_limit_reached/i,
+      // Codex's own sentences.
+      /hit your usage limit/i,
+      /out of credits/i,
+    ],
+  ],
   [
     'overloaded',
     [

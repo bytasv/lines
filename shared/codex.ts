@@ -26,6 +26,7 @@
  */
 import type { ThreadItem } from './codexProtocol/v2/ThreadItem.ts';
 import type { TokenUsageBreakdown } from './codexProtocol/v2/TokenUsageBreakdown.ts';
+import type { TurnPlanStep } from './codexProtocol/v2/TurnPlanStep.ts';
 import { splitCommands, unwrapShell } from './shellCommand.ts';
 import { KUBI_AGENT_NAME } from './kubiDesign.ts';
 import type { ContextUsage } from './types.ts';
@@ -61,8 +62,6 @@ export interface CodexNormalized {
   messages: SdkShapedMessage[];
   /** Thread id captured from `thread/started`; the resume pointer. */
   threadId?: string;
-  /** A fatal failure whose text must reach `failTurn` verbatim. */
-  failure?: string;
   /** The latest model request's usage (`last`), from a usage notification. */
   usage?: TokenUsageBreakdown;
   /** The thread's running total (`total`), from the same notification. It grows
@@ -142,6 +141,29 @@ export function isCodexNotification(value: unknown): value is CodexNotificationE
 }
 
 const NOTHING: CodexNormalized = { messages: [] };
+
+/**
+ * The questions of a finished message that is one: GPT's `request_user_input_async` puts them
+ * in a message and goes on working, so nothing waits for the answer the way an approval does.
+ */
+export function codexQuestions(method: string, params: Record<string, unknown>): { question: string; options: string[] }[] {
+  const item = method === 'item/completed' ? (params.item as ThreadItem | undefined) : undefined;
+  if (item?.type !== 'agentMessage') return [];
+  return (item.questions ?? []).filter((q) => q.title).map((q) => ({ question: q.title, options: q.options ?? [] }));
+}
+
+/** What a failed turn hit, where codex names it. Carried on the `result`, as its wording is not fixed. */
+export type CodexFailureKind = 'quota' | 'overloaded' | 'context' | 'filtered';
+
+const FAILURE_KINDS: Record<string, CodexFailureKind> = {
+  usageLimitExceeded: 'quota',
+  sessionBudgetExceeded: 'quota',
+  rateLimitExceeded: 'overloaded',
+  serverOverloaded: 'overloaded',
+  contextWindowExceeded: 'context',
+  cyberPolicy: 'filtered',
+  misalignmentPolicyViolation: 'filtered',
+};
 
 /**
  * `tool_use_id` for one codex item. Derived from the item id rather than minted,
@@ -224,7 +246,7 @@ const SHELL_ERROR = /^(?:\/\S*\/)?(?:zsh|bash|sh):/m;
  * not behind `&&` or `||`, nothing before it that can end the script, and no
  * error from the shell, which exits 1 too when it refuses a glob with no match.
  */
-function foundNothing(command: string, output: string): boolean {
+export function foundNothing(command: string, output: string): boolean {
   const commands = splitCommands(unwrapShell(command));
   let at = commands.length - 1;
   if (!SEARCH_COMMANDS.has(commands[at]?.words[0] ?? '')) return false;
@@ -241,8 +263,28 @@ function foundNothing(command: string, output: string): boolean {
 const subAgentNews = (item: ThreadItem): boolean =>
   item.type === 'subAgentActivity' && (item.kind === 'completed' || item.kind === 'interacted');
 
-/** Text the tool card shows as the call's output, and whether it failed. */
-function toolResultFor(item: ThreadItem): { text: string; isError: boolean } {
+interface ToolResult {
+  text: string | Record<string, unknown>[];
+  isError: boolean;
+}
+
+/** An MCP result in the content blocks a Claude one comes in: its text, and its pictures as pictures. */
+function mcpContent(result: unknown): string | Record<string, unknown>[] {
+  const { content, structuredContent } = (result ?? {}) as { content?: unknown; structuredContent?: unknown };
+  const blocks = (Array.isArray(content) ? content : []).flatMap((raw): Record<string, unknown>[] => {
+    const block = (raw ?? {}) as { type?: unknown; text?: unknown; data?: unknown; mimeType?: unknown };
+    if (block.type === 'text' && typeof block.text === 'string') return [{ type: 'text', text: block.text }];
+    if (block.type === 'image' && typeof block.data === 'string') {
+      return [{ type: 'image', source: { type: 'base64', media_type: String(block.mimeType ?? 'image/png'), data: block.data } }];
+    }
+    return [{ type: 'text', text: JSON.stringify(raw) }];
+  });
+  if (blocks.length) return blocks;
+  return structuredContent == null ? '' : JSON.stringify(structuredContent);
+}
+
+/** What the tool card shows as the call's output, and whether it failed. */
+function toolResultFor(item: ThreadItem): ToolResult {
   switch (item.type) {
     case 'commandExecution': {
       const output = item.aggregatedOutput ?? '';
@@ -260,7 +302,7 @@ function toolResultFor(item: ThreadItem): { text: string; isError: boolean } {
       };
     case 'mcpToolCall': {
       if (item.error) return { text: String(item.error.message ?? 'failed'), isError: true };
-      return { text: JSON.stringify(item.result ?? null), isError: item.status === 'failed' };
+      return { text: mcpContent(item.result), isError: item.status === 'failed' };
     }
     case 'dynamicToolCall':
       return {
@@ -312,7 +354,7 @@ function assistantMessage(
 function toolResultMessage(
   deps: CodexNormalizeDeps,
   toolUseId: string,
-  result: { text: string; isError: boolean },
+  result: ToolResult,
   raw: unknown,
 ): SdkShapedMessage {
   return {
@@ -411,8 +453,10 @@ function completedItem(item: ThreadItem, deps: CodexNormalizeDeps): SdkShapedMes
     case 'imageGeneration':
     case 'imageView': {
       if (subAgentNews(item)) return [];
-      // Keep the saved path, never duplicate the encoded picture in both transcript events.
+      const result = toolResultFor(item);
+      // Keep the saved path, never duplicate an encoded picture in both transcript events.
       if (item.type === 'imageGeneration') item = { ...item, result: '' };
+      if (item.type === 'mcpToolCall') item = { ...item, result: null };
       const toolUseId = codexToolUseId(item.id);
       return [
         assistantMessage(
@@ -420,7 +464,7 @@ function completedItem(item: ThreadItem, deps: CodexNormalizeDeps): SdkShapedMes
           [{ type: 'tool_use', id: toolUseId, name: toolNameFor(item), input: toolInputFor(item) }],
           item,
         ),
-        toolResultMessage(deps, toolUseId, toolResultFor(item), item),
+        toolResultMessage(deps, toolUseId, result, item),
       ];
     }
     // Everything else (review-mode markers, sub-agent activity, compaction
@@ -480,20 +524,14 @@ export function codexUsageStep(
  *  Exported so the bridge's live in-flight estimate reads codex usage exactly as
  *  the settle does. */
 export function resultUsage(usage: TokenUsageBreakdown | null | undefined) {
+  const cached = usage?.cachedInputTokens ?? 0;
   return {
-    input_tokens: usage?.inputTokens ?? 0,
-    // Exactly what the provider called output, and nothing else.
-    //
-    // Reasoning tokens used to be folded in here so the session total came out
-    // right. It did — at the cost of the canonical field meaning something other
-    // than its name, which is the kind of small lie that later reads as a bug in
-    // whatever consumes it. They are carried beside it instead, and
-    // `accumulateResultSpend` adds them to the total explicitly.
+    // Codex counts the cached part as input too; the SDK's field is what was not cached.
+    input_tokens: Math.max(0, (usage?.inputTokens ?? 0) - cached),
     output_tokens: usage?.outputTokens ?? 0,
-    cache_read_input_tokens: usage?.cachedInputTokens ?? 0,
+    cache_read_input_tokens: cached,
     cache_creation_input_tokens: usage?.cacheWriteInputTokens ?? 0,
-    // Billed as output, reported separately. Absent on Claude, which folds its
-    // own reasoning into `output_tokens` at the source.
+    // Part of `output_tokens` already: for information, never to be added.
     ...(usage?.reasoningOutputTokens ? { reasoning_output_tokens: usage.reasoningOutputTokens } : {}),
   };
 }
@@ -557,6 +595,19 @@ export function normalizeCodexNotification(
     }
     case 'item/completed':
       return { messages: completedItem(params.item as ThreadItem, deps) };
+    // GPT's own checklist, whole with every change: the row Gemini's is drawn from.
+    case 'turn/plan/updated': {
+      const plan = Array.isArray(params.plan) ? (params.plan as TurnPlanStep[]) : [];
+      if (!plan.length) return NOTHING;
+      const id = deps.newId();
+      const steps = plan.map((p) => ({ title: p.step, status: p.status === 'inProgress' ? 'in_progress' : p.status }));
+      return {
+        messages: [
+          assistantMessage(deps, [{ type: 'tool_use', id, name: 'update_steps', input: { steps } }], undefined),
+          toolResultMessage(deps, id, { text: '', isError: false }, undefined),
+        ],
+      };
+    }
     case 'thread/tokenUsage/updated': {
       const reported = params.tokenUsage as
         | { last?: TokenUsageBreakdown; total?: TokenUsageBreakdown; modelContextWindow?: number | null }
@@ -571,13 +622,14 @@ export function normalizeCodexNotification(
         messages: [],
         ...(reported.last ? { usage: reported.last } : {}),
         ...(total ? { usageTotal: total } : {}),
-        ...(total
+        // The latest request is what the context holds; the total counts every request again.
+        ...(reported.last
           ? {
               contextUsage: {
-                inputTokens: total.inputTokens ?? 0,
-                cacheReadTokens: total.cachedInputTokens ?? 0,
-                cacheCreationTokens: total.cacheWriteInputTokens ?? 0,
-                outputTokens: total.outputTokens ?? 0,
+                inputTokens: Math.max(0, (reported.last.inputTokens ?? 0) - (reported.last.cachedInputTokens ?? 0)),
+                cacheReadTokens: reported.last.cachedInputTokens ?? 0,
+                cacheCreationTokens: reported.last.cacheWriteInputTokens ?? 0,
+                outputTokens: reported.last.outputTokens ?? 0,
                 model: deps.model,
                 // The window the engine itself reported, which beats our table.
                 ...(typeof reported.modelContextWindow === 'number'
@@ -609,24 +661,24 @@ export function normalizeCodexNotification(
       };
     case 'turn/completed': {
       const turn = params.turn as
-        | { status?: string; error?: { message?: unknown } | null; durationMs?: number | null }
+        | { status?: string; error?: { message?: unknown; codexErrorInfo?: unknown } | null; durationMs?: number | null }
         | undefined;
       const status = turn?.status;
-      // A failure is a `turn/completed` with a status, not a notification of its
-      // own — so the failure path is decided here rather than by method name.
-      if (status === 'failed') {
-        return {
-          messages: [],
-          failure: String(turn?.error?.message ?? 'The turn failed.'),
-        };
-      }
+      // A failure is a `turn/completed` with a status, not a notification of its own.
+      const failed = status === 'failed';
+      const info = failed ? turn?.error?.codexErrorInfo : undefined;
+      const failureKind = typeof info === 'string' ? FAILURE_KINDS[info] : undefined;
       return {
         messages: [
           {
             type: 'result',
-            subtype: 'success',
-            is_error: false,
+            subtype: failed ? 'error_during_execution' : 'success',
+            is_error: failed,
+            ...(failed ? { result: String(turn?.error?.message ?? 'The turn failed.') } : {}),
+            ...(failureKind ? { _failureKind: failureKind } : {}),
             usage: resultUsage(deps.turnUsage),
+            // `input_tokens` leaves the cached part out. Results stored before this did not.
+            _uncachedInput: true,
             // No `total_cost_usd`: codex reports tokens, never a price.
             ...(typeof turn?.durationMs === 'number' ? { duration_ms: turn.durationMs } : {}),
             _engine: 'codex',

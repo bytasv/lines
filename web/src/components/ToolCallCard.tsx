@@ -60,7 +60,7 @@ function fieldIsBlock(field: ToolField): boolean {
  * stays one toggle away — {@link toolFields} classifies defensively, and MCP tools
  * carry input shapes it can't know about.
  */
-function ToolFields({ tool }: { tool: ToolBlock }) {
+export function ToolFields({ tool }: { tool: ToolBlock }) {
   // The primary field is already the collapsed row's one-liner: repeating a Read's
   // path or a short Bash command inside the body is pure duplication. It survives
   // only when it needs a block (multi-line or long), where the row can show a

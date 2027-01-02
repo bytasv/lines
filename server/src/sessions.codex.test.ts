@@ -51,13 +51,15 @@ interface HarnessOptions {
   model?: string;
   permissionMode?: SessionMeta['permissionMode'];
   openaiConnected?: boolean;
+  /** A store another harness left, as after an app restart. */
+  from?: string;
   /** Seed the user's MCP connection list, to assert what rides a codex push. */
   connections?: unknown[];
 }
 
 function harness(opts: HarnessOptions = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lines-codex-store-'));
-  fs.writeFileSync(
+  const root = opts.from ?? fs.mkdtempSync(path.join(os.tmpdir(), 'lines-codex-store-'));
+  if (!opts.from) fs.writeFileSync(
     path.join(root, 'sessions.json'),
     JSON.stringify([{ ...meta('s1', opts.model ?? 'gpt-6.1-terra'), permissionMode: opts.permissionMode ?? 'default' }]),
   );
@@ -100,6 +102,7 @@ function harness(opts: HarnessOptions = {}) {
     engine?: string;
   }[] = [];
   const answers: unknown[] = [];
+  let closes = 0;
   sessions.attachWorker({
     modelList: async () => {
       if (opts.discoveryFailure) throw new Error('unavailable');
@@ -113,7 +116,7 @@ function harness(opts: HarnessOptions = {}) {
       _tools: unknown,
       engine?: string,
     ) => pushes.push({ options, message, engine }),
-    close: () => {},
+    close: () => void closes++,
     interrupt: () => {},
     // canInterject reads this rather than `status.connected`: a send made while
     // the socket is down would be replayed into a *fresh* turn.
@@ -123,7 +126,7 @@ function harness(opts: HarnessOptions = {}) {
     contextUsage: () => Promise.reject(new Error('no-live-session')),
   } as unknown as WorkerClient);
 
-  return { sessions, store, pushes, broadcasts, answers, claudeTokenReads: () => claudeTokenReads };
+  return { sessions, store, pushes, broadcasts, answers, claudeTokenReads: () => claudeTokenReads, closed: () => closes };
 }
 
 /** One app-server notification, in the envelope the worker forwards. */
@@ -344,7 +347,7 @@ test('a codex turn settles to done with its tokens accumulated', async () => {
     notify('thread/tokenUsage/updated', {
       tokenUsage: {
         last: {
-          totalTokens: 137,
+          totalTokens: 130,
           inputTokens: 100,
           cachedInputTokens: 0,
           cacheWriteInputTokens: 0,
@@ -364,10 +367,10 @@ test('a codex turn settles to done with its tokens accumulated', async () => {
   assert.equal(settled.status, 'done');
   // The resume pointer, persisted the way claudeSessionId is.
   assert.equal(settled.codexThreadId, 'th_1');
-  assert.equal(settled.lastTokens, 137);
+  assert.equal(settled.lastTokens, 130);
   // Codex reports no USD cost; estimateSpendUsd fills it from gpt-6.1-terra's
-  // price table instead — (100 input * $1 + (30 + 7 reasoning) output * $5) / 1e6.
-  assert.equal(settled.totalCostUsd, 0.000285);
+  // price table instead — (100 input * $1 + 30 output, 7 of it reasoning, * $5) / 1e6.
+  assert.equal(settled.totalCostUsd, 0.00025);
 });
 
 test('codex usage is priced live and matches the settle-time estimate', async (t) => {
@@ -383,7 +386,7 @@ test('codex usage is priced live and matches the settle-time estimate', async (t
     notify('thread/tokenUsage/updated', {
       tokenUsage: {
         last: {
-          totalTokens: 137,
+          totalTokens: 130,
           inputTokens: 100,
           cachedInputTokens: 0,
           cacheWriteInputTokens: 0,
@@ -397,7 +400,7 @@ test('codex usage is priced live and matches the settle-time estimate', async (t
   const turnSpends = () =>
     h.broadcasts.filter((m): m is Extract<ServerMessage, { type: 'turnSpend' }> => m.type === 'turnSpend');
   const live = turnSpends().at(-1)!;
-  assert.deepEqual(live.spend, { costUsd: 0.000285, tokens: 137 });
+  assert.deepEqual(live.spend, { costUsd: 0.00025, tokens: 130 });
 
   h.sessions.handleWorkerEvent(
     's1',
@@ -823,9 +826,7 @@ test("a plan-mode codex push selects codex's own Plan collaboration mode", async
     mode: 'plan',
     settings: {
       model: 'gpt-6.1-terra',
-      // Left null so codex applies its own preset, which carries
-      // reasoning_effort 'medium' for Plan.
-      reasoning_effort: null,
+      reasoning_effort: 'medium',
       developer_instructions: null,
     },
   });
@@ -883,7 +884,7 @@ test('plan mode runs at the global plan effort, ahead of the session’s own', a
   assert.equal(mode.settings.reasoning_effort, 'xhigh');
 });
 
-test('an unset effort still leaves codex’s own preset to the worker', async () => {
+test('an unset effort is Lines’ own level, as codex’s is low on its top model', async () => {
   process.env.LINES_CODEX_PATH = FAKE_CODEX;
   await refreshCodex();
   const h = harness();
@@ -892,16 +893,88 @@ test('an unset effort still leaves codex’s own preset to the worker', async ()
   h.sessions.prompt('s1', 'go');
   await settle();
 
-  // Null, not an empty string and not a dropped key: `applyModePreset` in the
-  // worker keys off exactly this, and codex reads a surviving null literally.
   assert.equal(
     (h.pushes[0]!.options.collaborationMode as { settings: { reasoning_effort: string | null } })
       .settings.reasoning_effort,
-    null,
+    'medium',
   );
 });
 
-test("a plan-mode turn's final message is raised as a plan to approve", async () => {
+/** A GPT turn that asks the user something and goes on working. */
+async function asking() {
+  process.env.LINES_CODEX_PATH = FAKE_CODEX;
+  await refreshCodex();
+  const h = harness();
+  h.sessions.prompt('s1', 'plant a garden');
+  await settle();
+  h.sessions.handleWorkerEvent('s1', notify('turn/started', { turn: { id: 't1' } }));
+  h.sessions.handleWorkerEvent('s1', notify('item/completed', {
+    item: { type: 'agentMessage', id: 'q', text: 'Roses or tulips?\n- Roses\n- Tulips', delivery: 'async', questions: [{ title: 'Roses or tulips?', options: ['Roses', 'Tulips'] }] },
+  }));
+  await settle();
+  const card = h.store.loadTranscript('s1').map((e) => e.data as { requestId?: string; toolName?: string; input?: unknown }).find((d) => d.toolName === 'AskUserQuestion')!;
+  const end = () => h.sessions.handleWorkerEvent('s1', notify('turn/completed', { turn: { id: 't1', status: 'completed' } }));
+  const sent = () => h.pushes.at(-1)!.message as { text: string; steer?: boolean; clientId?: string };
+  return { h, card, end, sent };
+}
+
+test('a question GPT asks while it works is the question card, and its answer joins the turn', async () => {
+  const { h, card, end, sent } = await asking();
+  assert.deepEqual(card.input, { questions: [{ header: '', question: 'Roses or tulips?', options: [{ label: 'Roses' }, { label: 'Tulips' }] }] });
+  assert.equal(h.sessions.get('s1')!.status, 'waiting-permission');
+  assert.equal(h.store.loadTranscript('s1').filter((e) => e.kind === 'sdk').length, 0, 'not a reply as well');
+
+  h.sessions.resolvePermission('s1', card.requestId!, true, undefined, { 'Roses or tulips?': 'Tulips' });
+  await settle();
+  assert.equal(h.pushes.length, 2);
+  assert.equal(sent().steer, true);
+  assert.match(sent().text, /Roses or tulips\?\n {2}Answer: Tulips/);
+
+  // Read by the turn: nothing is left to tell once it ends.
+  h.sessions.handleWorkerEvent('s1', notify('item/started', { item: { type: 'userMessage', id: 'u', clientId: sent().clientId, content: [] } }));
+  end();
+  await settle();
+  assert.equal(h.pushes.length, 2);
+  assert.equal(h.sessions.get('s1')!.status, 'done');
+});
+
+test('an answer the turn ended without reading starts the next one', async () => {
+  const { h, card, end, sent } = await asking();
+  h.sessions.resolvePermission('s1', card.requestId!, true, undefined, { 'Roses or tulips?': 'Tulips' });
+  await settle();
+  end();
+  await settle();
+  assert.equal(h.pushes.length, 3);
+  assert.equal(sent().steer, undefined);
+  assert.match(sent().text, /Answer: Tulips/);
+});
+
+test('a question outlives its turn, and is answered with a turn of its own', async () => {
+  const { h, card, end, sent } = await asking();
+  end();
+  await settle();
+  assert.equal(h.sessions.get('s1')!.status, 'waiting-permission');
+  h.sessions.resolvePermission('s1', card.requestId!, true, undefined, { 'Roses or tulips?': 'Tulips' });
+  await settle();
+  assert.equal(h.pushes.length, 2);
+  assert.equal(sent().steer, undefined);
+  assert.match(sent().text, /Answer: Tulips/);
+});
+
+test('a question closed without an answer leaves the choice to GPT; a Stop says nothing', async () => {
+  const closed = await asking();
+  closed.h.sessions.resolvePermission('s1', closed.card.requestId!, false);
+  await settle();
+  assert.match(closed.sent().text, /best judgment/);
+  const stopped = await asking();
+  stopped.h.sessions.interrupt('s1');
+  await settle();
+  stopped.end();
+  await settle();
+  assert.equal(stopped.h.pushes.length, 1);
+});
+
+test('the plan a plan-mode turn ends on is raised to approve', async () => {
   process.env.LINES_CODEX_PATH = FAKE_CODEX;
   await refreshCodex();
   const h = harness();
@@ -910,7 +983,7 @@ test("a plan-mode turn's final message is raised as a plan to approve", async ()
   await settle();
 
   h.sessions.handleWorkerEvent('s1', notify('item/completed', {
-      item: { type: 'agentMessage', id: 'i1', text: '1. Read the parser\n2. Add the flag' },
+      item: { type: 'plan', id: 'i1', text: '1. Read the parser\n2. Add the flag' },
     }));
   h.sessions.handleWorkerEvent('s1', notify('turn/completed', { turn: { id: 't1', status: 'completed' } }));
   await settle();
@@ -968,7 +1041,7 @@ async function planCard(h: ReturnType<typeof harness>) {
   await settle();
   h.sessions.handleWorkerEvent(
     's1',
-    notify('item/completed', { item: { type: 'agentMessage', id: 'i1', text: '1. Do the thing' } }),
+    notify('item/completed', { item: { type: 'plan', id: 'i1', text: '1. Do the thing' } }),
   );
   h.sessions.handleWorkerEvent('s1', notify('turn/completed', { turn: { id: 't1', status: 'completed' } }));
   await settle();
@@ -1253,7 +1326,10 @@ test("Kubi's rules reach codex as developer instructions, only where Kubi is off
     const h = harness();
     h.sessions.prompt('s1', 'go');
     await settle();
-    return h.pushes[0]!.options.currentRules;
+    const { lines_style, lines_skills, ...rest } = h.pushes[0]!.options.currentRules as Record<string, string>;
+    assert.match(lines_style!, /no longer holds/);
+    assert.match(lines_skills!, /\.agents\/skills/);
+    return rest;
   };
   assert.deepEqual(await rules(), { lines_kubi: CODEX_KUBI_CONTEXT });
   // One that cannot run a sub-agent the way Lines needs it draws by itself.
@@ -1262,7 +1338,7 @@ test("Kubi's rules reach codex as developer instructions, only where Kubi is off
   process.env.LINES_CODEX_PATH = old;
   await refreshCodex();
   assert.ok((await instructions()).endsWith(CODEX_KUBI_INSTRUCTION));
-  assert.equal(await rules(), undefined);
+  assert.deepEqual(await rules(), {});
   process.env.LINES_CODEX_PATH = FAKE_CODEX;
   await refreshCodex();
   process.env.LINES_KUBI_DESIGN = '0';
@@ -1282,8 +1358,8 @@ test('designing runs codex in its Default mode, read-only, and its reply is no p
     h.broadcasts.filter(
       (m) => m.type === 'event' && m.event.kind === 'permission' && (m.event.data as { toolName?: string }).toolName === 'ExitPlanMode',
     ).length;
-  const endTurn = async (id: string, text: string) => {
-    h.sessions.handleWorkerEvent('s1', notify('item/completed', { item: { type: 'agentMessage', id, text } }));
+  const endTurn = async (id: string, text: string, type = 'agentMessage') => {
+    h.sessions.handleWorkerEvent('s1', notify('item/completed', { item: { type, id, text } }));
     h.sessions.handleWorkerEvent('s1', notify('turn/completed', { turn: { id, status: 'completed' } }));
     await settle();
   };
@@ -1305,7 +1381,7 @@ test('designing runs codex in its Default mode, read-only, and its reply is no p
   assert.equal(h.pushes.length, 2, 'the settle prompt opened the next turn');
   assert.equal(modeOf(1), 'plan');
   assert.equal((h.pushes[1]!.message as { text: string }).text, `${text}\n\n${QUICK_PLAN_PROMPT}`);
-  await endTurn('t2', '1. Move the header');
+  await endTurn('t2', '1. Move the header', 'plan');
   assert.equal(planCards(), 1, 'and that turn ends on a plan to approve');
 });
 
@@ -1583,29 +1659,29 @@ test('the main agent cannot draw, however often it tries; its sub-agent can', as
   for (let i = 0; i < 3; i++) assert.match(refuse('th_1') ?? '', /calling this again will not draw it either[\s\S]*spawn_agent/);
 });
 
-async function requestPatch(patches: string[][], mode: 'auto' | 'default' = 'auto') {
+async function requestPatch(patches: string[][], mode: 'auto' | 'default' = 'auto', item?: { threadId: string; itemId: string }) {
   const { sessions, store, answers } = harness({ permissionMode: mode });
   patches.forEach((files, index) => {
     const changes = files.map((file) => ({ path: file, kind: { type: 'add' }, diff: '+text' }));
     sessions.handleWorkerEvent('s1', notify('item/started', {
+      threadId: 'th_1',
       item: { type: 'fileChange', id: String(index), changes, status: 'inProgress' },
     }));
   });
   void sessions.handleWorkerRpc({
-    id: 'patch', sessionId: 's1', kind: 'canUseTool', resend: false, payload: { toolName: 'ApplyPatch', input: {} },
+    id: 'patch', sessionId: 's1', kind: 'canUseTool', resend: false, payload: { toolName: 'ApplyPatch', input: {}, ...(item ? { item } : {}) },
   });
   await settle();
   const permissions = store.loadTranscript('s1')
     .filter((e) => e.kind === 'permission')
     .map((e) => e.data as PermissionRequestData);
-  assert.deepEqual(permissions.map((entry) => entry.input), [{}]);
   return { answers, cards: permissions.filter((entry) => !entry.resolution) };
 }
 
 test('auto allows Codex patches only when every open patch is known and safe', async () => {
   for (const patches of [[['a.ts']], [['a.ts'], ['/tmp/b.ts']]]) {
     const { answers, cards } = await requestPatch(patches);
-    assert.deepEqual(answers, [{ behavior: 'allow', updatedInput: {} }]);
+    assert.equal((answers[0] as { behavior: string }).behavior, 'allow');
     assert.equal(cards.length, 0);
   }
   for (const patches of [[], [['a.ts'], []], [['../tmp/a.ts']], [['/outside.ts']], [['a.ts'], ['/outside.ts']]]) {
@@ -1616,8 +1692,19 @@ test('auto allows Codex patches only when every open patch is known and safe', a
   }
 });
 
-test('default mode still asks for an in-project Codex patch', async () => {
-  assert.equal((await requestPatch([['a.ts']], 'default')).cards.length, 1);
+test('default mode still asks for an in-project Codex patch, and its card shows the change', async () => {
+  const { cards } = await requestPatch([['a.ts']], 'default');
+  assert.equal(cards.length, 1);
+  assert.deepEqual(cards[0].input.changes, [{ path: 'a.ts', kind: { type: 'add' }, diff: '+text' }]);
+  assert.match(cards[0].askReason ?? '', /every file change waits/);
+});
+
+test('with several patches open, the one an approval names is judged and shown, alone', async () => {
+  const safe = await requestPatch([['a.ts'], ['/outside.ts']], 'auto', { threadId: 'th_1', itemId: '0' });
+  assert.equal((safe.answers[0] as { behavior: string }).behavior, 'allow');
+  assert.equal(safe.cards.length, 0);
+  const outside = await requestPatch([['a.ts'], ['/outside.ts']], 'auto', { threadId: 'th_1', itemId: '1' });
+  assert.deepEqual((outside.cards[0].input.changes as { path: string }[]).map((c) => c.path), ['/outside.ts']);
 });
 
 test('only advertised versions in this family reach a resumed Codex turn', async () => {
@@ -1660,4 +1747,154 @@ test('failed discovery leaves default usable and rejects an unavailable explicit
   await settle();
   assert.equal(h.pushes.length, 0);
   assert.equal(h.sessions.get('s1')!.modelVersion, 'gpt-5.6-terra');
+});
+
+// --- plans whose turn is over ------------------------------------------------
+
+const planFlow = (stepStatus: string) => ({
+  workflowId: 'f', started: true, stepIndex: 0, stepStatuses: [stepStatus, 'pending'], stepPermissionMode: 'plan',
+  def: {
+    id: 'f', name: 'F',
+    steps: [
+      { name: 'Plan', promptTemplate: 'Plan', model: 'gpt-6.1-terra', permissionMode: 'plan', autoAdvance: false, freshStart: false, outputName: 'plan' },
+      { name: 'Build', promptTemplate: 'Build {outputs.plan}', model: 'gpt-6.1-terra', permissionMode: 'auto', autoAdvance: false, freshStart: true },
+    ],
+  },
+}) as unknown as SessionMeta['workflow'];
+
+const waitUntilIdle = async () => {
+  for (let i = 0; i < 12; i++) await new Promise((r) => setTimeout(r, 1));
+};
+
+async function planning(opts: { workflow?: boolean; from?: string } = {}) {
+  process.env.LINES_CODEX_PATH = FAKE_CODEX;
+  await refreshCodex();
+  const h = harness({ permissionMode: 'plan', from: opts.from });
+  const meta = h.sessions.get('s1')!;
+  if (opts.workflow && !meta.workflow) {
+    meta.workflow = planFlow('running');
+    h.sessions.emitEvent('s1', 'workflow', { stepIndex: 0, stepName: 'Plan', event: 'started' });
+  }
+  const engine = new WorkflowEngine(h.store, h.sessions, () => {}, 'owner');
+  h.sessions.onPlanApproved = (id, step, note) =>
+    note ? engine.approveWithNote(id, step, note.text, note.actor) : engine.approve(id, step);
+  const end = async (items: Record<string, unknown>[], turn: Record<string, unknown> = { status: 'completed' }) => {
+    for (const item of items) h.sessions.handleWorkerEvent('s1', notify('item/completed', { item }));
+    h.sessions.handleWorkerEvent('s1', notify('turn/completed', { turn: { id: 't', ...turn } }));
+    h.sessions.handleWorkerEnded('s1');
+    await waitUntilIdle();
+  };
+  const cards = () =>
+    h.store.loadTranscript('s1').map((e) => e.data as PermissionRequestData).filter((d) => d?.toolName === 'ExitPlanMode');
+  const sent = () => h.pushes.map((p) => (p.message as { text: string }).text);
+  return { ...h, engine, end, cards, sent, meta: () => h.sessions.get('s1')! };
+}
+
+const PLAN = { type: 'plan', id: 'p', text: '# The approved plan\n\n1. Do A\n2. Do B' };
+const says = (text: string) => ({ type: 'agentMessage', id: text, text });
+const COMMENT = [{ id: 'a', quote: 'Do A', note: 'USE TYPESCRIPT' }];
+
+test('the next step gets the approved plan word for word, whatever was said around it', async () => {
+  const h = await planning({ workflow: true });
+  h.sessions.prompt('s1', 'plan it', 'workflow');
+  await waitUntilIdle();
+  await h.end([PLAN, says('A short summary.')]);
+  assert.equal(h.cards().length, 1);
+  assert.ok(h.engine.iterateIfWaiting('s1', 'why B?'), 'a typed reply goes on with the step');
+  await waitUntilIdle();
+  await h.end([says('Because of C.')]);
+  assert.equal(h.meta().status, 'waiting-approval', 'and it parks again');
+  assert.ok(h.sessions.approvePlan('s1', h.cards()[0].requestId, []).ok);
+  await waitUntilIdle();
+  assert.equal(h.meta().workflow!.stepIndex, 1);
+  assert.match(h.sent().at(-1)!, /^Build # The approved plan\n\n1\. Do A\n2\. Do B/);
+});
+
+test('comments on an approval reach the step, raise no second card, and go on with the plan', async () => {
+  const h = await planning({ workflow: true });
+  h.sessions.helper = (async () => assert.fail('no helper query')) as never;
+  h.sessions.prompt('s1', 'plan it', 'workflow');
+  await waitUntilIdle();
+  await h.end([PLAN]);
+  h.sessions.approvePlan('s1', h.cards()[0].requestId, COMMENT);
+  await waitUntilIdle();
+  assert.match(h.sent().at(-1)!, /USE TYPESCRIPT/);
+  await h.end([says('Noted.')]);
+  assert.equal(h.cards().length, 1);
+  assert.equal(h.meta().workflow!.stepIndex, 1);
+  assert.match(h.sent().at(-1)!, /The approved plan[\s\S]*USE TYPESCRIPT/);
+});
+
+test('with no workflow the comments go out with the approval', async () => {
+  const h = await planning();
+  h.sessions.prompt('s1', 'plan it');
+  await waitUntilIdle();
+  await h.end([PLAN]);
+  h.sessions.approvePlan('s1', h.cards()[0].requestId, COMMENT);
+  await waitUntilIdle();
+  assert.equal(h.sent().length, 2);
+  assert.match(h.sent()[1], /I approved your plan[\s\S]*USE TYPESCRIPT/);
+  assert.notEqual((h.pushes[1].message as { steer?: boolean }).steer, true);
+});
+
+test('a plain answer, a stop and a failure raise no plan card', async () => {
+  for (const [items, turn] of [
+    [[says('It is a chat app.')], { status: 'completed' }],
+    [[PLAN], { status: 'interrupted' }],
+    [[PLAN], { status: 'failed', error: { message: 'boom' } }],
+  ] as const) {
+    const h = await planning();
+    h.sessions.prompt('s1', 'what is this repo?');
+    await waitUntilIdle();
+    if (turn.status === 'interrupted') h.sessions.interrupt('s1');
+    await h.end([...items], turn);
+    assert.equal(h.cards().length, 0, turn.status);
+  }
+});
+
+test('a plan card outlives an app restart: approve moves the workflow on, dismiss sends nothing, a comment goes along', async () => {
+  for (const [workflow, act] of [[true, 'approve'], [false, 'dismiss'], [true, 'dismiss'], [false, 'comment']] as const) {
+    const first = await planning({ workflow });
+    first.sessions.prompt('s1', 'plan it', workflow ? 'workflow' : 'user');
+    await waitUntilIdle();
+    await first.end([PLAN]);
+    const id = first.cards()[0].requestId;
+    await new Promise((r) => setTimeout(r, 400)); // the store writes behind
+    const h = await planning({ from: first.store.rootDir });
+    h.sessions.reconcileWithWorker([]);
+    await waitUntilIdle();
+    if (act === 'dismiss') h.sessions.resolvePermission('s1', id, false);
+    else h.sessions.approvePlan('s1', id, act === 'comment' ? COMMENT : []);
+    await waitUntilIdle();
+    if (act === 'dismiss') {
+      assert.deepEqual(h.sent(), []);
+      assert.equal(h.meta().status, workflow ? 'waiting-approval' : 'idle');
+    } else if (act === 'comment') {
+      assert.match(h.sent()[0], /I approved your plan[\s\S]*USE TYPESCRIPT/);
+    } else {
+      if (h.meta().workflow!.stepIndex === 0) await h.end([says('ok')]);
+      assert.equal(h.meta().workflow!.stepIndex, 1);
+      assert.match(h.sent().at(-1)!, /The approved plan/);
+    }
+  }
+});
+
+test('a failed turn parks its step and names the limit; a busy provider is asked again on the same thread', async () => {
+  const h = await planning({ workflow: true });
+  h.sessions.prompt('s1', 'plan it', 'workflow');
+  await waitUntilIdle();
+  await h.end([], { status: 'failed', error: { message: "You've hit your usage limit.", codexErrorInfo: 'usageLimitExceeded' } });
+  assert.equal(h.meta().workflow!.stepStatuses[0], 'waiting-approval');
+  assert.equal(h.meta().workflow!.stepFailure, 'turn');
+  assert.equal(h.meta().status, 'error');
+  assert.equal(h.meta().errorKind, 'quota');
+  assert.equal(h.meta().turnSource, undefined);
+
+  const busy = await planning({ workflow: true });
+  busy.sessions.prompt('s1', 'plan it', 'workflow');
+  await waitUntilIdle();
+  await busy.end([], { status: 'failed', error: { message: 'selected model is at capacity', codexErrorInfo: 'serverOverloaded' } });
+  assert.equal(busy.meta().status, 'running');
+  assert.equal(busy.meta().recovering, 'overloaded');
+  assert.equal(busy.closed(), 0, 'its sub-agents go on');
 });

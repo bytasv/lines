@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { MCP_NEEDS_CLIENT_ID_TEXT, type ServerMessage, type SessionMeta, type SessionStatus } from '@lines/shared';
+import { refreshCodexCli } from './codexCli.ts';
 import { GuardAllowlist } from './autoGuard.ts';
 import { McpConnections } from './mcpConnections.ts';
 import { SessionManager } from './sessions.ts';
@@ -319,4 +320,29 @@ test('an older wait knows a newer one has taken over', async () => {
   const newer = h.sessions.waitForMcpAuth('s1', 'figma', { intervalMs: 5, timeoutMs: 60 });
   assert.equal((await older).latest, false);
   assert.equal((await newer).latest, true);
+});
+
+test('a GPT session signs in through codex, which finishes by itself; Gemini through Lines', async () => {
+  const codex = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lines-mcplive-cli-')), 'codex');
+  fs.writeFileSync(codex, '#!/bin/sh\necho "codex-cli 99.0.0"\n', { mode: 0o755 });
+  process.env.LINES_CODEX_PATH = codex;
+  refreshCodexCli();
+  const h = harness([{ ...meta('s1'), model: 'gpt-6.3-astra' }, { ...meta('s2'), model: 'agy:gemini-helium' }]);
+  h.mcp.add({ name: 'linear', transport: 'http', url: 'https://mcp.linear.app/mcp', enabled: true });
+  let signedIn = false;
+  const logins: string[] = [];
+  h.sessions.attachWorker({
+    codexMcpStatus: async () => [{ name: 'linear', runtimeStatus: null, toolsError: signedIn ? null : 'Auth required', authStatus: signedIn ? 'oAuth' : 'notLoggedIn', tools: signedIn ? { list: {} } : {} }],
+    codexMcpLogin: async (_: string, name: string) => (logins.push(name), 'https://mcp.linear.app/authorize?state=x'),
+  } as never);
+  assert.deepEqual(await h.sessions.mcpServerStatus('s1'), [{ name: 'linear', status: 'needs-auth' }]);
+  assert.deepEqual(await h.sessions.startMcpAuth('s1', 'linear', 'http://127.0.0.1/cb'), { authUrl: 'https://mcp.linear.app/authorize?state=x', cliCallback: true });
+  const wait = h.sessions.waitForMcpAuth('s1', 'linear', { intervalMs: 5, timeoutMs: 1000 });
+  signedIn = true;
+  assert.equal((await wait).ok, true);
+  assert.deepEqual(await h.sessions.startMcpAuth('s1', 'linear', 'http://127.0.0.1/cb'), { alreadyAuthorized: true });
+  assert.deepEqual(logins, ['linear']);
+  // Merely opening the pane asks no server anything.
+  assert.deepEqual(await h.sessions.mcpServerStatus('s2'), []);
+  assert.match(((await h.sessions.completeMcpAuth('s2', 'linear', 'http://127.0.0.1/cb?code=x&state=y')) as { error: string }).error, /no longer waited for/);
 });

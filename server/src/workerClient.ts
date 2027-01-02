@@ -491,9 +491,35 @@ export class WorkerClient {
    * including that turn. Answers the new thread id, or null when the worker could
    * not do it — the caller turns that into a refusal rather than a broken session.
    */
-  async codexFork(sessionId: string, lastTurnId: string, threadId?: string): Promise<string | null> {
+  async codexFork(
+    sessionId: string,
+    /** Undefined: the whole thread. */
+    lastTurnId: string | undefined,
+    threadId?: string,
+    /** A push's options, to bring codex up for it when it is not running. */
+    options?: Record<string, unknown>,
+  ): Promise<string | null> {
     try {
-      const id = await this.ask(sessionId, 'codexFork', { lastTurnId, ...(threadId ? { threadId } : {}) });
+      const id = await this.ask(sessionId, 'codexFork', {
+        ...(lastTurnId ? { lastTurnId } : {}),
+        ...(threadId ? { threadId } : {}),
+        ...(options ? { options } : {}),
+      });
+      return typeof id === 'string' && id ? id : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Start codex's sign-in to a connection: the address to visit. Throws with the reason when it cannot. */
+  async codexMcpLogin(sessionId: string, name: string, options: Record<string, unknown>): Promise<string> {
+    return String((await this.ask(sessionId, 'codexMcpLogin', { name, options })) ?? '');
+  }
+
+  /** A copy of an Antigravity conversation, up to and with the turn `messageId` is in, or whole. Null when it cannot be made. */
+  async agyFork(sessionId: string, from: { cwd: string; conversation: string; messageId?: string }): Promise<string | null> {
+    try {
+      const id = await this.ask(sessionId, 'agyFork', from);
       return typeof id === 'string' && id ? id : null;
     } catch {
       return null;
@@ -508,9 +534,13 @@ export class WorkerClient {
    * Takes a sessionId only because `ask` is addressed that way; the answer covers
    * the whole CODEX_HOME.
    */
-  async codexMcpStatus(sessionId: string): Promise<unknown[] | null> {
+  async codexMcpStatus(
+    sessionId: string,
+    /** A push's options, to bring codex up for it when it is not running. */
+    options?: Record<string, unknown>,
+  ): Promise<unknown[] | null> {
     try {
-      const value = await this.ask(sessionId, 'codexMcpStatus');
+      const value = await this.ask(sessionId, 'codexMcpStatus', options ? { options } : undefined);
       return Array.isArray(value) ? value : null;
     } catch {
       return null;

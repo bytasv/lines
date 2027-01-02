@@ -65,7 +65,8 @@ test('under tsx the script is loaded through it, since node cannot run a .ts fil
   const args = config.args as string[];
   const script = args.find((a) => a.includes('linesMcpStdio'))!;
   if (script.endsWith('.ts')) {
-    assert.deepEqual(args.slice(0, 2), ['--import', 'tsx']);
+    assert.equal(args[0], '--import');
+    assert.match(args[1]!, /^file:.*\/tsx\//, 'found from any folder');
   } else {
     assert.equal(args[0], script, 'a built .js file is run directly');
   }

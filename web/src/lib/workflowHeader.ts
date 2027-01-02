@@ -116,6 +116,8 @@ export function headerView(input: HeaderInput): HeaderView {
   const live = isSessionInterruptible(status);
 
   if (step === 'waiting-approval') {
+    // A plan card of GPT or Gemini: its turn is over, so the step is parked under it.
+    if (status === 'waiting-permission') return view('asking');
     /** A parked step with a live turn over it can only be a manual compaction — nothing
      *  else runs a turn on a parked step. The server refuses approve/force-advance for
      *  the duration (see WorkflowEngine.approve), so the button must not offer it. */

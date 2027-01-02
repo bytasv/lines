@@ -78,7 +78,7 @@ import {
   validateWorkflow,
   type StepForValidation,
 } from '@lines/shared';
-import { KUBI_BRIEF, KUBI_HANDED_OVER, KUBI_HELPER_RULES, KUBI_MAY_LOOK, KUBI_WHILE_IT_RUNS, kubiDrawingRules } from './kubiAgent.ts';
+import { AGY_KUBI_JOB, AGY_TOOL_NAMES, KUBI_BRIEF, KUBI_HANDED_OVER, KUBI_HELPER_RULES, KUBI_MAY_LOOK, KUBI_WHILE_IT_RUNS, kubiDrawingRules } from './kubiAgent.ts';
 import type { KubiRelayOp, KubiRelayOutcome } from './kubiDesignRelay.ts';
 import type { CaptureOutcome } from './kubiCapture.ts';
 import { buildFromPlan, notAsAsked, sceneFromPlan, type SceneOutcome } from './kubiScene.ts';
@@ -858,6 +858,27 @@ const CODEX_LOOK =
 const CODEX_WRITE =
   'add them with apply_patch, in a patch that touches nothing else; a new file needs no permission card while it is plain design code';
 
+/**
+ * And for a Gemini session, which starts its helper through a tool of ours: the CLI's own
+ * sub-agents would keep the turn open until they are done.
+ */
+export const AGY_KUBI_INSTRUCTION =
+  `${AGY_TOOL_NAMES} ` +
+  kubiInstruction({
+    ask: 'with ask_question, alone in its call',
+    noQuestions: 'no ask_question',
+    options: 'Have the options drawn as frames; once they are, say in a short reply what was drawn and which you would pick',
+    how:
+      `Who draws: a helper, in the background, so the chat stays free. Give it every change in Kubi, ${KUBI_HANDED_OVER}; never make one yourself. ` +
+      `${KUBI_MAY_LOOK}Call mcp__lines__kubi_job. The helper sees only the brief, so put all of it in: ${KUBI_BRIEF}` +
+      'Then say in one line what is being made and end your turn: no waiting, no polling. Lines tells you when it is done, with its report; then reply ' +
+      'as above. One Kubi job at a time: calling kubi_job again while one runs passes the brief on to it. ' +
+      KUBI_WHILE_IT_RUNS,
+  });
+
+/** What that helper is told. */
+export const AGY_KUBI_JOB_INSTRUCTION = `${AGY_KUBI_JOB}\n\n${CODEX_LOOK.trim()}`;
+
 /** For a codex too old to run the sub-agent below (see codexCliRunsSubAgents). */
 export const CODEX_KUBI_INSTRUCTION = kubiInstruction({
   ...CODEX_ASK,
@@ -976,10 +997,10 @@ export const LINES_READ_ONLY_MANIFEST: McpToolManifest = {
 };
 
 /**
- * The manifest a codex session gets: the reads, `start_session`, and the Kubi
- * design tools where this bridge offers them. The Kubi tools raise no card on the
- * Claude path either; `start_session` is the one other write here, and the dispatcher
- * raises its card itself (see `McpToolSession.approve`). The server's own
+ * The manifest a codex session gets: the reads, the writes, and the Kubi design tools
+ * where this bridge offers them. The Kubi tools raise no card on the Claude path
+ * either; for every other write the dispatcher raises the card itself, through the same
+ * gate Claude's calls pass (see `McpToolSession.approve`). The server's own
  * instructions only point at them; the full text is {@link CODEX_KUBI_INSTRUCTION}.
  * Of the Gen AI tools it gets all but saving into the project: a generation and a
  * delete have their card raised by the dispatcher too.
@@ -1017,8 +1038,8 @@ export function codexToolManifest(opts: { kubi: boolean; coordinator?: boolean; 
   }
   const base: McpToolManifest = {
     ...LINES_READ_ONLY_MANIFEST,
-    instructions: `${LINES_READ_ONLY_MANIFEST.instructions} ${START_SESSION_INSTRUCTION.trim()}`,
-    tools: [...LINES_READ_ONLY_MANIFEST.tools, ...WRITE_TOOLS.filter((t) => t.name === START_SESSION)],
+    instructions: WORKFLOW_INSTRUCTION.trim(),
+    tools: [...LINES_READ_ONLY_MANIFEST.tools, ...WRITE_TOOLS],
   };
   if (!opts.kubi) return base;
   return {
@@ -1029,6 +1050,32 @@ export function codexToolManifest(opts: { kubi: boolean; coordinator?: boolean; 
       'use them when the user asks to design, draw or rethink UI.',
     tools: [...base.tools, ...KUBI_TOOLS],
   };
+}
+
+const KUBI_JOB = 'kubi_job';
+
+/** Starts the helper of a Gemini session (see AGY_KUBI_INSTRUCTION). Carried out by `SessionManager.kubiJob`. */
+const KUBI_JOB_TOOL: McpToolSpec = {
+  name: KUBI_JOB,
+  description:
+    'Hand work in Kubi to a helper that does it in the background: drawing and changing designs, islands and 3D scenes, and syncing a design to code. ' +
+    'It answers at once; what came of the work reaches you in a message later. While a job runs, calling this again passes the brief on to it.',
+  noCard: true,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      title: { type: 'string', description: 'Two or three words for the job. The user sees them.' },
+      brief: { type: 'string', description: 'Everything the helper needs: it has not seen this conversation.' },
+      stop: { type: 'boolean', description: 'Stop the running job instead. Only when the user asks.' },
+    },
+    required: ['brief'],
+  },
+};
+
+/** What a Gemini session gets: GPT's, and the tool that starts its helper. */
+export function agyToolManifest(opts: Parameters<typeof codexToolManifest>[0]): McpToolManifest {
+  const rest = codexToolManifest(opts);
+  return opts.kubi ? { ...rest, tools: [...rest.tools, KUBI_JOB_TOOL] } : rest;
 }
 
 /**
@@ -1537,8 +1584,8 @@ export function canvasResultText(c: KubiCanvasResult): string {
  * where an approval card gates each write (the Claude path), and a caller that
  * forgot to think about it must not get the writes for free. `allowNoCard` lets a
  * caller without writes run the `noCard` tools, which raise no card anywhere.
- * `start_session`, `gen_propose` and `asset_delete` are the writes such a caller can
- * reach, because its session can raise their card from here (`McpToolSession.approve`).
+ * The writes reach such a caller too when its session can raise their card from here
+ * (`McpToolSession.approve`): none runs without the user's yes.
  */
 export function createMcpDispatcher(
   ctx: UserContext,
@@ -1599,18 +1646,19 @@ export function createMcpDispatcher(
     }
     if (own) return runCoordinatorTool(ctx, lines!.sessionId, toolName, args);
     const cardFromHere = toolName === START_SESSION && !opts.allowWrites && !lines;
-    if (
-      spec &&
-      !spec.readOnly &&
-      !opts.allowWrites &&
-      !(opts.allowNoCard && spec.noCard) &&
-      !(lines && toolName === START_SESSION) &&
-      !(cardFromHere && session?.approve)
-    ) {
-      return fail(
-        `${toolName} is not available from this session — Lines tools are read-only here. ` +
-          'Tell the user what to change and they can do it in Lines.',
-      );
+    if (spec && !spec.readOnly && !opts.allowWrites && !(opts.allowNoCard && spec.noCard) && !(lines && toolName === START_SESSION)) {
+      if (!session?.approve) {
+        return fail(
+          `${toolName} is not available from this session — Lines tools are read-only here. ` +
+            'Tell the user what to change and they can do it in Lines.',
+        );
+      }
+      // A new session's card is raised below, once the call is known to make sense.
+      if (!cardFromHere) {
+        const answer = await session.approve(TOOL_PREFIX + toolName, args);
+        if (!answer.allow) return fail(answer.message);
+        args = answer.input;
+      }
     }
     switch (toolName) {
       // ---- reads ----
@@ -1953,11 +2001,8 @@ export function createMcpDispatcher(
       }
 
       case 'authorize_mcp_connection': {
-        // A caller that cannot name a session declines rather than guesses. Codex
-        // was that caller — it names one MCP server for the whole CODEX_HOME, so a
-        // call cannot say which thread made it — and no longer reaches this at
-        // all (a write, refused above). Either way the user has a working route,
-        // and the message names it.
+        // A caller that cannot name a session declines rather than guesses. The user
+        // has a working route, and the message names it.
         if (!session) {
           return fail(
             'This call did not arrive with a session to authorize from — ask the user to ' +

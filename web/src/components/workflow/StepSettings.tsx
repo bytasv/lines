@@ -13,7 +13,7 @@ import {
 } from '@mantine/core';
 import { IconChevronRight } from '@tabler/icons-react';
 import type { ModelOption, PermissionMode, ReasoningEffort, StepContent } from '@lines/shared';
-import { providerForModel, providerSwitchNeedsFreshStart } from '@lines/shared';
+import { autoEffort, providerForModel, providerSwitchNeedsFreshStart } from '@lines/shared';
 import {
   AUTO_EFFORT,
   effortSelectData,
@@ -130,12 +130,12 @@ export function StepSettings({
             <Select
               label="Effort"
               size="xs"
-              w={110}
+              w={130}
               comboboxProps={modelComboboxProps}
               // Claude's list, whichever model the step names: a step carrying an
               // OpenAI model is rejected by validation, so codex's `minimal` is
               // not a level a step can ever run at.
-              data={effortSelectData(STEP_EFFORTS, value.reasoningEffort)}
+              data={effortSelectData(STEP_EFFORTS, value.reasoningEffort, autoEffort(value.model))}
               renderOption={renderOptionWithDescription}
               value={value.reasoningEffort ?? AUTO_EFFORT}
               readOnly={readOnly}

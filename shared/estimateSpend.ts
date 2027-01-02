@@ -26,17 +26,13 @@ import { capabilitiesFor } from './providers.ts';
 import { historicalModel, priceFor, providerForModel } from './types.ts';
 import type { ModelSpendMap } from './types.ts';
 
-/** The usage fields an estimate is computed from — the SDK `result` shape, with
- *  codex's separately-reported reasoning tokens. Every field is optional: a
- *  payload missing one simply contributes nothing at that rate. */
+/** The usage fields an estimate is computed from — the SDK `result` shape. Every
+ *  field is optional: a payload missing one simply contributes nothing at that rate. */
 export interface EstimateUsage {
   input_tokens?: number;
   output_tokens?: number;
   cache_creation_input_tokens?: number;
   cache_read_input_tokens?: number;
-  /** Billed as output, counted apart (codex). Absent on Claude, which folds its
-   *  own reasoning into `output_tokens` at the source. */
-  reasoning_output_tokens?: number;
 }
 
 /**
@@ -47,12 +43,9 @@ export interface EstimateUsage {
  * "this turn was free", which is a different and wrong claim from "we cannot
  * say". A priced model with no usage really did cost nothing and returns 0.
  *
- * The token composition is where this is easy to get wrong. Codex's
- * `inputTokens` ALREADY CONTAINS `cachedInputTokens` — its own `totalTokens` is
- * `input + output + reasoning`, with the cached read and the cache write
- * excluded (see the fixture in server/src/codexEvents.test.ts). So the cached
- * share is subtracted out before the remainder is billed at the full input rate;
- * billing `input_tokens` whole would charge every cached token twice.
+ * `input_tokens` is the input that was not cached and `output_tokens` includes the
+ * reasoning, as on Claude: each engine's own counts are turned into that shape where
+ * they come in (`resultUsage` in ./codex.ts, `agyUsage` in ./antigravity.ts).
  */
 export function estimateSpendUsd(
   modelId: string,
@@ -62,16 +55,13 @@ export function estimateSpendUsd(
   const price = explicit ? historicalModel(modelId)?.price : priceFor(modelId);
   if (!price) return undefined;
   const cacheRead = usage?.cache_read_input_tokens ?? 0;
-  const uncachedInput = Math.max(0, (usage?.input_tokens ?? 0) - cacheRead);
   // A cache write has no rate of its own in the table; it bills as plain input.
   const cacheWrite = usage?.cache_creation_input_tokens ?? 0;
-  // Reasoning is output the provider chose to count separately, not a third kind.
-  const output = (usage?.output_tokens ?? 0) + (usage?.reasoning_output_tokens ?? 0);
   const usd =
-    (uncachedInput * price.input +
+    ((usage?.input_tokens ?? 0) * price.input +
       cacheRead * price.cachedInput +
       cacheWrite * price.input +
-      output * price.output) /
+      (usage?.output_tokens ?? 0) * price.output) /
     1_000_000;
   return Number.isFinite(usd) ? usd : undefined;
 }

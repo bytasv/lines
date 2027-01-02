@@ -2566,7 +2566,8 @@ export class WorkflowEngine {
    * own — only the next settle of this step decides again.
    */
   private holdForBackground(sessionId: string): boolean {
-    return this.sessions.hasBackgroundTasks(sessionId);
+    // A card that outlived its turn: the answer starts the turn this step ends on.
+    return this.sessions.hasBackgroundTasks(sessionId) || this.sessions.cardOpen(sessionId);
   }
 
   private iterateQueuedOrPark(
@@ -2598,7 +2599,9 @@ export class WorkflowEngine {
       // Here and not in setStatus, which also puts the same park back (a compaction
       // over it, a restart): that one has been seen or not already.
       meta.workflow.parkSeen = undefined;
-      this.sessions.setStatus(sessionId, 'waiting-approval');
+      // Parked under a card: that is asked first, and its answer puts the park back.
+      if (this.sessions.cardOpen(sessionId)) this.sessions.persistMeta(sessionId);
+      else this.sessions.setStatus(sessionId, 'waiting-approval');
     }
     this.marker(sessionId, {
       stepIndex: i,
@@ -2738,6 +2741,8 @@ export class WorkflowEngine {
     voice?: boolean,
     /** Drawn on a design with it, checked by the caller. */
     annotations?: Annotation[],
+    /** A guest whose prompts the owner lets through: theirs answers no open card. */
+    needsApproval = false,
   ): boolean {
     const meta = this.sessions.get(sessionId);
     if (!meta?.workflow) return false;
@@ -2746,7 +2751,9 @@ export class WorkflowEngine {
     // SessionManager.userPrompt, which stages the prompt on the queue;
     // onWorkflowTurnComplete drains it back into this step when the compaction
     // settles. isSessionInterruptible, not isSessionActive: the park itself is active.
-    if (isSessionInterruptible(meta.status)) return false;
+    // An open plan card of GPT or Gemini has no turn under it: the reply goes on with the step.
+    const planReply = !needsApproval && meta.permissionMode === 'plan' && this.sessions.completedPlanOpen(sessionId);
+    if (isSessionInterruptible(meta.status) && !planReply) return false;
     const i = meta.workflow.stepIndex;
     if (meta.workflow.stepStatuses[i] !== 'waiting-approval') return false;
     this.iterateStep(sessionId, text, attachments, actor, 'workflow', undefined, voice, annotations);

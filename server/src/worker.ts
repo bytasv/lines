@@ -1,4 +1,4 @@
-import { agyTurns, pushAntigravity } from './workerAntigravity.ts';
+import { agyLiveInfo, closeAgy, forkAgy, hasAgySession, interruptAgy, pushAntigravity, shutdownAgy, stopAgyTask } from './workerAntigravity.ts';
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional permission under GNU AGPL v3 section 7 — see LICENSE-EXCEPTION.
 
@@ -52,6 +52,7 @@ import {
   stopCodexTask,
   codexLiveInfo,
   discoverCodexModels,
+  codexMcpLogin,
   codexMcpStatus,
   forkCodex,
   hasCodexSession,
@@ -306,12 +307,18 @@ async function handleAsk(msg: Extract<BridgeToWorker, { type: 'ask' }>) {
   }
   // Codex's own ask, handled before the Claude session lookup for the same reason
   // the engine dispatch is first: a codex session has no Query to read.
+  if (msg.method === 'agyFork') {
+    const { cwd, conversation, messageId } = (msg.params ?? {}) as Record<string, string | undefined>;
+    if (!cwd || !conversation) throw new Error('agyFork needs a folder and a conversation');
+    send({ type: 'askResult', id: msg.id, ok: true, value: await forkAgy(cwd, conversation, messageId) });
+    return;
+  }
   if (msg.method === 'codexFork') {
     const lastTurnId = String((msg.params ?? {}).lastTurnId ?? '');
     // Optional: a rewind across a provider switch names the abandoned thread,
     // which this worker holds no binding for.
     const threadId = String((msg.params ?? {}).threadId ?? '') || undefined;
-    const forked = await forkCodex(msg.sessionId, lastTurnId, threadId);
+    const forked = await forkCodex(msg.sessionId, lastTurnId || undefined, threadId, (msg.params ?? {}).options);
     reply({ type: 'askResult', id: msg.id, ok: true, value: forked });
     return;
   }
@@ -319,7 +326,16 @@ async function handleAsk(msg: Extract<BridgeToWorker, { type: 'ask' }>) {
     // Deliberately not gated on a live codex session: the app-server holds the
     // MCP servers for the whole CODEX_HOME, so it can answer for a session that
     // has never run a turn — which is exactly when Settings asks.
-    reply({ type: 'askResult', id: msg.id, ok: true, value: await codexMcpStatus() });
+    reply({ type: 'askResult', id: msg.id, ok: true, value: await codexMcpStatus((msg.params ?? {}).options) });
+    return;
+  }
+  if (msg.method === 'codexMcpLogin') {
+    try {
+      const { name, options } = (msg.params ?? {}) as { name?: unknown; options?: unknown };
+      reply({ type: 'askResult', id: msg.id, ok: true, value: await codexMcpLogin(String(name), options) });
+    } catch (err) {
+      reply({ type: 'askResult', id: msg.id, ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
     return;
   }
   const state = sessions.get(msg.sessionId);
@@ -556,16 +572,31 @@ function handleBridgeMessage(msg: BridgeToWorker) {
   // them would throw a synchronous TypeError past the attached `.catch()`, in the
   // one process whose job is to survive.
   if (msg.type === 'push' && msg.engine === 'antigravity') {
-    void pushAntigravity(msg.sessionId,msg.options,msg.message,{
-      event: (sessionId,message)=>send({type:'event',sessionId,message}),
-      ended: (sessionId,error)=>send({type:'ended',sessionId,error}),
-      approve: (sessionId,toolName,input)=>rpcCall(sessionId,'canUseTool',{toolName,input}) as Promise<{behavior?:string}>,
+    void pushAntigravity(msg.sessionId, msg.options, msg.message, {
+      event: (sessionId, message) => send({ type: 'event', sessionId, message }),
+      ended: (sessionId, error) => send({ type: 'ended', sessionId, error }),
+      approve: (sessionId, toolName, input, toolUseId, signal) =>
+        rpcCall(sessionId, 'canUseTool', { toolName, input, ...(toolUseId ? { toolUseId } : {}) }, signal) as Promise<{
+          behavior?: string;
+          answers?: Record<string, string>;
+        }>,
     });
     return;
   }
-  if ((msg.type === 'close' || msg.type === 'interrupt') && agyTurns.has(msg.sessionId)) {
-    agyTurns.get(msg.sessionId)?.();
-    return;
+  if ('sessionId' in msg && hasAgySession(msg.sessionId)) {
+    switch (msg.type) {
+      case 'interrupt':
+        interruptAgy(msg.sessionId);
+        return;
+      case 'close':
+        closeAgy(msg.sessionId);
+        return;
+      case 'stopTask':
+        stopAgyTask(msg.sessionId, msg.taskId);
+        return;
+      default:
+        break;
+    }
   }
   if (msg.type === 'push' && msg.engine === 'codex') {
     pushCodex(msg.sessionId, msg.options, msg.message, {
@@ -573,8 +604,8 @@ function handleBridgeMessage(msg: BridgeToWorker) {
       ended: (sessionId, error) => send({ type: 'ended', sessionId, error }),
       // The same rpc the Claude side's canUseTool uses, so a codex approval lands
       // in the same card, under the same guard, with the same provenance.
-      approve: (sessionId, toolName, input) =>
-        rpcCall(sessionId, 'canUseTool', { toolName, input }) as Promise<{
+      approve: (sessionId, toolName, input, item) =>
+        rpcCall(sessionId, 'canUseTool', { toolName, input, ...(item ? { item } : {}) }) as Promise<{
           behavior?: string;
           message?: string;
           /** Question text -> chosen label(s); set only for `AskUserQuestion`. */
@@ -697,7 +728,7 @@ function handleConnection(ws: WebSocket, req: IncomingMessage) {
         // Codex sessions are live too — a bridge that restarted mid-codex-turn
         // must not reconcile one as dead, and repairs its `codexThreadId` here.
         ...codexLiveInfo(),
-        ...Array.from(agyTurns.keys(), sessionId => ({sessionId,busy:true,backgroundTasks:[]})),
+        ...agyLiveInfo(),
       ],
     } satisfies WorkerToBridge),
   );
@@ -760,7 +791,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     for (const session of sessions.values()) {
       try { session.query.close(); } catch { /* already closed */ }
     }
-    for (const stop of agyTurns.values()) stop();
+    shutdownAgy();
     shutdownCodex();
     process.exit(0);
   });
@@ -771,7 +802,7 @@ devRuntime.configure(() => ({
   ready: !!readinessPort,
   blockers: [
     ...[...sessions].filter(([, s]) => s.busy || s.backgroundTasks?.length).map(([id]) => `Claude ${id}`),
-    ...Array.from(agyTurns.keys(), id => `Antigravity ${id}`),
+    ...agyLiveInfo().filter((s) => s.busy || s.backgroundTasks.length).map((s) => `Antigravity ${s.sessionId}`),
     ...codexLiveInfo().filter((s) => s.busy || s.backgroundTasks.length).map((s) => `Codex ${s.sessionId}`),
     ...(pendingRpcs.size ? ['pending RPCs'] : []),
     ...(outbox.length ? ['undelivered events'] : []),

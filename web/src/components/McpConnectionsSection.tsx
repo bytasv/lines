@@ -71,6 +71,11 @@ export function McpConnectionsSection({ onOpenReview }: { onOpenReview: () => vo
     return meta ? providerForModel(meta.model) === 'openai' : false;
   });
 
+  const geminiSession = useStore((s) => {
+    const meta = selectedSessionId ? s.sessions[selectedSessionId] : undefined;
+    return meta ? providerForModel(meta.model) === 'antigravity' : false;
+  });
+
   // Status is a per-session reading, so it needs a session to read from. The
   // open one is the only sensible choice here.
   //
@@ -108,12 +113,14 @@ export function McpConnectionsSection({ onOpenReview }: { onOpenReview: () => vo
               ? // No warming on this path: codex reports for its whole home, so a
                 // session that has never run a turn still has a real reading.
                 'Status is read from the OpenAI agent.'
-              : 'Status is read from the open session.'}
+              : geminiSession
+                ? 'Status is asked from each server when you refresh it.'
+                : 'Status is read from the open session.'}
         </Text>
         {selectedSessionId && (
           <Tooltip
             label={
-              codexSession
+              codexSession || geminiSession
                 ? 'Refresh status'
                 : "Refresh status — starts this session's agent if it isn't running"
             }

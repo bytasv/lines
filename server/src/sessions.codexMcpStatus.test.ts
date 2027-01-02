@@ -83,3 +83,12 @@ test('a non-array answer is empty, not a throw', () => {
   assert.deepEqual(normalizeCodexMcpStatuses(null), []);
   assert.deepEqual(normalizeCodexMcpStatuses({ data: [] }), []);
 });
+
+test('a server that wants a sign-in says so, and not that it failed', () => {
+  // As codex 0.177.4 reports one nobody has signed in to.
+  const signedOut = row({ runtimeStatus: null, authStatus: 'notLoggedIn', toolsError: 'MCP startup failed: … Auth required, when send initialize request' });
+  assert.deepEqual(normalizeCodexMcpStatuses([signedOut]), [{ name: 'figma', status: 'needs-auth' }]);
+  // One that works without it does work.
+  assert.equal(normalizeCodexMcpStatuses([row({ authStatus: 'notLoggedIn', tools: { a: {} } })])[0]!.status, 'connected');
+  assert.equal(normalizeCodexMcpStatuses([row({ runtimeStatus: 'disabled', authStatus: 'notLoggedIn' })])[0]!.status, 'disabled');
+});

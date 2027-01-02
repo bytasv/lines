@@ -727,6 +727,8 @@ describe('a turn cut by a question, a plan card or a message', () => {
   const question = (key: string) =>
     ({ kind: 'permission', key, data: { requestId: key, toolName: 'AskUserQuestion', input: {} }, resolution: 'allow' }) as unknown as TranscriptItem;
   const work = (id: string) => group(tool(id, 'Bash', { command: `echo ${id}` }));
+  const list = (id: string, ...all: [string, string][]) =>
+    group(tool(id, 'update_steps', { steps: all.map(([title, status]) => ({ title, status })) }));
   /** What is on screen: each card's rows, and the key of every other item. */
   const screen = (items: TranscriptItem[], live = false) => {
     const folded = foldAgentTurns(items);
@@ -800,5 +802,36 @@ describe('a turn cut by a question, a plan card or a message', () => {
     for (const [key, carry] of taskCarries(folded, carries)) assert.equal(carry, carries.get(key));
   });
 
+  test("Gemini's whole list sent again repeats nothing", () => {
+    const first = list('s1', ['Read', 'done'], ['Build', 'in_progress'], ['Ship', 'pending']);
+    const then = list('s2', ['Read', 'done'], ['Build', 'done'], ['Ship', 'in_progress']);
+    const last = list('s3', ['Read', 'done'], ['Build', 'done'], ['Ship', 'done']);
+    assert.deepEqual(screen([prompt('u1'), first, work('t1'), message('m1'), then, work('t2'), last, message('m2'), last, work('t3')]), [
+      'u1',
+      [['Read', 'done', '']],
+      'm1',
+      [['Build', 'done', 't1'], ['Ship', 'done', 't2']],
+      'm2',
+      [['Run echo t3', 'done', 't3']],
+    ]);
+  });
 });
 
+describe("Gemini's checklist", () => {
+  const list = (id: string, ...steps: [string, string][]) => tool(id, 'update_steps', { steps: steps.map(([title, status]) => ({ title, status })) });
+
+  test('each change sends the whole list, and the work goes under the step it was done in', () => {
+    const items = [
+      group(list('u1', ['Look', 'in_progress'], ['Build', 'pending'], ['Ship', 'pending'])),
+      group(tool('t1', 'Read', { file_path: '/x/a.ts' })),
+      group(list('u2', ['Look', 'done'], ['Build', 'in_progress'], ['Ship', 'skipped'])),
+      group(tool('t2', 'Edit', { file_path: '/x/a.ts' })),
+    ];
+    const out = steps(items, true);
+    assert.deepEqual(out.map((s) => [s.label, s.status, s.tools.map((t) => t.id)]), [
+      ['Look', 'done', ['t1']],
+      ['Build', 'active', ['t2']],
+      ['Ship', 'done', []],
+    ]);
+  });
+});

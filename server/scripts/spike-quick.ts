@@ -9,7 +9,6 @@
  * The first ten scenarios are the ones the design was drawn from. Of the next three, one makes an
  * offer in passing, which must be in `ask`, one makes none, so it must have no `ask`, and one asks
  * for things by name, which must all be in `list`. The last is a plan. Each prompt carries what the agent would have found out by itself, so no run needs a repo or a tool.
- * "Compress responses" is on, as its style is the likeliest to leak into the block.
  *
  * `claude` needs the terminal CLI signed in (`claude auth status`): Lines' own
  * login does not reach a script.
@@ -23,7 +22,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { takeQuick } from '@lines/shared';
-import { COMPRESS_RESPONSES_PROMPT } from '../src/caveman.ts';
 import { claudeCliStatus } from '../src/claudeCli.ts';
 import { QUICK_PLAN_PROMPT, QUICK_PROMPT } from '../src/quickPrompt.ts';
 
@@ -124,7 +122,7 @@ async function askClaude(parts: string[], cwd: string): Promise<string> {
       pathToClaudeCodeExecutable: cli.path,
       settingSources: [],
       maxTurns: 1,
-      systemPrompt: { type: 'preset', preset: 'claude_code', append: COMPRESS_RESPONSES_PROMPT },
+      systemPrompt: { type: 'preset', preset: 'claude_code' },
     },
   })) {
     if (message.type === 'result') last = 'result' in message ? message.result : `failed: ${message.subtype}`;
@@ -139,7 +137,6 @@ function askCodex(parts: string[], cwd: string): string {
     [
       'exec', '--skip-git-repo-check', '--ephemeral', '-s', 'read-only', '-C', cwd, '-o', out,
       '-c', 'mcp_servers={}',
-      '-c', `developer_instructions=${JSON.stringify(COMPRESS_RESPONSES_PROMPT)}`,
       parts.join('\n\n'),
     ],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },

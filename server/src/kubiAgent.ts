@@ -15,6 +15,9 @@
  * A GPT session hands over to one of codex's own sub-agents instead, which has no
  * definition of its own: it works from the same instructions as the main agent, so
  * what each of the two is to do stands there side by side.
+ *
+ * A Gemini session's helper is a conversation of its own that Lines runs (workerAntigravity.ts),
+ * started with the `kubi_job` tool. It works from this helper's prompt.
  */
 import type { AgentDefinition } from '@anthropic-ai/claude-agent-sdk';
 import { CODEX_KUBI_TASK, KUBI_AGENT_NAME } from '@lines/shared';
@@ -63,6 +66,7 @@ export const KUBI_HANDED_OVER =
 const START = {
   claude: `Agent with subagent_type "${KUBI_AGENT_NAME}"`,
   gpt: `spawn_agent, task_name "${CODEX_KUBI_TASK}_" and two or three words for the job`,
+  gemini: 'the tool kubi_job of the server lines, with a title of two or three words and the brief',
 };
 
 /**
@@ -121,17 +125,27 @@ export const KUBI_HELPER_RULES = [
     'what it shows, the files you changed if any, what you assumed, and what failed or is not done.',
 ];
 
-const PROMPT = [
+const helperPrompt = (tools: string) => [
   "You do the work in Kubi for a Lines session: designs on the canvas, 3D scenes, and bringing a design into the repo's code. " +
     'You run in the background while the user goes on talking to the main agent. You see only the brief you were given, not their ' +
     'conversation, and you cannot ask anyone: where the brief leaves something open, take the most sensible reading and say so in your report.',
   `The Lines instructions about handing Kubi work to "${KUBI_AGENT_NAME}" are for the main agent. You are that agent: do the work yourself. ` +
-    'If a tool named here is not listed, load it by its full name with ToolSearch.',
+    tools,
   'Before you change anything that is already on the canvas, read it with mcp__lines__read_design: the user may have edited it. ' +
     'Draw what the brief asks for and nothing beside it. Take colours, fonts and spacing from the app and the brief.',
   kubiDrawingRules({ write: 'no permission card while it is plain design code', drawing: '' }),
   ...KUBI_HELPER_RULES,
 ].join('\n\n');
+
+const PROMPT = helperPrompt('If a tool named here is not listed, load it by its full name with ToolSearch.');
+
+/** How a Gemini session, which calls every tool through one of its own, reads the names in these texts. */
+export const AGY_TOOL_NAMES = 'A tool written mcp__lines__x is the tool x of the server lines: call it with call_mcp_tool.';
+
+/** The same helper on Gemini, whose calls are cut off after three minutes. */
+export const AGY_KUBI_JOB = helperPrompt(
+  `${AGY_TOOL_NAMES} A call of it is cut off after three minutes, and may have drawn all the same: read the design before you draw the same again.`,
+);
 
 export const KUBI_AGENT: AgentDefinition = {
   description:

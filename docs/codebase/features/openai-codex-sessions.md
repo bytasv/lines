@@ -195,12 +195,8 @@ the transport was.
 Recorded, not fixed. Each is a `todo` test in `providerParity.test.ts`.
 
 - Images returned by MCP tools are stored as JSON text (`toolResultFor` in `shared/codex.ts`).
-- Codex's own plan and checklist updates (`turn/plan/updated`) are not drawn, so a GPT turn shows
-  no task checklist.
-- Lines does not configure codex to read `CLAUDE.md`. Codex is expected to read only `AGENTS.md`;
-  this is unconfirmed.
-- A changed "Compress responses" setting reaches only a new or resumed thread, because codex
-  instructions bind when the thread starts.
+- Codex reads a project's `CLAUDE.md` only when it has no `AGENTS.md`: each thread sets
+  `CLAUDE.md` as its fallback file name (`bindThread`).
 
 Intentional differences, not gaps: reported cost, the plan side chat, and Lines workflow writes.
 

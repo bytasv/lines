@@ -24,7 +24,12 @@ import { randomBytes } from 'node:crypto';
 // query with codex thread options as query options, which workerClient.ts only
 // warns about. Failing the handshake is the only way that reads as the mismatch
 // it is.
-export const PROTOCOL_VERSION = 7;
+// v8 = Antigravity pushes that steer a turn, compact, or start a Kubi job: an older worker
+// ends the running turn on one.
+export const PROTOCOL_VERSION = 8;
+
+/** What the agent is told of a call the user refused without a word. */
+export const DENIED_IN_UI = 'User denied this tool call in the UI.';
 
 /** Explicit pin for local dev; unset means "bind :0 and let the OS pick", which
  *  is the default so two Lines instances can never fight over a port. */
@@ -382,7 +387,11 @@ export type AskMethod =
    * message type for the same reason `mcpWarm` is: adding one is not a protocol
    * bump, and an older worker simply does not implement it.
    */
-  | 'codexFork';
+  | 'codexFork'
+  /** Codex's own sign-in to one of the user's connections; answers the address to visit. */
+  | 'codexMcpLogin'
+  /** A copy of an Antigravity conversation, up to one of its messages or whole. */
+  | 'agyFork';
 
 export type BridgeToWorker =
   /**

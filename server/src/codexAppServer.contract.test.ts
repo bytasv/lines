@@ -42,6 +42,11 @@ const CLIENT_REQUESTS = [
   'config/batchWrite',
   // The status dot in Settings → Connections for a codex session.
   'mcpServerStatus/list',
+  // Signing in to one of them, and reaching the threads already loaded with it.
+  'mcpServer/oauth/login',
+  'config/mcpServer/reload',
+  // A rewind, and going back to a conversation after a stay on another provider.
+  'thread/fork',
 ];
 
 /** Notifications Lines normalizes. Losing one silently drops part of a turn. */
@@ -55,6 +60,7 @@ const SERVER_NOTIFICATIONS = [
   'item/reasoning/textDelta',
   'item/reasoning/summaryTextDelta',
   'thread/tokenUsage/updated',
+  'mcpServer/oauthLogin/completed',
 ];
 
 /** Requests codex makes of *us*. Unwired today, but each one parks a turn when it

@@ -6,7 +6,6 @@ import { test } from 'node:test';
 import type { ServerMessage, SessionMeta, TranscriptEvent, UserUiSettings } from '@lines/shared';
 import { AuthRequiredError, type AuthManager } from './auth.ts';
 import { GuardAllowlist } from './autoGuard.ts';
-import { COMPRESS_RESPONSES_PROMPT } from './caveman.ts';
 import { SessionManager } from './sessions.ts';
 import { createStore } from './store.ts';
 import type { WorkerClient } from './workerClient.ts';
@@ -150,46 +149,8 @@ test('a rotated token recycles the query it no longer matches', async () => {
   assert.equal(tokenEnv(h.pushes[1]!), 'tok-2');
 });
 
-test('compression is on with no setting written, and carries the ruleset', async () => {
-  const h = harness(async () => 'tok');
-
-  h.sessions.prompt('s1', 'hello');
-  await settle();
-
-  const prompt = h.pushes[0]!.options.systemPrompt as { append?: string };
-  assert.ok(prompt.append?.includes(COMPRESS_RESPONSES_PROMPT));
-});
-
-test('compression turned off sends neither the ruleset nor a plugin', async () => {
-  const h = harness(async () => 'tok', {}, { compressResponses: false });
-
-  h.sessions.prompt('s1', 'hello');
-  await settle();
-
-  const options = h.pushes[0]!.options;
-  // The task-list prompt is always appended; only the ruleset is toggled.
-  assert.ok(!(options.systemPrompt as { append?: string }).append?.includes(COMPRESS_RESPONSES_PROMPT));
-  // Nothing is cloned or loaded from disk any more, so the key must be gone
-  // rather than empty.
-  assert.ok(!('plugins' in options));
-});
-
-test('a compression toggle reaches the next turn without touching the session', async () => {
-  const h = harness(async () => 'tok', {}, { compressResponses: false });
-
-  h.sessions.prompt('s1', 'hello');
-  await settle();
-  h.store.saveSettings({ compressResponses: true });
-  h.sessions.prompt('s1', 'again');
-  await settle();
-
-  assert.ok(!(h.pushes[0]!.options.systemPrompt as { append?: string }).append?.includes(COMPRESS_RESPONSES_PROMPT));
-  const second = h.pushes[1]!.options.systemPrompt as { append?: string };
-  assert.ok(second.append?.includes(COMPRESS_RESPONSES_PROMPT));
-});
-
 test('every turn enables the CLI task tools and asks for a task list', async () => {
-  const h = harness(async () => 'tok', {}, { compressResponses: false });
+  const h = harness(async () => 'tok');
 
   h.sessions.prompt('s1', 'hello');
   await settle();

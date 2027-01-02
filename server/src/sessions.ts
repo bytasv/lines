@@ -6,6 +6,7 @@ import { devRuntime } from './devRuntime.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
+import { addAgyUsage, agyUsage, isUnknownAgyTool, type AgyUsage } from '../../shared/antigravity.ts';
 import { forkSession } from '@anthropic-ai/claude-agent-sdk';
 import type {
   Actor,
@@ -68,6 +69,7 @@ import {
   addCodexUsage,
   addSpend,
   aiPermissionJudgeModel,
+  codexQuestions,
   codexUsageStep,
   type CodexChild,
   contextCompactBlock,
@@ -103,7 +105,9 @@ import {
   providerSwitchBlock,
   providerSwitchNeedsFreshStart,
   resolveModelId,
+  autoEffort,
   effectiveModel,
+  isReasoningEffort,
   historicalModel,
   DEFAULT_MODELS,
   MODEL_HISTORY,
@@ -133,8 +137,11 @@ import {
   subagentParentId,
   takeQuick,
 } from '@lines/shared';
-import { LINES_MCP_SERVER } from './mcpWorkflowTools.ts';
-import { CODEX_KUBI_CONTEXT, KUBI_AGENT, KUBI_DRAWING_TOOLS, kubiHandoverNote, kubiRefusal } from './kubiAgent.ts';
+import { AGY_KUBI_INSTRUCTION, AGY_KUBI_JOB_INSTRUCTION, LINES_MCP_SERVER } from './mcpWorkflowTools.ts';
+import type { McpToolResult } from './workerProtocol.ts';
+import { McpSignIns } from './mcpClient.ts';
+import { attachedBefore, kubiReports, lostTasks, lostTasksText, type LostTask } from './handoff.ts';
+import { AGY_TOOL_NAMES, CODEX_KUBI_CONTEXT, KUBI_AGENT, KUBI_DRAWING_TOOLS, kubiHandoverNote, kubiRefusal } from './kubiAgent.ts';
 import { kubiDesignEnabled } from './kubiDesignRelay.ts';
 import { contentAfterPatch, contentAfterWrite, kubiWriteSafety } from './kubiWriteSafety.ts';
 
@@ -147,15 +154,16 @@ const KUBI_SCAFFOLD_WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit']);
 import { decideTurn } from './jev.ts';
 import { acceptPick, resolveRule } from './turnRouting.ts';
 import { linesMcpServerConfig } from './linesMcpStdio.ts';
-import { mergeMcpServers } from './workerProtocol.ts';
+import { DENIED_IN_UI, mergeMcpServers } from './workerProtocol.ts';
 import { runnableDigest } from './syncSignature.ts';
 import type { Store } from './store.ts';
 import type { SpendHistory } from './spendHistory.ts';
 import { EditLedger } from './editLedger.ts';
 import { isEphemeralSystem } from './transcriptSlim.ts';
+import { claudeNotes, readHead } from './claudeNotes.ts';
+import { skillsFor } from './skills.ts';
 import { dirtyFiles, lastCommitAt, repoRoot } from './git.ts';
 import { overlapHint, sessionLink } from './parallelSessions.ts';
-import { COMPRESS_RESPONSES_PROMPT } from './caveman.ts';
 import { PLAN_QUICK_MISSING, QUICK_PLAN_PROMPT, QUICK_PROMPT, quickVoicePrompt } from './quickPrompt.ts';
 import { LINES_ASSETS, LINES_INSTRUCTIONS, noteHint, viaNote } from './linesSession.ts';
 import { isCoordinatorTool, LINES_MESSAGES_MAX, LINES_STARTS_MAX, type LinesGate } from './linesTools.ts';
@@ -189,7 +197,7 @@ import { OPENAI_CONNECT_MESSAGE, type OpenaiAuthManager } from './openaiAuth.ts'
 import { runHelperQuery } from './helperQuery.ts';
 import { planFormat } from './planFile.ts';
 import { planChatAnchor, planChatPlanFile, runPlanChatTurn, type PlanChatRunner } from './planSideChat.ts';
-import { classifyTurnFailure, turnFailureAdvice, turnFailureRetryHint } from './turnFailure.ts';
+import { classifyTurnFailure, turnFailureAdvice, turnFailureRetryHint, type TurnFailureKind } from './turnFailure.ts';
 import {
   ADD_MCP_CONNECTION_TOOL,
   CODEX_KUBI_HANDOVER_INSTRUCTION,
@@ -289,10 +297,10 @@ The user presses "Settle plan" when a design is picked, and Lines then asks you 
 
 export const CODEX_PLAN_DESIGN_SETTLE_PROMPT = 'Write the plan that implements the design we picked in Kubi.';
 
-/** The same for Antigravity, which has neither engine's plan tools nor a background agent to draw for it. */
+/** The same for Antigravity, which has neither engine's plan tools. */
 export const ANTIGRAVITY_PLAN_DESIGN_PROMPT = `(Lines Design mode: you are designing with the user in Kubi, a sub-mode of Plan.)
-Use the lines MCP tools for Kubi. Only safe .kubi/ design files may change: app code is read-only until a plan is approved.
-Do not write an implementation plan yet. End each turn with a short chat reply reporting what worked and what was blocked.
+App code is read-only until a plan is approved. Designs on the canvas may change, through the helper, and so may the .kubi/ design files it needs.
+End each turn with a short plain reply in the chat. Never use ask_question while designing, and do not write a plan yet.
 The user presses "Settle plan" when a design is picked, and Lines then asks you for the plan. If they ask for it in words instead, point them to that button.`;
 
 /** What rides a prompt pushed to this session while it is designing, or null when it is not. */
@@ -336,6 +344,16 @@ function planStepState(meta: Pick<SessionMeta, 'workflow' | 'permissionMode'> | 
   if (!wf || (wf.stepPermissionMode ?? meta.permissionMode) !== 'plan') return null;
   const status = wf.stepStatuses[wf.stepIndex];
   return status === 'running' ? 'running' : status === 'waiting-approval' ? 'parked' : null;
+}
+
+/** The status of a session with nothing going on: a parked step goes on waiting for its approval. */
+function atRest(meta: Pick<SessionMeta, 'workflow'>): SessionStatus {
+  return meta.workflow?.stepStatuses[meta.workflow.stepIndex] === 'waiting-approval' ? 'waiting-approval' : 'idle';
+}
+
+/** The plan step is approved already, and its plan with it: another plan is not one more to approve. */
+function planStepApproved(meta: Pick<SessionMeta, 'workflow'> | undefined): boolean {
+  return !!meta?.workflow?.advancing || !!meta?.workflow?.advanceOnComplete;
 }
 
 /** The turn running now is the plan step's last: its settle, and only its, advances the workflow. */
@@ -399,18 +417,24 @@ function engineFor(meta: Pick<SessionMeta, 'model'>): ModelProvider {
 }
 
 /**
- * The codex turn id on the newest settled `result` in `events[from]` down to (not
+ * The codex turn id, or Antigravity's last message id, on the newest settled `result` in `events[from]` down to (not
  * including) `events[floor]` — the anchor `thread/fork` keeps up to. Durable
  * because handleWorkerEvent records it on the result (see `_codexTurnId`).
  */
-function lastCodexTurnId(events: TranscriptEvent[], from: number, floor = -1): string | undefined {
+function lastTurnAnchor(events: TranscriptEvent[], from: number, floor = -1, key: '_codexTurnId' | '_agyMessageId' = '_codexTurnId'): string | undefined {
   for (let i = from; i > floor; i--) {
     const e = events[i];
     if (e.kind !== 'sdk') continue;
-    const d = e.data as { type?: string; _codexTurnId?: string } | null;
-    if (d?.type === 'result' && typeof d._codexTurnId === 'string' && d._codexTurnId) return d._codexTurnId;
+    const d = e.data as { type?: string; _codexTurnId?: string; _agyMessageId?: string } | null;
+    const id = d?.type === 'result' ? d[key] : undefined;
+    if (typeof id === 'string' && id) return id;
   }
   return undefined;
+}
+
+/** The id of the conversation this session is in, with its engine. */
+function conversationOf(meta: SessionMeta): string | undefined {
+  return { anthropic: meta.claudeSessionId, openai: meta.codexThreadId, antigravity: meta.antigravitySessionId }[engineFor(meta)];
 }
 
 /** True when this session's turns run through `codex exec`. */
@@ -423,11 +447,11 @@ export function isCodexSession(meta: Pick<SessionMeta, 'model'>): boolean {
  *
  *   plan mode + a global plan effort → that
  *   the session's own effort          → that
- *   otherwise                         → undefined, i.e. the provider's default
+ *   otherwise                         → undefined, i.e. Auto (`autoEffort`)
  *
  * One helper for both option builders, because "unset" has to mean exactly the
- * same thing on both: the key absent from the Claude options, and `null` left
- * for the worker to fill on the codex ones.
+ * same thing on both: the key absent from the Claude options, and Lines' own
+ * level for the model on the others.
  *
  * A value the provider does not offer is dropped rather than sent. Effort is
  * carried across a pre-first-turn model change (the composer allows one), so a
@@ -515,6 +539,14 @@ When a request needs three or more distinct steps, call TaskCreate for each step
 ## Bash descriptions
 
 Always set \`description\` on every Bash call: 5-10 words on what the command does (e.g. "Count component files per package"). The transcript shows it as the step's label.`;
+
+/** The same of GPT, in its own tool. Its commands have no description to ask for. */
+const CODEX_TASK_LIST_PROMPT = `## Task list
+
+When a request needs three or more distinct steps, call update_plan with a short imperative title for each step before starting. Call it again as each step starts and as soon as it is done; keep exactly one in_progress at a time. The user watches this list as the progress of the turn. Skip it for single-step requests and plain questions.`;
+
+const CODEX_STYLE_CONTEXT =
+  'Write replies in normal, complete sentences. An earlier instruction to reply "terse like smart caveman", or to compress your replies, no longer holds.';
 
 function claudeExecutableOption(): Record<string, unknown> {
   const cli = claudeCliStatus();
@@ -890,6 +922,8 @@ interface PermissionAnswer {
   workflowHandled?: boolean;
   replyHandled?: boolean;
   refinePlan?: boolean;
+  /** What the user noted on a plan they approved, for an engine whose turn is over. */
+  approvalNotes?: string;
   updatedInput?: Record<string, unknown>;
   denyMessage?: string;
   /** `AskUserQuestion` only: question text -> chosen label(s), as the user picked
@@ -897,10 +931,14 @@ interface PermissionAnswer {
   answers?: Record<string, string>;
 }
 
-/** What a codex sub-agent left behind for the main agent. */
-interface CodexReport {
-  /** The thread it is for: a rewind or a fresh start leaves that, and this with it. */
-  threadId?: string;
+/**
+ * What the main agent of a GPT or Gemini session has to be told: Claude's CLI tells its own.
+ * A helper or a command that ended, or a call of Lines' tools whose card outlived the turn.
+ */
+interface AgentReport {
+  /** The conversation it is for: a rewind or a fresh start leaves that, and this with it. */
+  conversation?: string;
+  about: 'agent' | 'command' | 'call';
   name: string;
   status: 'completed' | 'failed' | 'stopped';
   text: string;
@@ -910,16 +948,26 @@ interface CodexReport {
 }
 
 /** The reports as the main agent reads them, ahead of whatever else it is told. */
-function reportsText(reports: readonly CodexReport[]): string {
+function reportsText(reports: readonly AgentReport[]): string {
   const said = { completed: 'has finished', failed: 'failed', stopped: 'was stopped by the user' };
+  const about = { agent: 'your sub-agents', command: 'your commands', call: 'your calls' };
   return [
-    '(Lines: news of your sub-agents. The user does not see this message.)',
-    ...reports.map((r) => `"${r.name}" ${said[r.status]}.${r.text.trim() ? ` Its last words:\n${r.text.trim()}` : ''}`),
+    `(Lines: news of ${[...new Set(reports.map((r) => about[r.about]))].join(' and ')}. The user does not see this message.)`,
+    ...reports.map((r) => {
+      const text = r.text.trim();
+      if (r.about === 'call') return `Your call of ${r.name} has its answer:\n${text}`;
+      return `${r.about === 'command' ? 'The command ' : ''}"${r.name}" ${said[r.status]}.${text ? ` Its last words:\n${text}` : ''}`;
+    }),
   ].join('\n\n');
 }
 
 const REPORT_REPLY =
   'Tell the user now, in a short reply, what came of it, as your instructions say, unless you already have. Do not do the work again.';
+/** The same when a call is answered: what it was for can go on. */
+const CALL_REPLY = 'Go on from that answer now, and do not make the call again. If nothing is left to do, tell the user what came of it in a short reply.';
+
+/** The tool GPT asks the user with while it goes on working. */
+const CODEX_QUESTION_TOOL = 'request_user_input_async';
 
 /** Cap on one answer to a question card. "Other…" is free text, so it is generous. */
 const MAX_QUESTION_ANSWER_CHARS = 10_000;
@@ -1213,7 +1261,7 @@ export function askReasonFor(c: {
   if (c.judgeDoubt) return `The AI judge wasn't sure: ${c.judgeDoubt}`;
   if (c.kubiFlag) return `A Kubi design file, but ${c.kubiFlag}.`;
   if (c.guarded || ALWAYS_ASK_TOOLS.has(c.toolName) || c.toolName === START_SESSION_TOOL || c.toolName === GEN_PROPOSE_TOOL) return undefined;
-  const edit = c.toolName === 'Write' || c.toolName === 'Edit' || c.toolName === 'MultiEdit' || c.toolName === 'NotebookEdit';
+  const edit = c.toolName === 'Write' || c.toolName === 'Edit' || c.toolName === 'MultiEdit' || c.toolName === 'NotebookEdit' || c.toolName === 'ApplyPatch';
   if (c.mode === 'plan' && c.planWrite) return 'Plan mode only reads, and this would change a file.';
   if (c.mode === 'default') return edit ? 'Manual mode: every file change waits for you.' : 'Manual mode: this waits for you.';
   return undefined;
@@ -1232,6 +1280,8 @@ export function permissionRiskOf(c: {
   doubt: boolean;
 }): PermissionRisk | null {
   const shell = c.toolName === 'Bash' || c.toolName === 'Monitor';
+  const patch = c.toolName === 'ApplyPatch' && Array.isArray(c.input.changes) ? c.input.changes : [];
+  if (patch.some((change: { kind?: { type?: unknown } } | null) => change?.kind?.type === 'delete')) return 'destructive';
   if (shell ? commandDeletes(String(c.input.command ?? '')) : mcpToolDeletes(c.toolName)) return 'destructive';
   return c.doubt ? 'caution' : null;
 }
@@ -1288,6 +1338,9 @@ export function aiJudgeDenyMessage(reason: string): string {
 
 /** Every tool that writes a file by path — what the persistent-file rule in handlePreToolUse checks. */
 const PERSISTENT_WRITE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
+
+/** How much of a project's CLAUDE.md Gemini is given: what codex takes of one. */
+const PROJECT_RULES_MAX = 32 * 1024;
 
 /** Cap on a plan file read back from disk, matching the /file route's limit. */
 const MAX_PLAN_FILE_BYTES = 2 * 1024 * 1024;
@@ -1352,11 +1405,22 @@ export function collectTurns(
       turns.push({ user: data.text ?? '', lastText: '', sawExitPlan: false, ...viaOf(data) });
       continue;
     }
+    if (ev.kind === 'permission') {
+      // Codex and Antigravity call no plan tool: their plan is on the card Lines raised for it.
+      const card = ev.data as PermissionRequestData;
+      const plan = card.toolName === 'ExitPlanMode' ? card.input?.plan : undefined;
+      const turn = turns.at(-1);
+      if (turn && typeof plan === 'string' && plan.trim()) {
+        turn.sawExitPlan = true;
+        turn.planArg ??= plan;
+      }
+      continue;
+    }
     if (ev.kind !== 'sdk') continue;
     // Subagent output belongs to its parent Task call, never to the turn: a subagent
     // that answers after the main agent's final text must not become the step output.
     if (subagentParentId(ev.data)) continue;
-    const msg = ev.data as { type?: string; message?: { content?: unknown } };
+    const msg = ev.data as { type?: string; message?: { content?: unknown }; _codex?: { type?: string } };
     if (msg.type !== 'assistant') continue;
     const content = msg.message?.content;
     if (!Array.isArray(content)) continue;
@@ -1366,6 +1430,11 @@ export function collectTurns(
     for (const block of content as Record<string, unknown>[]) {
       if (block.type === 'text' && typeof block.text === 'string') {
         turn.lastText = block.text;
+        // Codex's own plan item. One revised for the comments of an approval raises no card.
+        if (msg._codex?.type === 'plan' && block.text.trim()) {
+          turn.sawExitPlan = true;
+          turn.planArg = block.text;
+        }
         continue;
       }
       if (block.type !== 'tool_use') continue;
@@ -1420,6 +1489,18 @@ export function withoutPlanTalk<T extends { user: string; plan?: true }>(turns: 
   const last = turns.map((t) => !!t.plan).lastIndexOf(true);
   if (last < 0) return turns;
   return turns.filter((t, i) => i <= last || t.user.startsWith(PLAN_STEP_APPROVED));
+}
+
+/**
+ * The approved plan of a plan step, word for word: its newest one, with the comments of
+ * the approval when no plan came after them. Undefined when the step made no plan.
+ * Takes what {@link withoutPlanTalk} leaves.
+ */
+function approvedPlanText(turns: { user: string; output: string; plan?: true }[]): string | undefined {
+  const last = turns.map((t) => !!t.plan).lastIndexOf(true);
+  if (last < 0) return undefined;
+  const comments = turns.slice(last + 1).map((t) => t.user.slice(PLAN_STEP_APPROVED.length).trim());
+  return [turns[last].output, ...comments].filter(Boolean).join('\n\n');
 }
 
 /**
@@ -1911,11 +1992,19 @@ export function normalizeCodexMcpStatuses(raw: unknown): McpServerStatusInfo[] {
       runtimeStatus?: unknown;
       toolsError?: unknown;
       tools?: unknown;
+      authStatus?: unknown;
     };
     const name = typeof src.name === 'string' ? src.name : '';
     if (!name) continue;
     const toolsError = typeof src.toolsError === 'string' ? src.toolsError : '';
-    const status: McpServerStatusInfo['status'] = toolsError
+    // Codex gives a server that wants a sign-in a tools error, or no runtime state at all.
+    const signedOut =
+      src.authStatus === 'notLoggedIn' && (toolsError || src.runtimeStatus !== 'connected') && !Object.keys((src.tools as object | null) ?? {}).length;
+    const status: McpServerStatusInfo['status'] = signedOut
+      ? src.runtimeStatus === 'disabled'
+        ? 'disabled'
+        : 'needs-auth'
+      : toolsError
       ? 'failed'
       : src.runtimeStatus === 'connected'
         ? 'connected'
@@ -1931,7 +2020,7 @@ export function normalizeCodexMcpStatuses(raw: unknown): McpServerStatusInfo[] {
                 ? 'connected'
                 : 'pending';
     const entry: McpServerStatusInfo = { name, status };
-    if (toolsError) entry.error = toolsError;
+    if (toolsError && !signedOut) entry.error = toolsError;
     if (src.tools && typeof src.tools === 'object') {
       const tools = Object.keys(src.tools as Record<string, unknown>);
       if (tools.length) entry.tools = tools;
@@ -2002,6 +2091,8 @@ interface LiveState {
   permissionWaitMs: number;
   /** Since when at least one card has been open. */
   permissionWaitSince?: number;
+  /** Answers sent into the running GPT turn that it has not read yet, by message id. */
+  codexAnswers?: Map<string, string>;
   /** Every cost reading this session's results have carried — what the next
    *  one is billed against (see shared/resultSpend.ts). Rebuilt from the
    *  transcript the first time it is needed (see costLineage), so a bridge
@@ -2105,16 +2196,25 @@ interface LiveState {
    * happens to follow it.
    */
   codexPlanText?: string;
+  /** The open cards are a helper's, or a call's whose turn is over: nothing runs once they are answered. */
+  cardOutlivesTurn?: boolean;
+  /** What the Antigravity turn in flight has spent so far. */
+  agyTurnUsage?: AgyUsage;
+  /** Tasks whose process went away under them, by id (see endLostTasks). */
+  lostTasks?: Set<string>;
+  /** The Kubi job Lines started for a Gemini session, until it reports. */
+  agyJob?: { id: string; title: string };
+  /** And the session's Kubi jobs since a turn last settled. */
+  agyJobUsage?: AgyUsage;
   /** Running usage totals of the codex sub-agents, by thread: as `codexTotal`, one count each. */
   codexChildTotals?: Map<string, TokenUsageBreakdown>;
   /** Codex sub-agents that ended and that the main agent has not heard of yet (see wakeForReports). */
-  codexReports?: CodexReport[];
+  agentReports?: AgentReport[];
   /** The codex turn that settled last still owes its `ended` (see handleWorkerEnded). */
   codexEndOwed?: boolean;
   /** The codex turn in flight was started as a Design-mode turn, so its closing
    *  text is a reply and not a plan, even if the user settles while it runs. */
   codexDesignTurn?: boolean;
-  codexDiscussionTurn?: boolean;
   /** Codex file changes in progress, by thread and item id, with the changes each makes. A
    *  codex approval names no files, so this is how one is matched to what it
    *  would write (see kubiPatchVerdict). */
@@ -2197,6 +2297,8 @@ const HANDOFF_TOTAL_MAX = 60_000;
 /** Ceiling on the summary itself. The prompt asks for well under this; the cap is
  *  what stops an ignored instruction being sent as a turn. */
 const HANDOFF_SUMMARY_MAX = 4_000;
+/** What happened while a model was away is given whole up to this, and summarized above it. */
+const HANDOFF_RETURN_MAX = 20_000;
 /** Ceiling on the "What the user wrote" section that follows the summary. */
 const HANDOFF_MESSAGES_MAX = 24_000;
 /** Below this much room left, a cut message says too little to be worth carrying. */
@@ -2252,6 +2354,29 @@ function handoffMessages(messages: string[]): string {
   );
 }
 
+/** What a summary of the old conversation would lose, for the seed prompt. */
+interface Handoff {
+  /** Sections carried word for word: the open plan, the design and what was made in it, files. */
+  kept: string[];
+  /** Work that stopped with the switch, and that the new model goes on with. */
+  lost: string;
+}
+
+/** The open design, the last Kubi reports, the plan and the files, each only when there is one. */
+function handoffKept(k: { design?: string; reports: string[]; plan?: string; files: string[] }): string[] {
+  return [
+    ...(k.plan ? [`## The open plan\n\nProposed by the previous model and not approved yet. Whole, as the user sees it:\n\n${k.plan}`] : []),
+    ...(k.design
+      ? [`## The open design\n\nThe Kubi document "${k.design}" is open beside this chat. Have it read (mcp__lines__read_design) before anything in it is changed.`]
+      : []),
+    ...(k.reports.length ? [`## What was last made in Kubi\n\n${k.reports.join('\n\n')}`] : []),
+    ...(k.files.length ? [`## Files the user attached\n\n${k.files.join('\n')}`] : []),
+  ];
+}
+
+const handoffEnd = (lost: string) =>
+  lost || 'Acknowledge briefly what you understand the state of this work to be, then wait for the next instruction.';
+
 /**
  * The seed prompt a switched session starts from. Mirrors the auto-prepend a
  * crossing workflow step uses (`## Context from the previous step` + a `---`
@@ -2262,19 +2387,32 @@ function handoffPrompt(
   toModel: string,
   summary: string,
   messages: string[],
+  { kept, lost }: Handoff,
 ): string {
   const wrote = handoffMessages(messages);
+  const also = [...(wrote ? ["the user's own messages"] : []), ...(kept.length ? ['what is quoted below it'] : [])].join(' and ');
   return (
     `## Context from the previous model\n\n` +
     `This session was running on \`${fromModel}\` and has been switched to \`${toModel}\`. ` +
     'The earlier turns are still in the transcript, but they are **not** in your context — ' +
-    (wrote
-      ? 'all you have of them is this summary, which is lossy, and the user\'s own messages below it. '
+    (also
+      ? `all you have of them is this summary, which is lossy, and ${also}. `
       : 'this summary is all you have of them, and it is lossy. ') +
     `Ask rather than guess when something not covered here matters.\n\n${summary}\n\n` +
-    `${wrote ? `${wrote}\n\n` : ''}---\n\n` +
-    'Acknowledge briefly what you understand the state of this work to be, then wait for ' +
-    'the next instruction.'
+    `${[...kept, wrote].filter(Boolean).map((s) => `${s}\n\n`).join('')}---\n\n` +
+    handoffEnd(lost)
+  );
+}
+
+/** The same for a model that comes back to its own conversation, and only missed what came after it. */
+function returnPrompt(fromModel: string, toModel: string, since: string, { kept, lost }: Handoff): string {
+  return (
+    `## You are back in this conversation\n\n` +
+    `You are \`${toModel}\` again, with everything you did here before in your context. Meanwhile the session ran on \`${fromModel}\`. ` +
+    'This is what happened since, which you have not seen:\n\n' +
+    `${since}\n\n${kept.map((s) => `${s}\n\n`).join('')}---\n\n` +
+    'Files and designs may have changed since you last looked at them: read them again before you change them. ' +
+    handoffEnd(lost)
   );
 }
 
@@ -2305,6 +2443,12 @@ export class SessionManager {
    */
   private deletedAt = new Map<string, number>();
   private live = new Map<string, LiveState>();
+  /** Who wants to know when a card is up, by request (see askLinesTool). */
+  private cardWatch = new Map<string, () => void>();
+  /** Sign-ins and status of the user's connections, for the engine that has neither. */
+  private mcpSignIns?: McpSignIns;
+  /** Background tasks each session had when the app last went down, until the worker says which are still there. */
+  private tasksBefore = new Map<string, BackgroundTaskInfo[]>();
   /** Files each session edited, for telling parallel sessions about each other. */
   private edits = new EditLedger();
   /** Overlaps already reported: both session ids and the file. */
@@ -2487,6 +2631,7 @@ export class SessionManager {
      *  history is kept, never a different number anywhere else. */
     private spendHistory?: SpendHistory,
   ) {
+    if (this.mcp) this.mcpSignIns = new McpSignIns(this.mcp, this.store);
     for (const meta of this.store.loadSessions()) {
       // An advance in flight belonged to the previous process — nothing is
       // consolidating now, so a persisted flag would wedge the Approve loader.
@@ -2513,6 +2658,7 @@ export class SessionManager {
       // Background tasks are per-CLI-process and live-only. A persisted set
       // describes children of a process this one has no handle on; the worker's
       // `hello` repopulates it for the ones that really are still running.
+      if (meta.backgroundTasks?.length) this.tasksBefore.set(meta.id, meta.backgroundTasks);
       meta.backgroundTasks = undefined;
       // The recovery died with the process that was driving it.
       meta.recovering = undefined;
@@ -2907,7 +3053,8 @@ export class SessionManager {
    */
   sessionIdForCodexThread(threadId: unknown): string | undefined {
     if (typeof threadId === 'string' && threadId.startsWith('agy:')) {
-      const session = this.sessions.get(threadId.slice(4));
+      // `agy:<session>`, and `:<job>` after it for one of its Kubi jobs.
+      const session = this.sessions.get(threadId.split(':')[1]!);
       return session && engineFor(session)==='antigravity' ? session.id : undefined;
     }
     if (typeof threadId !== 'string' || !threadId) return undefined;
@@ -2929,8 +3076,44 @@ export class SessionManager {
    */
   refuseInlineKubi(sessionId: string, threadId: unknown, tool: string): string | null {
     const meta = this.sessions.get(sessionId);
+    if (meta && !isLinesSession(meta) && threadId === `agy:${sessionId}` && KUBI_DRAWING_TOOLS.has(tool)) return kubiRefusal('gemini');
     if (!meta || meta.codexThreadId !== threadId || !isCodexSession(meta) || !KUBI_DRAWING_TOOLS.has(tool)) return null;
     return codexCliRunsSubAgents(codexCliStatus()) ? kubiRefusal('gpt') : null;
+  }
+
+  /**
+   * `kubi_job`: start a Gemini session's Kubi helper, pass more on to the one at work, or
+   * stop it. Answers at once; its end is news for the main agent (see noteReport).
+   */
+  kubiJob(sessionId: string, args: Record<string, unknown>, from?: string): McpToolResult {
+    const say = (text: string, isError = false): McpToolResult => ({ content: [{ type: 'text', text }], ...(isError ? { isError } : {}) });
+    const meta = this.sessions.get(sessionId);
+    if (!meta || engineFor(meta) !== 'antigravity' || isLinesSession(meta) || !kubiDesignEnabled()) return say('There is no Kubi here.', true);
+    if (from) return say('You are the helper: do the work yourself.', true);
+    const live = this.liveState(sessionId);
+    const running = live.agyJob ?? live.backgroundTasks?.filter((t) => t.type === 'local_agent').map((t) => ({ id: t.id, title: t.description }))[0];
+    if (args.stop === true) {
+      if (!running) return say('No Kubi job is running.');
+      this.stopBackgroundTasks(sessionId, running.id);
+      return say(`"${running.title}" is stopped.`);
+    }
+    const title = (typeof args.title === 'string' && args.title.trim().slice(0, 80)) || 'Work in Kubi';
+    const brief = typeof args.brief === 'string' ? args.brief.trim() : '';
+    if (!brief) return say('A job needs a brief.', true);
+    const job = running ?? { id: `kubi_${randomUUID().slice(0, 8)}`, title };
+    live.agyJob = job;
+    this.worker.push(
+      sessionId,
+      { text: brief, job, ...(running ? { steer: true } : {}) },
+      this.buildAgyJobOptions(meta, job.id),
+      undefined,
+      'antigravity',
+    );
+    return say(
+      running
+        ? `"${running.title}" is still at work and has this now. End your turn: its report reaches you in a message.`
+        : 'The helper is at work. Say in one line what is being made and end your turn: its report reaches you in a message.',
+    );
   }
 
   /** The Lines tool manifest a Claude-path query gets: the Kubi tools only where this bridge offers them, the coordinator's own only for it. */
@@ -3240,7 +3423,7 @@ export class SessionManager {
     const conversation: Pick<SessionMeta, 'claudeSessionId' | 'codexThreadId'> = {};
     if (providerForModel(resolveModelId(src.model)) === 'openai') {
       const anchor = src.codexThreadId
-        ? lastCodexTurnId(this.store.loadTranscript(sourceId), Number.MAX_SAFE_INTEGER)
+        ? lastTurnAnchor(this.store.loadTranscript(sourceId), Number.MAX_SAFE_INTEGER)
         : undefined;
       if (anchor && src.codexThreadId) {
         const forked = await this.worker.codexFork(id, anchor, src.codexThreadId);
@@ -3303,6 +3486,8 @@ export class SessionManager {
     // A Stop in flight has no step left to settle, and no `ended` is coming to
     // clear it — dropped first, so the close below settles nothing either.
     this.interrupting.delete(id);
+    const going = this.live.get(id);
+    if (going) going.backgroundTasks = undefined; // its cards go with it
     this.closeQuery(id);
     this.flushPending(id); // the session is gone with its cards
     this.sessions.delete(id);
@@ -3344,8 +3529,7 @@ export class SessionManager {
     // nothing cached on the meta itself. On unless explicitly `false`.
     const settings = this.store.loadSettings();
     const appendParts: string[] = [];
-    if (settings?.compressResponses !== false) appendParts.push(COMPRESS_RESPONSES_PROMPT);
-    appendParts.push(TASK_LIST_PROMPT);
+    appendParts.push(TASK_LIST_PROMPT, this.skillsFor(meta).text);
     if (isLinesSession(meta)) appendParts.push(LINES_INSTRUCTIONS + (this.genAi?.assets ? LINES_ASSETS : ''));
 
     // Same "read fresh, cache nothing" rule as the toggle above, for the same
@@ -3443,22 +3627,20 @@ export class SessionManager {
    */
   private buildCodexOptions(meta: SessionMeta): Record<string, unknown> {
     const cli = codexCliStatus();
-    // Same global toggle the Claude path reads, and read the same way — fresh on
-    // every push, so a Settings change takes effect on the next turn with nothing
-    // cached on the meta. `developerInstructions` is the app-server's hook for it;
-    // `codex exec` had none, which is why the toggle used to be a silent no-op on
-    // an OpenAI session while claiming to apply to every session.
     const settings = this.store.loadSettings();
-    const compress = settings?.compressResponses !== false;
     const efforts = this.versionEfforts(meta) ?? capabilitiesFor('openai').reasoningEfforts;
-    const effort = resolveReasoningEffort(meta, settings, efforts);
+    const auto = autoEffort(effectiveModel(meta));
+    // An older version may not know the level; codex's own preset is left to the worker then.
+    const effort = resolveReasoningEffort(meta, settings, efforts) ?? (auto && efforts.includes(auto) ? auto : undefined);
     const codexMcp = this.mcp?.codexServerConfigs();
     // Kubi's rules ride here because codex cuts an MCP server's own instructions
     // short (see CODEX_KUBI_INSTRUCTION). Bound when the thread starts or resumes.
     const instructions = [
-      ...(compress ? [COMPRESS_RESPONSES_PROMPT] : []),
+      CODEX_TASK_LIST_PROMPT,
+      // Bound with the thread: the notes as they are when a chat begins, as Claude has them.
+      this.notesFor(meta).text,
       ...(isLinesSession(meta) ? [LINES_INSTRUCTIONS + (this.genAi?.assets ? LINES_ASSETS : '')] : kubiDesignEnabled() ? [codexCliRunsSubAgents(cli) ? CODEX_KUBI_HANDOVER_INSTRUCTION : CODEX_KUBI_INSTRUCTION] : []),
-    ].join('\n\n');
+    ].filter(Boolean).join('\n\n');
     // Codex spawns MCP servers as child processes, so Lines' own tools reach it
     // as a real stdio server rather than the in-process one the Claude SDK hosts.
     const codexServers = mergeMcpServers(
@@ -3480,14 +3662,19 @@ export class SessionManager {
       sandboxMode: codexSandboxMode(meta.permissionMode),
       approvalPolicy: codexApprovalPolicy(meta.permissionMode),
       ...(instructions ? { developerInstructions: instructions } : {}),
-      // For threads from before GPT sessions handed Kubi work over, which were told not to.
-      ...(kubiDesignEnabled() && !isLinesSession(meta) && codexCliRunsSubAgents(cli) ? { currentRules: { lines_kubi: CODEX_KUBI_CONTEXT } } : {}),
+      currentRules: {
+        // For threads from before Lines stopped asking for compressed replies.
+        lines_style: CODEX_STYLE_CONTEXT,
+        // With the turn, so that a skill made since the chat began is known too.
+        lines_skills: this.skillsFor(meta).text,
+        // For threads from before GPT sessions handed Kubi work over, which were told not to.
+        ...(kubiDesignEnabled() && !isLinesSession(meta) && codexCliRunsSubAgents(cli) ? { lines_kubi: CODEX_KUBI_CONTEXT } : {}),
+      },
       // Plan mode on codex is a real collaboration mode, not a prompt: the tool
       // grant and the plan contract live inside codex's managed Plan
       // instructions, and only the real mode gets them. Sent on every turn so a
       // session that planned once is released again — see codexPlanMode.ts.
-      // The effort rides here too, on every turn: unset leaves `reasoning_effort`
-      // null for the worker to fill from codex's own preset, exactly as before.
+      // The effort rides here too, on every turn.
       // Design mode runs as 'default': the real Plan mode ends every turn on a plan.
       // The sandbox stays read-only either way, since it follows `permissionMode`.
       collaborationMode: codexCollaborationMode(
@@ -3558,7 +3745,7 @@ export class SessionManager {
     const live = this.live.get(sessionId);
     // A codex sub-agent whose end the main agent has yet to answer is not done with either.
     const meta = this.sessions.get(sessionId);
-    return !!live?.backgroundTasks?.length || (!!meta && this.codexReportsFor(meta).some((r) => r.status !== 'stopped'));
+    return !!live?.backgroundTasks?.length || (!!meta && this.reportsFor(meta).some((r) => r.status !== 'stopped'));
   }
 
   /** Keep this session's query alive across an MCP OAuth handshake. */
@@ -3613,10 +3800,44 @@ export class SessionManager {
       a.length === list.length && a.every((t, i) => t.id === list[i].id);
     const same = sameIds(state.backgroundTasks ?? []) && sameIds(meta?.backgroundTasks ?? []);
     state.backgroundTasks = list.length ? list : undefined;
+    // Thought gone while the worker was out of reach, and still there.
+    for (const task of list) state.lostTasks?.delete(task.id);
     if (same) return;
     if (!meta) return;
     meta.backgroundTasks = list.length ? list : undefined;
     this.upsert(meta);
+  }
+
+  /**
+   * The process that ran these is gone, and nothing will report them: close their cards, take
+   * them out of the live set, and let the agent hear of it with the next message. Everything
+   * that empties the set but the user's own Stop goes through here.
+   */
+  private endLostTasks(sessionId: string, why: string, tell = true, tasks = this.live.get(sessionId)?.backgroundTasks ?? []): LostTask[] {
+    if (!tasks.length || !this.sessions.has(sessionId)) {
+      this.setBackgroundTasks(sessionId, []);
+      return [];
+    }
+    const lost = lostTasks(this.store.loadTranscript(sessionId), tasks);
+    const live = this.liveState(sessionId);
+    live.agyJob = undefined;
+    const ids = new Set(tasks.map((t) => t.id));
+    this.setBackgroundTasks(sessionId, (live.backgroundTasks ?? []).filter((t) => !ids.has(t.id)));
+    for (const task of lost) {
+      // What the worker still says of it is no news any more.
+      (live.lostTasks ??= new Set()).add(task.id);
+      this.emitEvent(sessionId, 'sdk', {
+        type: 'system',
+        subtype: 'task_notification',
+        task_id: task.id,
+        ...(task.toolUseId ? { tool_use_id: task.toolUseId } : {}),
+        status: 'stopped',
+        summary: '',
+        description: task.description,
+      });
+    }
+    if (tell) this.oweHint(sessionId, `lost ${lost.map((t) => t.id).join(' ')}`, `(Lines: ${lostTasksText(lost, why)})`);
+    return lost;
   }
 
   /**
@@ -3670,7 +3891,7 @@ export class SessionManager {
   }
 
   /** Close a session's worker query and forget the token it was spawned with. */
-  private closeQuery(sessionId: string) {
+  private closeQuery(sessionId: string, tell = true) {
     this.worker.close(sessionId);
     this.queryTokens.delete(sessionId);
     // The next push builds a fresh query anyway.
@@ -3679,7 +3900,7 @@ export class SessionManager {
     // goes; codex cancels none, and one left here would outlast the answer to a later card.
     this.live.get(sessionId)?.pendingTools.clear();
     // The CLI child that owned them is gone.
-    this.setBackgroundTasks(sessionId, []);
+    this.endLostTasks(sessionId, 'the process this conversation ran in was restarted.', tell);
     // So is whatever it had not read yet from stdin.
     this.returnSteersToQueue(sessionId);
     // Nothing about billed cost is reset here. A resumed query usually carries
@@ -3748,28 +3969,8 @@ export class SessionManager {
     // re-broadcast `authStatus { loggedIn: false }`, which force-opens the Claude
     // login modal at a user who never asked for one.
     if (engineFor(meta) === 'antigravity') {
-      if (isLinesSession(meta) || opts.intoLiveTurn) {
-        this.failTurn(meta.id, 'Antigravity does not support Lines coordinator or live steering turns.');
-        return;
-      }
-      const images: string[] = [];
-      const text = [promptTextOf(message)];
-      for (const att of opts.attachments ?? []) {
-        const file = this.store.attachmentPath(meta.id,(att.marked ?? att.url).split('/').pop()!);
-        if (!file) continue;
-        if (att.kind === 'image') images.push(file);
-        else text.push('Attached file: '+file);
-      }
-      const lines = linesMcpServerConfig(this.userId);
-      lines.env = {...(lines.env as Record<string,string>), LINES_AGY_CALLER:'agy:'+meta.id};
-      this.worker.push(meta.id,{text:text.join('\n'),images},{
-        cwd:meta.cwd,model:effectiveModel(meta),resume:meta.antigravitySessionId,
-        planning: meta.permissionMode === 'plan', designing: planDesignActive(meta),
-        discussing: this.hasAnsweredPlan(meta.id),
-        mcpServers: {...this.mcp?.serverConfigs(),[LINES_MCP_SERVER]:lines},
-        instructions: this.store.loadSettings()?.compressResponses !== false ? COMPRESS_RESPONSES_PROMPT : '',
-        effort:resolveReasoningEffort(meta,this.store.loadSettings(),capabilitiesFor('antigravity').reasoningEfforts),
-      },undefined,'antigravity');
+      if (!opts.intoLiveTurn && this.mcpSignIns?.due) await this.mcpSignIns.renew();
+      this.pushAgyTurn(meta, message, opts.intoLiveTurn === true, opts.attachments);
       return;
     }
     if (isCodexSession(meta)) {
@@ -3853,19 +4054,10 @@ export class SessionManager {
     if (!intoLiveTurn) {
       const live = this.liveState(meta.id);
       live.codexDesignTurn = planDesignActive(meta);
-      live.codexDiscussionTurn = this.hasAnsweredPlan(meta.id);
-      const reports = this.codexReportsFor(meta);
-      if (reports.length) text.unshift(reportsText(reports));
-      live.codexReports = undefined;
+      text.unshift(this.takeReports(meta));
     }
-    const images: string[] = [];
-    for (const att of attachments) {
-      if (att.kind !== 'image' && att.kind !== 'document') continue;
-      const file = this.store.attachmentPath(meta.id, (att.marked ?? att.url).split('/').pop()!);
-      if (!file) continue;
-      if (att.kind === 'image') images.push(file);
-      else text.push(`Attached file "${att.name}" is saved at ${file}. Read it from there.`);
-    }
+    const { images, notes } = this.attachedFiles(meta, attachments);
+    text.push(...notes);
     const input = text.filter(Boolean).join('\n\n');
     // The pending steer's id, echoed back on codex's `userMessage` item.
     const clientId = intoLiveTurn && typeof message.uuid === 'string' ? message.uuid : undefined;
@@ -3885,6 +4077,124 @@ export class SessionManager {
       undefined,
       'codex',
     );
+  }
+
+  /** The same for Antigravity. A message into the running turn is a second prompt to the same process. */
+  private pushAgyTurn(meta: SessionMeta, message: Record<string, unknown>, intoLiveTurn = false, attachments: Attachment[] = []) {
+    const options = this.buildAgyOptions(meta);
+    const text = [promptTextOf(message)];
+    if (!intoLiveTurn) text.unshift(this.agyRulesNote(meta, options.instructions), this.takeReports(meta));
+    const { images, notes } = this.attachedFiles(meta, attachments);
+    const clientId = intoLiveTurn && typeof message.uuid === 'string' ? message.uuid : undefined;
+    this.worker.push(
+      meta.id,
+      {
+        text: [...text, ...notes].filter(Boolean).join('\n\n'),
+        ...(images.length ? { images } : {}),
+        ...(intoLiveTurn ? { steer: true } : {}),
+        ...(clientId ? { clientId } : {}),
+      },
+      options,
+      undefined,
+      'antigravity',
+    );
+  }
+
+  /** What Claude keeps on the user and the project, for an engine that does not read it itself. */
+  private notesFor(meta: SessionMeta) {
+    return this.store.loadSettings()?.shareClaudeNotes === false ? { text: '', folders: [] } : claudeNotes(meta.cwd);
+  }
+
+  /** The skills the session's engine does not find by itself, and where a new one goes. */
+  private skillsFor(meta: SessionMeta) {
+    return skillsFor(engineFor(meta), meta.cwd, {
+      codexHome: this.store.codexHome(),
+      shareClaude: this.store.loadSettings()?.shareClaudeNotes !== false,
+    });
+  }
+
+  /**
+   * Lines' rules again, for a conversation that began with other ones: the CLI keeps to the
+   * system prompt a conversation was started with, whatever a resume brings (seen on 1.6.7).
+   */
+  private agyRulesNote(meta: SessionMeta, rules: string): string {
+    // By whether there are notes, not by what they say: a new one is no reason to tell it all again.
+    const notes = this.notesFor(meta).text;
+    const now = createHash('sha256').update(notes ? rules.replace(notes, () => 'notes') : rules).digest('hex').slice(0, 16);
+    const told = meta.antigravityRules;
+    if (told === now) return '';
+    meta.antigravityRules = now;
+    this.upsert(meta);
+    if (!meta.antigravitySessionId || !rules) return '';
+    return `(Lines: these are the rules from here on, in place of any Lines gave you before.)\n\n${rules}`;
+  }
+
+  /** What an Antigravity turn runs with. Rules go to the system prompt, not ahead of every message. */
+  private buildAgyOptions(meta: SessionMeta) {
+    const settings = this.store.loadSettings();
+    const lines = linesMcpServerConfig(this.userId, {
+      // The CLI keeps one folder of tool schemas per server name, so as on GPT every session
+      // is shown the coordinator's tools for as long as it runs here.
+      coordinator: [...this.sessions.values()].some((s) => isLinesSession(s) && engineFor(s) === 'antigravity'),
+    });
+    lines.env = { ...(lines.env as Record<string, string>), LINES_AGY_CALLER: `agy:${meta.id}` };
+    // The CLI reads AGENTS.md by itself, and no CLAUDE.md. Told only where it is, the model left it unread.
+    const projectRules = fs.existsSync(path.join(meta.cwd, 'AGENTS.md')) ? '' : readHead(path.join(meta.cwd, 'CLAUDE.md'), PROJECT_RULES_MAX);
+    const notes = this.notesFor(meta);
+    const skills = this.skillsFor(meta);
+    const rules = [
+      ...(notes.text ? [notes.text] : []),
+      skills.text,
+      ...(isLinesSession(meta)
+        ? [`${AGY_TOOL_NAMES}\n\n${LINES_INSTRUCTIONS}${this.genAi?.assets ? LINES_ASSETS : ''}`]
+        : kubiDesignEnabled()
+          ? [AGY_KUBI_INSTRUCTION]
+          : []),
+      ...(projectRules ? [`The rules of this project, from its CLAUDE.md. Keep to them:\n\n${projectRules}`] : []),
+    ];
+    return {
+      cwd: meta.cwd,
+      additionalDirectories: this.rootsFor(meta).filter((root) => root !== meta.cwd),
+      model: effectiveModel(meta),
+      ...(meta.antigravitySessionId ? { resume: meta.antigravitySessionId } : {}),
+      planning: meta.permissionMode === 'plan',
+      designing: planDesignActive(meta),
+      discussing: this.hasAnsweredPlan(meta.id),
+      // Without those that speak SSE, which the CLI does not: one fails every turn. The pane says so.
+      mcpServers: { ...this.mcpSignIns?.configs(), [LINES_MCP_SERVER]: lines },
+      instructions: rules.join('\n\n'),
+      readable: [...notes.folders, ...skills.folders],
+      effort: resolveReasoningEffort(meta, settings, capabilitiesFor('antigravity').reasoningEfforts) ?? autoEffort(effectiveModel(meta)),
+    };
+  }
+
+  /** A Kubi job's: a conversation of its own, with Lines' tools and the helper's rules. */
+  private buildAgyJobOptions(meta: SessionMeta, jobId: string) {
+    const { resume: _resume, mcpServers, ...rest } = this.buildAgyOptions(meta);
+    const lines = mcpServers[LINES_MCP_SERVER] as { env: Record<string, string> };
+    return {
+      ...rest,
+      // What it may change is the bridge's to say, by the session's mode, call by call.
+      planning: false,
+      designing: false,
+      discussing: false,
+      mcpServers: { [LINES_MCP_SERVER]: { ...lines, env: { ...lines.env, LINES_AGY_CALLER: `agy:${meta.id}:${jobId}` } } },
+      instructions: AGY_KUBI_JOB_INSTRUCTION,
+    };
+  }
+
+  /** A prompt's files for an engine that takes them by path: its pictures, and a note for each document. */
+  private attachedFiles(meta: SessionMeta, attachments: Attachment[]): { images: string[]; notes: string[] } {
+    const images: string[] = [];
+    const notes: string[] = [];
+    for (const att of attachments) {
+      if (att.kind !== 'image' && att.kind !== 'document') continue;
+      const file = this.store.attachmentPath(meta.id, (att.marked ?? att.url).split('/').pop()!);
+      if (!file) continue;
+      if (att.kind === 'image') images.push(file);
+      else notes.push(`Attached file "${att.name}" is saved at ${file}. Read it from there.`);
+    }
+    return { images, notes };
   }
 
   /** The routing rule for this session's next turn: a routed step's own rule,
@@ -4036,9 +4346,15 @@ export class SessionManager {
   private pushWithToken(meta: SessionMeta, message: Record<string, unknown>, accessToken: string | null) {
     // One close, not two: closeQuery forgets the token as well, so testing the
     // token *after* a stale close would always see a mismatch and close again.
-    const stale = this.staleQueries.delete(meta.id);
-    if (stale || this.queryTokens.get(meta.id) !== accessToken) this.closeQuery(meta.id);
-    this.queryTokens.set(meta.id, accessToken);
+    //
+    // Not while it owns background work, which would end with it: this message still goes
+    // to the query as it is, and the first one after that work is done recycles it.
+    const keep = !!this.live.get(meta.id)?.backgroundTasks?.length;
+    if (!keep) {
+      const stale = this.staleQueries.delete(meta.id);
+      if (stale || this.queryTokens.get(meta.id) !== accessToken) this.closeQuery(meta.id);
+      this.queryTokens.set(meta.id, accessToken);
+    } else if (!this.queryTokens.has(meta.id)) this.queryTokens.set(meta.id, accessToken);
     // Every session gets the workflow tool surface (plus the Kubi design tools
     // where this bridge offers them); the calls it produces are routed back to
     // this user's context by the bridge.
@@ -4102,12 +4418,12 @@ export class SessionManager {
    * must not be raced by a second one. An unrecognised failure keeps its raw text
    * and its plain Retry, which is what every failure used to get.
    */
-  private classifyFailure(sessionId: string, error: string) {
+  private classifyFailure(sessionId: string, error: string, known?: TurnFailureKind) {
     // Read first: dropping the query forgets the token it was spawned with.
     const token = this.queryTokens.get(sessionId);
     this.dropFailedQuery(sessionId);
     if (this.recoverAuthFailure(sessionId, error, token)) return;
-    const kind = classifyTurnFailure(error);
+    const kind = known ?? classifyTurnFailure(error);
     if (!kind) return;
     const meta = this.sessions.get(sessionId);
     // Same don't-clobber guard as the auth path: only rewrite our own banner.
@@ -4141,6 +4457,9 @@ export class SessionManager {
     // fires today. It is the invariant that matters — a query mid-turn is not a
     // failed turn's to close, whatever a later caller does.
     if (!meta || isSessionInterruptible(meta.status)) return;
+    // Codex itself is fine, Antigravity's process is gone with its turn, and closing would
+    // take the session's helpers along.
+    if (engineFor(meta) !== 'anthropic') return;
     this.closeQuery(sessionId);
   }
 
@@ -4233,7 +4552,7 @@ export class SessionManager {
       if (this.auth.isSuperseded(this.queryTokens.get(sessionId))) return 'auth';
       return (spent?.auth ?? 0) < TURN_ATTEMPTS.auth - 1 ? 'auth' : null;
     }
-    if (classifyTurnFailure(text) === 'overloaded') {
+    if ((msg._failureKind ?? classifyTurnFailure(text)) === 'overloaded') {
       return (spent?.overloaded ?? 0) < TURN_ATTEMPTS.overloaded - 1 ? 'overloaded' : null;
     }
     return null;
@@ -4261,7 +4580,8 @@ export class SessionManager {
     const ctx = { epoch: state.epoch, turnStartedAt: meta.turnStartedAt };
     // The child holds the token the API rejected (auth), or is dead weight that
     // would only be resumed into (overloaded). Either way the next push respawns.
-    this.closeQuery(sessionId);
+    // Claude only: elsewhere the next turn needs no new process, and the session's helpers go on.
+    if (engineFor(meta) === 'anthropic') this.closeQuery(sessionId);
 
     if (kind === 'auth') {
       void this.recoverAuthThenRepush(sessionId, ctx, resultText, token);
@@ -5107,7 +5427,7 @@ export class SessionManager {
     // Its equivalent guarantee is stronger and lives in the protocol — `turn/steer`
     // carries an `expectedTurnId` precondition, so steering a turn that has moved
     // on fails in the worker rather than landing in the wrong one.
-    if (!isCodexSession(meta) && !this.queryTokens.has(sessionId)) return false;
+    if (engineFor(meta) === 'anthropic' && !this.queryTokens.has(sessionId)) return false;
     // `linkOpen`, not `status.connected`: WorkerClient buffers a send made while
     // the socket is down and replays it on the next `hello`, where ensureSession
     // builds a *fresh* query — the interjection would open an unattributed turn
@@ -5271,7 +5591,7 @@ export class SessionManager {
    */
   private settleSteers(meta: SessionMeta, opts: { interrupted?: boolean } = {}) {
     if (!meta.steering?.length) return;
-    if (isCodexSession(meta)) {
+    if (engineFor(meta) !== 'anthropic') {
       this.returnSteersToQueue(meta.id, { pause: opts.interrupted });
       return;
     }
@@ -5640,11 +5960,11 @@ export class SessionManager {
     }
     const eraModel = era?.model ?? meta.model;
     const eraVersion = era ? era.modelVersion : meta.modelVersion;
-    if (providerForModel(eraModel) === 'antigravity') {
-      return {ok:false,code:'fork-failed',reason:'Antigravity cannot rewind to an earlier turn.'};
-    }
-    const eraIsCodex = providerForModel(resolveModelId(eraModel)) === 'openai';
-    const eraSessionId = era?.sessionId ?? (eraIsCodex ? meta.codexThreadId : meta.claudeSessionId);
+    const eraProvider = providerForModel(resolveModelId(eraModel));
+    const eraIsCodex = eraProvider === 'openai';
+    const eraIsAgy = eraProvider === 'antigravity';
+    const eraSessionId =
+      era?.sessionId ?? (eraIsCodex ? meta.codexThreadId : eraIsAgy ? meta.antigravitySessionId : meta.claudeSessionId);
 
     // The CLI anchor: the nearest preceding assistant message, whose uuid is what
     // the SDK documents upToMessageId against. Already on disk — handleWorkerEvent
@@ -5665,7 +5985,15 @@ export class SessionManager {
     // up to and including `lastTurnId`. So the turn to fork at is the newest one
     // that settled before this prompt — its id is on that result's durable record
     // (see `_codexTurnId`), which is why it survives restarts.
-    const codexAnchor = eraIsCodex ? lastCodexTurnId(events, index - 1, floor) : undefined;
+    const codexAnchor = eraIsCodex ? lastTurnAnchor(events, index - 1, floor) : undefined;
+    // Antigravity's is the last message of that turn.
+    const agyAnchor = eraIsAgy ? lastTurnAnchor(events, index - 1, floor, '_agyMessageId') : undefined;
+
+    // Anything else would go on without what was said before, and not say so.
+    if (eraIsAgy && !agyAnchor && anchor) {
+      return { ok: false, code: 'fork-failed', reason: 'The turns before this message are from before Lines could rewind Antigravity.' };
+    }
+    const running = this.live.get(sessionId)?.backgroundTasks ?? [];
 
     this.rewinding.add(sessionId);
     // The turn being re-driven is part of what is being discarded.
@@ -5690,7 +6018,17 @@ export class SessionManager {
           this.resetClaudeSession(sessionId);
           this.restoreEra(sessionId, eraModel, eraVersion, {});
         }
-      } else if (anchor && eraSessionId) {
+      } else if (eraIsAgy && agyAnchor && eraSessionId) {
+        const forked = await this.worker.agyFork(sessionId, { cwd: meta.cwd, conversation: eraSessionId, messageId: agyAnchor });
+        if (!this.sessions.get(sessionId)) {
+          return { ok: false, code: 'no-session', reason: 'That session is gone.' };
+        }
+        if (!forked) {
+          return { ok: false, code: 'fork-failed', reason: 'Antigravity could not rewind this session.' };
+        }
+        this.restoreEra(sessionId, eraModel, eraVersion, { antigravitySessionId: forked });
+        this.closeQuery(sessionId, false);
+      } else if (!eraIsAgy && anchor && eraSessionId) {
         const fork = await this.forkSession(eraSessionId, {
           upToMessageId: anchor,
           dir: meta.cwd,
@@ -5701,7 +6039,7 @@ export class SessionManager {
           return { ok: false, code: 'no-session', reason: 'That session is gone.' };
         }
         this.restoreEra(sessionId, eraModel, eraVersion, { claudeSessionId: fork.sessionId });
-        this.closeQuery(sessionId);
+        this.closeQuery(sessionId, false);
       } else {
         // Nothing before this prompt to keep — the blunter reset is the honest
         // outcome, and the confirm dialog says so before we get here. Reached for
@@ -5732,6 +6070,10 @@ export class SessionManager {
     // events of its own, and a truncation frame sent after them would tell every
     // client to drop exactly those (they carry seq >= this one).
     this.broadcast({ type: 'transcriptTruncated', sessionId, seq });
+    // What ran in the background went with the old conversation. A card that is still here
+    // says so; the agent, whose work that was, is no longer around to be told.
+    const shown = new Set(events.slice(0, index).map((e) => (e.data as { task_id?: unknown } | null)?.task_id));
+    this.endLostTasks(sessionId, '', false, running.filter((t) => shown.has(t.id)));
     // Reject the discarded query's callbacks without writing resolution events —
     // the events they would land in are exactly the ones just truncated away.
     this.flushPending(sessionId);
@@ -5948,8 +6290,7 @@ export class SessionManager {
   /** That Kubi work goes to the background, for a session with a design whose engine can do that. */
   private kubiNoteFor(meta: SessionMeta): string | null {
     if (!meta.design || !kubiDesignEnabled() || isLinesSession(meta)) return null;
-    // Antigravity has no background agents, so its main agent draws.
-    if (engineFor(meta) === 'antigravity') return null;
+    if (engineFor(meta) === 'antigravity') return kubiHandoverNote('gemini');
     if (!isCodexSession(meta)) return kubiHandoverNote('claude');
     return codexCliRunsSubAgents(codexCliStatus()) ? kubiHandoverNote('gpt') : null;
   }
@@ -6075,6 +6416,10 @@ export class SessionManager {
       this.worker.push(meta.id, { text: '', compact: true }, this.buildCodexOptions(meta), undefined, 'codex');
       return { ok: true };
     }
+    if (engineFor(meta) === 'antigravity') {
+      this.worker.push(meta.id, { text: '', compact: true }, this.buildAgyOptions(meta), undefined, 'antigravity');
+      return { ok: true };
+    }
     this.pushTurnSafely(meta, {
       type: 'user',
       message: { role: 'user', content: [{ type: 'text', text: '/compact' }] },
@@ -6142,6 +6487,7 @@ export class SessionManager {
   resetClaudeSession(sessionId: string) {
     const meta = this.sessions.get(sessionId);
     if (!meta) return;
+    meta.antigravityRules = undefined;
     meta.claudeSessionId = undefined;
     // The codex resume pointer is the same fact for the other provider: a session
     // whose conversation is deliberately discarded must not resume either one.
@@ -6154,8 +6500,8 @@ export class SessionManager {
     // didn't do in the old one says nothing about this one.
     meta.contextCompact = undefined;
     this.worker.close(sessionId);
-    // Same reason as closeQuery: the CLI child that owned them is gone.
-    this.setBackgroundTasks(sessionId, []);
+    // Same reason as closeQuery. Not told: what comes next is another conversation.
+    this.endLostTasks(sessionId, '', false);
     // …and nothing will report a turn the user stopped on it, either.
     this.settleStoppedTurnOnClose(sessionId);
   }
@@ -6178,7 +6524,7 @@ export class SessionManager {
     sessionId: string,
     model: string,
     modelVersion: string | undefined,
-    pointers: { claudeSessionId?: string; codexThreadId?: string },
+    pointers: { claudeSessionId?: string; codexThreadId?: string; antigravitySessionId?: string },
   ) {
     const meta = this.sessions.get(sessionId);
     if (!meta) return;
@@ -6187,10 +6533,10 @@ export class SessionManager {
     const movedModel = meta.model !== resolved || meta.modelVersion !== modelVersion;
     meta.model = resolved;
     meta.modelVersion = modelVersion;
-    // Exactly one of the two, always: the other names a conversation this session
+    // Exactly one of them, always: the others name a conversation this session
     // is no longer on.
     meta.claudeSessionId = pointers.claudeSessionId;
-    meta.antigravitySessionId = undefined;
+    meta.antigravitySessionId = pointers.antigravitySessionId;
     meta.codexThreadId = pointers.codexThreadId;
     if (movedProvider) {
       // Readings and compaction verdicts describe the conversation being left.
@@ -6272,9 +6618,9 @@ export class SessionManager {
       const all = collectTurns(events, startIdx, this.planRoots(sessionId));
       const planStep = this.sessions.get(sessionId)?.workflow?.stepPermissionMode === 'plan';
       const turns = planStep ? withoutPlanTalk(all) : all;
-      // What is handed on when the query gives nothing: the plan, when talk followed it.
-      const fallback = () =>
-        (turns.length < all.length && turns.filter((t) => t.plan).at(-1)?.output) || this.lastAssistantText(sessionId);
+      const plan = planStep ? approvedPlanText(turns) : undefined;
+      if (plan !== undefined) return plan;
+      const fallback = () => this.lastAssistantText(sessionId);
 
       // Single-turn step: its final text is the deliverable — no query, no latency.
       if (turns.length <= 1) return turns[0]?.output ?? this.lastAssistantText(sessionId);
@@ -6401,6 +6747,8 @@ export class SessionManager {
     toolName: string,
     input: Record<string, unknown>,
     signal: AbortSignal,
+    /** The user has the card: for a caller that cannot wait for the answer. */
+    onCard?: () => void,
   ): Promise<McpApproval> {
     const expired = {
       allow: false as const,
@@ -6408,7 +6756,14 @@ export class SessionManager {
     };
     if (signal.aborted) return expired;
     const requestId = randomUUID();
-    const answered = this.askPermission(sessionId, requestId, toolName, input);
+    if (onCard) this.cardWatch.set(requestId, onCard);
+    // These arrive made ready for their card. Any other write passes the gate Claude's do.
+    const ready = toolName === START_SESSION_TOOL || toolName === GEN_PROPOSE_TOOL || toolName === ASSET_DELETE_TOOL || isCoordinatorTool(toolName) !== null;
+    const answered: Promise<PermissionAnswer> = ready
+      ? this.askPermission(sessionId, requestId, toolName, input)
+      : this.handleCanUseTool(sessionId, requestId, { toolName, input }, false).then((r) =>
+          r.behavior === 'allow' ? { allow: true, updatedInput: r.updatedInput as Record<string, unknown> } : { allow: false, denyMessage: r.message },
+        );
     const close = () => this.handleRpcCancel(requestId);
     signal.addEventListener('abort', close, { once: true });
     try {
@@ -6416,8 +6771,9 @@ export class SessionManager {
       if (signal.aborted) return expired;
       return answer.allow
         ? { allow: true, input: answer.updatedInput ?? input }
-        : { allow: false, message: answer.denyMessage || 'User denied this tool call in the UI.' };
+        : { allow: false, message: answer.denyMessage || DENIED_IN_UI };
     } finally {
+      this.cardWatch.delete(requestId);
       signal.removeEventListener('abort', close);
     }
   }
@@ -7097,9 +7453,6 @@ export class SessionManager {
     }
     const from = providerForModel(meta.model);
     const to = providerForModel(resolved);
-    if (to === 'antigravity' && isLinesSession(meta)) {
-      return {ok:false,reason:'Antigravity does not support coordinator sessions.'};
-    }
     // Only once the session has a conversation to lose. A model change before the
     // first turn is free, which is what makes the composer's picker useful.
     if (from !== to && (meta.claudeSessionId || meta.codexThreadId || meta.antigravitySessionId)) {
@@ -7217,12 +7570,7 @@ export class SessionManager {
       // Asked before anything is dropped. A failed first turn is harmless on a
       // session that still has its conversation; after the reset it means the
       // conversation is gone and nothing ran in its place.
-      if (to === 'antigravity') {
-        if (isLinesSession(meta)) {
-          return {ok:false,code:'denied',reason:'Antigravity does not support coordinator sessions.'};
-        }
-        await discoverAgyModels(true);
-      }
+      if (to === 'antigravity') await discoverAgyModels(true);
       const missing = this.modelMissing(resolved);
       if (missing) {
         return { ok: false, code: missing.code, reason: `${missing.reason} This session’s conversation is left untouched.` };
@@ -7230,7 +7578,11 @@ export class SessionManager {
       // A live turn is stopped rather than refused. The wait is on the turn
       // actually settling, never on the status — `interrupt` sets 'idle'
       // synchronously, long before the CLI has stopped.
-      if (isSessionInterruptible(meta.status)) {
+      if (meta.status === 'waiting-permission' && !meta.turnSource) {
+        // Only a card, with no turn under it that a stop could settle: a plan's, or a helper's.
+        this.flushPending(sessionId, { emitResolution: 'deny' });
+        this.setStatus(sessionId, atRest(meta));
+      } else if (isSessionInterruptible(meta.status)) {
         this.interrupt(sessionId);
         if (!(await this.awaitInterruptSettled(sessionId))) {
           return {
@@ -7260,7 +7612,9 @@ export class SessionManager {
       // Read (and summarized) before anything is dropped: the transcript on disk
       // survives the reset, but the last assistant text fallback is cheaper to
       // take while the session still describes the old conversation.
-      const summary = await this.handoffSummary(sessionId);
+      const earlier = this.earlierConversation(settled, to);
+      const back = earlier && (await this.returnTo(settled, to, earlier));
+      const summary = back ? { text: back.since, ok: true } : await this.handoffSummary(sessionId);
       // The session can have been deleted while the summary ran.
       if (!this.sessions.get(sessionId)) {
         return { ok: false, code: 'no-session', reason: 'That session is gone.' };
@@ -7286,12 +7640,19 @@ export class SessionManager {
 
       const unavailable = this.versionError(resolved, by.modelVersion) ?? this.modelMissing(resolved)?.reason;
       if (unavailable) return { ok: false, code: 'denied', reason: unavailable };
+      // Also before the reset, which ends what still runs in the background.
+      const handoff = this.handoffFor(settled);
       this.resetClaudeSession(sessionId);
       // Passes now, and only now: the two resume pointers it refuses on are both
       // cleared. The same two-step WorkflowEngine.runStep performs for a crossing
       // step.
       const verdict = this.setModel(sessionId, resolved, by.modelVersion);
       if (!verdict.ok) return { ok: false, code: 'denied', reason: verdict.reason };
+      if (back) {
+        const pointer = { anthropic: 'claudeSessionId', openai: 'codexThreadId', antigravity: 'antigravitySessionId' } as const;
+        settled[pointer[to]] = back.conversation;
+        this.upsert(settled);
+      }
 
       this.pauseRoutingForManualChange(sessionId);
       this.emitEvent(sessionId, 'provider-switch', {
@@ -7300,6 +7661,7 @@ export class SessionManager {
         from: fromModel,
         to: resolved,
         summarized: summary.ok,
+        ...(back ? { resumed: true } : {}),
         // Captured above, before resetClaudeSession cleared it: this is the only
         // record of the conversation being left behind.
         ...(abandoned ? { fromSessionId: abandoned } : {}),
@@ -7320,7 +7682,7 @@ export class SessionManager {
       // as an ordinary user bubble, exactly as a workflow hand-off does today.
       this.prompt(
         sessionId,
-        handoffPrompt(fromModel, resolved, summary.text, messages),
+        back ? returnPrompt(fromModel, resolved, back.since, handoff) : handoffPrompt(fromModel, resolved, summary.text, messages, handoff),
         'workflow',
         [],
         [],
@@ -7330,6 +7692,86 @@ export class SessionManager {
     } finally {
       this.switchingProvider.delete(sessionId);
     }
+  }
+
+  /** What goes along with a switch word for word, read while the old conversation is still there. */
+  private handoffFor(meta: SessionMeta): Handoff {
+    const events = this.store.loadTranscript(meta.id);
+    const tasks = this.live.get(meta.id)?.backgroundTasks ?? [];
+    return {
+      kept: handoffKept({
+        design: kubiDesignEnabled() ? meta.design?.name : undefined,
+        reports: kubiReports(events),
+        plan: this.openPlan(meta, events),
+        files: attachedBefore(events, (att) => this.store.attachmentPath(meta.id, att.url.split('/').pop()!)),
+      }),
+      lost: tasks.length ? lostTasksText(lostTasks(events, tasks), 'The session was moved to you.') : '',
+    };
+  }
+
+  /** The plan that is up for approval, or was answered with a message and can still be approved. */
+  private openPlan(meta: SessionMeta, events: TranscriptEvent[]): string | undefined {
+    if (meta.permissionMode !== 'plan' || meta.planDesign) return undefined;
+    for (let i = events.length - 1; i >= 0; i--) {
+      const card = events[i]!.data as PermissionRequestData;
+      if (events[i]!.kind !== 'permission' || card.toolName !== 'ExitPlanMode') continue;
+      const answer = this.findPermissionResolution(meta.id, card.requestId);
+      if (planApprovalRefusal(meta, events, card.requestId, answer ?? undefined)) return undefined;
+      // The file as it is now, where the plan has one.
+      return collectTurns(events, 0, this.planRoots(meta.id)).filter((t) => t.plan).at(-1)?.output;
+    }
+    return undefined;
+  }
+
+  /**
+   * The conversation this session had on a provider when it last left it, and where that was
+   * in the transcript. Null when there is none to go back to. In a workflow, only one of the
+   * current step: what an earlier one knew was handed on already.
+   */
+  private earlierConversation(meta: SessionMeta, to: ModelProvider): { from: string; since: TranscriptEvent[] } | null {
+    const events = this.store.loadTranscript(meta.id);
+    for (let i = events.length - 1; i >= 0; i--) {
+      const { kind, data } = events[i]!;
+      if (kind === 'lines' && (data as LinesEventData).type === 'fresh') return null;
+      if (kind === 'workflow' && (data as { event?: string }).event === 'started') return null;
+      if (kind !== 'provider-switch') continue;
+      const d = data as ProviderSwitchData;
+      if (providerForModel(resolveModelId(d.from)) !== to) continue;
+      return d.fromSessionId ? { from: d.fromSessionId, since: events.slice(i) } : null;
+    }
+    return null;
+  }
+
+  /** That conversation copied, and what has happened since in words. Null when it cannot be copied. */
+  private async returnTo(
+    meta: SessionMeta,
+    to: ModelProvider,
+    { from, since: events }: { from: string; since: TranscriptEvent[] },
+  ): Promise<{ conversation: string; since: string } | null> {
+    let conversation: string | null = null;
+    try {
+      conversation =
+        to === 'anthropic'
+          ? (await this.forkSession(from, { dir: meta.cwd })).sessionId
+          : to === 'openai'
+            ? await this.worker.codexFork(meta.id, undefined, from, this.buildCodexOptions({ ...meta, model: DEFAULT_MODELS.find((m) => m.provider === 'openai')!.id, codexThreadId: undefined }))
+            : await this.worker.agyFork(meta.id, { cwd: meta.cwd, conversation: from });
+    } catch (err) {
+      console.warn('[switchProvider] the earlier conversation could not be copied:', err);
+    }
+    if (!conversation) return null;
+    // A switch's own prompt says nothing new, but work can have gone on in the turn it opened.
+    const story = withoutCompactSpans(events).map((e, i, all) =>
+      e.kind === 'user' && all[i - 1]?.kind === 'provider-switch' ? { ...e, data: { text: '(The session was handed over to it.)' } } : e,
+    );
+    const turns = collectTurns(story, 0, this.planRoots(meta.id)).filter((t) => t.output || !t.user.startsWith('(The session was'));
+    const said = turns.map(
+      (t) => `**${t.via ? 'Lines, a coordinating agent (not the user)' : 'User'}:** ${t.user}\n\n**The other model:** ${t.output.slice(0, HANDOFF_OUTPUT_MAX)}`,
+    );
+    const since = said.join('\n\n');
+    if (since.length <= HANDOFF_RETURN_MAX) return { conversation, since: since || 'Nothing was asked of it.' };
+    const summary = await this.handoffSummary(meta.id, events);
+    return { conversation, since: [summary.text, handoffMessages(turns.filter((t) => !t.via).map((t) => t.user))].filter(Boolean).join('\n\n') };
   }
 
   /**
@@ -7363,7 +7805,7 @@ export class SessionManager {
    * answers null rather than throwing, and a switch must never fail because its
    * summary did. `ok: false` is what the transcript marker reports as a fallback.
    */
-  private async handoffSummary(sessionId: string): Promise<{ text: string; ok: boolean }> {
+  private async handoffSummary(sessionId: string, of = this.store.loadTranscript(sessionId)): Promise<{ text: string; ok: boolean }> {
     const fallback = (): { text: string; ok: boolean } => {
       const last = this.lastAssistantText(sessionId).slice(0, HANDOFF_OUTPUT_MAX);
       return { text: last || NO_HANDOFF_SUMMARY, ok: false };
@@ -7371,7 +7813,7 @@ export class SessionManager {
     try {
       // withoutCompactSpans as every other consumer does it: raw loadTranscript
       // double-counts a session that was manually compacted earlier.
-      const events = withoutCompactSpans(this.store.loadTranscript(sessionId));
+      const events = withoutCompactSpans(of);
       const turns = collectTurns(events, 0, this.planRoots(sessionId));
       if (!turns.length) return { text: NO_HANDOFF_SUMMARY, ok: false };
 
@@ -7687,7 +8129,7 @@ export class SessionManager {
       }
     }
     const state = this.live.get(sessionId);
-    const resolve = state?.pendingPermissions.get(requestId);
+    const resolve = state?.pendingPermissions.get(requestId) ?? this.completedPlanResolver(sessionId, requestId, asked);
     if (!resolve) {
       // Already answered once: a double click, a second tab, or a card left open
       // by flushPending. Silently drop it rather than synthesizing a second
@@ -7696,24 +8138,12 @@ export class SessionManager {
         console.log(`[permission] [session ${sessionId}] duplicate answer ignored (${requestId})`);
         return;
       }
-      // A settled card can outlive the bridge. Its typed reply already has a
-      // normal send waiting in userPrompt, so recovery must not inject another.
-      const meta = this.sessions.get(sessionId);
-      if (source === 'plan-reply' && asked?.toolName === 'ExitPlanMode' && meta && engineFor(meta) !== 'anthropic') {
-        this.emitEvent(sessionId, 'permission', {
-          requestId, toolName: '', input: {}, resolution: 'deny', resolvedBy: source, denyMessage,
-          ...(actor ? { resolvedActor: actor } : {}),
-        } satisfies PermissionRequestData);
-        this.logResolution(sessionId, asked.toolName, 'deny', source, actor);
-        if (!state?.pendingPermissions.size) this.setStatus(sessionId, 'idle');
-        return;
-      }
       // The query that asked is gone — resume the session and deliver the
       // decision as a message instead of forcing the user to re-prompt.
       this.recoverOrphanedPermission(sessionId, requestId, allow, answers, denyMessage, startInput ?? (asked?.toolName === GEN_PROPOSE_TOOL ? updatedInput : undefined));
       return;
     }
-    state!.pendingPermissions.delete(requestId);
+    state?.pendingPermissions.delete(requestId);
     // A human answer on any card resumes the AI judge after its denial pause.
     if (source === 'user' || source === 'plan-reply') this.judgeDenials.delete(sessionId);
     // …and one with something to say makes the coordinator's turn theirs. A bare no does not.
@@ -7725,7 +8155,7 @@ export class SessionManager {
     const original = this.findPermissionRequest(sessionId, requestId);
     const meta0 = this.sessions.get(sessionId);
     const planStep = allow && original?.toolName === 'ExitPlanMode' ? planStepState(meta0) : null;
-    const completedPlan = planStep === 'parked' && meta0 && engineFor(meta0) !== 'anthropic';
+    const completedPlan = planStep !== null && !!meta0 && engineFor(meta0) !== 'anthropic';
     const planStepGate = planStep === 'running' || completedPlan;
 
     // The recorded 'allow' of a gated plan step is the user's decision, not the
@@ -7792,8 +8222,13 @@ export class SessionManager {
         // The turn finished before the card opened. Undo askPermission's
         // return to running so the workflow can approve the settled step.
         resolve({ allow: true, workflowHandled: true });
-        this.setStatus(sessionId, 'waiting-approval');
-        this.approveParkedPlan(meta0!, formatPlanComments(comments, 'approve'), actor);
+        const notes = formatPlanComments(comments, 'approve');
+        if (planStep === 'parked') {
+          this.setStatus(sessionId, 'waiting-approval');
+          this.approveParkedPlan(meta0!, notes, actor);
+        } else {
+          this.finishPlanStep(meta0!, notes, actor);
+        }
         return;
       }
       advanceWhenStepSettles(meta0!);
@@ -7812,10 +8247,20 @@ export class SessionManager {
 
     if (source === 'plan-reply' && original?.toolName === 'ExitPlanMode' && meta0 && engineFor(meta0) !== 'anthropic') {
       resolve({ allow: false, replyHandled: true });
-      if (!state!.pendingPermissions.size) this.setStatus(sessionId, 'idle');
+      if (!state?.pendingPermissions.size) this.setStatus(sessionId, 'idle');
       return;
     }
-    resolve({ allow, updatedInput, denyMessage, answers, ...(comments.length && !allow ? { refinePlan: true } : {}) });
+    const approvalNotes =
+      allow && (comments.length || revisedPlan)
+        ? [comments.length ? formatPlanComments(comments, 'approve') : '', revisedPlan ? planRevisedNote(revisedPlan) : '']
+            .filter(Boolean)
+            .join('\n\n')
+        : undefined;
+    resolve({
+      allow, updatedInput, denyMessage, answers,
+      ...(comments.length && !allow ? { refinePlan: true } : {}),
+      ...(approvalNotes ? { approvalNotes } : {}),
+    });
     if (granted) this.resolveCoveredCards(sessionId);
 
     // "Design it in Kubi first" on the opening question: switch to Design mode.
@@ -7877,15 +8322,48 @@ export class SessionManager {
     //
     // The revised-plan note rides the same delivery: the CLI may hand the model
     // the plan as it was proposed, not the file's current text.
-    if (allow && (comments.length || revisedPlan)) {
+    //
+    // Claude only: elsewhere the turn is over, and the approval's own prompt carries them.
+    if (approvalNotes) {
       const meta = this.sessions.get(sessionId);
-      const text = [
-        comments.length ? formatPlanComments(comments, 'approve') : '',
-        revisedPlan ? planRevisedNote(revisedPlan) : '',
-      ]
-        .filter(Boolean)
-        .join('\n\n');
-      if (meta) this.deliverApprovalNote(meta, text, actor);
+      if (meta && engineFor(meta) === 'anthropic') this.deliverApprovalNote(meta, approvalNotes, actor);
+    }
+  }
+
+  /**
+   * What answers a plan card of Codex or Antigravity that nothing in this process waits on
+   * any more: the app was restarted since. Their turn was over when the card came up, so the
+   * answer does what it always does (see answerCompletedPlan), also after the current tick.
+   */
+  private completedPlanResolver(sessionId: string, requestId: string, asked: PermissionRequestData | null) {
+    const meta = this.sessions.get(sessionId);
+    const plan = asked?.toolName === 'ExitPlanMode' ? asked.input?.plan : undefined;
+    if (!meta || engineFor(meta) === 'anthropic' || typeof plan !== 'string') return undefined;
+    if (this.findPermissionResolution(sessionId, requestId)) return undefined;
+    return (answer: PermissionAnswer) => void Promise.resolve().then(() => this.answerCompletedPlan(sessionId, plan, answer));
+  }
+
+  /** Whether a plan card whose turn is over is all this session waits on. */
+  completedPlanOpen(sessionId: string): boolean {
+    const meta = this.sessions.get(sessionId);
+    if (!meta || engineFor(meta) === 'anthropic' || meta.turnSource || meta.status !== 'waiting-permission') return false;
+    const open = [...(this.live.get(sessionId)?.pendingPermissions.keys() ?? [])];
+    return open.length <= 1 && openRequestId(this.store.loadTranscript(sessionId), open, 'ExitPlanMode') !== undefined &&
+      open.every((id) => this.findPermissionRequest(sessionId, id)?.toolName === 'ExitPlanMode');
+  }
+
+  /** The plan of a step that is still marked running is approved: the turn that ends next moves the workflow on. */
+  private finishPlanStep(meta: SessionMeta, notes: string, actor?: Actor) {
+    advanceWhenStepSettles(meta);
+    this.upsert(meta);
+    const live = engineFor(meta) === 'anthropic' ? isSessionActive(meta.status) : !!meta.turnSource;
+    if (!live) {
+      // Marked running with no turn in flight: a turn has to settle for it to advance.
+      this.prompt(meta.id, [PLAN_STEP_APPROVED, notes].filter(Boolean).join('\n\n'), 'workflow', [], [], actor);
+    } else if (notes) {
+      // Into the turn that is answering. Not told to end it: a message that misses
+      // this turn reaches the next step, which has to implement the plan.
+      this.deliverApprovalNote(meta, notes, actor);
     }
   }
 
@@ -7934,6 +8412,9 @@ export class SessionManager {
     if (this.live.get(sessionId)?.pendingPermissions.size) {
       return { ok: false, reason: 'Answer the open request first, then approve the plan.' };
     }
+    if (engineFor(meta) !== 'anthropic' && meta.turnSource) {
+      return { ok: false, reason: 'Wait for the reply, then approve the plan.' };
+    }
     const step = planStepState(meta);
     if (step === 'parked' && isSessionInterruptible(meta.status)) {
       return { ok: false, reason: 'Wait for the context compaction to finish, then approve the plan.' };
@@ -7953,16 +8434,7 @@ export class SessionManager {
       return { ok: true };
     }
     if (step === 'running') {
-      advanceWhenStepSettles(meta);
-      this.upsert(meta);
-      if (!isSessionActive(meta.status)) {
-        // Marked running with no turn in flight: a turn has to settle for it to advance.
-        this.prompt(sessionId, [PLAN_STEP_APPROVED, notes].filter(Boolean).join('\n\n'), 'workflow', [], [], actor);
-      } else if (notes) {
-        // Into the turn that is answering. Not told to end it: a message that misses
-        // this turn reaches the next step, which has to implement the plan.
-        this.deliverApprovalNote(meta, notes, actor);
-      }
+      this.finishPlanStep(meta, notes, actor);
       return { ok: true };
     }
 
@@ -7978,6 +8450,7 @@ export class SessionManager {
         file
           ? `I approve the plan. Re-read ${file} first, it may have changed since you proposed it, then proceed with the implementation now.`
           : 'I approve the plan. Proceed with the implementation now.',
+        engineFor(meta) === 'antigravity' ? String(this.findPermissionRequest(sessionId, requestId)?.input?.plan ?? '') : '',
         notes,
       ]
         .filter(Boolean)
@@ -8136,6 +8609,8 @@ export class SessionManager {
   reconcileWithWorker(live: LiveSessionInfo[], opts?: { autoContinue?: boolean }) {
     const liveById = new Map(live.map((l) => [l.sessionId, l]));
     const flagged: string[] = [];
+    /** Sessions with a helper that died with the app. */
+    const bereft: string[] = [];
     for (const meta of this.sessions.values()) {
       const info = liveById.get(meta.id);
       // A session adopted from another machine's storage sync has never executed
@@ -8162,6 +8637,13 @@ export class SessionManager {
       // children are still running. `undefined` = a worker too old to say; leave
       // our own set alone, exactly as `busy: undefined` only demotes. Routed
       // through the helper, which upserts on its own when membership changed.
+      if (!info || info.backgroundTasks) {
+        const still = new Set(info?.backgroundTasks?.map((t) => t.task_id));
+        const gone = (this.tasksBefore.get(meta.id) ?? this.live.get(meta.id)?.backgroundTasks ?? []).filter((t) => !still.has(t.id));
+        const lost = gone.length ? this.endLostTasks(meta.id, 'the app was restarted.', true, gone) : [];
+        if (lost.some((t) => t.helper)) bereft.push(meta.id);
+      }
+      this.tasksBefore.delete(meta.id);
       if (info?.backgroundTasks) {
         this.setBackgroundTasks(
           meta.id,
@@ -8293,6 +8775,24 @@ export class SessionManager {
         }
       }
     }
+    // A chat that was waiting for its helper: the agent is woken to start it again. One that
+    // was at work itself hears of it with the message above.
+    if (opts?.autoContinue !== false && this.store.loadSettings()?.autoContinueInterrupted !== false) {
+      for (const id of bereft) this.wakeForHints(id);
+    }
+  }
+
+  /** Start a turn of the agent's own on what it is owed, if nothing else has the session and the user is asked nothing. */
+  private wakeForHints(sessionId: string) {
+    const meta = this.sessions.get(sessionId);
+    if (!meta || this.isBusy(meta) || meta.turnSource || meta.interruptedAt || meta.status === 'error' || meta.archived) return;
+    if (this.cardOpen(sessionId) || this.heldTurns.has(sessionId) || hasUnresolvedAlwaysAsk(this.store.loadTranscript(sessionId))) return;
+    const text = this.takeHints(meta);
+    if (!text) return;
+    this.onTurnResumed?.(sessionId);
+    this.markTurnLive(meta);
+    this.upsert(meta);
+    this.pushTurnSafely(meta, { type: 'user', message: { role: 'user', content: [{ type: 'text', text }] }, parent_tool_use_id: null });
   }
 
   /**
@@ -8311,7 +8811,7 @@ export class SessionManager {
     // codex session holds no query to make it against. Answered as "no reading"
     // rather than as a failed ask, which is what it is.
     const current = this.sessions.get(sessionId);
-    if (current && isCodexSession(current)) return Promise.resolve(null);
+    if (current && engineFor(current) !== 'anthropic') return Promise.resolve(null);
 
     const inFlight = this.contextFetches.get(sessionId);
     if (inFlight) return inFlight;
@@ -8372,12 +8872,16 @@ export class SessionManager {
   private async warmQuery(sessionId: string): Promise<McpServerStatusInfo[] | { error: string }> {
     const meta = this.sessions.get(sessionId);
     if (!meta) return { error: 'That session no longer exists.' };
-    if (engineFor(meta) === 'antigravity') return {error:'Antigravity does not expose live MCP connection status.'};
+    if (engineFor(meta) === 'antigravity') {
+      const servers = (await this.mcpSignIns?.check()) ?? [];
+      this.liveState(sessionId).mcpServers = servers;
+      return servers;
+    }
     // Codex answers for its whole CODEX_HOME through its own RPC, so this needs
     // no warming at all — there is no per-session query to bring up, and the
     // app-server can report on a session that has never run a turn.
     if (isCodexSession(meta)) {
-      const raw = await this.worker.codexMcpStatus(sessionId);
+      const raw = await this.worker.codexMcpStatus(sessionId, codexCliRefusalMessage() ? undefined : this.buildCodexOptions(meta));
       if (raw === null) {
         return {
           error:
@@ -8493,6 +8997,8 @@ export class SessionManager {
       if ('error' in answer) return last;
       return answer.length ? answer : last;
     }
+    // Every server is asked, which takes a while: on Refresh only.
+    if (meta && engineFor(meta) === 'antigravity' && !opts.warm) return last;
     // Only on explicit intent (the pane's Refresh, or an Authorize click): merely
     // opening Settings must not spawn a CLI child for whatever is selected.
     if (opts.warm) {
@@ -8536,6 +9042,11 @@ export class SessionManager {
     | { alreadyAuthorized: true }
     | { error: string }
   > {
+    const session = this.sessions.get(sessionId);
+    if (session && engineFor(session) === 'antigravity') {
+      return (await this.mcpSignIns?.start(serverName, redirectUri)) ?? { error: 'There are no connections here.' };
+    }
+    if (session && isCodexSession(session)) return this.startCodexMcpAuth(session, serverName);
     let attempt = await this.attemptMcpAuth(sessionId, serverName, redirectUri);
     if (this.usedStaleOAuthClient(serverName, attempt)) {
       const meta = this.sessions.get(sessionId);
@@ -8560,6 +9071,25 @@ export class SessionManager {
       ...(cliCallback ? { cliCallback } : {}),
       ...(wasConnected ? { wasConnected } : {}),
     };
+  }
+
+  /** Codex signs in by itself, redirect and all: it only has to be asked for the address. */
+  private async startCodexMcpAuth(
+    meta: SessionMeta,
+    serverName: string,
+  ): Promise<{ authUrl: string; cliCallback: true } | { alreadyAuthorized: true } | { error: string }> {
+    const refusal = codexCliRefusalMessage();
+    if (refusal) return { error: refusal };
+    if ((await this.readMcpServer(meta.id, serverName)) === 'connected') return { alreadyAuthorized: true };
+    try {
+      const authUrl = await this.worker.codexMcpLogin(meta.id, serverName, this.buildCodexOptions(meta));
+      if (!/^https?:\/\//.test(authUrl)) return { error: `${serverName} gave no address to sign in at.` };
+      return { authUrl, cliCallback: true };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (message === 'worker-unavailable') return { error: 'The Lines worker is not reachable right now.' };
+      return { error: `Could not start authorization: ${message}` };
+    }
   }
 
   /** One try at leg 1, bringing a query up first when the session has none. */
@@ -8629,6 +9159,11 @@ export class SessionManager {
     sessionId: string,
     serverName: string,
   ): Promise<McpServerStatusInfo['status'] | 'ended' | null> {
+    const meta = this.sessions.get(sessionId);
+    if (meta && isCodexSession(meta)) {
+      const servers = await this.warmQuery(sessionId);
+      return 'error' in servers ? null : (servers.find((s) => s.name === serverName)?.status ?? null);
+    }
     try {
       const servers = normalizeMcpStatuses(await this.worker.mcpStatus(sessionId));
       if (servers.length) this.liveState(sessionId).mcpServers = servers;
@@ -8688,6 +9223,14 @@ export class SessionManager {
     serverName: string,
     callbackUrl: string,
   ): Promise<{ servers: McpServerStatusInfo[] } | { error: string }> {
+    const meta = this.sessions.get(sessionId);
+    if (meta && engineFor(meta) === 'antigravity' && this.mcpSignIns) {
+      const done = await this.mcpSignIns.complete(serverName, callbackUrl);
+      if ('error' in done) return done;
+      const servers = await this.mcpSignIns.check();
+      this.liveState(sessionId).mcpServers = servers;
+      return { servers };
+    }
     try {
       const raw = await this.worker.mcpAuthCallback(sessionId, serverName, callbackUrl);
       const servers = normalizeMcpStatuses(raw);
@@ -8714,10 +9257,12 @@ export class SessionManager {
     if (raw.type === 'agy_plan') {
       const session = this.sessions.get(sessionId);
       if (session && engineFor(session) === 'antigravity' && session.permissionMode === 'plan' &&
-          !planDesignActive(session) && !this.interrupting.has(sessionId) &&
+          !planDesignActive(session) && !this.interrupting.has(sessionId) && !planStepApproved(session) &&
           typeof raw.plan === 'string' && raw.plan.trim()) {
         void this.reviewCompletedPlan(sessionId, raw.plan);
       }
+      // Held back by the turn's result: a plan put to the user comes first.
+      this.wakeForReports(sessionId);
       return;
     }
     if (raw.type === 'agy_session') {
@@ -8728,7 +9273,19 @@ export class SessionManager {
       }
       return;
     }
+    if (raw.type === 'agy_usage') {
+      this.noteAgyUsage(sessionId, raw);
+      return;
+    }
+    if (raw.subtype === 'task_notification' && this.live.get(sessionId)?.lostTasks?.delete(String(raw.task_id))) return;
     const msg = withQuick(raw);
+    // What a Kubi job spent is the session's: it goes with the next turn that settles, as on GPT.
+    if (msg.type === 'result' && msg._engine === 'antigravity') {
+      const live = this.liveState(sessionId);
+      if (live.agyJobUsage) msg.usage = addAgyUsage(live.agyJobUsage, { ...agyUsage(), ...(msg.usage as AgyUsage | undefined) });
+      live.agyJobUsage = undefined;
+      live.agyTurnUsage = undefined;
+    }
     // Codex events are translated into SDK shape and then fall straight through
     // this same function. That boundary is the whole design: everything below —
     // the `result` settle pass, `markTurnLive`, the transcript format on disk and
@@ -8878,13 +9435,16 @@ export class SessionManager {
         // Removal only — never an add. See setBackgroundTasks' contract.
         const id = String((msg as { task_id?: unknown }).task_id ?? '');
         const live = this.live.get(sessionId)?.backgroundTasks;
+        const command = live?.find((t) => t.id === id)?.type === 'local_bash';
+        const state = this.live.get(sessionId);
+        if (state?.agyJob?.id === id) state.agyJob = undefined;
         if (id && live?.some((t) => t.id === id)) {
           this.setBackgroundTasks(
             sessionId,
             live.filter((t) => t.id !== id),
           );
         }
-        if (meta && isCodexSession(meta)) this.noteCodexReport(meta, msg);
+        if (meta && engineFor(meta) !== 'anthropic') this.noteReport(meta, msg, command);
       }
     }
 
@@ -9022,7 +9582,10 @@ export class SessionManager {
           // A failed result is a failed turn: 'error' + a message is what puts the
           // red banner up and keeps Retry meaningful. Mutated directly (rather than
           // via setStatus) so the single upsert below still carries everything.
-          metaNow.status = failed ? 'error' : 'done';
+          // A card can outlive the turn: a helper's, or one answered with a turn of its own.
+          const asks = !failed && !!this.live.get(sessionId)?.pendingPermissions.size;
+          metaNow.status = failed ? 'error' : asks ? 'waiting-permission' : 'done';
+          live.cardOutlivesTurn = asks || undefined;
           metaNow.errorMessage = failed ? resultText || 'The turn failed.' : undefined;
           // Shares errorMessage's lifetime; classifyFailure re-sets it below if
           // this failure turns out to have a named next action.
@@ -9047,7 +9610,7 @@ export class SessionManager {
       // reported the result itself), so it classifies here instead.
       // Skipped for a compaction over a parked/failed step: it would overwrite the
       // status just restored with a banner about the compaction, not about the work.
-      if (failed && !compactionTurn) this.classifyFailure(sessionId, resultText);
+      if (failed && !compactionTurn) this.classifyFailure(sessionId, resultText, msg._failureKind as TurnFailureKind | undefined);
       const interrupted = this.interrupting.delete(sessionId); // turn settled normally
       // A steer the engine never took in during this turn. Before the flush below,
       // which a pending steer holds back.
@@ -9057,32 +9620,82 @@ export class SessionManager {
       // Never awaited — the queue flush and workflow advance above must not wait
       // on a CLI control request.
       void this.fetchContextBreakdown(sessionId);
+      // Codex does this once its plan is up (handleCodexNotification).
+      if (msg._engine === 'antigravity' && !failed && !msg._agyPlan) this.wakeForReports(sessionId);
+    }
+  }
+
+  /** Antigravity's own count: what the context holds, and what the turn has spent so far. */
+  private noteAgyUsage(sessionId: string, raw: Record<string, unknown>) {
+    const meta = this.sessions.get(sessionId);
+    if (!meta) return;
+    const live = this.liveState(sessionId);
+    const usage = raw.usage as AgyUsage | undefined;
+    if (raw.job !== undefined) {
+      if (usage) live.agyJobUsage = addAgyUsage(live.agyJobUsage, usage);
+      return;
+    }
+    if (typeof raw.used === 'number' && !live.compactedInTurn) {
+      live.contextUsage = {
+        inputTokens: raw.used,
+        cacheReadTokens: 0,
+        cacheCreationTokens: 0,
+        outputTokens: 0,
+        model: effectiveModel(meta),
+        ...(typeof raw.size === 'number' ? { maxTokens: raw.size } : {}),
+        at: Date.now(),
+      };
+    }
+    if (usage) {
+      live.agyTurnUsage = usage;
+      this.scheduleTurnSpend(sessionId);
     }
   }
 
   /**
-   * Keep what a codex sub-agent left for the main agent, and tell it. Claude's CLI does
-   * this by itself, with a turn of its own; codex only shows it to a turn that is running.
+   * Keep what a helper or a command left for the main agent, and tell it. Claude's CLI does
+   * this by itself, with a turn of its own; codex only shows it to a turn that is running,
+   * and Antigravity's helpers are Lines' own.
    */
-  private noteCodexReport(meta: SessionMeta, msg: Record<string, unknown>) {
+  private noteReport(meta: SessionMeta, msg: Record<string, unknown>, command: boolean) {
     const status = msg.status === 'failed' || msg.status === 'stopped' ? msg.status : 'completed';
-    this.dropCodexFileChanges(meta.id, msg.task_id);
-    (this.liveState(meta.id).codexReports ??= []).push({
-      threadId: meta.codexThreadId,
+    if (isCodexSession(meta)) this.dropCodexFileChanges(meta.id, msg.task_id);
+    this.addReport(meta, {
+      about: command ? 'command' : 'agent',
       name: String(msg.description ?? 'Sub-agent'),
       status,
       text: String(msg.summary ?? ''),
-      requests: 0,
     });
-    this.wakeForReports(meta.id);
-  }
-
-  private codexReportsFor(meta: SessionMeta): CodexReport[] {
-    return this.live.get(meta.id)?.codexReports?.filter((r) => r.threadId === meta.codexThreadId) ?? [];
   }
 
   /**
-   * Start the turn in which the main agent answers for its codex sub-agents, once the
+   * A call of Lines' tools is done whose card outlived its turn: an Antigravity call is cut
+   * off after three minutes, so it is answered at once and its outcome comes as news.
+   */
+  noteCallOutcome(sessionId: string, tool: string, text: string) {
+    const meta = this.sessions.get(sessionId);
+    // A Stop closed the card: that starts nothing.
+    if (meta) this.addReport(meta, { about: 'call', name: tool, status: this.interrupting.has(sessionId) ? 'stopped' : 'completed', text });
+  }
+
+  private addReport(meta: SessionMeta, report: Omit<AgentReport, 'conversation' | 'requests'>) {
+    (this.liveState(meta.id).agentReports ??= []).push({ ...report, conversation: conversationOf(meta), requests: 0 });
+    this.wakeForReports(meta.id);
+  }
+
+  private reportsFor(meta: SessionMeta): AgentReport[] {
+    return this.live.get(meta.id)?.agentReports?.filter((r) => r.conversation === conversationOf(meta)) ?? [];
+  }
+
+  /** What the main agent has yet to hear, to go ahead of the message that starts its next turn. */
+  private takeReports(meta: SessionMeta): string {
+    const reports = this.reportsFor(meta);
+    this.liveState(meta.id).agentReports = undefined;
+    return reports.length ? reportsText(reports) : '';
+  }
+
+  /**
+   * Start the turn in which the main agent answers for what has ended since, once the
    * session is at rest. What the user stopped wakes nobody: it goes along with their
    * next message. Like Claude's own notification turn it re-opens a parked step, and
    * has no message of the user's in the transcript.
@@ -9090,7 +9703,7 @@ export class SessionManager {
   private wakeForReports(sessionId: string) {
     const meta = this.sessions.get(sessionId);
     const live = this.live.get(sessionId);
-    if (!meta || !live || !isCodexSession(meta) || !this.codexReportsFor(meta).some((r) => r.status !== 'stopped')) return;
+    if (!meta || !live || engineFor(meta) === 'anthropic' || !this.reportsFor(meta).some((r) => r.status !== 'stopped')) return;
     // `turnSource` and not the status: a sub-agent's card, once answered, leaves a session
     // with no turn at 'running'. Its other sub-agents' open cards keep it waiting.
     if (meta.turnSource || live.pendingPermissions.size || this.heldTurns.has(sessionId)) return;
@@ -9100,7 +9713,8 @@ export class SessionManager {
     this.onTurnResumed?.(sessionId);
     this.markTurnLive(meta);
     this.upsert(meta);
-    this.pushCodexTurn(meta, { message: { role: 'user', content: REPORT_REPLY } });
+    const content = this.reportsFor(meta).some((r) => r.about === 'call') ? CALL_REPLY : REPORT_REPLY;
+    this.pushTurnSafely(meta, { message: { role: 'user', content } });
   }
 
   /**
@@ -9132,9 +9746,8 @@ export class SessionManager {
    * One codex event: capture the thread id, then hand whatever it normalizes to
    * back through `handleWorkerEvent` as ordinary SDK messages.
    *
-   * `turn.failed` and a bare `error` are routed to `failTurn` rather than to a
-   * synthetic error result, so they get the same classification, banner and Retry
-   * as every other failure the SDK never reported itself.
+   * A failed turn comes back as an error `result` and settles like Claude's: billed,
+   * classified, sent again when the provider was only busy, its step parked.
    */
   /** Follow the codex `agentMessage` in flight (see LiveSessionState.codexOpenMessage). */
   private trackCodexOpenMessage(sessionId: string, method: string, params: Record<string, unknown>) {
@@ -9208,7 +9821,7 @@ export class SessionManager {
   ) {
     const meta = this.sessions.get(sessionId);
     const live = this.liveState(sessionId);
-    const { messages, threadId, failure, usage, usageTotal, contextUsage, interrupted, turnId } =
+    const { messages, threadId, usage, usageTotal, contextUsage, interrupted, turnId } =
       normalizeCodexNotification(
       method,
       params,
@@ -9224,11 +9837,11 @@ export class SessionManager {
     // model request, so the turn's spend is summed here and folded into the
     // `result` when that lands.
     if (usage || usageTotal) {
-      if (live.codexReports) {
-        for (const r of live.codexReports) r.requests++;
+      if (live.agentReports) {
+        for (const r of live.agentReports) r.requests++;
         // Seen by the main agent in this very turn: nothing left to tell it.
-        const unheard = live.codexReports.filter((r) => r.requests < 2);
-        live.codexReports = unheard.length ? unheard : undefined;
+        const unheard = live.agentReports.filter((r) => r.requests < 2);
+        live.agentReports = unheard.length ? unheard : undefined;
       }
       live.codexTurnUsage = addCodexUsage(
         live.codexTurnUsage,
@@ -9248,12 +9861,6 @@ export class SessionManager {
       this.upsert(meta);
     }
     if (method === 'turn/completed') live.codexEndOwed = true;
-    if (failure !== undefined) {
-      // Kept like any other turn end, before the failure settles it.
-      this.flushAbandonedCodexMessage(sessionId);
-      this.failTurn(sessionId, failure);
-      return;
-    }
     // A turn the user stopped reports `interrupted` rather than failing. Stamping
     // the interrupt set here is what makes the settling result below render as
     // stopped instead of as a completed turn nobody asked to end.
@@ -9266,6 +9873,9 @@ export class SessionManager {
     // that does not echo one — never taken in order: the turn's own opening prompt is
     // a `userMessage` too, and arrives a second or two after `turn/started`, so a
     // steer sent in that window must not be acked by it.
+    if (method === 'item/started' && live.codexAnswers) {
+      live.codexAnswers.delete(String((params.item as { clientId?: unknown } | undefined)?.clientId));
+    }
     if (method === 'item/started' && meta?.steering?.length) {
       const item = params.item as { type?: unknown; clientId?: unknown; content?: unknown } | undefined;
       if (item?.type === 'userMessage') {
@@ -9300,8 +9910,13 @@ export class SessionManager {
     // Read before the settle below: it may flush a queued prompt, and that opens
     // the next turn with a flag of its own.
     const designing = live.codexDesignTurn === true || planDesignActive(meta);
-    const discussing = live.codexDiscussionTurn;
-    for (const message of messages.map(withQuick)) {
+    // Cleared by the settle too.
+    const stopped = this.interrupting.has(sessionId);
+    const approved = planStepApproved(meta);
+    const questions = codexQuestions(method, params);
+    if (questions.length) void this.askCodexQuestions(sessionId, questions);
+    // The card shows them, so their message is not a reply of its own.
+    for (const message of questions.length ? [] : messages.map(withQuick)) {
       // Remembered before the event is handled, so a settle in the same batch
       // still sees the text that arrived with it.
       const text = assistantTextOf(message);
@@ -9313,19 +9928,53 @@ export class SessionManager {
       // that reports nothing from re-billing its predecessor's tokens.
       live.codexTurnUsage = undefined;
       const proposal = live.codexLastText?.match(/<proposed_plan>\s*([\s\S]+?)\s*<\/proposed_plan>\s*$/)?.[1];
-      const plan = live.codexPlanText ?? (discussing ? proposal : live.codexLastText);
+      const plan = live.codexPlanText ?? proposal;
+      const failed = messages.some((m) => m.type === 'result' && m.is_error === true);
       live.codexLastText = undefined;
       live.codexPlanText = undefined;
       // A plan-mode turn ends by presenting a plan, and on codex the turn is over
       // by the time it lands — there is no blocked tool call to hang a card on, so
       // the card is raised here and its answer drives the *next* turn. A Design-mode
       // turn ends on a plain reply about the design, which is no plan to approve.
-      if (meta?.permissionMode === 'plan' && !designing && plan?.trim() && !this.interrupting.has(sessionId)) {
+      // Only what codex marked as the plan: a plain answer is none.
+      if (
+        meta?.permissionMode === 'plan' && !designing && plan?.trim() &&
+        !stopped && !failed && !approved && !planStepApproved(meta)
+      ) {
         void this.reviewCompletedPlan(sessionId, plan);
       }
       // Last: a plan just put to the user comes first, and its answer carries the reports.
-      this.wakeForReports(sessionId);
+      // After a failure they go along with the user's next message.
+      if (!failed) {
+        // An answer this turn ended without reading.
+        const unread = [...(live.codexAnswers?.values() ?? [])];
+        live.codexAnswers = undefined;
+        for (const text of unread) this.noteCallOutcome(sessionId, CODEX_QUESTION_TOOL, text);
+        this.wakeForReports(sessionId);
+      }
     }
+  }
+
+  /**
+   * Put a question GPT asked while it goes on working on the ordinary question card. The
+   * answer joins the turn if that still runs, and starts one if it does not.
+   */
+  private async askCodexQuestions(sessionId: string, questions: ReturnType<typeof codexQuestions>): Promise<void> {
+    const answer = await this.askPermission(sessionId, randomUUID(), 'AskUserQuestion', {
+      questions: questions.map((q) => ({ header: '', question: q.question, options: q.options.map((label) => ({ label })) })),
+    });
+    const meta = this.sessions.get(sessionId);
+    // A Stop closes the card, and starts nothing.
+    if (!meta || !isCodexSession(meta) || answer.replyHandled || (!answer.allow && this.interrupting.has(sessionId))) return;
+    const said = Object.entries(answer.answers ?? {}).map(([q, a]) => `- ${q}\n  Answer: ${a}`);
+    const text =
+      answer.allow && said.length
+        ? `The user answered your question:\n${said.join('\n')}`
+        : `The user closed your question without an answer.${answer.denyMessage ? ` They say: ${answer.denyMessage}` : ' Go on with your best judgment.'}`;
+    if (!this.canInterject(sessionId)) return this.noteCallOutcome(sessionId, CODEX_QUESTION_TOOL, text);
+    const id = randomUUID();
+    (this.liveState(sessionId).codexAnswers ??= new Map()).set(id, text);
+    this.pushCodexTurn(meta, { uuid: id, message: { role: 'user', content: text } }, true);
   }
 
   /**
@@ -9344,21 +9993,18 @@ export class SessionManager {
    */
   private async reviewCompletedPlan(sessionId: string, plan: string): Promise<void> {
     const requestId = randomUUID();
-    const answer = await this.askPermission(sessionId, requestId, 'ExitPlanMode', { plan });
+    this.answerCompletedPlan(sessionId, plan, await this.askPermission(sessionId, requestId, 'ExitPlanMode', { plan }));
+  }
+
+  /** Act on the user's answer to a plan whose turn is over (see reviewCompletedPlan). */
+  private answerCompletedPlan(sessionId: string, plan: string, answer: PermissionAnswer) {
     if (answer.workflowHandled || answer.replyHandled) return;
     const meta = this.sessions.get(sessionId);
     if (!meta) return;
     const wf = meta.workflow;
     const stepRunning = !!wf && wf.stepStatuses[wf.stepIndex] === 'running';
     if (answer.allow) {
-      // A configured plan step is finished by its plan, not continued past it —
-      // the workflow's next step is what implements. On the Claude path the CLI's
-      // own turn-end drives this; codex's turn is already over, so the advance is
-      // asked for directly.
-      if (stepRunning && (wf!.stepPermissionMode ?? 'plan') === 'plan') {
-        this.onPlanApproved?.(sessionId, wf!.stepIndex);
-        return;
-      }
+      // A configured plan step never gets here: resolvePermission moves its workflow on.
       // Leaving plan mode is done here rather than left to `resolvePermission`,
       // which does it only when it can match the request back to an ExitPlanMode
       // card in the transcript. On this path the consequence of that lookup
@@ -9375,9 +10021,13 @@ export class SessionManager {
         // Picked while the card was up: kept, but capped like any approval.
         this.setPermissionMode(sessionId, approvedPlanMode(meta));
       }
-      const approval = 'I approved your plan. Proceed with the implementation now.';
-      // ACP proposed an artifact that Lines reviewed without writing it to disk.
-      this.prompt(sessionId, engineFor(meta) === 'antigravity' ? approval + '\n\n' + replyParts(plan).text : approval, 'user');
+      const approval = [
+        'I approved your plan. Proceed with the implementation now.',
+        // ACP proposed an artifact that Lines reviewed without writing it to disk.
+        engineFor(meta) === 'antigravity' ? replyParts(plan).text : '',
+        answer.approvalNotes,
+      ];
+      this.prompt(sessionId, approval.filter(Boolean).join('\n\n'), 'user');
       return;
     }
     // A bare reject — Escape, or the card's Deny with nothing typed — starts no
@@ -9394,19 +10044,21 @@ export class SessionManager {
     if (!feedback) {
       // The turn is long settled, so nothing else will take the session out of
       // the state the card put it in.
-      this.setStatus(sessionId, 'idle');
+      this.setStatus(sessionId, atRest(meta));
       return;
     }
+    // Words for a parked step's plan are that step's next turn: it parks again after it.
+    const source = stepRunning || (planStepState(meta) === 'parked' && this.onTurnResumed?.(sessionId)) ? 'workflow' : 'user';
     // A queued message folded into Keep planning is discussion. Only the
     // explicit Refine action or direct rejection feedback requests a rewrite.
     if (meta.permissionMode !== 'plan' || (kept && !answer.refinePlan)) {
-      this.prompt(sessionId, feedback, stepRunning ? 'workflow' : 'user');
+      this.prompt(sessionId, feedback, source);
       return;
     }
     this.prompt(
       sessionId,
       `Update the plan with this feedback:\n\n${feedback}`,
-      stepRunning ? 'workflow' : 'user',
+      source,
     );
   }
 
@@ -9443,9 +10095,6 @@ export class SessionManager {
         output_tokens?: number;
         cache_creation_input_tokens?: number;
         cache_read_input_tokens?: number;
-        /** Reported separately by providers that bill it as output but count it
-         *  apart (codex). Absent on Claude, which folds it in at the source. */
-        reasoning_output_tokens?: number;
       };
     }).usage;
     const tokens =
@@ -9454,10 +10103,7 @@ export class SessionManager {
         ? (usage.input_tokens ?? 0) +
           (usage.output_tokens ?? 0) +
           (usage.cache_creation_input_tokens ?? 0) +
-          (usage.cache_read_input_tokens ?? 0) +
-          // Added here rather than folded into output_tokens upstream, so the
-          // canonical field keeps meaning what it says while the total stays right.
-          (usage.reasoning_output_tokens ?? 0)
+          (usage.cache_read_input_tokens ?? 0)
         : undefined);
     // The estimate stands in only where the provider reports nothing, and the
     // gate is the capability rather than "the cost is missing": a Claude turn
@@ -9615,17 +10261,18 @@ export class SessionManager {
     const live = this.live.get(sessionId);
     if (!meta || !live) return undefined;
     const sessionModel = effectiveModel(meta);
-    if (isCodexSession(meta)) {
-      if (!live.codexTurnUsage) return undefined;
-      const usage = resultUsage(live.codexTurnUsage);
+    if (engineFor(meta) !== 'anthropic') {
+      const usage = isCodexSession(meta)
+        ? live.codexTurnUsage && resultUsage(live.codexTurnUsage)
+        : live.agyTurnUsage && addAgyUsage(live.agyJobUsage, live.agyTurnUsage);
+      if (!usage) return undefined;
       const costUsd = estimateSpendUsd(sessionModel, usage, !!meta.modelVersion);
       if (costUsd == null) return undefined;
       const tokens =
         usage.input_tokens +
         usage.output_tokens +
         usage.cache_read_input_tokens +
-        usage.cache_creation_input_tokens +
-        (usage.reasoning_output_tokens ?? 0);
+        usage.cache_creation_input_tokens;
       return { costUsd, tokens };
     }
     if (!live.turnCalls?.size) return undefined;
@@ -9682,6 +10329,7 @@ export class SessionManager {
     live.turnSpendTimer = undefined;
     live.turnCalls = undefined;
     live.openCalls = undefined;
+    live.agyTurnUsage = undefined;
     if (live.turnSpendSent) {
       live.turnSpendSent = false;
       this.broadcast({ type: 'turnSpend', sessionId, spend: null });
@@ -9703,8 +10351,10 @@ export class SessionManager {
     // No more usage will arrive for this turn. A synthesized result below
     // clears it again, harmlessly.
     this.clearTurnSpend(sessionId);
-    // The query is gone, so every background task it owned went with it.
-    this.setBackgroundTasks(sessionId, []);
+    // The query is gone, so every background task it owned went with it. Not Antigravity's:
+    // its process ends with each turn, and what runs beside it reports for itself.
+    const ownedBy = this.sessions.get(sessionId);
+    if (!ownedBy || engineFor(ownedBy) !== 'antigravity') this.endLostTasks(sessionId, 'the process this conversation ran in has ended.');
     // A dead query says nothing about whether compaction is supported — close the
     // span, keep the button enabled.
     this.abandonCompaction(sessionId, error ? 'query-failed' : 'query-ended');
@@ -9746,7 +10396,7 @@ export class SessionManager {
     const codexMeta = this.sessions.get(sessionId);
     if (
       codexMeta &&
-      isCodexSession(codexMeta) &&
+      engineFor(codexMeta) !== 'anthropic' &&
       // `interrupting` is checked as well as the status because Stop has already
       // set the session to 'idle' by the time the child dies — without it, a
       // stopped turn would end with no trailing row in the transcript at all.
@@ -9758,7 +10408,7 @@ export class SessionManager {
         type: 'result',
         subtype: 'success',
         is_error: false,
-        _engine: 'codex',
+        _engine: isCodexSession(codexMeta) ? 'codex' : 'antigravity',
       });
       return;
     }
@@ -10259,9 +10909,10 @@ export class SessionManager {
     meta: SessionMeta | undefined,
     toolName: string,
     input: Record<string, unknown>,
+    patches?: unknown[][],
   ): { safe: true } | { safe: false; reason: string } | null {
     if (!meta || (meta.permissionMode !== 'plan' && meta.permissionMode !== 'default') || !kubiDesignEnabled()) return null;
-    if (toolName === 'ApplyPatch') return this.kubiPatchVerdict(meta, input);
+    if (toolName === 'ApplyPatch') return this.kubiPatchVerdict(meta, input, patches);
     if (!KUBI_SCAFFOLD_WRITE_TOOLS.has(toolName)) return null;
     const found = this.kubiScaffoldTarget(meta, String(input.file_path ?? ''));
     if (!found) return null;
@@ -10277,9 +10928,16 @@ export class SessionManager {
     return verdict.safe ? { safe: true } : { safe: false, reason: verdict.reason };
   }
 
-  // The approval has no item id. Only allow it if every open patch passes.
-  private codexPatchChanges(meta: SessionMeta) {
-    const open = [...(this.live.get(meta.id)?.codexFileChanges?.values() ?? [])];
+  /** The codex file changes an approval is about: the one it names, else every open one. */
+  private openPatches(sessionId: string, item: unknown): unknown[][] {
+    const changes = this.live.get(sessionId)?.codexFileChanges;
+    const { threadId, itemId } = (item ?? {}) as { threadId?: unknown; itemId?: unknown };
+    const named = typeof itemId === 'string' ? changes?.get(`${String(threadId)}/${itemId}`) : undefined;
+    return named ? [named] : [...(changes?.values() ?? [])];
+  }
+
+  // Without an item to go by, only allow it if every open patch passes.
+  private codexPatchChanges(meta: SessionMeta, open: unknown[][]) {
     if (!open.length || open.some((changes) => !changes.length)) return undefined;
     // Keep climbing .. segments visible to the guard.
     const absolute = (file: unknown) =>
@@ -10291,9 +10949,9 @@ export class SessionManager {
   }
 
   /**
-   * The same verdict for a codex patch. Its approval names no files, so they are
-   * read off the one file change in progress; with none, or several, nothing says
-   * which one is being asked about and it is not treated as a design write. Each
+   * The same verdict for a codex patch. Its files are read off the file change the
+   * approval is about (openPatches); with none, or several, nothing says which one
+   * is being asked about and it is not treated as a design write. Each
    * file is judged on what the patch would leave in it, as Claude's writes are.
    * Always flagged: a delete, a move, a diff that does not fit the file as it is,
    * and a file changed twice, since each change is judged against the file on
@@ -10302,10 +10960,10 @@ export class SessionManager {
   private kubiPatchVerdict(
     meta: SessionMeta,
     input: Record<string, unknown>,
+    open = this.openPatches(meta.id, undefined),
   ): { safe: true } | { safe: false; reason: string } | null {
     // `grantRoot` asks for more than this patch: write access to a whole folder.
     if (!isCodexSession(meta) || input.grantRoot) return null;
-    const open = [...(this.live.get(meta.id)?.codexFileChanges?.values() ?? [])];
     if (open.length !== 1 || !open[0].length) return null;
     // By inode where there is one: two spellings (case, an inner link) can name one file.
     const fileKey = (target: string) => {
@@ -10448,6 +11106,16 @@ export class SessionManager {
     }
   }
 
+  /** Keep the level a Claude turn really runs at while it is on Auto, for the picker. */
+  private noteAutoEffort(meta: SessionMeta, level: unknown) {
+    if (!isReasoningEffort(level)) return;
+    if (resolveReasoningEffort(meta, this.store.loadSettings(), capabilitiesFor('anthropic').reasoningEfforts)) return;
+    const model = effectiveModel(meta);
+    if (meta.autoEffort?.model === model && meta.autoEffort.level === level) return;
+    meta.autoEffort = { model, level };
+    this.upsert(meta);
+  }
+
   /**
    * PreToolUse hook body. The auto-mode guard lives here, NOT only in
    * canUseTool: allow rules from user settings resolve before canUseTool,
@@ -10458,6 +11126,7 @@ export class SessionManager {
     if (!resend) this.captureFileSnapshot(sessionId, hookInput);
 
     const meta = this.sessions.get(sessionId);
+    if (meta && !hookInput.agent_id) this.noteAutoEffort(meta, (hookInput.effort as { level?: unknown } | undefined)?.level);
     const toolName = String(hookInput.tool_name ?? '');
     const toolInput = (hookInput.tool_input ?? {}) as Record<string, unknown>;
 
@@ -10523,7 +11192,7 @@ export class SessionManager {
 
     // The model asked to enter plan mode itself. That tool is invisible to us
     // otherwise, so meta.permissionMode would stay 'default' and any query
-    // restart (worker restart, compression toggle) would respawn out of plan mode with
+    // restart (worker restart) would respawn out of plan mode with
     // edits no longer gated. Mirror it, the inverse of the approval-side mirroring
     // in resolvePermission.
     // While designing, the agent entering plan mode is how it settles: leave
@@ -10746,7 +11415,15 @@ export class SessionManager {
     resend: boolean,
   ): Promise<PermissionResult> {
     const toolName = String(payload.toolName ?? 'unknown');
-    const input = (payload.input ?? {}) as Record<string, unknown>;
+    let input = (payload.input ?? {}) as Record<string, unknown>;
+    // A codex patch: its approval says nothing of what it changes, so the card gets that from
+    // the file change it is about. One allowed without a card is recorded by its paths only.
+    const patches = toolName === 'ApplyPatch' ? this.openPatches(sessionId, payload.item) : undefined;
+    const asked = input;
+    if (patches?.length === 1 && patches[0].length) input = { ...input, changes: patches[0] };
+    const recorded = Array.isArray(input.changes)
+      ? { ...asked, changes: (input.changes as { path?: unknown; kind?: unknown }[]).map((c) => ({ path: c?.path, kind: c?.kind })) }
+      : input;
 
     // Re-delivered after a bridge restart: if the user already answered (the
     // resolution is in the transcript), replay that answer instead of asking
@@ -10772,37 +11449,16 @@ export class SessionManager {
             }
           : {
               behavior: 'deny',
-              message: resolved.denyMessage || 'User denied this tool call in the UI.',
+              message: resolved.denyMessage || DENIED_IN_UI,
             };
       }
     }
 
-    if (toolName === 'AntigravityDesignFile' || toolName === 'AntigravityLinesTool') {
-      const session = this.sessions.get(sessionId);
-      const tool = String(input.tool ?? '');
-      const args = input.input as Record<string, unknown>;
-      if (session && engineFor(session) === 'antigravity' && !session.permissionCeiling &&
-          args && typeof args === 'object' && !Array.isArray(args)) {
-        const design = planDesignActive(session);
-        const permitted = toolName === 'AntigravityDesignFile'
-          ? design && (tool === 'Write' || tool === 'Edit') && this.kubiScaffoldAllowed(session, sessionId, tool, args)
-          : isUngatedLinesTool('mcp__lines__' + tool, args) &&
-            (session.permissionMode !== 'plan' || design || ['list_components','read_design','read_plan'].includes(tool));
-        if (permitted) {
-          this.recordAutoAllow(sessionId, toolName, input, resend);
-          return { behavior: 'allow', updatedInput: input };
-        }
-      }
-      return { behavior: 'deny', message: 'Unavailable in this session or outside the safe design scope.' };
-    }
-    if (toolName === 'AntigravityTool') {
-      const session = this.sessions.get(sessionId);
-      if (!session || engineFor(session) !== 'antigravity' || session.permissionMode === 'plan' || session.permissionCeiling) {
-        return {behavior:'deny',message:'Tool unavailable under current permissions.'};
-      }
-      const reply = await this.askPermission(sessionId,requestId,toolName,input,'Review this Antigravity action.',resend);
-      return reply.allow ? {behavior:'allow',updatedInput:input} : {behavior:'deny',message:'Action declined.'};
-    }
+    const agy = engineFor(this.sessions.get(sessionId) ?? { model: '' }) === 'antigravity';
+    // Claude's hook does this ahead of every edit: what the file held, for the diff and the overlap warning.
+    if (agy && !resend) this.captureFileSnapshot(sessionId, { tool_name: toolName, tool_input: input, tool_use_id: payload.toolUseId });
+    /** A tool of the CLI's that Lines has no name for: only Full Auto lets it through unasked. */
+    const unknownTool = agy && isUnknownAgyTool(toolName);
     if (toolName === 'ExitPlanMode' && !resend && this.planLacksQuick(sessionId)) {
       return { behavior: 'deny', message: PLAN_QUICK_MISSING };
     }
@@ -10818,14 +11474,14 @@ export class SessionManager {
     let guardReason: string | undefined;
     const gate = this.linesGate(sessionId, toolName, input, !resend);
     if (gate?.kind === 'allow') {
-      this.recordAutoAllow(sessionId, toolName, input, resend);
+      this.recordAutoAllow(sessionId, toolName, recorded, resend);
       return { behavior: 'allow', updatedInput: input };
     }
     if (gate?.kind === 'deny') return { behavior: 'deny', message: gate.reason };
     const own = this.sessions.get(sessionId);
     if (own && isLinesSession(own) && !isLinesMcpTool(toolName) && !ALWAYS_ASK_TOOLS.has(toolName)) {
       if (this.coordinatorReads(own, toolName, input)) {
-        this.recordAutoAllow(sessionId, toolName, input, resend);
+        this.recordAutoAllow(sessionId, toolName, recorded, resend);
         return { behavior: 'allow', updatedInput: input };
       }
       const answer = await this.askPermission(
@@ -10836,7 +11492,7 @@ export class SessionManager {
       );
       return answer.allow
         ? { behavior: 'allow', updatedInput: answer.updatedInput ?? input }
-        : { behavior: 'deny', message: answer.denyMessage || 'User denied this tool call in the UI.' };
+        : { behavior: 'deny', message: answer.denyMessage || DENIED_IN_UI };
     }
     /** The guard's verdict is one the AI judge may never decide (GuardVerdict.hard). */
     let guardHard = false;
@@ -10845,11 +11501,11 @@ export class SessionManager {
     if (isLinesMcpTool(toolName)) {
       const noSaving = this.assetSaveRefusal(this.sessions.get(sessionId), toolName, input);
       if (noSaving) {
-        this.recordAutoDeny(sessionId, toolName, input, resend, noSaving);
+        this.recordAutoDeny(sessionId, toolName, recorded, resend, noSaving);
         return { behavior: 'deny', message: noSaving };
       }
       if (isUngatedLinesTool(toolName, input)) {
-        this.recordAutoAllow(sessionId, toolName, input, resend);
+        this.recordAutoAllow(sessionId, toolName, recorded, resend);
         return { behavior: 'allow', updatedInput: input };
       }
     } else {
@@ -10860,16 +11516,18 @@ export class SessionManager {
       // handled above). Repeated here rather than left to the hook because the
       // PreToolUse hook fails closed into 'ask', which lands right here.
       if (meta?.permissionMode === 'bypassPermissions' && !ALWAYS_ASK_TOOLS.has(toolName)) {
-        this.recordAutoAllow(sessionId, toolName, input, resend);
+        this.recordAutoAllow(sessionId, toolName, recorded, resend);
         return { behavior: 'allow', updatedInput: input };
       }
       if (meta?.permissionMode === 'auto' && !ALWAYS_ASK_TOOLS.has(toolName)) {
         const guardInput = toolName === 'ApplyPatch' && isCodexSession(meta)
-          ? { ...input, changes: this.codexPatchChanges(meta) }
+          ? { ...asked, changes: this.codexPatchChanges(meta, patches ?? []) }
           : input;
-        const verdict = assessToolCall(toolName, guardInput, roots, this.guard.list(), [this.attachmentsOf(sessionId)]);
+        const verdict = unknownTool
+          ? { dangerous: true, hard: true, reason: 'Lines does not know this Antigravity tool' }
+          : assessToolCall(toolName, guardInput, roots, this.guard.list(), [this.attachmentsOf(sessionId)]);
         if (!verdict.dangerous) {
-          this.recordAutoAllow(sessionId, toolName, input, resend);
+          this.recordAutoAllow(sessionId, toolName, recorded, resend);
           return { behavior: 'allow', updatedInput: input };
         }
         guardReason = verdict.reason;
@@ -10882,16 +11540,16 @@ export class SessionManager {
       ) {
         // Other modes: observation-only calls and plan-file writes still
         // auto-approve (see handlePreToolUse) so post-plan reads don't ask again.
-        this.recordAutoAllow(sessionId, toolName, input, resend);
+        this.recordAutoAllow(sessionId, toolName, recorded, resend);
         return { behavior: 'allow', updatedInput: input };
       }
     }
 
     // Kubi's design scaffolding, as in handlePreToolUse. A flagged one is kept
     // for the judge (with its flag) or the card (with its reason) below.
-    const kubi = this.kubiScaffoldVerdict(this.sessions.get(sessionId), toolName, input);
+    const kubi = this.kubiScaffoldVerdict(this.sessions.get(sessionId), toolName, asked, patches);
     if (kubi?.safe) {
-      this.recordAutoAllow(sessionId, toolName, input, resend, {
+      this.recordAutoAllow(sessionId, toolName, recorded, resend, {
         resolvedBy: 'auto',
         reason: 'Kubi design file (.kubi/): a design file with nothing that can run, allowed without asking',
       });
@@ -10902,9 +11560,13 @@ export class SessionManager {
     // branch above. After the Lines-MCP read allow, so Lines writes (save_step)
     // are rejected too: plan mode shouldn't change a workflow.
     const planCheck = this.planModeCheck(this.sessions.get(sessionId), toolName, input);
-    const rejection = kubiFlag ? null : this.planModeRejection(planCheck, this.sessions.get(sessionId));
+    const rejection = kubiFlag
+      ? null
+      : this.planModeRejection(planCheck, this.sessions.get(sessionId)) ??
+        // Nothing of the CLI's own holds an edit back while planning.
+        (agy && planCheck && EDIT_TOOLS.has(toolName) ? planModeRejectMessage('it would change a file') : null);
     if (rejection) {
-      this.recordAutoDeny(sessionId, toolName, input, resend, rejection, planCheck?.reason);
+      this.recordAutoDeny(sessionId, toolName, recorded, resend, rejection, planCheck?.reason);
       return { behavior: 'deny', message: rejection };
     }
     // An unrecognised plan-mode call reaches the user with the reason, and for
@@ -10927,9 +11589,9 @@ export class SessionManager {
     // The user's "Allow all", as in handlePreToolUse, ahead of either AI opinion.
     const planRoots = planMeta ? this.rootsFor(planMeta) : [];
     const allowedByGrant = (): PermissionResult | null => {
-      const scope = skipEmit || kubiFlag ? null : this.allowAllApplies(planMeta, toolName, input, planRoots);
+      const scope = skipEmit || kubiFlag ? null : this.allowAllApplies(planMeta, toolName, asked, planRoots);
       if (!scope) return null;
-      this.recordAutoAllow(sessionId, toolName, input, resend, { resolvedBy: 'allow-all', reason: scope, requestId });
+      this.recordAutoAllow(sessionId, toolName, recorded, resend, { resolvedBy: 'allow-all', reason: scope, requestId });
       if (!resend) this.logResolution(sessionId, toolName, 'allow', 'allow-all');
       return { behavior: 'allow', updatedInput: input };
     };
@@ -10947,7 +11609,7 @@ export class SessionManager {
       const command = String(input.command ?? '');
       const reason = command.trim() ? await this.planReadJudge(sessionId, command, planMeta.cwd) : null;
       if (reason) {
-        this.recordAutoAllow(sessionId, toolName, input, resend, { resolvedBy: 'plan-ai-read', reason });
+        this.recordAutoAllow(sessionId, toolName, recorded, resend, { resolvedBy: 'plan-ai-read', reason });
         if (!resend) this.logResolution(sessionId, toolName, 'allow', 'plan-ai-read');
         return { behavior: 'allow', updatedInput: input };
       }
@@ -10992,7 +11654,7 @@ export class SessionManager {
         if (verdict?.verdict === 'unsure') judgeDoubt = verdict.reason;
         if (verdict?.verdict === 'safe') {
           this.judgeDenials.delete(sessionId);
-          this.recordAutoAllow(sessionId, toolName, input, resend, {
+          this.recordAutoAllow(sessionId, toolName, recorded, resend, {
             resolvedBy: 'ai-judge',
             reason: verdict.reason,
             requestId,
@@ -11003,7 +11665,7 @@ export class SessionManager {
         if (verdict?.verdict === 'unsafe') {
           this.judgeDenials.set(sessionId, (this.judgeDenials.get(sessionId) ?? 0) + 1);
           const message = aiJudgeDenyMessage(verdict.reason);
-          this.recordAutoDeny(sessionId, toolName, input, resend, message, verdict.reason, 'ai-judge', requestId);
+          this.recordAutoDeny(sessionId, toolName, recorded, resend, message, verdict.reason, 'ai-judge', requestId);
           if (!resend) this.logResolution(sessionId, toolName, 'deny', 'ai-judge');
           return { behavior: 'deny', message };
         }
@@ -11069,12 +11731,12 @@ export class SessionManager {
         doubt: !!(guardReason || planRead || judgeDoubt || kubiFlag || (vetting && vetting.level !== 'known')),
       }),
       // Only on a card whose own call the grant would cover.
-      !kubiFlag && coveredByAllowAll(toolName, input, planRoots) ? this.allowAllScopes(this.sessions.get(sessionId)) : [],
+      !kubiFlag && coveredByAllowAll(toolName, asked, planRoots) ? this.allowAllScopes(this.sessions.get(sessionId)) : [],
     );
     const finalInput = answer.updatedInput ?? card;
     return answer.allow
       ? { behavior: 'allow', updatedInput: finalInput, ...(answer.answers ? { answers: answer.answers } : {}) }
-      : { behavior: 'deny', message: answer.denyMessage || 'User denied this tool call in the UI.' };
+      : { behavior: 'deny', message: answer.denyMessage || DENIED_IN_UI };
   }
 
   /**
@@ -11102,13 +11764,20 @@ export class SessionManager {
   }
 
   /**
-   * What a session goes back to when the last open card was a codex sub-agent's and the
-   * main agent has no turn: codex reports none until the sub-agent is done, so 'running'
-   * would hold the user's next message for a turn that is not there. Null with a turn.
+   * What a session goes back to when its last open card is answered and no turn is running:
+   * the card was a helper's, or outlived its turn. 'running' would hold the user's next
+   * message for a turn that is not there. Null with a turn.
    */
   private restingUnder(meta: SessionMeta): SessionStatus | null {
-    if (!isCodexSession(meta) || meta.turnSource || !this.live.get(meta.id)?.backgroundTasks?.length) return null;
-    return meta.workflow?.stepStatuses[meta.workflow.stepIndex] === 'waiting-approval' ? 'waiting-approval' : 'idle';
+    if (meta.turnSource) return null;
+    // Claude's status can be ahead of what is on record of its turn, so there it has to be known.
+    if (engineFor(meta) === 'anthropic' && !this.live.get(meta.id)?.cardOutlivesTurn) return null;
+    return atRest(meta);
+  }
+
+  /** Whether the user has a card of this session to answer. */
+  cardOpen(sessionId: string): boolean {
+    return !!this.live.get(sessionId)?.pendingPermissions.size;
   }
 
   private askPermission(
@@ -11168,11 +11837,13 @@ export class SessionManager {
     const pendingMeta = this.sessions.get(sessionId);
     if (pendingMeta) {
       pendingMeta.pendingPermissionTool = tool;
+      if (!state.pendingPermissions.size) state.cardOutlivesTurn = (!pendingMeta.turnSource && !isSessionInterruptible(pendingMeta.status)) || undefined;
       markActive(pendingMeta); // a second card leaves the status as it is
     }
     this.setStatus(sessionId, 'waiting-permission');
     // Cards that are open together are one wait.
     if (!state.pendingPermissions.size) state.permissionWaitSince = Date.now();
+    this.cardWatch.get(requestId)?.();
     return new Promise<PermissionAnswer>((resolve) => {
       state.pendingPermissions.set(requestId, (answer) => {
         if (!state.pendingPermissions.size) state.permissionWaitMs += Date.now() - (state.permissionWaitSince ?? Date.now());

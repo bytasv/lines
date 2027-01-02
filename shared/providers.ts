@@ -102,8 +102,7 @@ const ANTHROPIC: ProviderCapabilities = {
  * `linesTools` is on, by a different route than Claude's: codex spawns every MCP
  * server as a child process, so the tools it hosts in-process for the SDK are
  * served to codex by a real stdio server (`linesMcpStdio.ts`) that proxies back
- * to the bridge. It gets the reads and the Kubi design tools, never a write that
- * needs a card. Codex names one server for the whole CODEX_HOME, so the bridge
+ * to the bridge, which raises the card of each write itself. Codex names one server for the whole CODEX_HOME, so the bridge
  * finds the calling session by the thread id each call carries; a call whose
  * thread no session owns gets the reads only.
  *
@@ -149,9 +148,10 @@ const OPENAI: ProviderCapabilities = {
 const TABLE: Record<ModelProvider, ProviderCapabilities> = {
   anthropic: ANTHROPIC,
   openai: OPENAI,
+  // Over `agy acp`, each of these seen working on 1.6.7 (server/scripts/spike-agy-acp.ts).
   antigravity: {
-    streaming: true, approvals: true, planMode: true, interject: false,
-    interjectPdf: false, compact: false, contextWindow: true, rewind: false,
+    streaming: true, approvals: true, planMode: true, interject: true,
+    interjectPdf: true, compact: true, contextWindow: true, rewind: true,
     linesTools: true, mcpConnections: true, cost: false, planSideChat: false,
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
   },

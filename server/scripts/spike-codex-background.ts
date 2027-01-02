@@ -78,6 +78,8 @@ function reply(body: ModelRequest): Reply {
     return { text: 'A pine is being made.' };
   }
   if (last.includes('Draw it slowly') && since === 0) return { spawn: 'kubi_designer_slow' };
+  const serve = /Serve for (\d+)/.exec(last);
+  if (serve && since === 0) return { js: `text(await tools.exec_command({ cmd: "sleep ${serve[1]}", yield_time_ms: 300 }))` };
   return { text: last.includes('Drew Pine (#n1)') ? 'The pine is there: #n1.' : 'Fine.' };
 }
 
@@ -254,6 +256,22 @@ await until('abort', () => aborted, 10_000);
 await sleep(1000);
 check('Stop cancels its drawing call and nothing more is drawn', aborted && !drew.includes('slow') && !s1().backgroundTasks?.length);
 check('stopping it wakes nobody', results() === 4);
+
+// A command that outlives its turn: listed until it ends, by itself or by a stop.
+const settled = results();
+sessions.prompt('s1', 'Serve for 6');
+await until('serving', () => results() === settled + 1);
+await until('its row', () => !!s1().backgroundTasks?.length, 4000);
+check('a command still running after the turn is listed', s1().backgroundTasks?.[0]?.type === 'local_bash' && /sleep 6/.test(s1().backgroundTasks![0]!.description));
+check('and the chat is free', s1().status === 'done');
+await until('its end', () => !s1().backgroundTasks?.length, 15_000);
+await until('the news of it', () => results() === settled + 2, 8000);
+check('its end is told, once', results() === settled + 2 && !!mainSaw.at(-1)?.includes('sleep 6') && s1().status === 'done');
+sessions.prompt('s1', 'Serve for 300');
+await until('serving again', () => !!s1().backgroundTasks?.length, 10_000);
+sessions.stopBackgroundTasks('s1', s1().backgroundTasks?.[0]?.id);
+await sleep(4000);
+check('Stop ends it, and wakes nobody', !s1().backgroundTasks?.length && !codexLiveInfo()[0]?.backgroundTasks.length && results() === settled + 3);
 
 console.log(`\ncodex ${codexCliStatus().version ?? '?'}, scripted model`);
 for (const [what, ok] of checks) console.log(ok ? 'PASS' : 'FAIL', what);

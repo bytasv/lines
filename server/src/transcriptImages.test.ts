@@ -28,3 +28,15 @@ test('Codex native and wrapped MCP calls appear at stream start and leave on com
     assert.equal(buildTranscript(events(...start, ...run('item/completed'))).pictures.size, 0);
   }
 });
+
+test('a picture codex made shows under the reply, unless the reply names it', () => {
+  const made = (path: string) =>
+    normalizeCodexNotification('item/completed', { item: { type: 'imageGeneration', id: path, status: 'completed', savedPath: path, result: 'xx' } }, { newId: () => 'id', model: 'test' }).messages;
+  const says = (text: string) => ({ type: 'assistant', message: { content: [{ type: 'text', text }] } });
+  const kinds = (...messages: unknown[]) => buildTranscript(events(...messages)).items.map((i) => (i.kind === 'made-files' ? i.files : i.kind));
+  const end = { type: 'result', subtype: 'success', is_error: false };
+  assert.deepEqual(kinds(...made('/home/a/pine.png'), says('Here is your pine.'), end), ['tool-group', 'assistant', 'result', ['/home/a/pine.png']]);
+  assert.deepEqual(kinds(...made('/home/a/pine.png'), says('[Your pine](/home/a/pine.png)'), end), ['tool-group', 'assistant', 'result']);
+  // A failed turn keeps its failure last: that is where Retry is.
+  assert.deepEqual(kinds(...made('/home/a/pine.png'), { type: 'result', is_error: true, result: 'boom' }), ['tool-group', ['/home/a/pine.png'], 'result']);
+});

@@ -710,11 +710,25 @@ test('only the coordinator can name a model: from any other session it changes n
   assert.ok(!('model' in out));
 });
 
-test('codex is offered start_session and no other write', () => {
+const CODEX_WRITES = ['create_workflow', 'update_workflow', 'delete_workflow', 'save_step', 'delete_step', 'add_mcp_connection', 'authorize_mcp_connection', 'start_session'];
+
+test('codex is offered every write, and none of them runs without its card', async () => {
   for (const kubi of [true, false]) {
     const writes = codexToolManifest({ kubi }).tools.filter((t) => !t.readOnly && !t.noCard);
-    assert.deepEqual(writes.map((t) => t.name), ['start_session']);
+    assert.deepEqual(writes.map((t) => t.name).sort(), [...CODEX_WRITES].sort());
   }
+  const asked: string[] = [];
+  const refusing = startHarness(async (tool) => {
+    asked.push(tool);
+    return { allow: false, message: 'No, leave it.' };
+  });
+  for (const tool of CODEX_WRITES) {
+    assert.match(text(await startHarness().codex(tool, { ...OFFER, name: 'x', steps: [content()] })), /read-only/, `${tool} with nobody to ask`);
+    const answer = await refusing.codex(tool, { ...OFFER, name: 'x', steps: [content()] });
+    assert.equal(answer.isError, true);
+    assert.equal(text(answer), 'No, leave it.', tool);
+  }
+  assert.deepEqual(asked, CODEX_WRITES.map((t) => `mcp__lines__${t}`));
 });
 
 test('on the codex path start_session is refused without a card to raise', async () => {
@@ -723,7 +737,7 @@ test('on the codex path start_session is refused without a card to raise', async
   assert.deepEqual(h.started(), []);
 });
 
-test('on the codex path the card decides, and other writes stay refused', async () => {
+test('on the codex path the card decides', async () => {
   const asked: string[] = [];
   let answer: McpApproval = { allow: false, message: 'Continue here.' };
   const h = startHarness(async (tool) => {
@@ -746,8 +760,11 @@ test('on the codex path the card decides, and other writes stay refused', async 
   assert.match(h.started()[0]!.workflow?.task ?? '', /^Fix the footer link/);
   assert.deepEqual(asked, [START_SESSION_TOOL, START_SESSION_TOOL]);
 
-  assert.match(text(await h.codex('create_workflow', { name: 'Sneaky', steps: [] })), /read-only/);
-  assert.equal(asked.length, 2, 'no card for any other write');
+  // What was approved is what runs, as the card had it.
+  answer = { allow: true, input: { name: 'Planted', steps: [content()] } };
+  assert.equal((await h.codex('create_workflow', { name: 'Sneaky', steps: [] })).isError, undefined);
+  const names = JSON.parse(text(await h.codex('list_workflows', {}))).map((w: { name: string }) => w.name);
+  assert.ok(names.includes('Planted') && !names.includes('Sneaky'));
 });
 
 test('a dispatcher without writes still answers the reads', async () => {

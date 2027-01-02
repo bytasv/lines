@@ -48,9 +48,7 @@ None.
 - The app data root is `~/.lines-app`, or `LINES_APP_ROOT` when set. Separate roots are separate
   installs: own bridge lock, device identity, run files and per-user stores.
 - The `local` user uses the flat root directly (legacy single-tenant layout); real user ids live under `~/.lines-app/users/{id}`.
-- No machine-wide asset lives under the root any more: response compression (see
-  [turn-recovery](turn-recovery.md)) is a vendored constant in `server/src/caveman.ts`,
-  not a runtime checkout. `~/.lines-app/plugins/` may still exist on a machine that ran
+- `~/.lines-app/plugins/` may still exist on a machine that ran
   an older build that git-cloned a plugin there; it is a legacy directory nothing
   reads or writes, left in place rather than deleted on upgrade.
 - A git worktree Lines creates for a session or on request defaults to

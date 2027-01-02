@@ -60,6 +60,8 @@ import { QuickAnswer } from './QuickAnswer';
 import { PlanChat } from './PlanChat';
 import { Markdown } from './Markdown';
 import { computeDiff, isEditTool, type ToolBlock } from '../lib/transcript';
+import { patchChanges } from '../lib/toolFields';
+import { ToolFields } from './ToolCallCard';
 import { useFileContent } from '../lib/files';
 import { usePlanActions } from '../lib/planActions';
 import { openPlan, usePaneView } from '../lib/sessionPane';
@@ -227,6 +229,17 @@ function toolPresentation(data: PermissionRequestData, agent: string, resolution
           allowLabel: data.toolName === 'Write' ? 'Write file' : 'Apply edit',
           denyLabel: 'Deny',
           body: <EditPreview data={data} />,
+        };
+      }
+      // Codex's own edit, of one file or several.
+      const call: ToolBlock = { type: 'tool', id: data.requestId, name: data.toolName, input };
+      const changed = patchChanges(call).length;
+      if (changed) {
+        return {
+          title: `${agent} wants to edit ${changed === 1 ? 'a file' : `${changed} files`}`,
+          allowLabel: 'Apply edit',
+          denyLabel: 'Deny',
+          body: <ToolFields tool={call} />,
         };
       }
       const json = JSON.stringify(input, null, 2);

@@ -147,7 +147,7 @@ function lastUsedAt(ctx: UserContext, id: string): number {
 
 /** Nothing of it is under way, nothing is waited for, and nobody has used it for a long time. */
 function goneStale(ctx: UserContext, meta: SessionMeta, now: number): boolean {
-  if (!meta.claudeSessionId && !meta.codexThreadId) return false;
+  if (!meta.claudeSessionId && !meta.codexThreadId && !meta.antigravitySessionId) return false;
   if (meta.lines?.watches.length || ctx.sessions.restState(meta.id) === null) return false;
   return now - lastUsedAt(ctx, meta.id) >= LINES_FRESH_AFTER_MS;
 }

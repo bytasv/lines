@@ -1516,6 +1516,8 @@ export interface ProviderSwitchData {
    * field existed, and on a switch from a session that had never run.
    */
   fromSessionId?: string;
+  /** The new model had worked here before and went on in that conversation. */
+  resumed?: boolean;
 }
 
 /** Chat-turn spend for one model id. Internal helper queries are not counted. */
@@ -1594,8 +1596,8 @@ export interface SessionMeta {
   /** Deliberately pinned historical ID. Absent for defaults and legacy saves. */
   modelVersion?: string;
   /**
-   * How hard this session's ordinary turns think. Absent = the provider's own
-   * default. Plan-mode turns read the global `planReasoningEffort` first — see
+   * How hard this session's ordinary turns think. Absent = Auto (see
+   * `autoEffort`). Plan-mode turns read the global `planReasoningEffort` first — see
    * `resolveReasoningEffort`.
    *
    * A change takes effect on the *next* turn, never the running one: codex binds
@@ -1603,6 +1605,8 @@ export interface SessionMeta {
    * rebuilds it with the new value.
    */
   reasoningEffort?: ReasoningEffort;
+  /** What Auto last came to on a Claude model, as the CLI reported it. */
+  autoEffort?: { model: string; level: ReasoningEffort };
   /**
    * Ask-mode routing: the pick waiting on the user while the turn is held in
    * bridge memory. Cleared when answered, interrupted, or at bridge boot.
@@ -1655,6 +1659,8 @@ export interface SessionMeta {
    */
   codexThreadId?: string;
   antigravitySessionId?: string;
+  /** Which of Lines' rules that conversation was last told, as a hash: the CLI takes changed ones from a message only. */
+  antigravityRules?: string;
   /**
    * Who sent the prompt driving the current turn. One field on the already-synced
    * blob, changing once per turn — enough for the sidebar to say "your colleague
@@ -1898,6 +1904,8 @@ export interface ModelOption {
    * meant before.
    */
   provider?: ModelProvider;
+  /** What Auto effort comes to on this model. Absent = medium. Read through `autoEffort`. */
+  autoEffort?: ReasoningEffort;
 }
 
 /** A single entry in a session transcript, persisted as JSONL and streamed live. */
@@ -4373,14 +4381,12 @@ export interface UserUiSettings {
   aiPermissionJudge?: boolean;
   /** Claude model the AI permission judge runs on. Absent = `claude-sonnet-5-6`. */
   aiPermissionJudgeModel?: string;
-  /** Append the response-compression ruleset to every session's system prompt.
-   *  On unless explicitly `false` — absent means enabled. Global: sessions no
-   *  longer carry their own toggle, so changing it applies the next time each
-   *  session's worker starts a fresh query (not to one already running). */
-  compressResponses?: boolean;
   /** Warn a session, and its agent, when another running session edits the same
    *  files. On unless explicitly `false`. Global, read fresh on every overlap. */
   parallelAwareness?: boolean;
+  /** Give GPT and Gemini what Claude Code keeps for the user: their rules, notes and own
+   *  skills. A project's skills reach every engine either way. On unless explicitly `false`. Global, read fresh on every push. */
+  shareClaudeNotes?: boolean;
   /** Offer short replies under the agent's last message when it stops and waits.
    *  On unless explicitly `false`; off also skips the model call. Global, read
    *  fresh on every settle. */
@@ -4394,7 +4400,7 @@ export interface UserUiSettings {
    * Experimental: start every Claude query with
    * `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`, so the CLI may batch tool calls into
    * one script. Off unless explicitly `true`. Global and read fresh on every
-   * push, exactly like `compressResponses`, so it applies the next time a
+   * push, so it applies the next time a
    * session's worker starts a fresh query. Ignored when the discovered CLI is
    * older than {@link CLAUDE_CODE_MODE_MIN_VERSION}, and never reaches codex.
    */
@@ -4403,7 +4409,7 @@ export interface UserUiSettings {
    * Effort plan-mode turns run at, whichever session they belong to. Global for
    * the same reason codex's own equivalent (`plan_mode_reasoning_effort`) is a
    * `config.toml` key rather than a per-thread one, and read fresh on every push
-   * exactly like `compressResponses` — nothing is cached on the session.
+   * and nothing is cached on the session.
    *
    * Absent = plan mode runs at the session's own effort, or the provider's
    * default. A value the session's provider does not offer is ignored.
@@ -5736,12 +5742,12 @@ export const DEFAULT_MODELS: ModelOption[] = [
   // no cost, so their spend is estimated from these (shared/estimateSpend.ts).
   // They are the short-context (≤272K) rates. Longer requests bill about 2x on
   // input and 1.5x on output, which a flat ModelPrice cannot express — same
-  // caveat as Haiku above.
+  // caveat as Haiku above. Gemini's are Google's paid-tier list prices, read on 2027-01-02.
   { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', description: 'OpenAI — most capable, for complex reasoning and long agentic work', provider: 'openai', price: { input: 8, cachedInput: 0.4, output: 40 } },
   { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', description: 'OpenAI — for complex coding and agentic work', provider: 'openai', price: { input: 2, cachedInput: 0.1, output: 10 } },
   { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', description: 'OpenAI — balanced for everyday work', provider: 'openai', price: { input: 1, cachedInput: 0.05, output: 5 } },
-  { id: 'agy:gemini-helium', label: 'Gemini Helium', provider: 'antigravity', contextWindow: 1048576, description: 'Google Antigravity' },
-  { id: 'agy:gemini-4-hydrogen', label: 'Gemini Hydrogen', provider: 'antigravity', description: 'Google Antigravity' },
+  { id: 'agy:gemini-helium', label: 'Gemini Helium', provider: 'antigravity', autoEffort: 'high', contextWindow: 1048576, description: 'Google Antigravity', price: { input: 1.5, cachedInput: 0.075, output: 7.5 } },
+  { id: 'agy:gemini-4-hydrogen', label: 'Gemini Hydrogen', provider: 'antigravity', autoEffort: 'high', contextWindow: 1048576, description: 'Google Antigravity', price: { input: 1.5, cachedInput: 0.075, output: 7.5 } },
   { id: 'gpt-6-luna', label: 'GPT-6 Luna', description: 'OpenAI — fastest, for focused high-volume tasks', provider: 'openai', price: { input: 0.1, cachedInput: 0.01, output: 0.5 } },
 ];
 
@@ -5751,6 +5757,8 @@ export interface ModelVersion {
   price?: ModelPrice;
   contextWindow?: number;
   reasoningEfforts?: ReasoningEffort[];
+  /** See `ModelOption.autoEffort`. */
+  autoEffort?: ReasoningEffort;
 }
 
 // Previous catalog rates only. Absence of a rate means no estimate.
@@ -5759,7 +5767,7 @@ export const MODEL_HISTORY: Record<string, ModelVersion[]> = {
     { id: 'claude-opus-5-5', label: 'Opus 5.5', contextWindow: 1_000_000, price: { input: 4, cachedInput: 0.2, output: 20 } },
   ],
   'claude-fable-5-2': [
-    { id: 'claude-fable-5-1', label: 'Fable 5.1', contextWindow: 1_000_000, price: { input: 10, cachedInput: 0.25, output: 50 } },
+    { id: 'claude-fable-5-1', label: 'Fable 5.1', contextWindow: 1_000_000, autoEffort: 'high', price: { input: 10, cachedInput: 0.25, output: 50 } },
   ],
   'claude-sonnet-5-6': [
     { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', contextWindow: 1_000_000, price: { input: 2, cachedInput: 0.1, output: 10 } },
@@ -5850,6 +5858,20 @@ export function resolveModelId(id: string): string {
 export function providerForModel(id: string): ModelProvider {
   const resolved = resolveModelId(id);
   return DEFAULT_MODELS.find((m) => m.id === resolved || MODEL_HISTORY[m.id]?.some(v => v.id === id))?.provider ?? 'anthropic';
+}
+
+/**
+ * The effort a turn runs at when nobody chose one, or undefined for a model not listed.
+ *
+ * GPT and Gemini are sent it: codex's own default is low on its top model. Claude is
+ * sent nothing, so that a default of the user's own settings or organization still
+ * counts; these are Claude Code's per model (code.claude.com/docs/en/model-config,
+ * read on 2027-01-02), and `SessionMeta.autoEffort` is what a session was seen running at.
+ */
+export function autoEffort(modelId: string): ReasoningEffort | undefined {
+  const resolved = resolveModelId(modelId);
+  const row = historicalModel(modelId) ?? DEFAULT_MODELS.find((m) => m.id === resolved);
+  return row && (row.autoEffort ?? 'medium');
 }
 
 /**
@@ -5966,6 +5988,7 @@ export function contextCompactBlock(
     | 'status'
     | 'claudeSessionId'
     | 'codexThreadId'
+    | 'antigravitySessionId'
     | 'contextSummary'
     | 'contextUsage'
     | 'contextCompact'
@@ -5989,7 +6012,7 @@ export function contextCompactBlock(
   // A session that never ran has no conversation to compact — on either provider.
   // (Claude's query is created lazily, so '/compact' would spawn a fresh one with
   // `resume: undefined` and compact nothing; codex has no thread to name.)
-  if (!meta.claudeSessionId && !meta.codexThreadId) {
+  if (!meta.claudeSessionId && !meta.codexThreadId && !meta.antigravitySessionId) {
     return { code: 'no-session', reason: NOTHING_TO_COMPACT };
   }
   if (!effectiveContextTokens(meta)) return { code: 'no-reading', reason: NOTHING_TO_COMPACT };
@@ -6049,7 +6072,7 @@ export interface RewindBlockInfo {
  * (WorkflowEngine.rollbackToTranscript) and parks the session on that step.
  */
 export function rewindBlock(
-  meta: Pick<SessionMeta, 'status' | 'claudeSessionId' | 'codexThreadId' | 'workflow'>,
+  meta: Pick<SessionMeta, 'status' | 'claudeSessionId' | 'codexThreadId' | 'antigravitySessionId' | 'workflow'>,
 ): RewindBlockInfo | null {
   // Only a *live* turn, exactly as contextCompactBlock decides it. Deliberately
   // not isSessionActive, which also folds in 'waiting-approval': a session parked
@@ -6061,7 +6084,7 @@ export function rewindBlock(
   // No conversation to re-point at a truncated history until a turn has actually
   // run — on either provider. (Claude's query is created lazily; codex has no
   // thread to fork.)
-  if (!meta.claudeSessionId && !meta.codexThreadId) {
+  if (!meta.claudeSessionId && !meta.codexThreadId && !meta.antigravitySessionId) {
     return { code: 'no-session', reason: "Send a message first — there's nothing to rewind yet." };
   }
   return null;

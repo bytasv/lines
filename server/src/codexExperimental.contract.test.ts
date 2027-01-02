@@ -80,3 +80,14 @@ test('codex still offers a Plan collaboration mode to an experimental client', {
   );
   assert.ok(modes.some((m) => m.mode === 'default'), 'codex no longer lists a default mode');
 });
+
+test('the calls that list and end a command left running exist', { skip: !installed }, async () => {
+  const thread = { threadId: '01a2d66f-b67b-71b0-99c7-d77f26b6256d' };
+  for (const [method, params] of [
+    ['thread/backgroundTerminals/terminate', { ...thread, processId: '1' }],
+    ['thread/backgroundTerminals/clean', thread],
+  ] as const) {
+    // No such thread, which only a server that knows the call can say.
+    assert.doesNotMatch(JSON.stringify(await ask(installed!.path, method, params)), /unknown variant|method not found/i, method);
+  }
+});

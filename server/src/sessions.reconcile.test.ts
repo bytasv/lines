@@ -23,7 +23,6 @@ const meta = (status: SessionStatus, extra: Partial<SessionMeta> = {}): SessionM
     cwd: '/tmp',
     model: 'claude-opus-5-6',
     permissionMode: 'default',
-    compressResponses: false,
     status,
     createdAt: 1,
     ...extra,

@@ -186,6 +186,7 @@ async function main() {
   const manifest = (await callBridge(runFile, userId, {
     op: 'manifest',
     ...(coordinator ? { coordinator: true } : {}),
+    ...(process.env.LINES_AGY_CALLER ? { threadId: process.env.LINES_AGY_CALLER } : {}),
   })) as McpToolManifest;
 
   const server = new Server(
@@ -252,7 +253,8 @@ async function main() {
 export function linesMcpServerConfig(userId: string, opts: { coordinator?: boolean } = {}): Record<string, unknown> {
   const here = fileURLToPath(import.meta.url);
   const args = here.endsWith('.ts')
-    ? ['--import', 'tsx', here]
+    ? // By its address: the child starts in the session's folder, which need not have tsx.
+      ['--import', import.meta.resolve('tsx'), here]
     : [path.join(path.dirname(here), 'linesMcpStdio.mjs')];
   return {
     command: process.execPath,

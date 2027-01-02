@@ -104,7 +104,7 @@ import { SessionChip } from './SessionChip';
 import { LinesEventRow, SortItOut, ViaMessage, WatchRow } from './LinesRows';
 import { readingBlock, VoiceLine } from './ReadAloud';
 import { QuickAnswer } from './QuickAnswer';
-import { PendingPicture } from './FileStrip';
+import { FileStrip, PendingPicture } from './FileStrip';
 import { ToolGroup } from './ToolGroup';
 import { PermissionPrompt } from './PermissionPrompt';
 import { GenRunCard } from './gen/GenRunCard';
@@ -296,8 +296,9 @@ function ProviderSwitchMarker({ data, handoff }: { data: ProviderSwitchData; han
           <Group gap={6}>
             <IconArrowsExchange size={12} />
             <Text size="xs">
-              Switched to {data.to} — earlier turns are not in its context
-              {data.summarized ? '' : ' (no summary could be made)'}
+              {data.resumed
+                ? `Back to ${data.to} — it goes on in its earlier conversation`
+                : `Switched to ${data.to} — earlier turns are not in its context${data.summarized ? '' : ' (no summary could be made)'}`}
             </Text>
             {/* The seed prompt is real and was really sent; this is the way to read
                 it without a wall of generated summary sitting in the transcript
@@ -1088,6 +1089,8 @@ const Item = memo(function Item({
           reading={readingAt === 0}
         />
       );
+    case 'made-files':
+      return <FileStrip files={item.files} />;
     case 'streaming':
       // Liveness is the CSS caret, not a gutter Loader — an indent here would make
       // the text jump left the moment it settles into an 'assistant' item.

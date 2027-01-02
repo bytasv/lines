@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import type { SessionMeta } from '@lines/shared';
+import { autoEffort, DEFAULT_MODELS, type SessionMeta } from '@lines/shared';
 import { GuardAllowlist } from './autoGuard.ts';
 import { resolveReasoningEffort, SessionManager } from './sessions.ts';
 import { createStore } from './store.ts';
@@ -45,6 +45,7 @@ function harness() {
     interrupt: () => {},
     setModel: () => {},
     setPermissionMode: () => {},
+    rpcResult: () => {},
   } as never);
   return { sessions, store, closes, pushes };
 }
@@ -232,4 +233,26 @@ test('Claude resolves old saves but keeps a deliberate version on live and resum
   assert.equal(pushes[1].model, 'claude-opus-5-5');
   assert.equal(pushes[1].resume, 'prior');
   assert.equal(pushes[1].effort, undefined);
+});
+
+test('Auto has a level on every offered model, and none on one it does not know', () => {
+  for (const m of DEFAULT_MODELS) assert.ok(autoEffort(m.id), m.id);
+  assert.equal(autoEffort('gpt-6.3-astra'), 'medium');
+  assert.equal(autoEffort('claude-fable-5-1'), 'high');
+  assert.equal(autoEffort('claude-opus-4-8'), autoEffort('claude-opus-5-6'));
+  assert.equal(autoEffort('claude-someday-9'), undefined);
+});
+
+test('the level a Claude turn on Auto really ran at is kept with its model', async () => {
+  const h = harness();
+  const tool = async (effort: string, extra: Record<string, unknown> = {}) =>
+    h.sessions.handleWorkerRpc({ id: 'r', sessionId: 's1', kind: 'preToolUse', resend: false, payload: { tool_name: 'Read', tool_input: {}, effort: { level: effort }, ...extra } } as never);
+  const seen = () => h.sessions.get('s1')!.autoEffort;
+  await tool('high', { agent_id: 'helper' });
+  assert.equal(seen(), undefined, 'a sub-agent has its own');
+  await tool('high');
+  assert.deepEqual(seen(), { model: 'claude-opus-5-6', level: 'high' });
+  h.sessions.setReasoningEffort('s1', 'low');
+  await tool('low');
+  assert.deepEqual(seen(), { model: 'claude-opus-5-6', level: 'high' }, 'a chosen level is not Auto');
 });

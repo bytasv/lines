@@ -1327,14 +1327,13 @@ test('a costless result on a provider that reports cost stays uncosted', () => {
 test('a codex-shaped result is costed from the price table instead', () => {
   const h = harness();
   h.sessions.setModel('s1', 'gpt-6.1-terra');
-  // The codexEvents fixture's usage, verbatim: cached reads are already inside
-  // input_tokens, and reasoning is billed as output.
+  // As resultUsage writes it: the input that was not cached, and the output with its reasoning.
   h.sessions.handleWorkerEvent('s1', {
     type: 'result',
     subtype: 'success',
     result: 'done',
     usage: {
-      input_tokens: 100,
+      input_tokens: 80,
       output_tokens: 30,
       cache_read_input_tokens: 20,
       cache_creation_input_tokens: 5,
@@ -1342,13 +1341,13 @@ test('a codex-shaped result is costed from the price table instead', () => {
     },
   });
 
-  // (80 × $1 + 20 × $0.05 + 5 × $1 + 37 × $5) / 1M.
-  const expected = 271 / 1_000_000;
+  // (80 × $1 + 20 × $0.05 + 5 × $1 + 30 × $5) / 1M.
+  const expected = 236 / 1_000_000;
   const meta = h.sessions.get('s1')!;
   assert.equal(meta.lastCostUsd, expected);
   assert.equal(meta.totalCostUsd, expected);
   assert.deepEqual(meta.costByModel, {
-    'gpt-6.1-terra': { costUsd: expected, tokens: 162, turns: 1 },
+    'gpt-6.1-terra': { costUsd: expected, tokens: 135, turns: 1 },
   });
   // The ledger is fed the same number from the same guard.
   assert.deepEqual(onlyDay(h), meta.costByModel);

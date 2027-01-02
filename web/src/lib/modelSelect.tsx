@@ -17,6 +17,9 @@ export interface DescribedItem extends ComboboxItem {
    *  goes there. Set for `warn` reasons, not for `unavailable`
    *  ones: an account to connect is not fixed in the Updates pane. */
   warningActionable?: boolean;
+  /** Effort options: what Auto comes to, and its name, which a menu shows as a hint beside "Auto". */
+  level?: ReasoningEffort;
+  levelName?: string;
 }
 
 /** Widen the dropdown for narrow described Selects without widening the input. */
@@ -106,9 +109,13 @@ const EFFORT_LABELS: Record<ReasoningEffort, string> = {
 export function effortSelectData(
   efforts: readonly ReasoningEffort[],
   ensureValue?: string,
+  /** What Auto comes to on the model at hand; absent where there is no one model. */
+  auto?: ReasoningEffort,
 ): DescribedItem[] {
   const data: DescribedItem[] = [
-    { value: AUTO_EFFORT, label: 'Auto', description: 'The model’s own default' },
+    auto
+      ? { value: AUTO_EFFORT, label: `Auto · ${EFFORT_LABELS[auto]}`, description: 'Set for the model', level: auto, levelName: EFFORT_LABELS[auto] }
+      : { value: AUTO_EFFORT, label: 'Auto', description: 'Set for the model' },
     ...efforts.map((e) => ({ value: e, label: EFFORT_LABELS[e] })),
   ];
   // Same trick modelSelectData uses: a stored level this provider no longer
@@ -128,7 +135,14 @@ export const renderOptionWithDescription: SelectProps['renderOption'] = ({ optio
   const item = option as DescribedItem;
   return (
     <div>
-      <Text size="sm">{item.label}</Text>
+      <Text size="sm">
+        {item.levelName ? 'Auto' : item.label}
+        {item.levelName && (
+          <Text span size="xs" c="dimmed" ml={6}>
+            {item.levelName}
+          </Text>
+        )}
+      </Text>
       {item.description && (
         <Text size="xs" c="dimmed">
           {item.description}

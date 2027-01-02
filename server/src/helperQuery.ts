@@ -203,28 +203,21 @@ export async function runHelperQuery(
     return home ? runCodexHelper(home, request) : null;
   };
   const attempt = async (): Promise<string | null> => {
-    if (request.prefer === 'antigravity') {
-      const {pushAntigravity,agyTurns} = await import('./workerAntigravity.ts');
-      const id = 'helper-'+crypto.randomUUID();
-      let result: string | null = null;
-      const timer = setTimeout(()=>agyTurns.get(id)?.(),request.timeoutMs ?? HELPER_TIMEOUT_MS);
-      try {
-        await pushAntigravity(id,{helper:true,cwd:process.cwd(),model:'agy:gemini-4-hydrogen',effort:'low'},
-          {text:request.systemPrompt+'\n\n'+request.prompt},{
-            approve:async()=>({behavior:'deny'}),ended:()=>{result=null;},
-            event:(_,event)=>{
-              if (event.type==='assistant') result=(event.message as {content:{text:string}[]}).content[0].text;
-            },
-          });
-        return result;
-      } finally {clearTimeout(timer);}
-    }
-    const [first, second] =
-      request.prefer === 'openai' ? [viaCodex, viaClaude] : [viaClaude, viaCodex];
+    // With no tools, in a folder with nothing in it, like the other two.
+    const viaAgy = async (): Promise<string | null> => {
+      const { askAgy } = await import('./workerAntigravity.ts');
+      return askAgy({ cwd: helperCwd(), system: request.systemPrompt, prompt: request.prompt, timeoutMs: request.timeoutMs ?? HELPER_TIMEOUT_MS });
+    };
+    const order =
+      request.prefer === 'antigravity' ? [viaAgy, viaClaude, viaCodex] : request.prefer === 'openai' ? [viaCodex, viaClaude] : [viaClaude, viaCodex];
     // The fallback is the whole point: a codex session whose CLI probe is stale
     // or whose helper model the account cannot reach still gets a title, rather
     // than being stranded because its own provider was picked.
-    return (await first()) ?? (await second());
+    for (const via of order) {
+      const answer = await via();
+      if (answer) return answer;
+    }
+    return null;
   };
   try {
     // A helper that hangs must not hold up the thing that asked for it — a

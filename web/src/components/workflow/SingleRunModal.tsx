@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { SegmentedControl, Select, Stack, Switch, Text } from '@mantine/core';
 import type { PermissionMode, ReasoningEffort, WorkflowDef, WorkflowStepOverride } from '@lines/shared';
-import { capabilitiesForModel, providerForModel } from '@lines/shared';
+import { autoEffort, capabilitiesForModel, providerForModel } from '@lines/shared';
 import type { NewSessionDefaults } from '../../store';
 import { useStore } from '../../store';
 import { useIsPhone } from '../../lib/layout';
@@ -163,7 +163,7 @@ export function SingleRunModal({
               <span>Effort</span>
               <EffortMenu
                 label="Reasoning effort"
-                options={effortSelectData(efforts, effort)}
+                options={effortSelectData(efforts, effort, autoEffort(model))}
                 value={effort}
                 tooltip="How hard the model thinks."
                 position="bottom-start"

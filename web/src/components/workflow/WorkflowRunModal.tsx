@@ -3,6 +3,7 @@ import { Drawer, Menu, Modal, Textarea, UnstyledButton } from '@mantine/core';
 import { IconArrowBackUp, IconTarget } from '@tabler/icons-react';
 import type { GoalOnMet, ModelProvider, StepGoalSpec, WorkflowDef, WorkflowStepOverride } from '@lines/shared';
 import {
+  autoEffort,
   clampGoalMaxTurns,
   GOAL_DEFAULT_MAX_TURNS,
   GOAL_MAX_TURNS_LIMIT,
@@ -259,7 +260,7 @@ export function StepOverrideRows({ state }: { state: StepOverrideRowsState }) {
                     <span className={styles.effort}>
                       <EffortMenu
                         label={`Reasoning effort for step ${i + 1}`}
-                        options={effortSelectData(STEP_EFFORTS, row.effort)}
+                        options={effortSelectData(STEP_EFFORTS, row.effort, autoEffort(row.model))}
                         value={row.effort}
                         disabled={disabled}
                         position="bottom-start"
