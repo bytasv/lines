@@ -35,10 +35,16 @@ done
 # Only docs and release notes: nothing a test could catch.
 echo "$changed" | grep -Ev '^$|\.md$|^docs/|^changelog\.json$' >/dev/null || exit 0
 
+# Every check's full output goes to one log in the git directory, overwritten per
+# push, so a failure's test names survive the terminal.
+log="$(git rev-parse --git-dir)/pre-push.log"
+: >"$log"
 run() {
   echo "pre-push: $*"
-  "$@" || {
+  echo "== $* ==" >>"$log"
+  "$@" >>"$log" 2>&1 || {
     echo "pre-push: '$*' failed (bypass: git push --no-verify)" >&2
+    echo "pre-push: full output in $log" >&2
     exit 1
   }
 }
