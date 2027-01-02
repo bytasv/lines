@@ -1625,6 +1625,8 @@ export function Composer({
           textareaRef={textareaRef}
           handleRef={mentionRef}
           minRows={compact ? 1 : 3}
+          // The waveform covers the field on a phone: live text must not grow it.
+          maxRows={isPhone && voice === 'recording' ? 1 : undefined}
           onFocusChange={setComposerFocused}
           onPasteFiles={(files) => void addFiles(files)}
           readOnly={voice !== 'idle'}

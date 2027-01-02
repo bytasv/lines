@@ -205,8 +205,8 @@ approval staging when they press Send.
 - during recording the prompt belongs to dictation: a change made to it from outside, such as a rewind
   prefill or a draft sent from another tab, is overwritten by the next preview update.
 - a dictation's draft is not saved while it runs, so a reload mid-recording keeps none of the preview text.
-- on a phone the waveform covers the field while recording, so live text is not shown there; the final
-  text lands in the field as before.
+- on a phone the waveform covers the field while recording, so live text is not shown there; the field
+  stays one line high meanwhile, and the final text lands in it as before.
 - a Send pressed while dictating survives leaving the session: the message is built from the prompt as
   it stood before dictating, with the transcript at the place dictation started, and sent to that
   session; its draft is cleared. Dictation that was not sent is still dropped when the composer
