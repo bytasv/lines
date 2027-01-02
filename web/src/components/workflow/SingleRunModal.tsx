@@ -9,8 +9,8 @@ import { AUTO_EFFORT, effortSelectData, modelSelectData } from '../../lib/modelS
 import { PERMISSION_MODE_SEGMENTS } from '../../lib/permissionModes';
 import { effortForModel } from '../../lib/stepOverrides';
 import { useModelAvailability } from '../../lib/useModelAvailability';
+import { ChatModelMenu } from '../ChatModelMenu';
 import { EffortMenu } from '../EffortMenu';
-import { ModelMenu } from '../ModelMenu';
 import { RunDialog, StepOverrideRows, useStepOverrideRows } from './WorkflowRunModal';
 import styles from './WorkflowRunModal.module.css';
 
@@ -147,14 +147,12 @@ export function SingleRunModal({
           <div>
             <div className={styles.setting}>
               <span>Model</span>
-              <ModelMenu
+              <ChatModelMenu
                 // Both providers, as in the new-session defaults: a bare run may use
                 // OpenAI, shown disabled while no account is connected.
                 options={modelSelectData(models, model, availability)}
                 value={model}
-                text={models.find((m) => m.id === model)?.label ?? model}
                 position="bottom-start"
-                touch={touch}
                 onChange={(v) => {
                   setModel(v);
                   setEffort((e) => effortForModel(e, capabilitiesForModel(v, providerForModel).reasoningEfforts));

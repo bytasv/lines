@@ -129,7 +129,7 @@ deliverable is written and reviewed.
 - `web/src/lib/permissionModes.tsx` — shared mode list, segmented-control data, dropdown render
   helper
 - `web/src/lib/modelSelect.tsx` — `renderOptionWithDescription` (label + dimmed description
-  renderer, shared with the model selector), `modelComboboxProps` (popover widener, shared)
+  renderer, shared with the effort selector), `modelComboboxProps` (popover widener, shared)
 - `web/src/components/Composer.tsx`, `web/src/components/SessionsSection.tsx`
 - `web/src/components/workflow/StepLibrary.tsx`
 - `web/src/components/workflow/StepCard.tsx` — also shows the collapsed step's mode label

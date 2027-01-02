@@ -109,10 +109,15 @@
 .lines-gen-row[data-cannot] .lines-gen-row-mark, .lines-gen-row[data-cannot] .lines-gen-row-name, .lines-gen-row[data-cannot] .lines-gen-row-price { opacity: 0.45; }
 .lines-gen-picker-foot { display: flex; justify-content: space-between; padding: 7px 9px 4px; border-top: 1px solid var(--composer-glass-border); font-size: 10.5px; line-height: 13px; color: var(--composer-menu-hint); }
 /* In a sheet: as wide as the phone, a thumb's row each, every star in sight. */
-.lines-gen-sheet .lines-gen-picker { width: auto; padding: 0; gap: 8px; }
+/* The list gives way first, so the rest stays in sight over the keyboard and on a phone on its side. */
+.lines-mobile-sheet:has(.lines-gen-picker), .lines-mobile-sheet:has(.lines-gen-picker) .mantine-Drawer-body, .lines-gen-sheet:has(.lines-gen-picker), .lines-gen-sheet > :has(> .lines-gen-picker) { display: flex; flex-direction: column; min-height: 0; }
+.lines-mobile-sheet:has(.lines-gen-picker) .mantine-Drawer-header, .lines-gen-sheet .lines-gen-picker > :not(.lines-gen-picker-list) { flex-shrink: 0; }
+:root[data-keyboard] .lines-gen-sheet:has(.lines-gen-picker) { padding-bottom: 0; }
+.lines-gen-sheet .lines-gen-picker { min-height: 0; width: auto; padding: 0; gap: 8px; }
 .lines-gen-sheet .lines-gen-picker-search { height: 40px; padding: 0 12px; border-radius: 10px; }
-.lines-gen-sheet .lines-gen-picker-search input { font-size: 15px; }
-.lines-gen-sheet .lines-gen-picker-list { height: calc(var(--lines-viewport) * 0.5); margin: 0 -6px; padding: 0 6px; scrollbar-width: none; }
+/* 16px: iOS zooms the page in on a smaller field, and not back out. */
+.lines-gen-sheet .lines-gen-picker-search input { font-size: 16px; }
+.lines-gen-sheet .lines-gen-picker-list { flex: 0 1 calc(var(--lines-viewport) * 0.5); height: auto; min-height: 96px; margin: 0 -6px; padding: 0 6px; scrollbar-width: none; }
 .lines-gen-sheet .lines-gen-picker-title { font-size: 11px; line-height: 14px; letter-spacing: 0; text-transform: none; }
 .lines-gen-sheet .lines-gen-row { min-height: 52px; border-radius: 10px; }
 .lines-gen-sheet .lines-gen-row-name { font-size: 14px; line-height: 18px; }

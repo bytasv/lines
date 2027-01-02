@@ -167,19 +167,21 @@
       "id": "model-selector",
       "name": "Model selector",
       "doc": "features/model-selector.md",
-      "purpose": "Pick which Claude model a session or workflow step runs with, shown with a one-line description per option.",
+      "purpose": "Pick which chat model (Claude, GPT or Gemini) a session, workflow step, recipe run or setting uses. Every chat-model picker is the same ChatModelMenu, with a one-line description and warning per option.",
       "entryPoints": [
         "web/src/components/Composer.tsx",
         "web/src/components/SessionsSection.tsx",
         "web/src/components/workflow/StepLibrary.tsx",
         "web/src/components/workflow/StepCard.tsx",
         "web/src/components/workflow/SingleRunModal.tsx",
-        "web/src/components/ModelMenu.tsx",
-        "web/src/components/workflow/WorkflowRunModal.tsx"
+        "web/src/components/ChatModelMenu.tsx",
+        "web/src/components/workflow/WorkflowRunModal.tsx",
+        "web/src/components/recipe/RecipeRunModal.tsx"
       ],
       "files": [
         "shared/types.ts",
         "web/src/lib/modelSelect.tsx",
+        "web/src/components/gen/Opener.tsx",
         "web/src/store.ts",
         "server/src/index.ts",
         "server/src/sessions.ts",
@@ -193,13 +195,11 @@
         "ModelOption",
         "DEFAULT_MODELS",
         "modelSelectData",
-        "renderModelOption",
+        "ChatModelMenu",
         "modelComboboxProps",
         "LEGACY_MODEL_MAP",
         "resolveModelId",
         "isKnownModel",
-        "describedOptionRenderer",
-        "describedOptionStyles",
         "WorkflowRunModal",
         "SingleRunModal"
       ],
@@ -210,13 +210,14 @@
         "an unmapped unknown model id passes through resolveModelId() unchanged rather than being forced to a default",
         "picking the other provider's model on a session that has already run opens a confirm dialog (switchProvider) rather than disabling the option; only providerSwitchBlock's own reasons (a workflow step consolidating, a pending advance, queued messages) and a missing CLI/account still disable it",
         "Overrides never mutate stored steps.",
+        "older model versions are stored only on a chat session; steps, per-run overrides, recipes, new-session defaults and the judge model have no field for one and show no versions",
         "Per-run overrides may use either provider: a crossing row starts fresh and the bulk remap actions offer the provider the user picked"
       ],
       "architecturalRules": [
-        "all model Selects must use modelSelectData()/renderModelOption instead of inlining data mapping",
+        "all chat-model pickers must use modelSelectData() and ChatModelMenu instead of inlining data mapping; older versions (SessionMeta.modelVersion) are offered only in the composer",
         "modelSelectData() takes the current stored id as ensureId so a stale/unknown id renders disabled instead of leaving the Select blank",
         "legacy-model resolution is a static explicit map (LEGACY_MODEL_MAP), not a tier-prefix heuristic or live Models-API lookup",
-        "modelSelectData()'s unavailable and warn options both disable an option, but only warn marks it warningActionable — describedOptionRenderer overrides Mantine's disabled-option opacity (describedOptionStyles) so a warning icon still stands out on a dimmed row, and only an actionable one is a click-through to Settings -> Updates"
+        "modelSelectData()'s unavailable and warn options both disable an option and put its reason in the row; only a warn row in a picker with onFix (ChatModelMenu) is actionable and leads to Settings -> Updates"
       ],
       "relatedDecisions": [
         "cross-provider-model-switching",
@@ -4891,7 +4892,7 @@
         "the worker's ensureSession returns an already-live query early and discards the options of every later push, so an effort change on a live Claude session marks the query stale (SessionManager.staleQueries) rather than editing options in place; pushWithToken drops it there on the next push, reusing recycleIdleQueries' three exemptions (busy, background tasks, MCP OAuth hold) for free",
         "codex's effort rides collaborationMode.settings.reasoning_effort, which is already built and sent on every turn for plan mode, rather than the typed turn/start.effort field — one code path instead of two dials with no documented precedence",
         "setReasoningEffort reuses the setModel ShareCaps capability rather than minting a new one (effort is strictly weaker than model choice), but stays a distinct ClientMessage since setModel carries a cross-provider refusal verdict effort has no analogue for",
-        "effortSelectData is the single entry point every effort Select goes through, mirroring modelSelectData/renderModelOption, and always leads with an explicit 'Auto' row rather than an empty value",
+        "effortSelectData is the single entry point every effort Select goes through, mirroring modelSelectData, and always leads with an explicit 'Auto' row rather than an empty value",
         "workflow steps validate a chosen effort against Anthropic's list only, since a step naming an OpenAI model is already refused outright"
       ],
       "relatedDecisions": [

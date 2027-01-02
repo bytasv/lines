@@ -19,11 +19,11 @@ import {
   effortSelectData,
   modelComboboxProps,
   modelSelectData,
-  renderModelOption,
   renderOptionWithDescription,
   STEP_EFFORTS,
 } from '../../lib/modelSelect';
 import { permissionModeSelectData, renderPermissionModeOption } from '../../lib/permissionModes';
+import { ChatModelMenu } from '../ChatModelMenu';
 import { emptyRoutingRule, RoutingRuleFields } from '../RoutingRuleFields';
 import type { StepErrors } from './useWorkflowDraft';
 import styles from './workflow.module.css';
@@ -114,25 +114,18 @@ export function StepSettings({
         <div>
           <div className={styles.label}>Runs on</div>
           <Group gap="sm" align="flex-start" wrap="wrap">
-            <Select
-              label="Model"
-              size="xs"
-              w={170}
-              comboboxProps={modelComboboxProps}
+            <ChatModelMenu
+              field={{ label: 'Model', w: 170, readOnly }}
+              position="bottom-start"
               // Any provider. A library step has no predecessor to cross, so the
               // fresh-start rule applies where it is knowable: on the step's
               // position in a workflow.
-              data={modelSelectData(models, value.model)}
-              renderOption={renderModelOption}
+              options={modelSelectData(models, value.model)}
               value={value.model}
-              readOnly={readOnly}
-              allowDeselect={false}
               // Picking a model that changes provider turns Fresh start on in the
               // same patch. The alternative — letting it save and refusing at run
               // time — is the same outcome discovered several minutes later.
-              onChange={(v) =>
-                v && onPatch({ model: v, ...(crossesProvider(previousModel, v) ? { freshStart: true } : {}) })
-              }
+              onChange={(v) => onPatch({ model: v, ...(crossesProvider(previousModel, v) ? { freshStart: true } : {}) })}
             />
             <Select
               label="Effort"

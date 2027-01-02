@@ -114,7 +114,7 @@ import { formatElapsed, useVoiceDictation } from '../lib/useVoiceDictation';
 import { DictateButton, VoiceLimitNotice } from './DictateButton';
 import { ConversationButton } from './ConversationButton';
 import { FastEnglishOffer } from './FastEnglishOffer';
-import { useIsPhone, useNarrow } from '../lib/layout';
+import { useIsPhone, useIsPhoneDevice, useNarrow } from '../lib/layout';
 import { prepareAttachment } from '../lib/imageDownscale';
 import { isTextField, usePasteTarget } from '../lib/usePasteTarget';
 import { inDialog, useWindowFileDrop } from '../lib/useWindowFileDrop';
@@ -380,6 +380,8 @@ export function Composer({
   // a desktop's chat is as narrow (beside the Design pane). `isPhone` alone is for
   // what comes with the device: the keyboard, touch, and sheets from the bottom.
   const compact = isPhone || narrow;
+  // Also on a phone held sideways, where a popover has too little height.
+  const optionsSheet = useIsPhoneDevice();
   const [optionsOpen, setOptionsOpen] = useState(false);
   // A workflow waiting for its first prompt: its steps bring their own model, effort
   // and goal, and the first one overwrites what is set here. A goal set now would
@@ -1172,7 +1174,7 @@ export function Composer({
       </Badge>
     </Tooltip>
   );
-  const chatPicker = (touch = false) => (
+  const chatPicker = (
     <ChatModelMenu
       options={modelSelectData(models, family, { unavailable: modelUnavailable, warn: modelWarn })}
       models={models}
@@ -1186,12 +1188,11 @@ export function Composer({
       }}
       disabled={!canSetModel}
       compact={compact}
-      touch={touch}
     />
   );
   const modelControls = (
     <>
-      {chatPicker(true)}
+      {chatPicker}
       {/* Disabled rather than hidden on an engine with no effort control, for
               the same reason the permission segments above are, and inside a span
               so the tooltip fires over it. */}
@@ -1246,7 +1247,6 @@ export function Composer({
       tooltipsDisabled={!caps.approvals}
     />
   );
-  const modelMenu = chatPicker();
   const effortMenu = (
     <EffortMenu
       label="Reasoning effort"
@@ -1671,7 +1671,7 @@ export function Composer({
                   behind Options: a sheet on a phone, a popover on a desktop. While a
                   workflow waits, nothing in there would have an effect. */}
               {!coordinator && permissionModeMenu}
-              {workflowWaiting ? null : isPhone ? (
+              {workflowWaiting ? null : optionsSheet ? (
                 optionsButton
               ) : (
                 <Popover
@@ -1685,7 +1685,7 @@ export function Composer({
                   <Popover.Dropdown className={`${styles.palette} ${styles.options}`}>
                     <div className={styles.optionsRow}>
                       <span>Model</span>
-                      {modelMenu}
+                      {chatPicker}
                     </div>
                     <div className={styles.optionsRow}>
                       <span>Effort</span>
@@ -1731,7 +1731,7 @@ export function Composer({
               {allowAllControl}
               {!workflowWaiting && (
                 <>
-                  {modelMenu}
+                  {chatPicker}
                   {effortMenu}
                   {routingBadge}
                 </>
@@ -1805,7 +1805,7 @@ export function Composer({
           four controls do not fill a phone. The top padding on
           `.lines-mobile-sheet-inner` is what stops a long one running off the top. */}
       <Drawer
-        opened={isPhone && optionsOpen}
+        opened={optionsSheet && optionsOpen}
         onClose={() => setOptionsOpen(false)}
         position="bottom"
         size="auto"

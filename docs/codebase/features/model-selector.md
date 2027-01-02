@@ -2,23 +2,25 @@
 
 ## Purpose
 
-Lets the user pick which Claude model a session or workflow step runs with. Each option
-shows the model name plus a one-line description to help users pick between models.
+Lets the user pick which chat model (Claude, GPT or Gemini) a session, workflow step, recipe run or setting uses. Every chat-model picker is the same menu, `ChatModelMenu`, which shows the model name, a one-line description and a warning for each option. The Gen AI picker is separate (see [One picker](#one-picker)).
 
 ## Entry points
 
-- Session composer model dropdown
-- New-session defaults in the settings modal's Sessions pane
-- Workflow step editor and step library model dropdowns
+- Session composer: its model menu, and on a phone the Options sheet
+- Settings, Sessions pane: the new-session default model, and the AI permission judge's model (Claude only)
+- Workflow step editor and step library: a step's model, as a labelled field
+- Recipe run modal: the model of a bare recipe run (`RecipeRunModal`)
 - Single run window: `SingleRunModal`, opened by Cmd/Ctrl+click on a new-session entry. A bare run picks model and effort; a workflow run picks per-step models. Applies to that one launch only.
 - Per-run step overrides: `WorkflowRunModal`, opened by a workflow card's settings button before the run and by the stepper's settings icon mid-run
 
 ## Important files
 
 - `shared/types.ts` — `ModelOption` type, `DEFAULT_MODELS` list, `DEFAULT_MODEL`, `LEGACY_MODEL_MAP`, `resolveModelId`, `isKnownModel`
-- `web/src/lib/modelSelect.tsx` — shared Mantine `Select` data/render helpers
+- `web/src/lib/modelSelect.tsx` — shared option data for the model and effort menus
 - `web/src/components/Composer.tsx`
-- `web/src/components/ModelMenu.tsx` — the model dropdown shared by the composer and each step row of a run
+- `web/src/components/ChatModelMenu.tsx` — the one chat-model menu: a popover on a desktop, a sheet from the bottom on a phone, and its closed control (bare text, or a labelled field in a form)
+- `web/src/components/gen/Opener.tsx` — the popover or sheet shell `ChatModelMenu` opens in, shared with the Gen AI picker
+- `web/src/lib/layout.ts` — `isPhoneDevice` / `useIsPhoneDevice`: a phone, held upright or on its side, gets the sheet
 - `web/src/components/SessionsSection.tsx` — the Settings Sessions pane's new-session defaults
 - `web/src/components/workflow/StepLibrary.tsx`
 - `web/src/components/workflow/SingleRunModal.tsx` — the Single run window: workflow or bare, model and effort for a bare run, per-step rows for a workflow run
@@ -32,12 +34,9 @@ shows the model name plus a one-line description to help users pick between mode
 ## Important symbols
 
 - `ModelOption` — `{ id, label, description?, contextWindow?, price?, provider? }`
-- `modelSelectData()` — maps `ModelOption[]` to Mantine `Select` data with descriptions; given `ensureId`, appends a disabled "No longer available" entry if that id isn't in `models`. Takes `providers`/`unavailable`/`warn` — see Two providers.
-- `renderModelOption` — alias of `describedOptionRenderer()` with no click handler (Mantine `renderOption` renderer: label + dimmed description + optional warning icon), shared with the [permissions-and-plan-mode](permissions-and-plan-mode.md) dropdowns
-- `describedOptionRenderer(onWarningClick?)` — the renderer factory; a handler makes an
-  actionable warning's icon a link. `describedOptionStyles` pairs with it, overriding
-  Mantine's disabled-option opacity so the icon does not dim with the row.
-- `modelComboboxProps` — widens the dropdown popover for narrow inputs without widening the input itself; also reused by the permission-mode workflow Selects
+- `modelSelectData()` — maps `ModelOption[]` to menu option data with descriptions; given `ensureId`, appends a disabled "No longer available" entry if that id isn't in `models`. Takes `providers`/`unavailable`/`warn` — see Two providers.
+- `ChatModelMenu` — the menu. Props: `options` (from `modelSelectData()`), `models` (the list with its older versions; composer only), `value`, `selected`, `text`, `onChange(model, version?)`, `onFix` (opens Settings → Updates for a `warningActionable` row), `position`, `label`, and `field` (`{ id, label, w, readOnly }`, for a form's field)
+- `modelComboboxProps` — widens the dropdown of the effort and permission Selects without widening their input; no model picker uses it any more
 - `LEGACY_MODEL_MAP` — explicit map of retired model ids to their replacement (Haiku 4.5 is retired and maps to Haiku 5.5; its dated snapshot ids resolve the same way for pricing)
 - `resolveModelId()` — known ids pass through; otherwise applies `LEGACY_MODEL_MAP`; unmapped unknown ids pass through unchanged. The lookup is a single hop, not a chain: retiring a model must repoint every `LEGACY_MODEL_MAP` entry that targeted it, or those entries resolve to an id no longer in `DEFAULT_MODELS` and `priceFor`/`contextWindowFor` silently answer `undefined` for them.
 - `isKnownModel()` — true if an id is in `DEFAULT_MODELS`
@@ -45,16 +44,16 @@ shows the model name plus a one-line description to help users pick between mode
 ## Data flow
 
 `DEFAULT_MODELS` (shared/types.ts) → server `hello` message → client store `models` →
-each Select via `modelSelectData()` + `renderModelOption`.
+each picker via `modelSelectData()` + `ChatModelMenu`.
 
 A session/step's stored `model` id is resolved at the point of use — `resolveModelId()` in
 `buildQueryOptions()` and `setModel()` (server/src/sessions.ts) — not migrated on disk. The
-Select components pass the current value as `ensureId` so an unknown persisted id still shows
+pickers pass the current value as `ensureId` so an unknown persisted id still shows
 (disabled, labeled "No longer available") instead of a blank input.
 
 ## Dependencies
 
-Mantine `@mantine/core` `Select` (`renderOption`, `comboboxProps`).
+Mantine `@mantine/core` `Popover`, `Drawer` and `InputBase` (`ChatModelMenu`, via `Opener`); `Select` remains for the effort and permission controls.
 
 ## Tests
 
@@ -73,8 +72,8 @@ forced to a default.
 
 ## Architectural rules
 
-Reuse `modelSelectData()` / `renderModelOption` for every model `Select` instead of inlining
-`data={models.map(...)}` per component, to keep dropdown appearance consistent. Pass the
+Reuse `modelSelectData()` and `ChatModelMenu` for every chat-model picker instead of inlining
+`options={models.map(...)}` per component, to keep the menu the same everywhere. Pass the
 current stored model id as `ensureId` so a stale/unknown id always renders instead of leaving
 the Select blank.
 
@@ -108,31 +107,21 @@ call sites filter their own lists:
   the fix is to drop the conversation, not to hide the models, so a provider-changing step is
   now forced to be a fresh start. See
   [workflow-step-lifecycle](workflow-step-lifecycle.md).
-- `unavailable` — render a provider's options **disabled** with a reason, shown as a warning
-  icon beside the label (`describedOptionRenderer`) rather than as the option's description.
+- `unavailable` — render a provider's options **disabled** with a reason, shown in place of the option's description, with the reason in the row's tooltip.
   Used for "connect an OpenAI account" and for whatever
   [`providerSwitchBlock`](cross-provider-model-switching.md) currently refuses on a session
   that has run (a workflow step consolidating, a queued message written against the old
   conversation) — **not** "this session has already run on the other provider": picking the
   other provider on a session that has run no longer disables the option, it opens a confirm
   dialog (see below).
-- `warn` — render a provider's options disabled for a reason the *app* cannot fix, with the
-  warning icon rendered as a link rather than a plain tooltip: clicking it opens Settings →
-  Updates instead of doing nothing. Used for a provider whose CLI is not installed or is too
+- `warn` — render a provider's options disabled for a reason the *app* cannot fix, and picking the row opens Settings → Updates when the picker has an `onFix`; without one the row is inert. Used for a provider whose CLI is not installed or is too
   old on this machine (`ClaudeCliStatus`/`CodexCliStatus`, see
   [settings-updates-pane](settings-updates-pane.md)) — an account can be connected but the
   turn still cannot run without the binary.
 
-`describedOptionRenderer(onWarningClick?)` is the renderer both `unavailable` and `warn`
-options go through: the row itself stays at full opacity (Mantine's default disabled-option
-`opacity: 0.35` is overridden via `describedOptionStyles`, since it would otherwise dim the
-warning icon along with everything else) and only the label text dims, so the icon is what
-stands out. The icon is a click target — `pointerEvents: 'auto'` against the disabled row's
-`cursor: not-allowed` — only when `onWarningClick` is supplied and the option's
-`warningActionable` flag is set (true for `warn` entries, never for `unavailable` ones: an
-account to connect is not fixed in the Updates pane). `renderModelOption` remains
-`describedOptionRenderer()` with no handler, for the callers with nowhere to send anyone
-(the workflow step editor, the recipe run modal).
+Disabled rows in every chat-model picker are dimmed, with the reason in place of the description
+and in the row's tooltip. Only a `warn` row in a picker with an `onFix` leads anywhere: picking it opens Settings → Updates.
+`describedOptionRenderer` and `describedOptionStyles` were removed with the old Select menu.
 
 **Picking the other provider on a session that has already run opens a confirm dialog
 instead of dispatching `setModel`.** The composer's `onChange` checks
@@ -155,6 +144,27 @@ its turns priced from something. See [usage-and-cost](usage-and-cost.md) for `pr
 `estimateSpendUsd` and the `~` marking that keeps an estimated figure from looking like a
 provider-reported one.
 
+## One picker
+
+Every chat-model picker is `ChatModelMenu`: search, models grouped by harness, the same marks,
+warnings and disabled rows. A desktop gets a popover; a phone gets a sheet from the bottom, and so
+does a phone held on its side (`isPhoneDevice`), where a popover would be taller than the screen. In
+a dialog or a settings row the closed control is a labelled field, like the Selects beside it; in a
+run's dialog it is bare text. A picker inside a dialog stops Escape from reaching the dialog, so
+Escape closes only the menu.
+
+**Older versions are offered only in the composer.** `SessionMeta.modelVersion` is the only stored
+version. Workflow steps, per-run overrides, recipes, new-session defaults and the judge model have no
+field for one, so their menus have no "Hold a model for older versions" footer and no ⌘/Ctrl or
+long-press shortcut. Supporting them would need shared types, validation and sync on every engine.
+
+The step editor does not check this machine's accounts: a step may run on another machine, so its
+rows are not disabled for a missing account here.
+
+**Exceptions:** the Gen AI picker (`gen/ModelPicker.tsx`) keeps its own catalog, with kinds, prices and
+stars, but shares the popover, search and row styles. The routing rule's "Allowed models"
+(`RoutingRuleFields.tsx`) is a multi-select and stays a `MultiSelect`.
+
 ## Per-run overrides
 
 A workflow run can pick a model (and effort) per step without editing the workflow:
@@ -171,7 +181,7 @@ changed. See [workflow-step-lifecycle](workflow-step-lifecycle.md) and
 
 ## Reasoning effort
 
-A second, related control sits beside the model `Select` in every one of these entry points:
+A second, related control sits beside the model picker in every one of these entry points:
 how hard the chosen model thinks, not just which model it is. It is its own feature — see
 [reasoning-effort-selection](reasoning-effort-selection.md) — but reuses this file's
 `modelComboboxProps` and `renderOptionWithDescription`, and its own `effortSelectData()` is

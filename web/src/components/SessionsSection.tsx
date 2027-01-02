@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId } from 'react';
 import { SegmentedControl, Select } from '@mantine/core';
 import type { PermissionMode, ReasoningEffort } from '@lines/shared';
 import {
@@ -11,14 +11,12 @@ import {
 import { useStore } from '../store';
 import {
   AUTO_EFFORT,
-  describedOptionRenderer,
-  describedOptionStyles,
   effortSelectData,
-  modelComboboxProps,
   modelSelectData,
   renderOptionWithDescription,
 } from '../lib/modelSelect';
 import { PERMISSION_MODE_SEGMENTS } from '../lib/permissionModes';
+import { ChatModelMenu } from './ChatModelMenu';
 import { SettingsGroup, SettingsRow, SettingsSwitchRow } from './SettingsLayout';
 
 const CONTROL_WIDTH = 240;
@@ -27,9 +25,6 @@ const CONTROL_WIDTH = 240;
  *  fixes a missing CLI is a sibling of this one, and only the parent can switch. */
 export function SessionsSection({ onOpenUpdates }: { onOpenUpdates: () => void }) {
   const id = useId();
-  // Controlled only so the warning icon can close it before the pane switches —
-  // see the composer for why this is the prop and not an injected store.
-  const [modelDropdownOpen, setModelDropdownOpen] = useState(false);
   const models = useStore((s) => s.models);
   const openaiConnected = useStore((s) => s.openaiAuth?.loggedIn === true);
   const claudeCli = useStore((s) => s.claudeCli);
@@ -73,18 +68,19 @@ export function SessionsSection({ onOpenUpdates }: { onOpenUpdates: () => void }
           htmlFor={`${id}-model`}
           controlWidth={CONTROL_WIDTH}
           control={
-            <Select
-              id={`${id}-model`}
+            <ChatModelMenu
+              field={{ id: `${id}-model` }}
+              position="bottom-start"
               // Both providers. An OpenAI model with no account connected is shown
               // disabled rather than hidden: hiding it leaves no clue the option
               // exists, and the Account pane is where the Connect button lives.
-              data={modelSelectData(models, defaults.model, {
+              options={modelSelectData(models, defaults.model, {
                 ...(openaiConnected
                   ? {}
                   : { unavailable: { openai: 'Connect an OpenAI account in Account above' } }),
                 // A CLI this machine doesn't have warns rather than blocks, exactly as
                 // the composer's picker does: it is the prerequisite the app cannot fix,
-                // and the icon leads to the Updates pane that can.
+                // and the row leads to the Updates pane that can.
                 warn: {
                   ...(claudeCli && claudeCli.state !== 'ok'
                     ? { anthropic: `Claude Code CLI is ${claudeCli.state === 'missing' ? 'not installed' : 'out of date'}` }
@@ -94,17 +90,9 @@ export function SessionsSection({ onOpenUpdates }: { onOpenUpdates: () => void }
                     : {}),
                 },
               })}
-              dropdownOpened={modelDropdownOpen}
-              onDropdownOpen={() => setModelDropdownOpen(true)}
-              onDropdownClose={() => setModelDropdownOpen(false)}
-              renderOption={describedOptionRenderer(() => {
-                setModelDropdownOpen(false);
-                onOpenUpdates();
-              })}
-              styles={describedOptionStyles}
+              onFix={onOpenUpdates}
               value={defaults.model}
-              onChange={(v) => v && setDefaults({ ...defaults, model: v })}
-              allowDeselect={false}
+              onChange={(v) => setDefaults({ ...defaults, model: v })}
             />
           }
         />
@@ -200,14 +188,13 @@ export function SessionsSection({ onOpenUpdates }: { onOpenUpdates: () => void }
           htmlFor={`${id}-judge-model`}
           controlWidth={CONTROL_WIDTH}
           control={
-            <Select
-              id={`${id}-judge-model`}
-              data={modelSelectData(models, aiPermissionJudgeModel, { providers: ['anthropic'] })}
-              renderOption={renderOptionWithDescription}
-              comboboxProps={modelComboboxProps}
+            <ChatModelMenu
+              field={{ id: `${id}-judge-model` }}
+              position="bottom-start"
+              label="Judge model"
+              options={modelSelectData(models, aiPermissionJudgeModel, { providers: ['anthropic'] })}
               value={aiPermissionJudgeModel}
-              onChange={(v) => v && setAiPermissionJudgeModel(v)}
-              allowDeselect={false}
+              onChange={(v) => setAiPermissionJudgeModel(v)}
               disabled={!aiPermissionJudge}
             />
           }

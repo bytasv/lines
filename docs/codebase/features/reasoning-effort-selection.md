@@ -153,7 +153,7 @@ The Agent SDK's top-level `effort` option (`Options.effort`); codex's `collabora
   distinct `ClientMessage`, because `setModel` carries a cross-provider refusal verdict effort has
   no analogue for.
 - **`effortSelectData` is the single entry point** every effort `Select` goes through, mirroring
-  `modelSelectData`/`renderModelOption` — it always leads with an explicit "Auto" row rather than
+  `modelSelectData` — it always leads with an explicit "Auto" row rather than
   leaving the Select's value empty for "unset".
 - Workflow steps validate against Anthropic's list only (`shared/workflowValidation.ts`), because
   a step is already refused outright for naming an OpenAI model — codex's vocabulary is

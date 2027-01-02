@@ -4,6 +4,7 @@ import { IconAt, IconCheck, IconPhoto, IconSearch, IconStar, IconStarFilled, Ico
 import { formatSeconds, GEN_KIND_LABEL, GEN_KINDS, givenTo, listPrice, referencesInWords, type GenKind, type GenModel, type GenRef } from '@lines/shared';
 import { useGenStore } from '../../lib/gen';
 import { edits, sectionsFor } from '../../lib/genPicker';
+import { useIsPhoneDevice } from '../../lib/layout';
 import { useStore } from '../../store';
 import { PillSwitch } from '../PillSwitch';
 import styles from '../Composer.module.css';
@@ -231,15 +232,14 @@ export function ModelPicker({
   refs,
   suggested,
   renders,
-  phone,
 }: {
   model: GenModel;
   onChange: (slug: string) => void;
   refs?: GenRef[];
   suggested?: string[];
   renders?: boolean;
-  phone?: boolean;
 }) {
+  const phone = useIsPhoneDevice();
   const [opened, setOpened] = useState(false);
   return (
     <Opener

@@ -26,8 +26,8 @@ import {
   stepWas,
 } from '../../lib/stepOverrides';
 import composer from '../Composer.module.css';
+import { ChatModelMenu } from '../ChatModelMenu';
 import { EffortMenu, MENU_TRANSITION, SPRING_EASE } from '../EffortMenu';
-import { ModelMenu } from '../ModelMenu';
 import { PressTooltip as Tooltip } from '../PressTooltip';
 import styles from './WorkflowRunModal.module.css';
 
@@ -244,7 +244,7 @@ export function StepOverrideRows({ state }: { state: StepOverrideRowsState }) {
                 ) : (
                   <>
                     <span className={styles.model}>
-                      <ModelMenu
+                      <ChatModelMenu
                         label={`Model for step ${i + 1}`}
                         // Either provider: a step that crosses providers starts fresh
                         // (tagged), and its Claude routing rule is skipped.
@@ -253,7 +253,6 @@ export function StepOverrideRows({ state }: { state: StepOverrideRowsState }) {
                         text={row.model ? modelName(row.model) : '–'}
                         disabled={disabled}
                         position="bottom-start"
-                        touch={touch}
                         onChange={(model) => patch(i, { model })}
                       />
                     </span>

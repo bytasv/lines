@@ -712,13 +712,6 @@
   backdrop-filter: blur(18px) saturate(1.5);
 }
 
-/* The model menu grows to fit its longest model name and description, from the
-   design's 158px up to what the window allows. */
-.modelMenu {
-  min-width: 158px;
-  max-width: min(420px, calc(100vw - 32px));
-}
-
 .menuLabel {
   margin: 7px;
   padding: 0;
@@ -1618,6 +1611,38 @@
 }
 .chatModels :global(.lines-gen-picker-list) {
   min-height: 0;
+}
+/* In a phone's sheet: as wide as that, as tall as gen.css lets it be, and its rows are
+   held down for the older versions, which must not select their text. */
+:global(.lines-gen-sheet) .chatModels :global(.lines-gen-picker) {
+  width: auto;
+  max-height: none;
+}
+:global(.lines-gen-sheet) .chatModels :global(.lines-gen-picker-list) {
+  min-height: 96px;
+}
+:global(.lines-gen-sheet) .chatModels :global(.lines-gen-picker-foot) {
+  display: flex;
+  height: auto;
+  padding-top: 8px;
+  font-size: 11.5px;
+}
+:global(.lines-gen-sheet) .chatModels :global(.version) {
+  min-height: 44px;
+  font-size: 14px;
+}
+:global(.lines-gen-sheet) .chatModels button {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+/* A form's field, closed. */
+.fieldText {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
 }
 
 .chatModels :global(.lines-gen-row) {

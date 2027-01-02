@@ -2491,6 +2491,17 @@
   font-weight: 600;
 }
 
+@media (max-width: 48em), (pointer: coarse) and (max-height: 30em) {
+  /* A standalone iOS app draws under the Dynamic Island; a tall sheet must stop
+     below it. Clearance lives on the inner, so Mantine's own content
+     `max-height: calc(100% - offset * 2)` resolves against the padded box and
+     never depends on what `dvh` reports. */
+  .lines-mobile-sheet-inner {
+    bottom: var(--lines-keyboard);
+    padding-top: calc(var(--lines-safe-top) + var(--mantine-spacing-xs));
+  }
+}
+
 /* Phone. The app's first @media block, and deliberately small: the layout is
    adapted in the components with Mantine breakpoints, and only what CSS alone
    can express lives here.
@@ -2533,15 +2544,6 @@
   .lines-touch-target {
     min-height: 32px;
     min-width: 32px;
-  }
-
-  /* A standalone iOS app draws under the Dynamic Island; a tall sheet must stop
-     below it. Clearance lives on the inner, so Mantine's own content
-     `max-height: calc(100% - offset * 2)` resolves against the padded box and
-     never depends on what `dvh` reports. */
-  .lines-mobile-sheet-inner {
-    bottom: var(--lines-keyboard);
-    padding-top: calc(var(--lines-safe-top) + var(--mantine-spacing-xs));
   }
 
   /* 16px is a threshold, not a taste: iOS Safari zooms the whole page in when a

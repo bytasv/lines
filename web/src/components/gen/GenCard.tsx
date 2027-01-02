@@ -541,7 +541,7 @@ export function GenCard({
               )}
             </RefButton>
           )}
-          <ModelPicker model={model} onChange={gen.chooseModel} refs={draft.refs} suggested={compact ? suggested : undefined} renders={renders} phone={phone} />
+          <ModelPicker model={model} onChange={gen.chooseModel} refs={draft.refs} suggested={compact ? suggested : undefined} renders={renders} />
           {compact ? (
             <Options gen={gen} phone={phone} tight={tight} bare={bare} />
           ) : (

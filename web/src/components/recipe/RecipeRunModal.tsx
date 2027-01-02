@@ -22,9 +22,10 @@ import type { DropResult } from '@hello-pangea/dnd';
 import type { PermissionMode, RecipeDef, RecipeRef } from '@lines/shared';
 import { FOREIGN_RECIPE_MODES, isBundle } from '@lines/shared';
 import { useStore } from '../../store';
-import { modelComboboxProps, modelSelectData, renderModelOption } from '../../lib/modelSelect';
+import { modelComboboxProps, modelSelectData } from '../../lib/modelSelect';
 import { PERMISSION_MODES, permissionModeSelectData, renderPermissionModeOption } from '../../lib/permissionModes';
 import { send } from '../../ws';
+import { ChatModelMenu } from '../ChatModelMenu';
 import { isHeld, recipeReviewItem, UntrustedReviewModal } from '../workflow/UntrustedReview';
 
 /** Sentinel for "plain session" — a Select can't carry null as an option value,
@@ -343,16 +344,14 @@ export function RecipeRunModal({
           </Text>
         ) : (
           <Group grow align="flex-start">
-            <Select
-              label="Model"
-              comboboxProps={modelComboboxProps}
+            <ChatModelMenu
+              field={{ label: 'Model' }}
+              position="bottom-start"
               // Any provider: a recipe run creates fresh sessions, so there is no
               // conversation for a provider change to strand.
-              data={modelSelectData(models, model)}
-              renderOption={renderModelOption}
+              options={modelSelectData(models, model)}
               value={model}
-              allowDeselect={false}
-              onChange={(v) => v && setModel(v)}
+              onChange={(v) => setModel(v)}
             />
             <Select
               label="Permission mode"

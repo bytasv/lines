@@ -1,6 +1,5 @@
-import { Group, Text, ThemeIcon, Tooltip } from '@mantine/core';
+import { Text } from '@mantine/core';
 import type { ComboboxItem, SelectProps } from '@mantine/core';
-import { IconAlertTriangle } from '@tabler/icons-react';
 import type { ModelOption, ModelProvider, ReasoningEffort } from '@lines/shared';
 import { capabilitiesFor } from '@lines/shared';
 import { AUTO_EFFORT } from './autoEffort.ts';
@@ -9,13 +8,13 @@ import { AUTO_EFFORT } from './autoEffort.ts';
 export interface DescribedItem extends ComboboxItem {
   description?: string;
   /**
-   * What is wrong with this option, as a warning icon beside the label with the
-   * text in a tooltip — attached to the *specific* models it applies to rather
+   * What is wrong with this option, with a warning icon and in place of the
+   * description — attached to the *specific* models it applies to rather
    * than announced beside the control for all of them.
    */
   warning?: string;
-  /** The warning has somewhere to lead (Settings → Updates), so its icon is a
-   *  link rather than a label. Set for `warn` reasons, not for `unavailable`
+  /** The warning has somewhere to lead (Settings → Updates), so picking the row
+   *  goes there. Set for `warn` reasons, not for `unavailable`
    *  ones: an account to connect is not fixed in the Updates pane. */
   warningActionable?: boolean;
 }
@@ -41,8 +40,8 @@ export interface ModelSelectOptions {
   /**
    * Providers blocked by something the *machine* is missing rather than something
    * the app decides — a CLI that is not installed. Disabled exactly like
-   * `unavailable`; what differs is that the warning icon is a link to Settings →
-   * Updates, which is the pane that fixes it.
+   * `unavailable`; what differs is that the row leads to Settings → Updates, which
+   * is the pane that fixes it.
    */
   warn?: Partial<Record<ModelProvider, string>>;
 }
@@ -124,83 +123,17 @@ export function effortSelectData(
  *  model on a step is a validation error), so codex's `minimal` is unreachable. */
 export const STEP_EFFORTS = capabilitiesFor('anthropic').reasoningEfforts;
 
-/**
- * The option renderer, optionally with somewhere for a warning to lead.
- *
- * `onWarningClick` is what turns the icon from a label into a link: the tooltip
- * says *what* is missing in a few words, and the click goes to Settings →
- * Updates, which is where the version, the install command and the fix already
- * live. Without a handler the icon is still a tooltip, so the call sites that
- * have nowhere to send anyone lose nothing.
- */
-export function describedOptionRenderer(
-  onWarningClick?: () => void,
-): SelectProps['renderOption'] {
-  return ({ option }) => {
-    const item = option as DescribedItem;
-    const actionable = Boolean(onWarningClick && item.warningActionable);
-    return (
-      <div>
-        <Group gap={6} wrap="nowrap">
-          {/* The dimming lives here rather than on the row (see
-              `describedOptionStyles`): Mantine fades the whole option, and
-              `opacity` cannot be undone by a child — so the warning icon would
-              fade with it, on exactly the rows that need it to stand out. */}
-          <Text size="sm" c={item.disabled ? 'dimmed' : undefined}>
-            {item.label}
-          </Text>
-          {item.warning && (
-            <Tooltip
-              label={actionable ? `${item.warning} — open Updates` : item.warning}
-              withArrow
-              multiline
-              w={240}
-              position="right"
-            >
-              <ThemeIcon
-                size={14}
-                radius="xl"
-                color="orange"
-                variant="filled"
-                // A disabled option is `cursor: not-allowed` and ignores clicks;
-                // this one element opts back in, so the icon stays hoverable and
-                // clickable on a row that is otherwise inert.
-                style={{ pointerEvents: 'auto', cursor: actionable ? 'pointer' : 'help' }}
-                onMouseDown={(event) => {
-                  if (!actionable) return;
-                  // mousedown, not click: Combobox commits an option on mousedown,
-                  // so a click handler would run after the pick was already made.
-                  event.preventDefault();
-                  event.stopPropagation();
-                  onWarningClick!();
-                }}
-              >
-                <IconAlertTriangle size={10} />
-              </ThemeIcon>
-            </Tooltip>
-          )}
-        </Group>
-        {item.description && (
-          <Text size="xs" c="dimmed">
-            {item.description}
-          </Text>
-        )}
-      </div>
-    );
-  };
-}
-
-/**
- * Styles for any Select rendered with {@link describedOptionRenderer}.
- *
- * Mantine dims a disabled option with `opacity: 0.35` on the row itself. That is
- * the right default and the wrong one here: the whole point of the warning icon
- * is that it stands out on a row nobody can pick. So the row keeps full opacity
- * and the renderer dims the label instead — the option still reads as disabled,
- * and Mantine still refuses to select it.
- */
-export const describedOptionStyles = { option: { opacity: 1 } } as const;
-
-export const renderOptionWithDescription: SelectProps['renderOption'] = describedOptionRenderer();
-
-export const renderModelOption = renderOptionWithDescription;
+/** The option renderer of the effort and permission Selects. Models have their own menu: `ChatModelMenu`. */
+export const renderOptionWithDescription: SelectProps['renderOption'] = ({ option }) => {
+  const item = option as DescribedItem;
+  return (
+    <div>
+      <Text size="sm">{item.label}</Text>
+      {item.description && (
+        <Text size="xs" c="dimmed">
+          {item.description}
+        </Text>
+      )}
+    </div>
+  );
+};

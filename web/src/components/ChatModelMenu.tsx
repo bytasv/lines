@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { IconAlertTriangle, IconCheck, IconSearch } from '@tabler/icons-react';
-import { UnstyledButton } from '@mantine/core';
+import { Combobox, InputBase, TextInput, UnstyledButton, type PopoverProps } from '@mantine/core';
 import { providerForModel, type ModelOption, type ModelProvider } from '@lines/shared';
+import { useIsPhoneDevice } from '../lib/layout';
 import type { DescribedItem } from '../lib/modelSelect';
 import { ProviderMark } from './ProviderMark';
-import { Opener } from './gen/Opener';
+import { KEEPS_ESCAPE, Opener } from './gen/Opener';
 import styles from './Composer.module.css';
 
 const harness = { anthropic: 'Claude Code', openai: 'Codex', antigravity: 'Antigravity' };
@@ -16,29 +17,42 @@ interface Family extends DescribedItem {
   versions: { id: string; label: string }[];
 }
 
+/** Every picker of one chat model: the composer's, a run's, a step's, a recipe's and the settings'. The caller says what is offered and what picking does. */
 export function ChatModelMenu({
   options,
   models,
   value,
-  selected,
-  text,
-  disabled,
+  selected = value,
+  text = options.find((item) => item.value === value)?.label ?? value,
+  disabled = false,
   onChange,
   onFix,
-  compact,
-  touch: phone,
+  compact = false,
+  position,
+  label = 'Model',
+  field,
 }: {
   options: DescribedItem[];
-  models: ModelOption[];
+  /** Offers the older versions these carry. Absent where a choice has no place to keep one: everywhere but a chat. */
+  models?: ModelOption[];
   value: string;
-  selected: string;
-  text: string;
-  disabled: boolean;
+  selected?: string;
+  /** What the closed control says. */
+  text?: string;
+  disabled?: boolean;
   onChange: (model: string, version?: string) => void;
-  onFix: () => void;
-  compact: boolean;
-  touch: boolean;
+  /** Opens the pane that fixes a `warningActionable` row, which is otherwise inert. */
+  onFix?: () => void;
+  /** Rendered in place, in a popover whose outside a portal would be. */
+  compact?: boolean;
+  position?: PopoverProps['position'];
+  /** The control's accessible name. */
+  label?: string;
+  /** Closed, it is a form's field, like the Selects beside it, not bare text. */
+  field?: { id?: string; label?: string; w?: number; readOnly?: boolean };
 }) {
+  const phone = useIsPhoneDevice();
+  const versioned = !!models;
   const families: Family[] = Object.keys(harness).flatMap((provider) =>
     options
       .filter((item) => providerForModel(item.value) === provider)
@@ -47,7 +61,7 @@ export function ChatModelMenu({
         provider: providerForModel(item.value),
         versions: [
           { id: item.value, label: item.label },
-          ...(models.find((m) => m.id === item.value)?.versions ?? []),
+          ...(models?.find((m) => m.id === item.value)?.versions ?? []),
         ],
       })),
   );
@@ -58,8 +72,9 @@ export function ChatModelMenu({
   const [highlight, setHighlight] = useState(-1);
   const [offset, setOffset] = useState(0);
   const [left, setLeft] = useState(0);
-  const [touch, setTouch] = useState(phone);
+  const [touch, setTouch] = useState(false);
   const [menu, setMenu] = useState<HTMLDivElement | null>(null);
+  const card = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const rows = useRef(new Map<string, HTMLButtonElement>());
@@ -91,11 +106,13 @@ export function ChatModelMenu({
     setQuery('');
   }
 
+  const fixable = (family: Family) => !!onFix && !!family.warningActionable;
+
   function choose(family: Family, version?: string) {
-    if (family.disabled && !family.warningActionable) return;
+    if (family.disabled && !fixable(family)) return;
     close();
     trigger.current?.focus({ preventScroll: true });
-    if (family.disabled) onFix();
+    if (family.disabled) onFix?.();
     else onChange(family.value, version === family.value ? undefined : version);
   }
 
@@ -131,7 +148,7 @@ export function ChatModelMenu({
     );
     const scale = rect.height / menu.offsetHeight || 1;
     const top = (row.getBoundingClientRect().top - rect.top) / scale;
-    const height = 41 + current.versions.length * 32;
+    const height = card.current?.offsetHeight ?? 0;
     setOffset(Math.max(0, Math.min(top, menu.offsetHeight - height)));
   }
 
@@ -160,7 +177,7 @@ export function ChatModelMenu({
   }, [versionsOpen, current?.value, query, menu]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !versioned) return;
     const win = window;
     const modifier = onMac ? 'Meta' : 'Control';
     const keyDown = (event: globalThis.KeyboardEvent) => {
@@ -178,7 +195,7 @@ export function ChatModelMenu({
       win.removeEventListener('keyup', keyUp, true);
       win.removeEventListener('blur', dismissVersions);
     };
-  }, [open]);
+  }, [open, versioned]);
 
   function navigate(event: KeyboardEvent) {
     if (event.key === 'Escape') {
@@ -219,39 +236,76 @@ export function ChatModelMenu({
     }
   }
 
+  function toggle(event: MouseEvent) {
+    if (open) return close();
+    setTouch(phone || window.matchMedia('(pointer: coarse)').matches);
+    setActive(value);
+    setHistory(versioned && (onMac ? event.metaKey : event.ctrlKey));
+    setOpen(true);
+  }
+
+  if (field?.readOnly) return <TextInput id={field.id} label={field.label} w={field.w} value={text} readOnly />;
+
+  const control = {
+    ref: trigger,
+    type: 'button',
+    disabled,
+    'aria-haspopup': 'dialog',
+    'aria-expanded': open,
+    onClick: toggle,
+    ...(open ? { ...KEEPS_ESCAPE, onKeyDown: navigate } : {}),
+  } as const;
+
   return (
     <Opener
-      title="Model"
+      phone={phone}
+      title={label}
       opened={open}
       padding={0}
-      chat={{ inline: compact || phone, end: compact && !phone }}
+      chat={{ inline: compact, end: compact }}
+      position={position}
+      roles={!field?.id}
       onChange={(next) => {
         if (!next) close();
       }}
       target={
-        <UnstyledButton
-          type="button"
-          ref={trigger}
-          className={styles.picker}
-          aria-label="Model"
-          disabled={disabled}
-          onClick={(event) => {
-            if (open) return close();
-            setTouch(phone || window.matchMedia('(pointer: coarse)').matches);
-            setActive(value);
-            setHistory(onMac ? event.metaKey : event.ctrlKey);
-            setOpen(true);
-          }}
-        >
-          <span className={styles.pickerLabel}>{text}</span>
-        </UnstyledButton>
+        field ? (
+          <InputBase
+            {...control}
+            component="button"
+            pointer
+            size="xs"
+            id={field.id}
+            label={field.label}
+            w={field.w}
+            aria-label={`${label}: ${text}`}
+            rightSection={<Combobox.Chevron size="xs" />}
+            rightSectionPointerEvents="none"
+          >
+            <span className={styles.fieldText}>{text}</span>
+          </InputBase>
+        ) : (
+          <UnstyledButton {...control} className={styles.picker} aria-label={label}>
+            <span className={styles.pickerLabel}>{text}</span>
+          </UnstyledButton>
+        )
       }
     >
-      <div className={styles.chatModels} ref={setMenu} onKeyDown={navigate}>
+      <div
+        className={styles.chatModels}
+        ref={setMenu}
+        onKeyDown={navigate}
+        // The focus stays on the search, where the keys go from.
+        onMouseDown={(event) => {
+          const at = event.target as HTMLElement;
+          if (at !== search.current && !at.matches('.lines-gen-picker-list')) event.preventDefault();
+        }}
+      >
         <div className="lines-gen-picker">
           <label className="lines-gen-picker-search">
             <IconSearch size={14} />
             <input
+              {...KEEPS_ESCAPE}
               autoFocus={!touch}
               ref={search}
               type="text"
@@ -268,6 +322,8 @@ export function ChatModelMenu({
           </label>
           <div
             className="lines-gen-picker-list"
+            // Of a few models, no taller than they are. Of all of them, so it keeps its height during a search.
+            style={{ maxHeight: families.length * (phone ? 52 : 42) + new Set(families.map((f) => f.provider)).size * 28 }}
             onScroll={() => {
               cancelHold();
               if (versionsOpen) align();
@@ -284,12 +340,15 @@ export function ChatModelMenu({
                     </div>
                   )}
                   <button
+                    {...KEEPS_ESCAPE}
+                    // A sheet gives its first button the focus otherwise, and a search that had it would bring the keyboard up.
+                    data-autofocus={(phone && family === current) || undefined}
                     type="button"
                     className="lines-gen-row"
                     aria-pressed={chosen}
                     data-cannot={family.disabled || undefined}
-                    aria-disabled={(family.disabled && !family.warningActionable) || undefined}
-                    title={family.warningActionable ? family.warning + ' — open Updates' : family.warning}
+                    aria-disabled={(family.disabled && !fixable(family)) || undefined}
+                    title={fixable(family) ? family.warning + ' — open Updates' : family.warning}
                     ref={(button) => {
                       if (button) rows.current.set(family.value, button);
                       else rows.current.delete(family.value);
@@ -338,18 +397,20 @@ export function ChatModelMenu({
               );
             })}
           </div>
-          <div className="lines-gen-picker-foot">
-            {touch ? (
-              'Hold a model for older versions'
-            ) : (
-              <>
-                Hold <kbd>{onMac ? '⌘' : 'Ctrl'}</kbd> for older versions
-              </>
-            )}
-          </div>
+          {versioned && (
+            <div className="lines-gen-picker-foot">
+              {touch ? (
+                'Hold a model for older versions'
+              ) : (
+                <>
+                  Hold <kbd>{onMac ? '⌘' : 'Ctrl'}</kbd> for older versions
+                </>
+              )}
+            </div>
+          )}
         </div>
         {versionsOpen && (
-          <div style={{ position: 'absolute', top: offset, left, paddingInline: 2.5, width: 170, zIndex: 2 }}>
+          <div ref={card} style={{ position: 'absolute', top: offset, left, paddingInline: 2.5, width: 170, zIndex: 2 }}>
             <div
               className={styles.menu}
               style={{ padding: 5, gap: 0, maxHeight: menu?.offsetHeight, overflowY: 'auto' }}
@@ -362,6 +423,7 @@ export function ChatModelMenu({
                 const chosen = version.id === selected;
                 return (
                   <button
+                    {...KEEPS_ESCAPE}
                     key={version.id}
                     aria-pressed={chosen}
                     type="button"

@@ -48,8 +48,15 @@ export function isPhoneNow(): boolean {
 }
 
 /** A phone whichever way up it is held: on its side it is as wide as a window, and lower than any. */
+const PHONE_DEVICE_QUERY = `${PHONE_QUERY}, (pointer: coarse) and (max-height: 30em)`;
+
 export function isPhoneDevice(): boolean {
-  return isPhoneNow() || (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse) and (max-height: 30em)').matches === true);
+  return typeof window !== 'undefined' && window.matchMedia?.(PHONE_DEVICE_QUERY).matches === true;
+}
+
+/** {@link isPhoneDevice} for a component, which follows the phone as it turns. */
+export function useIsPhoneDevice(): boolean {
+  return useMediaQuery(PHONE_DEVICE_QUERY, undefined, { getInitialValueInEffect: false });
 }
 
 /**
