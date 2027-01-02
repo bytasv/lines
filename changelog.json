@@ -1226,6 +1226,28 @@
   ],
   "desktop": [
     {
+      "version": "0.2.137",
+      "date": "2027-01-02",
+      "items": [
+        {
+          "text": "When GPT has a question while it works, you now get a card to answer it, and what you write when you refuse a request now reaches GPT.",
+          "image": "desktop-next-gpt-question-cards.png"
+        },
+        {
+          "text": "GPT now keeps a task list on longer work, so you can follow its progress.",
+          "image": "desktop-next-gpt-task-list.png"
+        },
+        {
+          "text": "Gemini can now draw in Kubi in the background while you keep chatting with it.",
+          "image": "desktop-next-gemini-kubi-background.png"
+        },
+        {
+          "text": "Skills you make with any model now go into one shared folder, so Claude, GPT and Gemini can all use them.",
+          "image": "desktop-next-shared-skills.png"
+        }
+      ]
+    },
+    {
       "version": "0.2.133",
       "date": "2027-01-01",
       "items": [
@@ -1579,22 +1601,5 @@
       ]
     }
   ],
-  "desktopPending": [
-    {
-      "text": "When GPT has a question while it works, you now get a card to answer it, and what you write when you refuse a request now reaches GPT.",
-      "image": "desktop-next-gpt-question-cards.png"
-    },
-    {
-      "text": "GPT now keeps a task list on longer work, so you can follow its progress.",
-      "image": "desktop-next-gpt-task-list.png"
-    },
-    {
-      "text": "Gemini can now draw in Kubi in the background while you keep chatting with it.",
-      "image": "desktop-next-gemini-kubi-background.png"
-    },
-    {
-      "text": "Skills you make with any model now go into one shared folder, so Claude, GPT and Gemini can all use them.",
-      "image": "desktop-next-shared-skills.png"
-    }
-  ]
+  "desktopPending": []
 }
